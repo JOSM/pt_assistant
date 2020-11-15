@@ -66,7 +66,7 @@ public class BicycleTransportMode implements ITransportMode {
 
     @Override
     public ImageProvider getIcon() {
-        return PTIcons.BICYCLE_DESIGNATED;
+        return PTIcons.BICYCLE;
     }
 
     @Override
