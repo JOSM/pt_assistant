@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import javax.swing.SwingUtilities;
 
@@ -804,8 +805,7 @@ public class SegmentChecker extends Checker {
                 return null;
             }
 
-            PTAssistantPlugin.setLastFix(correctSegmentsForThisError.get(0));
-            return carryOutSingleFix(testError, correctSegmentsForThisError.get(0).getPTWays());
+            return carryOutSingleFix(testError, correctSegmentsForThisError.get(0));
 
         } else if (!wrongSegment.getFixVariants().isEmpty()) {
             // 2) try to fix using the sorting and removal of existing ways
@@ -815,9 +815,9 @@ public class SegmentChecker extends Checker {
                 return null;
             }
 
-            PTAssistantPlugin.setLastFix(new PTRouteSegment(wrongSegment.getFirstStop(), wrongSegment.getLastStop(),
-                    wrongSegment.getFixVariants().get(0), (Relation) testError.getPrimitives().iterator().next()));
-            return carryOutSingleFix(testError, wrongSegment.getFixVariants().get(0));
+            PTRouteSegment fix = new PTRouteSegment(wrongSegment.getFirstStop(), wrongSegment.getLastStop(),
+                    wrongSegment.getFixVariants().get(0), wrongSegment.getRelation());
+            return carryOutSingleFix(testError, fix);
         }
 
         // if there is no fix:
@@ -923,12 +923,20 @@ public class SegmentChecker extends Checker {
     private static void carryOutSelectedFix(TestError testError, List<PTWay> fix) {
         // modify the route:
         Relation originalRelation = (Relation) testError.getPrimitives().iterator().next();
+        PTRouteSegment wrongSegment = wrongSegments.get(testError);
+        if (wrongSegment == null) {
+            return;
+        }
+        Optional<List<RelationMember>> members = getModifiedRelationMembers(originalRelation,
+                wrongSegment.getPTWays(), fix);
+        if (members.isEmpty()) {
+            return;
+        }
         Relation modifiedRelation = new Relation(originalRelation);
-        modifiedRelation.setMembers(getModifiedRelationMembers(testError, fix));
+        modifiedRelation.setMembers(members.get());
         ChangeCommand changeCommand = new ChangeCommand(originalRelation, modifiedRelation);
         UndoRedoHandler.getInstance().addNoRedraw(changeCommand);
         UndoRedoHandler.getInstance().afterAdd(changeCommand);
-        PTRouteSegment wrongSegment = wrongSegments.get(testError);
         wrongSegments.remove(testError);
         wrongSegment.setPTWays(fix);
         addCorrectSegment(wrongSegment);
@@ -969,7 +977,7 @@ public class SegmentChecker extends Checker {
      *            fix
      * @return fix command
      */
-    private static Command carryOutSingleFix(TestError testError, List<PTWay> fix) {
+    private static Command carryOutSingleFix(TestError testError, PTRouteSegment fix) {
 
         // wait:
         synchronized (SegmentChecker.class) {
@@ -1004,44 +1012,41 @@ public class SegmentChecker extends Checker {
 
         // modify the route:
         Relation originalRelation = (Relation) testError.getPrimitives().iterator().next();
+        PTRouteSegment wrongSegment = wrongSegments.get(testError);
+        if (wrongSegment == null) {
+            return null;
+        }
+        Optional<List<RelationMember>> members = getModifiedRelationMembers(originalRelation,
+                wrongSegment.getPTWays(), fix.getPTWays());
+        if (members.isEmpty()) {
+            return null;
+        }
         Relation modifiedRelation = new Relation(originalRelation);
-        modifiedRelation.setMembers(getModifiedRelationMembers(testError, fix));
+        modifiedRelation.setMembers(members.get());
         wrongSegments.remove(testError);
+        PTAssistantPlugin.setLastFix(fix);
         return new ChangeCommand(originalRelation, modifiedRelation);
     }
 
     /**
-     * Returns a list of the modified relation members. This list can be used by
-     * the calling method (relation.setMemers()) to modify the modify the route
-     * relation. The route relation is not modified by this method. The lists of
-     * wrong and correct segments are not updated.
-     *
-     * @param testError
-     *            test error to be fixed
-     * @param fix
-     *            the fix variant to be adopted
-     * @return List of modified relation members to be applied to the route
-     *         relation
+     * Builds the member list for a repair with exactly one matching range.
+     * @param route relation whose members will be repaired
+     * @param original validated sequence of members to replace
+     * @param fix replacement sequence
+     * @return updated members, or empty if the match is missing or ambiguous
      */
-    private static List<RelationMember> getModifiedRelationMembers(TestError testError, List<PTWay> fix) {
-        PTRouteSegment wrongSegment = wrongSegments.get(testError);
-        Relation originalRelation = (Relation) testError.getPrimitives().iterator().next();
-
-        // copy stops first:
-        List<RelationMember> modifiedRelationMembers = listStopMembers(originalRelation);
-
-        // copy PTWays last:
-        List<RelationMember> waysOfOriginalRelation = listNotStopMembers(originalRelation);
-        for (int i = 0; i < waysOfOriginalRelation.size(); i++) {
-            if (waysOfOriginalRelation.get(i).getWay() == wrongSegment.getPTWays().get(0).getWays().get(0)) {
-                modifiedRelationMembers.addAll(fix);
-                i = i + wrongSegment.getPTWays().size() - 1;
-            } else {
-                modifiedRelationMembers.add(waysOfOriginalRelation.get(i));
-            }
+    static Optional<List<RelationMember>> getModifiedRelationMembers(Relation route, List<PTWay> original,
+            List<PTWay> fix) {
+        List<RelationMember> members = new ArrayList<>(route.getMembers());
+        List<RelationMember> expected = original.stream().map(RelationMember::new).collect(Collectors.toList());
+        int start = Collections.indexOfSubList(members, expected);
+        if (expected.isEmpty() || start < 0 || start != Collections.lastIndexOfSubList(members, expected)) {
+            return Optional.empty();
         }
 
-        return modifiedRelationMembers;
+        members.subList(start, start + expected.size()).clear();
+        members.addAll(start, fix.stream().map(RelationMember::new).collect(Collectors.toList()));
+        return Optional.of(members);
     }
 
     public static void carryOutRepeatLastFix(PTRouteSegment segment) {
@@ -1056,8 +1061,13 @@ public class SegmentChecker extends Checker {
                     && wrongSegment.getLastWay() == segment.getLastWay()) {
                 // modify the route:
                 Relation originalRelation = wrongSegment.getRelation();
+                Optional<List<RelationMember>> members = getModifiedRelationMembers(originalRelation,
+                        wrongSegment.getPTWays(), segment.getPTWays());
+                if (members.isEmpty()) {
+                    continue;
+                }
                 Relation modifiedRelation = new Relation(originalRelation);
-                modifiedRelation.setMembers(getModifiedRelationMembers(testError, segment.getPTWays()));
+                modifiedRelation.setMembers(members.get());
                 ChangeCommand changeCommand = new ChangeCommand(originalRelation, modifiedRelation);
                 UndoRedoHandler.getInstance().addNoRedraw(changeCommand);
                 UndoRedoHandler.getInstance().afterAdd(changeCommand);
