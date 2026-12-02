@@ -10,6 +10,7 @@ import javax.swing.JLabel;
 import javax.swing.JPanel;
 
 import org.openstreetmap.josm.data.preferences.BooleanProperty;
+import org.openstreetmap.josm.gui.help.HelpUtil;
 import org.openstreetmap.josm.gui.preferences.DefaultTabPreferenceSetting;
 import org.openstreetmap.josm.gui.preferences.PreferenceTabbedPane;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
@@ -47,6 +48,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
 
         // CHECKSTYLE.OFF: LineLength
         downloadIncompleteMembers = new JCheckBox(tr("Download incomplete route relation members"));
+        downloadIncompleteMembers.setToolTipText(tr("Incomplete route relations will be downloaded on validation start, but may not be available for validation until the next validation run."));
         stopArea = new JCheckBox(tr("Include stop_area tests"));
         transferDetails = new JCheckBox(tr("Remove public_transport=platform from platform ways"));
         optionsForMendAction = new JCheckBox(tr("Use 1/2/3/4 instead of A/B/C/D for selecting which way to follow"));
@@ -70,7 +72,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
 
         markCheckBoxes();
 
-        mainPanel.add(new JLabel("<html><b>Validator :</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+        mainPanel.add(new JLabel("<html><b>"+tr("Validator :")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(downloadIncompleteMembers);
         mainPanel.add(stopArea);
         mainPanel.add(compareNameWithFirstStop);
@@ -78,7 +80,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         mainPanel.add(checkStartEndIsStopPosition);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
-        mainPanel.add(new JLabel("<html><b>Move details to nodes next to highway/railway :</b></html>"),
+        mainPanel.add(new JLabel("<html><b>"+tr("Move details to nodes next to highway/railway :")+"</b></html>"),
                 GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(substitutePlatformRelation);
         mainPanel.add(transferDetails);
@@ -87,11 +89,11 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         mainPanel.add(modeOfTransportToStop);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
-        mainPanel.add(new JLabel("<html><b>Routing Assistant :</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+        mainPanel.add(new JLabel("<html><b>"+tr("Routing Assistant :")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(optionsForMendAction);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
-        mainPanel.add(new JLabel("<html><b>Split way at start/end of route relations mapping mode :</b></html>"),
+        mainPanel.add(new JLabel("<html><b>"+tr("Split way at start/end of route relations mapping mode :")+"</b></html>"),
                 GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(splitWay1);
         mainPanel.add(splitWay2);
@@ -148,5 +150,10 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         splitWay1.setSelected(SPLITWAY_1.get());
 
         splitWay2.setSelected(SPLITWAY_2.get());
+    }
+
+    @Override
+    public String getHelpContext() {
+        return HelpUtil.ht("/Plugin/PT_Assistant");
     }
 }

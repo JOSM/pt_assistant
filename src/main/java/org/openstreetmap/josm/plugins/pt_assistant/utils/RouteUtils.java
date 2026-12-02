@@ -5,13 +5,11 @@ import static org.openstreetmap.josm.actions.relation.ExportRelationToGpxAction.
 import static org.openstreetmap.josm.actions.relation.ExportRelationToGpxAction.Mode.TO_LAYER;
 import static org.openstreetmap.josm.plugins.pt_assistant.data.PTStop.isPTPlatform;
 
-import java.util.Collection;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 
 import org.openstreetmap.josm.actions.relation.ExportRelationToGpxAction;
-import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.OsmUtils;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -104,8 +102,8 @@ public final class RouteUtils {
         // todo this adds the stops multiple times and the ways too.
         if (isPTRoute(r)) {
             List<RelationMember> members = r.getMembers();
-            for (RelationMember relationMember : r.getMembers()) {
-                if (isPTPlatform(relationMember)){
+            for (RelationMember relationMember : members) {
+                if (isPTPlatform(relationMember)) {
                     PTStop ptStop = new PTStop(relationMember);
                     Way served_way = ptStop.findServingWays(ptStop);
                     if (served_way != null) {
@@ -115,10 +113,10 @@ public final class RouteUtils {
                                 found = true;
                                 break;
                             }
-                        if (!found) {
-                            r.addMember(new RelationMember("", served_way));
+                            if (!found) {
+                                r.addMember(new RelationMember("", served_way));
+                            }
                         }
-                    }
                     }
                 }
             }
@@ -182,7 +180,7 @@ public final class RouteUtils {
 
             if (!way.hasTag("busway", "lane") && !way.hasTag("busway", "opposite_lane")
                     && !way.hasTag("busway:left", "lane") && !way.hasTag("busway:right", "lane")
-                    && !way.hasTag("oneway:bus", "no") && !way.hasTag("oneway:psv", "no")
+                    && !way.hasTag("oneway:bus", "no") && !way.hasTag("oneway","no") && !way.hasTag("oneway:psv", "no")
                     && !way.hasTag("trolley_wire", "backward")) {
 
                 if (OsmUtils.isReversed(way.get("oneway"))) {
@@ -223,53 +221,6 @@ public final class RouteUtils {
     }
 
     /**
-     * Checks if the ways have a common node
-     *
-     * @param w1 first way
-     * @param w2 second way
-     * @return {@code true} if the ways have a common node
-     */
-    public static boolean waysTouch(Way w1, Way w2) {
-
-        if (w1 == null || w2 == null) {
-            return false;
-        }
-
-        Node w1FirstNode = w1.firstNode();
-        Node w1LastNode = w1.lastNode();
-        Node w2FirstNode = w2.firstNode();
-        Node w2LastNode = w2.lastNode();
-
-        return w1FirstNode == w2FirstNode || w1FirstNode == w2LastNode || w1LastNode == w2FirstNode
-                || w1LastNode == w2LastNode;
-    }
-
-    /**
-     * Checks if any way from the first collection touches any way from the
-     * second collection
-     *
-     * @param c1 first collection
-     * @param c2 second collection
-     * @return true if ways touch, false otherwise
-     */
-    public static boolean waysTouch(Collection<Way> c1, Collection<Way> c2) {
-
-        if (c1 == null || c2 == null) {
-            return false;
-        }
-
-        for (Way w1 : c1) {
-            for (Way w2 : c2) {
-                if (waysTouch(w1, w2)) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
-    /**
      * Checks if the type of the way is suitable for buses to go on it. The
      * direction of the way (i.e. one-way roads) is irrelevant for this test.
      *
@@ -281,7 +232,7 @@ public final class RouteUtils {
 
         String[] acceptedHighwayTags = new String[] {"motorway", "trunk", "primary", "secondary", "tertiary",
                 "unclassified", "road", "residential", "service", "motorway_link", "trunk_link", "primary_link",
-                "secondary_link", "tertiary_link", "living_street", "bus_guideway", "road" };
+                "secondary_link", "tertiary_link", "living_street", "busway", "bus_guideway", "road" };
 
         if (way.hasTag("highway", acceptedHighwayTags) || way.hasTag("cycleway", "share_busway")
                 || way.hasTag("cycleway", "shared_lane")) {
@@ -298,7 +249,8 @@ public final class RouteUtils {
      * @return {@code true} if this way is suitable for public transport
      */
     public static boolean isWaySuitableForPublicTransport(Way way) {
-        String[] acceptedRailwayTags = new String[] {"tram", "subway", "light_rail", "rail" };
+        String[] acceptedRailwayTags = new String[] {"tram", "subway", "light_rail", "rail", "narrow_gauge",
+                "monorail", "funicular" };
 
         return isWaySuitableForBuses(way) || way.hasTag("railway", acceptedRailwayTags);
     }

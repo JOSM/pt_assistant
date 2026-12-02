@@ -719,7 +719,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             // if the ways directly touch the next way
             way.isFirstLastNode(wayToReachAfterGap.firstNode()) || way.isFirstLastNode(wayToReachAfterGap.lastNode())
             // if next way turns out to be a roundabout
-            || wayToReachAfterGap.containsNode(exitNode) && WayUtils.isRoundabout(wayToReachAfterGap)
+            || (wayToReachAfterGap.containsNode(exitNode) && WayUtils.isRoundabout(wayToReachAfterGap))
         ) {
             lst.add(wayList);
             displayFixVariantsWithOverlappingWays(lst);
@@ -1120,16 +1120,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             else if (rel.hasTag("type", "restriction") && rel.hasKey("restriction"))
                 return false;
             else {
-                boolean remove = true;
-                String routeValue = relation.get("route");
+                final String routeValue = Optional.ofNullable(relation.get("route")).map(it -> "restriction:" + it).orElse("");
                 for (String s : restrictions) {
-                    String sub = s.substring(12);
-                    if (routeValue.equals(sub) && rel.hasTag("type", s))
-                        remove = false;
-                    else if (routeValue.equals(sub) && rel.hasKey("restriction:" + sub))
-                        remove = false;
+                    if (routeValue.equals(s) && (rel.hasTag("type", s) || rel.hasKey(s)))
+                        return false;
                 }
-                return remove;
+                return true;
             }
         });
 

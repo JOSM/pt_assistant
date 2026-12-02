@@ -1,16 +1,15 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.data;
 
-import static org.junit.Assert.assertEquals;
 
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
-import org.junit.Before;
-import org.junit.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
@@ -20,20 +19,19 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.io.IllegalDataException;
 import org.openstreetmap.josm.io.OsmReader;
-import org.openstreetmap.josm.plugins.pt_assistant.AbstractTest;
+import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
 /**
 * Unit tests of {@link StopToWayAssigner}.
 */
-public class PTStopTest extends AbstractTest {
-
+class PTStopTest {
     private DataSet ds;
 
-    @Before
-    public void init() throws FileNotFoundException, IllegalDataException {
-        ds = OsmReader.parseDataSet(new FileInputStream(AbstractTest.PATH_TO_SORT_PT_STOPS), null);
+    @BeforeEach
+    public void init() throws IllegalDataException {
+        ds = OsmReader.parseDataSet(TestFiles.SORT_PT_STOPS(), null);
     }
 
     List<PTStop> findAllStops() {
@@ -62,8 +60,7 @@ public class PTStopTest extends AbstractTest {
             if (referredPrimitive.getType().equals(OsmPrimitiveType.RELATION)) {
                 Relation referredRelation = (Relation) referredPrimitive;
                 if (checkRelationContainsStop(referredRelation, stop) != null) {
-                    PTStop pts = new PTStop(checkRelationContainsStop(referredRelation, stop));
-                    return pts;
+                    return new PTStop(checkRelationContainsStop(referredRelation, stop));
                 }
             }
         }
@@ -80,7 +77,7 @@ public class PTStopTest extends AbstractTest {
     }
 
     @Test
-    public void test() {
+    void testServingWays() {
         List<PTStop> pts = findAllStops();
         List<Way> associatedWay = new ArrayList<>();
         System.out.println(pts.size());

@@ -1,23 +1,18 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import java.io.File;
-
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
-import org.openstreetmap.josm.plugins.pt_assistant.AbstractTest;
-import org.openstreetmap.josm.plugins.pt_assistant.ImportUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 
-public class SolitaryStopPositionTest extends AbstractTest {
-
+class SolitaryStopPositionTest {
     @Test
-    public void test1() {
+    void testSolitaryStopPosition() {
 
-        File file = new File(AbstractTest.PATH_TO_SOLITARY_STOP_POSITION);
-        DataSet ds = ImportUtils.importOsmFile(file, "testLayer");
+        DataSet ds = TestFiles.importOsmFile(TestFiles.SOLITARY_STOP_POSITION(), "testLayer");
         PTAssistantValidatorTest test = new PTAssistantValidatorTest();
 
         Node platform = null;
@@ -33,15 +28,15 @@ public class SolitaryStopPositionTest extends AbstractTest {
 
         NodeChecker checkerPlatform = new NodeChecker(platform, test);
         checkerPlatform.performPlatformPartOfWayTest();
-        assertEquals(checkerPlatform.getErrors().size(), 1);
-        assertEquals(checkerPlatform.getErrors().get(0).getCode(),
-                PTAssistantValidatorTest.ERROR_CODE_PLATFORM_PART_OF_HIGHWAY);
+        assertEquals(1, checkerPlatform.getErrors().size());
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_PLATFORM_PART_OF_HIGHWAY,
+                checkerPlatform.getErrors().get(0).getCode());
 
         NodeChecker checkerStopPosition = new NodeChecker(stopPosition, test);
         checkerStopPosition.performSolitaryStopPositionTest();
-        assertEquals(checkerStopPosition.getErrors().size(), 1);
-        assertEquals(checkerStopPosition.getErrors().get(0).getCode(),
-                PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION);
+        assertEquals(1, checkerStopPosition.getErrors().size());
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION,
+                checkerStopPosition.getErrors().get(0).getCode());
 
     }
 }

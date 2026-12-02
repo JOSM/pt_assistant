@@ -1,23 +1,23 @@
 package org.openstreetmap.josm.plugins.pt_assistant.data;
 
-import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openstreetmap.josm.io.OsmReader.parseDataSet;
 
 import java.awt.datatransfer.StringSelection;
 import java.awt.Toolkit;
 
-import java.io.FileInputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.DataSet;
@@ -25,7 +25,7 @@ import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
-import org.openstreetmap.josm.plugins.pt_assistant.AbstractTest;
+import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /**
@@ -59,13 +59,13 @@ class Val {
     }
 }
 
-public class RouteSegmentToExtractTest extends AbstractTest{
+class RouteSegmentToExtractTest {
 
-    private static final DataSet DATASET_BUSES_BEFORE_SPLITTING = loadDataSet(PATH_TO_PT_BEFORE_SPLITTING_TEST);
-    private static final DataSet DATASET_F74_F75 = loadDataSet(PATH_TO_F74_F75_TEST);
+    private static final DataSet DATASET_BUSES_BEFORE_SPLITTING = loadDataSet(TestFiles.BUSES_BEFORE_SPLITTING());
+    private static final DataSet DATASET_F74_F75 = loadDataSet(TestFiles.F74_F75());
 
-    private static DataSet loadDataSet(final String path) {
-        try (final FileInputStream stream = new FileInputStream(path)) {
+    private static DataSet loadDataSet(InputStream fixture) {
+        try (InputStream stream = fixture) {
             return parseDataSet(stream, null);
         } catch (Exception e) {
             e.printStackTrace();
@@ -87,22 +87,10 @@ public class RouteSegmentToExtractTest extends AbstractTest{
 
     @Test
     public void isItineraryInSameDirectionTest() {
-        WaySequence waysInParentRouteOf601 = new WaySequence(
-            PT_ROUTE_BUS_601_TO_LEUVEN_STATION.getMembers().get(156).getWay(),
-            PT_ROUTE_BUS_601_TO_LEUVEN_STATION.getMembers().get(157).getWay(),
-            PT_ROUTE_BUS_601_TO_LEUVEN_STATION.getMembers().get(158).getWay());
-
-        WaySequence waysInParentRouteOf358 = new WaySequence(
-            PT_ROUTE_BUS_358.getMembers().get(114).getWay(),
-            PT_ROUTE_BUS_358.getMembers().get(115).getWay(),
-            PT_ROUTE_BUS_358.getMembers().get(116).getWay());
-
-        WaySequence waysInParentRouteOf371 = new WaySequence(
-            PT_ROUTE_BUS_371.getMembers().get(132).getWay(),
-            PT_ROUTE_BUS_371.getMembers().get(133).getWay(),
-            PT_ROUTE_BUS_371.getMembers().get(134).getWay());
-        RouteSegmentToExtract segment601_1 = new RouteSegmentToExtract(PT_ROUTE_BUS_601_TO_LEUVEN_STATION);
-        segment601_1.setActiveDataSet(DATASET_BUSES_BEFORE_SPLITTING);
+        // All three routes share way 377814547, with route 371 traversing it in the opposite direction.
+        WaySequence waysInParentRouteOf601 = new WaySequence(PT_ROUTE_BUS_601_TO_LEUVEN_STATION, 162);
+        WaySequence waysInParentRouteOf358 = new WaySequence(PT_ROUTE_BUS_358, 118);
+        WaySequence waysInParentRouteOf371 = new WaySequence(PT_ROUTE_BUS_371, 133);
         assertTrue(waysInParentRouteOf601.compareTraversal(waysInParentRouteOf358));
         assertFalse(waysInParentRouteOf601.compareTraversal(waysInParentRouteOf371));
 
@@ -1248,17 +1236,17 @@ public class RouteSegmentToExtractTest extends AbstractTest{
                 segmentRelationsList.add(new RelationMember("", extractedRelation));
                 final String note = extractedRelation.get("note");
                 System.out.println(v.index + " " + note);
-                assertEquals(String.format("%d first way not correct %s%s\n%s%s\n", v.index, rc, v.iDOfFirstWay, rc, extractedRelation.firstMember().getWay().getId()), v.iDOfFirstWay, extractedRelation.firstMember().getWay().getId());
-                assertEquals(String.format("%d last way not correct %s%s\n%s%s\n", v.index, rc, v.iDOfLastWay, rc, extractedRelation.lastMember().getWay().getId()), v.iDOfLastWay, extractedRelation.lastMember().getWay().getId());
-                assertEquals(String.format("\nnote differs on segment\n%s%s,way%s", rc, v.iDOfFirstWay, v.iDOfLastWay), v.note, previousSegment.getNote());
-                assertEquals(String.format("\nnote differs on relation\n%s%s,way%s", rc, v.iDOfFirstWay, v.iDOfLastWay), v.note, note);
+                assertEquals(v.iDOfFirstWay, extractedRelation.firstMember().getWay().getId(), String.format("%d first way not correct %s%s\n%s%s\n", v.index, rc, v.iDOfFirstWay, rc, extractedRelation.firstMember().getWay().getId()));
+                assertEquals(v.iDOfLastWay, extractedRelation.lastMember().getWay().getId(), String.format("%d last way not correct %s%s\n%s%s\n", v.index, rc, v.iDOfLastWay, rc, extractedRelation.lastMember().getWay().getId()));
+                assertEquals(v.note, previousSegment.getNote(), String.format("\nnote differs on segment\n%s%s,way%s", rc, v.iDOfFirstWay, v.iDOfLastWay));
+                assertEquals(v.note, note, String.format("\nnote differs on relation\n%s%s,way%s", rc, v.iDOfFirstWay, v.iDOfLastWay));
 
                 // newSegment should have the last way that was added to this segment
                 if (v.iDOfNextWay != 0) {
-                    assertNotNull(String.format("No new segment was created for way\n%s%s at position %d", rc, v.iDOfNextWay, v.index), segment);
+                    assertNotNull(segment, String.format("No new segment was created for way\n%s%s at position %d", rc, v.iDOfNextWay, v.index));
                     final long wayId = segment.getWayMembers().get(0).getWay().getId();
-                    assertEquals(String.format("%d name of last added way not correct %s%s\n ", v.index, rc, wayId), v.nameOfNextWay, segment.getWayMembers().get(0).getWay().get("name"));
-                    assertEquals(String.format("%d id of first way not correct  %s%s\n", v.index, rc, wayId), v.iDOfNextWay, wayId);
+                    assertEquals(v.nameOfNextWay, segment.getWayMembers().get(0).getWay().get("name"), String.format("%d name of last added way not correct %s%s\n ", v.index, rc, wayId));
+                    assertEquals(v.iDOfNextWay, wayId, String.format("%d id of first way not correct  %s%s\n", v.index, rc, wayId));
                 }
                 previousSegment = segment;
             }

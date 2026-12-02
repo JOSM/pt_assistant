@@ -1,25 +1,21 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
-import java.io.File;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import org.junit.Assert;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
-import org.openstreetmap.josm.plugins.pt_assistant.AbstractTest;
-import org.openstreetmap.josm.plugins.pt_assistant.ImportUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 
-public class StopCheckerTest extends AbstractTest {
-
+class StopCheckerTest {
     @Test
-    public void nodePartOfStopAreaTest() {
+    void testNodePartOfStopArea() {
 
         // check if stop positions or platforms are in any stop_area relation:
 
-        File file = new File(AbstractTest.PATH_TO_STOP_AREA_MEMBERS);
-        DataSet ds = ImportUtils.importOsmFile(file, "testLayer");
+        DataSet ds = TestFiles.importOsmFile(TestFiles.STOP_AREA_MEMBERS(), "testLayer");
         PTAssistantValidatorTest test = new PTAssistantValidatorTest();
         Node node = null;
 
@@ -31,18 +27,17 @@ public class StopCheckerTest extends AbstractTest {
 
         NodeChecker nodeChecker = new NodeChecker(node, test);
         nodeChecker.performNodePartOfStopAreaTest();
-        Assert.assertEquals(nodeChecker.getErrors().size(), 1);
-        Assert.assertEquals(nodeChecker.getErrors().get(0).getCode(),
-                PTAssistantValidatorTest.ERROR_CODE_NOT_PART_OF_STOP_AREA);
+        assertEquals(1, nodeChecker.getErrors().size());
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_NOT_PART_OF_STOP_AREA,
+            nodeChecker.getErrors().get(0).getCode());
     }
 
     @Test
-    public void stopAreaRelationsTest() {
+    void testStopAreaRelations() {
 
         // Check if stop positions belong the same routes as related platform(s)
 
-        File file = new File(AbstractTest.PATH_TO_STOP_AREA_RELATIONS);
-        DataSet ds = ImportUtils.importOsmFile(file, "testLayer");
+        DataSet ds = TestFiles.importOsmFile(TestFiles.STOP_AREA_RELATIONS(), "testLayer");
         PTAssistantValidatorTest test = new PTAssistantValidatorTest();
         Relation stopArea = null;
 
@@ -54,18 +49,16 @@ public class StopCheckerTest extends AbstractTest {
 
         StopChecker stopChecker = new StopChecker(stopArea, test);
         stopChecker.performStopAreaRelationsTest();
-        Assert.assertEquals(stopChecker.getErrors().size(), 1);
-        Assert.assertEquals(stopChecker.getErrors().get(0).getCode(),
-                PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_COMPARE_RELATIONS);
+        assertEquals(1, stopChecker.getErrors().size());
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_COMPARE_RELATIONS,
+            stopChecker.getErrors().get(0).getCode());
     }
 
     @Test
-    public void stopAreaStopPositionTest() {
+    void testStopAreaStopPosition() {
 
         // Check if stop area relation has at least one stop position.
-
-        File file = new File(AbstractTest.PATH_TO_STOP_AREA_NO_STOPS);
-        DataSet ds = ImportUtils.importOsmFile(file, "testLayer");
+        DataSet ds = TestFiles.importOsmFile(TestFiles.STOP_AREA_NO_STOPS(), "testLayer");
         PTAssistantValidatorTest test = new PTAssistantValidatorTest();
         Relation stopArea = null;
 
@@ -77,18 +70,16 @@ public class StopCheckerTest extends AbstractTest {
 
         StopChecker stopChecker = new StopChecker(stopArea, test);
         stopChecker.performStopAreaStopPositionTest();
-        Assert.assertEquals(stopChecker.getErrors().size(), 1);
-        Assert.assertEquals(stopChecker.getErrors().get(0).getCode(),
-                PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_STOPS);
+        assertEquals(1, stopChecker.getErrors().size());
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_STOPS,
+            stopChecker.getErrors().get(0).getCode());
     }
 
     @Test
-    public void stopAreaPlatformTest() {
+    void testStopAreaPlatform() {
 
         // Check if stop area relation has at least one platform.
-
-        File file = new File(AbstractTest.PATH_TO_STOP_AREA_NO_PLATFORMS);
-        DataSet ds = ImportUtils.importOsmFile(file, "testLayer");
+        DataSet ds = TestFiles.importOsmFile(TestFiles.STOP_AREA_NO_PLATFORMS(), "testLayer");
         PTAssistantValidatorTest test = new PTAssistantValidatorTest();
         Relation stopArea = null;
 
@@ -100,9 +91,9 @@ public class StopCheckerTest extends AbstractTest {
 
         StopChecker stopChecker = new StopChecker(stopArea, test);
         stopChecker.performStopAreaPlatformTest();
-        Assert.assertEquals(stopChecker.getErrors().size(), 1);
-        Assert.assertEquals(stopChecker.getErrors().get(0).getCode(),
-                PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_PLATFORM);
+        assertEquals(1, stopChecker.getErrors().size());
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_PLATFORM,
+            stopChecker.getErrors().get(0).getCode());
 
     }
 }

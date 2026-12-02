@@ -1,25 +1,21 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
-import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.validation.TestError;
-import org.openstreetmap.josm.plugins.pt_assistant.AbstractTest;
-import org.openstreetmap.josm.plugins.pt_assistant.ImportUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 
-public class PlatformAsWayTest extends AbstractTest {
-
+class PlatformAsWayTest {
     @Test
-    public void sortingTest() {
-        File file = new File(AbstractTest.PATH_TO_PLATFORM_AS_WAY);
-        DataSet ds = ImportUtils.importOsmFile(file, "testLayer");
+    void testSorting() {
+        DataSet ds = TestFiles.importOsmFile(TestFiles.PLATFORM_AS_WAY(), "testLayer");
 
         PTAssistantValidatorTest test = new PTAssistantValidatorTest();
 
@@ -35,6 +31,6 @@ public class PlatformAsWayTest extends AbstractTest {
             errors.addAll(routeChecker.getErrors());
         }
 
-        assertEquals(errors.size(), 0);
+        assertEquals(0, errors.size());
     }
 }

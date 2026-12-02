@@ -1,25 +1,22 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
-import static org.junit.Assert.assertEquals;
 
-import java.io.File;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
 import java.util.ArrayList;
 import java.util.List;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.validation.TestError;
-import org.openstreetmap.josm.plugins.pt_assistant.AbstractTest;
-import org.openstreetmap.josm.plugins.pt_assistant.ImportUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 
-public class SortingTestTest extends AbstractTest {
-
+class SortingTestTest {
     @Test
-    public void sortingTestBeforeFile() {
-        File file = new File(AbstractTest.PATH_TO_DL131_BEFORE);
-        DataSet ds = ImportUtils.importOsmFile(file, "testLayer");
+    void testSortingBeforeFile() {
+        DataSet ds = TestFiles.importOsmFile(TestFiles.DL131_BEFORE(), "testLayer");
 
         PTAssistantValidatorTest test = new PTAssistantValidatorTest();
 
@@ -32,15 +29,14 @@ public class SortingTestTest extends AbstractTest {
 
         }
 
-        assertEquals(errors.size(), 1);
-        assertEquals(errors.iterator().next().getCode(), PTAssistantValidatorTest.ERROR_CODE_SORTING);
-        assertEquals(errors.iterator().next().getTester().getClass().getName(), PTAssistantValidatorTest.class.getName());
+        assertEquals(1, errors.size());
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_SORTING, errors.iterator().next().getCode());
+        assertEquals(PTAssistantValidatorTest.class.getName(), errors.iterator().next().getTester().getClass().getName());
     }
 
     @Test
-    public void sortingTestAfterFile() {
-        File file = new File(AbstractTest.PATH_TO_DL131_AFTER);
-        DataSet ds = ImportUtils.importOsmFile(file, "testLayer");
+    void testSortingAfterFile() {
+        DataSet ds = TestFiles.importOsmFile(TestFiles.DL131_AFTER(), "testLayer");
 
         PTAssistantValidatorTest test = new PTAssistantValidatorTest();
 
@@ -54,7 +50,7 @@ public class SortingTestTest extends AbstractTest {
         }
 
 
-        assertEquals(errors.size(), 0);
+        assertEquals(0, errors.size());
     }
 
     // TODO: this test will only pass after the functionality for recognizing
@@ -77,9 +73,8 @@ public class SortingTestTest extends AbstractTest {
 //    }
 
     @Test
-    public void overshootTestAfterFile() {
-        File file = new File(AbstractTest.PATH_TO_DL286_AFTER);
-        DataSet ds = ImportUtils.importOsmFile(file, "testLayer");
+    void testOvershootAfterFile() {
+        DataSet ds = TestFiles.importOsmFile(TestFiles.DL286_AFTER(), "testLayer");
 
         PTAssistantValidatorTest test = new PTAssistantValidatorTest();
 
@@ -91,6 +86,6 @@ public class SortingTestTest extends AbstractTest {
             errors.addAll(routeChecker.getErrors());
         }
 
-        assertEquals(errors.size(), 0);
+        assertEquals(0, errors.size());
     }
 }

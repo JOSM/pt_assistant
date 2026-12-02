@@ -7,7 +7,7 @@ import java.util.List;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /**
@@ -92,7 +92,7 @@ public final class WaySequence {
      *            a check is performed to make sure they actually connect
      */
     public void setPreviousWay(Way way) {
-        if (way == null || RouteUtils.waysTouch(way, currentWay)) {
+        if (way == null || WayUtils.isTouchingOtherWay(way, currentWay)) {
             previousWay = way;
         } else {
             previousWay = null;
@@ -106,7 +106,7 @@ public final class WaySequence {
      *            a check is performed to make sure they actually connect
      */
     public void setNextWay(Way way) {
-        if (way == null || currentWay == null || RouteUtils.waysTouch(currentWay, way)) {
+        if (way == null || currentWay == null || WayUtils.isTouchingOtherWay(currentWay, way)) {
             nextWay = way;
         } else {
             nextWay = null;
@@ -120,7 +120,7 @@ public final class WaySequence {
      *            a check is performed to make sure they actually connect
      */
     public void setAfterNextWay(Way way) {
-        if (way == null || RouteUtils.waysTouch(nextWay, way)) {
+        if (way == null || WayUtils.isTouchingOtherWay(nextWay, way)) {
             wayAfterNextWay = way;
         } else {
             wayAfterNextWay = null;

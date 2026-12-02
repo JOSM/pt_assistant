@@ -1,16 +1,15 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.data;
 
-import static org.junit.Assert.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.ArrayList;
 
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
-import org.openstreetmap.josm.plugins.pt_assistant.AbstractTest;
 
 /**
  * Tests if the representation of a route relation is created correctly in the
@@ -19,10 +18,9 @@ import org.openstreetmap.josm.plugins.pt_assistant.AbstractTest;
  * @author darya
  *
  */
-public class RouteRepresentationTest extends AbstractTest {
-
+class RouteRepresentationTest {
     @Test
-    public void correctRouteTest() {
+    void testCorrectRoute() {
 
         /*-
          * Create a [correct] route which has:
@@ -98,13 +96,13 @@ public class RouteRepresentationTest extends AbstractTest {
 
         PTRouteDataManager manager = new PTRouteDataManager(route);
 
-        assertEquals(manager.getPTStopCount(), 5);
-        assertEquals(manager.getPTWayCount(), 4);
+        assertEquals(5, manager.getPTStopCount());
+        assertEquals(4, manager.getPTWayCount());
 
     }
 
     @Test
-    public void nestedRelationTest() {
+    void testNestedRelation() {
 
         // Same as above, but the nested Relation has a Node (only ways are allowed)
 
@@ -168,8 +166,8 @@ public class RouteRepresentationTest extends AbstractTest {
 
         PTRouteDataManager manager = new PTRouteDataManager(route);
 
-        assertEquals(manager.getFailedMembers().size(), 1);
-        assertEquals(manager.getPTStopCount(), 5);
-        assertEquals(manager.getPTWayCount(), 3);
+        assertEquals(1, manager.getFailedMembers().size());
+        assertEquals(5, manager.getPTStopCount());
+        assertEquals(3, manager.getPTWayCount());
     }
 }
