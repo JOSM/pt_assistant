@@ -705,7 +705,9 @@ public class DoubleSplitAction extends MapMode implements KeyListener {
             osm.setHighlighted(true);
         }
 
-        MainApplication.getLayerManager().getEditLayer().invalidate();
+        if (MainApplication.getLayerManager().getEditLayer() != null) {
+            MainApplication.getLayerManager().getEditLayer().invalidate();
+        }
 
         assert oldHighlights != null;
         oldHighlights.clear();
