@@ -1210,25 +1210,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     boolean checkOneWaySatisfiability(Way way, Node node) {
+        return checkOneWaySatisfiability(relation, way, node);
+    }
+
+    static boolean checkOneWaySatisfiability(Relation relation, Way way, Node node) {
         String[] acceptedTags = new String[] { "yes", "designated" };
 
         if ((way.hasTag("oneway:bus", acceptedTags) || way.hasTag("oneway:psv", acceptedTags))
                 && way.lastNode().equals(node) && relation.hasTag("route", "bus"))
             return false;
 
-        if (!WayUtils.isPartOfSplitRoundAbout(way)) {
-            if (way.lastNode().equals(node))
-                return false;
-        }
-
-        if (RouteUtils.isOnewayForPublicTransport(way) == 0)
-            return true;
-        else if (RouteUtils.isOnewayForPublicTransport(way) == 1 && way.lastNode().equals(node))
-            return false;
-        else if (RouteUtils.isOnewayForPublicTransport(way) == -1 && way.firstNode().equals(node))
-            return false;
-
-        return true;
+        int direction = RouteUtils.isOnewayForPublicTransport(way);
+        return !(direction == 1 && way.lastNode().equals(node))
+                && !(direction == -1 && way.firstNode().equals(node));
     }
 
     Node getOtherNode(Way way, Node currentNode) {
