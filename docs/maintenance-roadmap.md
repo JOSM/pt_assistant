@@ -6,7 +6,7 @@ The baseline is upstream `8852cc6`, where 38 existing tests passed locally with 
 
 ## 1. Protect edits and undo
 
-Keep each change small enough to review and test independently. For commands that modify the dataset, test the resulting tags, geometry, and relation members. Test that undo restores the original state and that a rejected edit leaves the dataset intact.
+Start each bug fix with a regression test that fails on the existing behavior. Reuse JOSM commands and share predicates where the UI and command must apply the same rule. For commands that modify the dataset, test the resulting tags, geometry, and relation members. Test that undo restores the original state and that a rejected edit leaves the dataset intact.
 
 - [ ] **Routing Helper oneway exception.** Update `PublicTransportMendRelationAction` and its test to apply a bus-specific exception while preserving the general direction. Check both `oneway=yes` and `oneway=-1`, existing tags, undo, and which route modes can invoke the option.
 - [ ] **Platform extraction.** Update `CreatePlatformNodeThroughReplaceAction` and `ExtractPlatformNodeAction`. Preserve the original node and role wherever unrelated relations refer to it. Verify a turn restriction's `via` member, route and stop-area memberships, entry and exit roles, and undo for endpoint and interior extraction.
