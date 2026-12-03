@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.utils;
 
 import java.util.Collection;
+import java.util.Objects;
 import java.util.Optional;
 
 import org.openstreetmap.josm.data.Bounds;
@@ -23,9 +24,9 @@ public final class BoundsUtils {
      */
     public static Optional<Bounds> createBoundsWithPadding(final Collection<Way> ways, final double paddingFactor) {
         return createBoundsWithPadding(Optional.ofNullable(ways).map(it ->
-            it.stream().map(Way::getBBox).reduce(null, (a, b) -> {
+            it.stream().map(Way::getBBox).filter(Objects::nonNull).reduce(null, (a, b) -> {
                 if (a == null) {
-                    return b;
+                    return new BBox(b);
                 } else {
                     a.add(b);
                     return a;
