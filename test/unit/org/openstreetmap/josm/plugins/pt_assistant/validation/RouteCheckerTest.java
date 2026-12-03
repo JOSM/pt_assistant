@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openstreetmap.josm.data.coor.LatLon;
@@ -16,6 +17,11 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.validation.TestError;
 
 class RouteCheckerTest {
+    @AfterEach
+    void resetSegmentCache() {
+        SegmentChecker.reset();
+    }
+
     @ParameterizedTest
     @ValueSource(ints = {2, 3})
     void reportsEmptyNestedRelationAtEitherRouteEndpoint(int memberIndex) {
