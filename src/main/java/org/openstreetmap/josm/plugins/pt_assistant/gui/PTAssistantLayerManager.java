@@ -11,6 +11,7 @@ import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /**
@@ -44,9 +45,8 @@ public class PTAssistantLayerManager
         for (OsmPrimitive primitive : event.getSelection()) {
             if (primitive.getType().equals(OsmPrimitiveType.RELATION)
                     && (RouteUtils.isVersionTwoPTRoute((Relation) primitive)
-                        || RouteUtils.isBicycleRoute((Relation) primitive)
-                        || RouteUtils.isFootRoute((Relation) primitive)
-                        || RouteUtils.isHorseRoute((Relation) primitive))) {
+                        || (PTProperties.INCLUDE_NON_PT_ROUTES.get()
+                            && isNonPTRoute((Relation) primitive)))) {
                 routes.add(primitive);
             }
         }
@@ -75,11 +75,15 @@ public class PTAssistantLayerManager
             Relation relation = editor.getRelation();
 
             if (RouteUtils.isVersionTwoPTRoute(relation)
-                    || RouteUtils.isBicycleRoute(relation)
-                    || RouteUtils.isFootRoute(relation)
-                    || RouteUtils.isHorseRoute(relation)) {
+                    || (PTProperties.INCLUDE_NON_PT_ROUTES.get() && isNonPTRoute(relation))) {
                 getLayer().repaint(relation);
             }
         }
+    }
+
+    private static boolean isNonPTRoute(Relation relation) {
+        return RouteUtils.isBicycleRoute(relation)
+                || RouteUtils.isFootRoute(relation)
+                || RouteUtils.isHorseRoute(relation);
     }
 }

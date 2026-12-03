@@ -19,6 +19,8 @@ public final class PTProperties {
         new BooleanProperty("pt_assistant.stop-area-tests", false);
     public static final BooleanProperty PROCEED_WITHOUT_FIX =
         new BooleanProperty("pt_assistant.proceed-without-fix", true);
+    public static final BooleanProperty INCLUDE_NON_PT_ROUTES =
+        new BooleanProperty("pt_assistant.include-non-pt-routes", false);
 
     /**
      * Options for the roundabout splitter.
