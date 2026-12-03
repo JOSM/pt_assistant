@@ -153,6 +153,9 @@ public final class RouteUtils {
         }
 
         Relation nestedRelation = rm.getRelation();
+        if (nestedRelation.getMembersCount() == 0) {
+            return false;
+        }
 
         for (RelationMember nestedRelationMember : nestedRelation.getMembers()) {
             if (!nestedRelationMember.getType().equals(OsmPrimitiveType.WAY)) {
