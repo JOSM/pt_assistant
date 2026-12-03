@@ -118,6 +118,7 @@ public final class ComposedBusRoutes {
     private static List<WayOccurrence> readWays(List<RelationMember> members) {
         List<WayOccurrence> ways = new ArrayList<>();
         List<RelationMember> run = new ArrayList<>();
+        WayConnectionTypeCalculator calculator = new WayConnectionTypeCalculator();
         int firstIndex = 0;
         for (int index = 0; index < members.size(); index++) {
             RelationMember member = members.get(index);
@@ -127,19 +128,20 @@ public final class ComposedBusRoutes {
                 }
                 run.add(member);
             } else {
-                appendRun(ways, run, firstIndex);
+                appendRun(ways, run, firstIndex, calculator);
                 run.clear();
             }
         }
-        appendRun(ways, run, firstIndex);
+        appendRun(ways, run, firstIndex, calculator);
         return ways;
     }
 
-    private static void appendRun(List<WayOccurrence> ways, List<RelationMember> run, int firstIndex) {
+    private static void appendRun(List<WayOccurrence> ways, List<RelationMember> run, int firstIndex,
+            WayConnectionTypeCalculator calculator) {
         if (run.isEmpty()) {
             return;
         }
-        List<WayConnectionType> links = new WayConnectionTypeCalculator().updateLinks(run);
+        List<WayConnectionType> links = calculator.updateLinks(run);
         for (int i = 0; i < run.size(); i++) {
             Way way = run.get(i).getWay();
             WayConnectionType link = links.get(i);
@@ -311,25 +313,38 @@ public final class ComposedBusRoutes {
 
     private static final class DirectedWay {
         private final Way way;
-        private final List<Node> nodes;
+        private final Node first;
+        private final Node second;
+        private final Node last;
+        private final int size;
+        private final int hashCode;
 
         private DirectedWay(Way way, List<Node> nodes) {
             this.way = way;
-            this.nodes = nodes;
+            this.size = nodes.size();
+            this.first = nodes.get(0);
+            this.second = nodes.get(1);
+            this.last = nodes.get(size - 1);
+            this.hashCode = Objects.hash(way, first, second, last, size);
         }
 
         @Override
         public boolean equals(Object other) {
+            if (this == other) {
+                return true;
+            }
             if (!(other instanceof DirectedWay)) {
                 return false;
             }
             DirectedWay directed = (DirectedWay) other;
-            return way.equals(directed.way) && nodes.equals(directed.nodes);
+            return hashCode == directed.hashCode && size == directed.size
+                    && way.equals(directed.way) && first.equals(directed.first)
+                    && second.equals(directed.second) && last.equals(directed.last);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(way, nodes);
+            return hashCode;
         }
     }
 
@@ -414,7 +429,7 @@ public final class ComposedBusRoutes {
         private WayOccurrence(RelationMember member, int memberIndex, List<Node> nodes, boolean linkedToPrevious) {
             this.member = member;
             this.memberIndex = memberIndex;
-            this.nodes = List.copyOf(nodes);
+            this.nodes = Collections.unmodifiableList(nodes);
             this.key = nodes.size() < 2 ? null : new DirectedWay(member.getWay(), this.nodes);
             this.linkedToPrevious = linkedToPrevious;
         }
@@ -482,8 +497,8 @@ public final class ComposedBusRoutes {
                 geometry.add(occurrence.way());
                 path.addAll(occurrence.nodes.subList(path.isEmpty() ? 0 : 1, occurrence.nodes.size()));
             }
-            ways = List.copyOf(geometry);
-            nodes = List.copyOf(path);
+            ways = Collections.unmodifiableList(geometry);
+            nodes = Collections.unmodifiableList(path);
         }
 
         public List<Way> ways() {
