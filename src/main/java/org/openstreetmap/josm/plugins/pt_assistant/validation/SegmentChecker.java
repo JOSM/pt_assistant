@@ -1041,8 +1041,13 @@ public class SegmentChecker extends Checker {
         }
 
         synchronized boolean hasDonors(DataSet data, PTRouteSegment segment) {
-            invalidateIfStale();
-            return results.computeIfAbsent(segment, target -> !repair(data).findDonors(target).isEmpty());
+            ComposedRouteRepair repair = repair(data);
+            Boolean cached = results.get(segment);
+            if (cached == null) {
+                cached = !repair.findDonors(segment).isEmpty();
+                results.put(segment, cached);
+            }
+            return cached;
         }
     }
 

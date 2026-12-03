@@ -83,15 +83,28 @@ public class PublicTransportLayer extends Layer {
         if (selectedRelations == null || selectedRelations.isEmpty()) {
             return cachedIds.isEmpty();
         }
-        if (cachedIds.size() != selectedRelations.size()) {
-            return false;
-        }
-        for (Relation relation : selectedRelations) {
-            if (relation == null || !cachedIds.contains(relation.getUniqueId())) {
+        if (selectedRelations instanceof Set) {
+            if (cachedIds.size() != selectedRelations.size()) {
                 return false;
             }
+            for (Relation relation : selectedRelations) {
+                if (relation == null || !cachedIds.contains(relation.getUniqueId())) {
+                    return false;
+                }
+            }
+            return true;
         }
-        return true;
+        Set<Long> seenIds = new HashSet<>();
+        for (Relation relation : selectedRelations) {
+            if (relation != null) {
+                long id = relation.getUniqueId();
+                if (!cachedIds.contains(id)) {
+                    return false;
+                }
+                seenIds.add(id);
+            }
+        }
+        return seenIds.size() == cachedIds.size();
     }
 
     synchronized ComposedBusRoutes cachedRoutes(DataSet data, Collection<Relation> selectedRelations) {

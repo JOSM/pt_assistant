@@ -33,6 +33,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
  * The source relation members are retained for lossless expansion.
  */
 public final class ComposedBusRoutes {
+    private static final ComposedBusRoutes EMPTY = new ComposedBusRoutes(Collections.emptyList(), Collections.emptyList());
     private static final Map<DataSet, DatasetSnapshot> DATASET_CACHE = new WeakHashMap<>();
 
     private final List<Route> routes;
@@ -46,7 +47,7 @@ public final class ComposedBusRoutes {
     /** Return a cached snapshot for {@code data}, rebuilding only when the dataset has changed. */
     public static ComposedBusRoutes forDataSet(DataSet data) {
         if (data == null) {
-            return new ComposedBusRoutes(Collections.emptyList(), Collections.emptyList());
+            return EMPTY;
         }
         DatasetSnapshot snapshot;
         synchronized (DATASET_CACHE) {
@@ -89,6 +90,7 @@ public final class ComposedBusRoutes {
         Map<Relation, List<RelationMember>> membersByRoute = new LinkedHashMap<>();
         Map<Relation, List<WayOccurrence>> waysByRoute = new LinkedHashMap<>();
         Map<DirectedWay, Uses> uses = new HashMap<>();
+        WayConnectionTypeCalculator calculator = new WayConnectionTypeCalculator();
         for (Relation relation : relations) {
             if (relation.isIncomplete() || !relation.hasTag("type", "route") || !relation.hasTag("route", "bus")
                     || membersByRoute.containsKey(relation)) {
@@ -96,7 +98,7 @@ public final class ComposedBusRoutes {
             }
             List<RelationMember> members = List.copyOf(relation.getMembers());
             membersByRoute.put(relation, members);
-            List<WayOccurrence> ways = readWays(members);
+            List<WayOccurrence> ways = readWays(members, calculator);
             waysByRoute.put(relation, ways);
             for (int i = 0; i < ways.size(); i++) {
                 WayOccurrence current = ways.get(i);
@@ -155,10 +157,10 @@ public final class ComposedBusRoutes {
         return new ComposedBusRoutes(routes, subroutes.values());
     }
 
-    private static List<WayOccurrence> readWays(List<RelationMember> members) {
+    private static List<WayOccurrence> readWays(List<RelationMember> members,
+            WayConnectionTypeCalculator calculator) {
         List<WayOccurrence> ways = new ArrayList<>();
         List<RelationMember> run = new ArrayList<>();
-        WayConnectionTypeCalculator calculator = new WayConnectionTypeCalculator();
         int firstIndex = 0;
         for (int index = 0; index < members.size(); index++) {
             RelationMember member = members.get(index);

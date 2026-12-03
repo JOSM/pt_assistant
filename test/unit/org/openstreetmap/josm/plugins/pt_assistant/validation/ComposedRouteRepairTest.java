@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.command.Command;
@@ -168,10 +169,10 @@ class ComposedRouteRepairTest {
         List<ComposedRouteRepair.Donor> choices = fixture.repair().findDonors(fixture.segment(target));
         assertEquals(2, choices.size());
         assertEquals(List.of(fixture.first, fixture.connector, fixture.last),
-                choices.get(0).path.stream().map(w -> w.way()).toList());
+                choices.get(0).path.stream().map(w -> w.way()).collect(Collectors.toList()));
         assertEquals(List.of(donorA, donorB), new ArrayList<>(choices.get(0).relations));
         assertEquals(List.of(fixture.first, detour1, detour2, fixture.last),
-                choices.get(1).path.stream().map(w -> w.way()).toList());
+                choices.get(1).path.stream().map(w -> w.way()).collect(Collectors.toList()));
         assertEquals(Set.of(donorAlt), choices.get(1).relations);
     }
 

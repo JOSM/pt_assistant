@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.data;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
@@ -181,7 +182,7 @@ class ComposedBusRoutesTest {
         route.put("ref", "1");
         ComposedBusRoutes third = ComposedBusRoutes.forDataSet(data);
         assertEquals(1, third.routes().size());
-        assertEquals(false, first == third);
+        assertNotSame(first, third);
     }
 
     private static List<Node> calls(Subroute subroute, Relation route) {
