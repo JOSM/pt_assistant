@@ -10,15 +10,16 @@ import java.awt.PointerInfo;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 
 import org.openstreetmap.josm.actions.JosmAction;
+import org.openstreetmap.josm.command.AddCommand;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.command.Command;
@@ -30,30 +31,28 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
-import org.openstreetmap.josm.data.osm.RelationToChildReference;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapView;
 import org.openstreetmap.josm.gui.Notification;
-import org.openstreetmap.josm.gui.datatransfer.OsmTransferHandler;
-import org.openstreetmap.josm.gui.datatransfer.PrimitiveTransferable;
-import org.openstreetmap.josm.gui.datatransfer.data.PrimitiveTransferData;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.customizepublictransportstop.OSMTags;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTIcons;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.tools.I18n;
-import org.openstreetmap.josm.tools.MultiMap;
 import org.openstreetmap.josm.tools.Shortcut;
 
 /**
- * Creates a platform node where the cursor is present, removes all the tags from the selected node and puts it in the new node.
+ * Creates a separate platform node near the selected stop.
  *
  * @author Biswesh
  *
  */
 public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
 
-    protected final OsmTransferHandler transferHandler;
+    private static final Set<String> PLATFORM_DETAIL_KEYS = Set.of(
+            "name", "ref", "local_ref", "network", "operator", "wheelchair", "shelter", "bench", "covered",
+            "bus", "tram", "trolleybus", "share_taxi", "train", "light_rail", "subway", "monorail", "ferry");
 
     /**
      * Creates a new PlatformAction
@@ -68,7 +67,6 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
                 tr("Public Transport: {0}", tr("Shortcut action to Transfer details of stop to platform node")), KeyEvent.VK_G, Shortcut.SHIFT),
             false
         );
-        transferHandler = new OsmTransferHandler();
         MainApplication.registerActionShortcut(
             this,
             Shortcut.registerShortcut("tools:createplatformthruoghreplace",
@@ -80,28 +78,9 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
     public void actionPerformed(ActionEvent e) {
         final OsmDataLayer editLayer = getLayerManager().getEditLayer();
         if (editLayer != null) {
-            final Optional<Node> stopPositionNode = Optional.ofNullable(editLayer.getDataSet()) // dataset
-                .map(DataSet::getSelected) // selection
-                .filter(it -> it.size() == 1) // only when exactly one primitive
-                .map(it -> it.iterator().next()) // get first and only one
-                .map(it -> it instanceof Node ? (Node) it : null) // only if it's a node
-                .filter(StopUtils::isHighwayOrRailwayStopPosition); // only if it's a stop position
+            final Optional<Node> stopPositionNode = getSelectedStopPosition(editLayer.getDataSet());
             if (stopPositionNode.isPresent()) {
-                transferHandler.pasteOn(
-                    editLayer,
-                    computePastePosition(e),
-                    new PrimitiveTransferable(PrimitiveTransferData.getDataWithReferences(Collections.singleton(stopPositionNode.get())))
-                );
-
-                Optional.ofNullable(editLayer.getDataSet())
-                    .map(DataSet::getSelected)
-                    .flatMap(newSelection ->
-                        newSelection.stream()
-                            .map(primitive -> primitive instanceof Node ? (Node) primitive : null)
-                            .filter(Objects::nonNull)
-                            .reduce((a, b) -> b) // equivalent to a `findLast()` method if that would exist
-                    )
-                    .ifPresent(node -> modify(node, stopPositionNode.get()));
+                modify(new Node(computePastePosition(e)), stopPositionNode.get());
             } else {
                 new Notification(I18n.tr("This action can only be performed if exactly one stop position node is selected."))
                     .setIcon(PTIcons.BUS.get())
@@ -109,15 +88,13 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
             }
         }
 
-        // try {
-        // MainApplication.undoRedo.add(new DeleteCommand(stopPositionNode));
-        // } catch (Exception f) {
-        // f.printStackTrace();
-        // }
-
     }
 
     protected EastNorth computePastePosition(ActionEvent e) {
+        return computePastePosition(e, getValue(NAME));
+    }
+
+    static EastNorth computePastePosition(ActionEvent e, Object actionName) {
         // default to paste in center of map (pasted via menu or cursor not in MapView)
         MapView mapView = MainApplication.getMap().mapView;
         EastNorth mPosition = mapView.getCenter();
@@ -126,7 +103,7 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
         // But this does not work if the shortcut is changed to a single key (see #9055)
         // Observed behaviour: getActionCommand() returns Action.NAME when triggered via
         // menu, but shortcut text when triggered with it
-        if (e != null && !getValue(NAME).equals(e.getActionCommand())) {
+        if (e != null && !actionName.equals(e.getActionCommand())) {
             final PointerInfo pointerInfo = MouseInfo.getPointerInfo();
             if (pointerInfo != null) {
                 final Point mp = pointerInfo.getLocation();
@@ -141,57 +118,133 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
     }
 
     public void modify(Node newNode, Node stopPositionNode) {
+        createAndSelectPlatform(stopPositionNode, newNode);
+    }
 
-        if (stopPositionNode.hasTag(OSMTags.RAILWAY_TAG)) {
-            newNode.put(OSMTags.TRAM_TAG, OSMTags.YES_TAG_VALUE);
-            newNode.put(OSMTags.RAILWAY_TAG, OSMTags.TRAM_STOP_TAG_VALUE);
-            newNode.remove(OSMTags.PUBLIC_TRANSPORT_TAG);
-            newNode.put(OSMTags.PUBLIC_TRANSPORT_TAG, OSMTags.PLATFORM_TAG_VALUE);
+    static void createAndSelectPlatform(Node stopPosition, Node platform) {
+        UndoRedoHandler.getInstance().add(createPlatformCommand(stopPosition, platform));
+        platform.getDataSet().setSelected(platform);
+    }
 
-            List<Command> commands = getReplaceGeometryCommand(stopPositionNode, newNode);
-            if (!commands.isEmpty()) {
-                UndoRedoHandler.getInstance().add(new SequenceCommand(tr("Replace Membership"), commands));
+    static Optional<Node> getSelectedStopPosition(DataSet dataSet) {
+        if (dataSet == null) {
+            return Optional.empty();
+        }
+        Collection<OsmPrimitive> selection = dataSet.getSelected();
+        if (selection.size() != 1) {
+            return Optional.empty();
+        }
+        OsmPrimitive selected = selection.iterator().next();
+        return selected instanceof Node && StopUtils.isHighwayOrRailwayStopPosition((Node) selected)
+                ? Optional.of((Node) selected) : Optional.empty();
+    }
+
+    static Command createPlatformCommand(Node stopPosition, Node platform) {
+        Map<String, String> platformTags = new HashMap<>();
+        stopPosition.getKeys().forEach((key, value) -> {
+            if (PLATFORM_DETAIL_KEYS.contains(key) || key.startsWith("name:") || key.startsWith("ref:")) {
+                platformTags.put(key, value);
             }
+        });
+        platformTags.put(OSMTags.PUBLIC_TRANSPORT_TAG, OSMTags.PLATFORM_TAG_VALUE);
 
-            HashMap<String, String> tags = new HashMap<>(stopPositionNode.getKeys());
-            tags.replaceAll((key, value) -> null);
-            UndoRedoHandler.getInstance().add(new ChangePropertyCommand(Collections.singleton(stopPositionNode), tags));
-
-        } else if (stopPositionNode.hasTag(OSMTags.HIGHWAY_TAG)) {
-            newNode.put(OSMTags.BUS_TAG, OSMTags.YES_TAG_VALUE);
-            newNode.put(OSMTags.HIGHWAY_TAG, OSMTags.BUS_STOP_TAG_VALUE);
-            newNode.remove(OSMTags.PUBLIC_TRANSPORT_TAG);
-            newNode.put(OSMTags.PUBLIC_TRANSPORT_TAG, OSMTags.PLATFORM_TAG_VALUE);
-
-            List<Command> commands = getReplaceGeometryCommand(stopPositionNode, newNode);
-            if (!commands.isEmpty()) {
-                UndoRedoHandler.getInstance().add(new SequenceCommand(tr("Replace Membership"), commands));
-            }
-
-            HashMap<String, String> tags = new HashMap<>(stopPositionNode.getKeys());
-            tags.replaceAll((key, value) -> null);
-            UndoRedoHandler.getInstance().add(new ChangePropertyCommand(Collections.singleton(stopPositionNode), tags));
+        Map<String, String> stopTags = new HashMap<>();
+        stopTags.put(OSMTags.PUBLIC_TRANSPORT_TAG, OSMTags.STOP_POSITION_TAG_VALUE);
+        boolean busStop = stopPosition.hasTag(OSMTags.HIGHWAY_TAG, OSMTags.BUS_STOP_TAG_VALUE);
+        boolean tramStop = stopPosition.hasTag(OSMTags.RAILWAY_TAG, OSMTags.TRAM_STOP_TAG_VALUE);
+        if (busStop || (!stopPosition.hasKey(OSMTags.RAILWAY_TAG) && stopPosition.hasKey(OSMTags.HIGHWAY_TAG))) {
+            platformTags.put(OSMTags.HIGHWAY_TAG, OSMTags.BUS_STOP_TAG_VALUE);
+            platformTags.put(OSMTags.BUS_TAG, OSMTags.YES_TAG_VALUE);
+            stopTags.put(OSMTags.BUS_TAG, OSMTags.YES_TAG_VALUE);
+        }
+        if (tramStop || (!busStop && stopPosition.hasKey(OSMTags.RAILWAY_TAG))) {
+            platformTags.put(OSMTags.RAILWAY_TAG, OSMTags.TRAM_STOP_TAG_VALUE);
+            platformTags.put(OSMTags.TRAM_TAG, OSMTags.YES_TAG_VALUE);
+            stopTags.put(OSMTags.TRAM_TAG, OSMTags.YES_TAG_VALUE);
+        }
+        if (busStop) {
+            stopTags.put(OSMTags.HIGHWAY_TAG, null);
+        }
+        if (tramStop) {
+            stopTags.put(OSMTags.RAILWAY_TAG, null);
         }
 
+        List<Command> commands = new ArrayList<>();
+        if (platform.getDataSet() == null) {
+            platform.setKeys(platformTags);
+            commands.add(new AddCommand(stopPosition.getDataSet(), platform));
+        } else {
+            commands.add(new ChangePropertyCommand(Collections.singleton(platform), platformTags));
+        }
+        commands.add(new ChangePropertyCommand(Collections.singleton(stopPosition), stopTags));
+        commands.addAll(getReplaceGeometryCommand(stopPosition, platform));
+        return new SequenceCommand(tr("Extract platform node"), commands);
     }
 
     static List<Command> getReplaceGeometryCommand(OsmPrimitive firstObject, OsmPrimitive secondObject) {
-        final MultiMap<Relation, RelationToChildReference> byRelation = new MultiMap<>();
-        for (final RelationToChildReference i : RelationToChildReference.getRelationToChildReferences(firstObject)) {
-            byRelation.put(i.getParent(), i);
-        }
-
-        final List<Command> commands = new ArrayList<>();
-        for (final Map.Entry<Relation, Set<RelationToChildReference>> i : byRelation.entrySet()) {
-            final Relation oldRelation = i.getKey();
-            final Relation newRelation = new Relation(oldRelation);
-            for (final RelationToChildReference reference : i.getValue()) {
-                newRelation.setMember(reference.getPosition(), new RelationMember(OSMTags.PLATFORM_ROLE, secondObject));
+        List<Command> commands = new ArrayList<>();
+        for (OsmPrimitive referrer : firstObject.getReferrers()) {
+            if (!(referrer instanceof Relation)) {
+                continue;
             }
-            commands.add(new ChangeCommand(oldRelation, newRelation));
+            Relation relation = (Relation) referrer;
+            boolean stopArea = StopUtils.isStopArea(relation);
+            if (!stopArea && !(relation.hasTag("type", "route") && RouteUtils.isPTRoute(relation))) {
+                continue;
+            }
+            List<RelationMember> members = relation.getMembers();
+            Map<String, Integer> existingPlatforms = new HashMap<>();
+            for (RelationMember member : members) {
+                if ((member.refersTo(firstObject) || member.refersTo(secondObject)) && isPlatformRole(member)) {
+                    existingPlatforms.merge(member.getRole(), 1, Integer::sum);
+                }
+            }
+            List<RelationMember> updatedMembers = new ArrayList<>();
+            for (RelationMember member : members) {
+                if (!member.refersTo(firstObject)) {
+                    updatedMembers.add(member);
+                } else if (isPlatformRole(member)) {
+                    updatedMembers.add(new RelationMember(member.getRole(), secondObject));
+                } else {
+                    updatedMembers.add(member);
+                    String platformRole = matchingPlatformRole(member);
+                    if (platformRole != null) {
+                        int existingCount = existingPlatforms.getOrDefault(platformRole, 0);
+                        if (existingCount == 0) {
+                            updatedMembers.add(new RelationMember(platformRole, secondObject));
+                            if (stopArea) {
+                                existingPlatforms.put(platformRole, 1);
+                            }
+                        } else if (!stopArea) {
+                            existingPlatforms.put(platformRole, existingCount - 1);
+                        }
+                    }
+                }
+            }
+            if (!members.equals(updatedMembers)) {
+                Relation updated = new Relation(relation);
+                updated.setMembers(updatedMembers);
+                commands.add(new ChangeCommand(relation, updated));
+            }
         }
-
         return commands;
+    }
+
+    private static boolean isPlatformRole(RelationMember member) {
+        return member.hasRole("platform", "platform_entry_only", "platform_exit_only");
+    }
+
+    private static String matchingPlatformRole(RelationMember member) {
+        switch (member.getRole()) {
+            case "stop":
+                return "platform";
+            case "stop_entry_only":
+                return "platform_entry_only";
+            case "stop_exit_only":
+                return "platform_exit_only";
+            default:
+                return null;
+        }
     }
 
 }
