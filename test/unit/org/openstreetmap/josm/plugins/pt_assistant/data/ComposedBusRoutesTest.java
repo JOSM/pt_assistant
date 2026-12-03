@@ -131,20 +131,30 @@ class ComposedBusRoutesTest {
 
     @Test
     void distinguishesDifferentArcsOnSameRoundaboutAndClosedLoops() {
-        Node a = node(0), b = node(1), c = node(2), d = node(3);
+        Node a = node(1), b = node(2), c = node(3), d = node(4);
+        b.setCoor(new LatLon(50.001, 4.002));
+        d.setCoor(new LatLon(49.999, 4.002));
         Way roundabout = way(a, b, c, d, a);
         roundabout.put("junction", "roundabout");
-        Way inA = way(node(10), a);
+        Way inA = way(node(0), a);
         Way outB = way(b, node(11));
         Way outC = way(c, node(12));
 
         Relation routeAB = route(List.of(), inA, roundabout, outB);
         Relation routeAC = route(List.of(), inA, roundabout, outC);
 
-        ComposedBusRoutes model = ComposedBusRoutes.build(List.of(routeAB, routeAC));
-        assertEquals(0, model.subroutes().size());
-        assertEquals(List.of(a, b), model.routes().get(0).path().get(1).ways().get(0).nodes());
-        assertEquals(List.of(a, b, c), model.routes().get(1).path().get(1).ways().get(0).nodes());
+        Projection oldProjection = ProjectionRegistry.getProjection();
+        try {
+            ProjectionRegistry.setProjection(Projections.getProjectionByCode("EPSG:3857"));
+            ComposedBusRoutes model = ComposedBusRoutes.build(List.of(routeAB, routeAC));
+            assertEquals(0, model.subroutes().size());
+            assertEquals(List.of(a, b), model.routes().get(0).path().get(1).ways().get(0).nodes());
+            assertEquals(List.of(a, b, c), model.routes().get(1).path().get(1).ways().get(0).nodes());
+        } finally {
+            if (oldProjection != null) {
+                ProjectionRegistry.setProjection(oldProjection);
+            }
+        }
     }
 
     private static List<Node> calls(Subroute subroute, Relation route) {
