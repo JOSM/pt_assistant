@@ -47,7 +47,6 @@ import org.openstreetmap.josm.actions.downloadtasks.DownloadParams;
 import org.openstreetmap.josm.actions.relation.DownloadSelectedIncompleteMembersAction;
 import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.command.Command;
-import org.openstreetmap.josm.command.SequenceCommand;
 import org.openstreetmap.josm.command.SplitWayCommand;
 import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.data.UndoRedoHandler;
@@ -57,7 +56,6 @@ import org.openstreetmap.josm.data.osm.NodePair;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
-import org.openstreetmap.josm.data.osm.TagMap;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapView;
@@ -92,6 +90,7 @@ import org.openstreetmap.josm.tools.Utils;
  */
 public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private static final DownloadParams DEFAULT_DOWNLOAD_PARAMS = new DownloadParams();
+    private static final String ONEWAY_CONFLICT = "vehicle travels against oneway restriction";
 
     @Deprecated
     private static final Map<Character, Color> CHARACTER_COLOR_MAP = IntStream.range(0, 5).boxed()
@@ -408,7 +407,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         if (node != null && !checkOneWaySatisfiability(wayToReachAfterGap, node)) {
             nextWayDelete = true;
-            notice = "vehicle travels against oneway restriction";
+            notice = ONEWAY_CONFLICT;
         }
 
         if (nextWayDelete) {
@@ -1216,8 +1215,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     static boolean checkOneWaySatisfiability(Relation relation, Way way, Node node) {
         String[] acceptedTags = new String[] { "yes", "designated" };
 
-        if ((way.hasTag("oneway:bus", acceptedTags) || way.hasTag("oneway:psv", acceptedTags))
-                && way.lastNode().equals(node) && relation.hasTag("route", "bus"))
+        if (relation.hasTag("route", "bus") && !way.hasTag("oneway:bus", "no")
+                && (way.hasTag("oneway:bus", acceptedTags) || way.hasTag("oneway:psv", acceptedTags))
+                && way.lastNode().equals(node))
             return false;
 
         int direction = RouteUtils.isOnewayForPublicTransport(way);
@@ -1637,7 +1637,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             wayColoring.put(members.get(wayIndices.get(i)).getWay(), alphabet);
         }
 
-        if (notice.equals("vehicle travels against oneway restriction")) {
+        if (canAddBusOnewayException(relation, notice)) {
             if (numeric) {
                 allowedCharacters.add('4');
             } else {
@@ -1731,18 +1731,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 notice = null;
                 deleteExtraWays();
             }
-        } else if (chr == 'C' || chr == '4') {
-            List<Command> cmdlst = new ArrayList<>();
-            int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
-            for (int i = 0; i < lst.length; i++) {
-                Way w = members.get(lst[i]).getWay();
-                TagMap newKeys = w.getKeys();
-                newKeys.put("oneway", "bus=no");
-                cmdlst.add(new ChangePropertyCommand(Collections.singleton(w), newKeys));
-            }
-            UndoRedoHandler.getInstance().add(new SequenceCommand("Add tags", cmdlst));
-            // OK.actionPerformed(null);
-            save();
+        } else if ((chr == 'C' || chr == '4') && canAddBusOnewayException(relation, notice)) {
+            List<Way> ways = wayIndices.stream().map(index -> members.get(index).getWay()).collect(Collectors.toList());
+            UndoRedoHandler.getInstance().add(createBusOnewayExceptionCommand(ways));
             if (currentIndex < members.size() - 1) {
                 notice = null;
                 callNextWay(currentIndex);
@@ -2034,6 +2025,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         removeTemporarylayers();
     }
 
+    static boolean canAddBusOnewayException(Relation relation, String notice) {
+        return ONEWAY_CONFLICT.equals(notice) && relation.hasTag("route", "bus");
+    }
+
+    static Command createBusOnewayExceptionCommand(Collection<Way> ways) {
+        return new ChangePropertyCommand(ways, "oneway:bus", "no");
+    }
+
     public void save() {
         editor.apply();
     }
@@ -2128,7 +2127,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
               RouteFixVariant.REMOVE_WAYS,
               RouteFixVariant.NOT_REMOVE_WAYS,
               RouteFixVariant.REMOVE_WAYS_WITH_PREVIOUS_WAY,
-              "vehicle travels against oneway restriction".equals(notice) ? RouteFixVariant.ADD_ONEWAY_VEHICLE_NO_TO_WAY : null
+              canAddBusOnewayException(relation, notice) ? RouteFixVariant.ADD_ONEWAY_VEHICLE_NO_TO_WAY : null
             ).filter(Objects::nonNull).collect(Collectors.toList());
 
             for (final RouteFixVariant fixVariant : fixVariants) {
