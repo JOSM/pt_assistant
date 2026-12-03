@@ -2,6 +2,8 @@
 package org.openstreetmap.josm.plugins.ptl;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
@@ -10,10 +12,12 @@ import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
@@ -55,6 +59,35 @@ class BusRoutePainterTest {
         assertEquals(Color.GREEN.getRGB(), image.getRGB(55, 42));
         assertEquals(Color.WHITE.getRGB(), image.getRGB(25, 37));
         assertEquals(Color.BLUE.getRGB(), image.getRGB(25, 42), "B passes the stop without a stop marker");
+    }
+
+    @Test
+    void publicTransportLayerCachesSelectedRoutesUntilSelectionOrDatasetChanges() {
+        DataSet data = new DataSet();
+        Node a = new Node(new LatLon(50.85, 4.35));
+        Node b = new Node(new LatLon(50.85, 4.36));
+        Way ab = new Way();
+        ab.setNodes(List.of(a, b));
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.addMember(new RelationMember("", ab));
+        data.addPrimitive(a);
+        data.addPrimitive(b);
+        data.addPrimitive(ab);
+        data.addPrimitive(route);
+
+        PublicTransportLayer layer = new PublicTransportLayer();
+        ComposedBusRoutes first = layer.cachedRoutes(data, List.of(route));
+        ComposedBusRoutes second = layer.cachedRoutes(data, List.of(route));
+        assertSame(first, second);
+
+        route.put("ref", "42");
+        ComposedBusRoutes afterEdit = layer.cachedRoutes(data, List.of(route));
+        assertNotSame(first, afterEdit);
+
+        ComposedBusRoutes afterSelectionChange = layer.cachedRoutes(data, Collections.emptyList());
+        assertNotSame(afterEdit, afterSelectionChange);
     }
 
     private static Node node(double x, double y) {

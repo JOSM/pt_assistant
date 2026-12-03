@@ -8,8 +8,13 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.lang.ref.WeakReference;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicLong;
 
 import javax.swing.AbstractAction;
 import javax.swing.Action;
@@ -17,11 +22,13 @@ import javax.swing.Icon;
 
 import org.openstreetmap.josm.actions.JosmAction;
 import org.openstreetmap.josm.data.Bounds;
+import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.osm.event.DataSetListenerAdapter;
 import org.openstreetmap.josm.data.osm.visitor.BoundingXYVisitor;
 import org.openstreetmap.josm.data.osm.visitor.paint.StyledMapRenderer;
 import org.openstreetmap.josm.gui.MainApplication;
@@ -49,23 +56,65 @@ public class PublicTransportLayer extends Layer {
     private boolean doDrawArrows = true;
     private boolean doDrawRefLabels = true;
     private boolean geographicBusRoutes = true;
+    private WeakReference<DataSet> cachedDataSet = new WeakReference<>(null);
+    private final AtomicLong datasetVersion = new AtomicLong();
+    private final DataSetListenerAdapter datasetListener = new DataSetListenerAdapter(
+            event -> datasetVersion.incrementAndGet());
+    private long cachedVersion = -1;
+    private Set<Relation> cachedSelection = Collections.emptySet();
+    private ComposedBusRoutes cachedModel;
 
     public PublicTransportLayer() {
         super(tr("Public transport routes"));
     }
 
+    private void clearCache() {
+        DataSet previous = cachedDataSet.get();
+        if (previous != null) {
+            previous.removeDataSetListener(datasetListener);
+        }
+        cachedDataSet = new WeakReference<>(null);
+        cachedVersion = -1;
+        cachedSelection = Collections.emptySet();
+        cachedModel = null;
+    }
+
+    synchronized ComposedBusRoutes cachedRoutes(DataSet data, Collection<Relation> selectedRelations) {
+        if (cachedDataSet.get() != data) {
+            clearCache();
+            if (data != null) {
+                data.addDataSetListener(datasetListener);
+                cachedDataSet = new WeakReference<>(data);
+            }
+        }
+        long currentVersion = datasetVersion.get();
+        Set<Relation> selectionKey = selectedRelations == null
+                ? Collections.emptySet()
+                : new LinkedHashSet<>(selectedRelations);
+        if (cachedModel == null || currentVersion != cachedVersion || !selectionKey.equals(cachedSelection)) {
+            cachedModel = ComposedBusRoutes.build(selectionKey);
+            cachedVersion = currentVersion;
+            cachedSelection = selectionKey;
+        }
+        return cachedModel;
+    }
+
     @Override
     public void paint(Graphics2D g, MapView mv, Bounds box) {
-        if (mv == null || mv.getLayerManager().getEditLayer() == null || mv.getLayerManager().getEditLayer().data.selectionEmpty()) {
+        if (mv == null || mv.getLayerManager().getEditLayer() == null) {
+            return;
+        }
+        final DataSet data = mv.getLayerManager().getEditLayer().data;
+        if (data.selectionEmpty()) {
             return;
         }
         final StyledMapRenderer renderer = new StyledMapRenderer(g, mv, false);
         renderer.getSettings(false);
 
-        final Collection<Relation> selectedRelations = mv.getLayerManager().getEditLayer().data.getSelectedRelations();
+        final Collection<Relation> selectedRelations = data.getSelectedRelations();
         if (geographicBusRoutes) {
             BusRoutePainter.paint(g, mv::getPoint2D, new Rectangle(mv.getSize()),
-                    ComposedBusRoutes.build(selectedRelations), doDrawArrows, doDrawRefLabels);
+                    cachedRoutes(data, selectedRelations), doDrawArrows, doDrawRefLabels);
         }
         final MultiMap<Pair<Node, Node>, String> segmentRefs = new MultiMap<>();
         for (final Relation relation : selectedRelations) {
@@ -147,6 +196,12 @@ public class PublicTransportLayer extends Layer {
     @Override
     public Object getInfoComponent() {
         return null;
+    }
+
+    @Override
+    public synchronized void destroy() {
+        clearCache();
+        super.destroy();
     }
 
     @Override
