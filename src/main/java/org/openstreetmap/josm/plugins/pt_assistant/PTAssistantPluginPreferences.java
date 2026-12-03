@@ -21,6 +21,7 @@ import org.openstreetmap.josm.tools.GBC;
  */
 public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     private final JCheckBox downloadIncompleteMembers;
+    private final JCheckBox includeNonPTRoutes;
     private final JCheckBox stopArea;
     private final JCheckBox transferDetails;
     private final JCheckBox optionsForMendAction;
@@ -48,6 +49,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
 
         // CHECKSTYLE.OFF: LineLength
         downloadIncompleteMembers = new JCheckBox(tr("Download incomplete route relation members"));
+        includeNonPTRoutes = new JCheckBox(tr("Include bicycle, foot, and horse routes"));
         downloadIncompleteMembers.setToolTipText(tr("Incomplete route relations will be downloaded on validation start, but may not be available for validation until the next validation run."));
         stopArea = new JCheckBox(tr("Include stop_area tests"));
         transferDetails = new JCheckBox(tr("Remove public_transport=platform from platform ways"));
@@ -74,6 +76,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
 
         mainPanel.add(new JLabel("<html><b>"+tr("Validator :")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(downloadIncompleteMembers);
+        mainPanel.add(includeNonPTRoutes);
         mainPanel.add(stopArea);
         mainPanel.add(compareNameWithFirstStop);
         mainPanel.add(compareNameWithLastStop);
@@ -108,6 +111,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     @Override
     public boolean ok() {
         PTProperties.DOWNLOAD_INCOMPLETE.put(this.downloadIncompleteMembers.isSelected());
+        PTProperties.INCLUDE_NON_PT_ROUTES.put(this.includeNonPTRoutes.isSelected());
         PTProperties.STOP_AREA_TESTS.put(this.stopArea.isSelected());
         TRANSFER_DETAILS.put(this.transferDetails.isSelected());
         NUMERICAL_OPTIONS.put(this.optionsForMendAction.isSelected());
@@ -126,6 +130,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
 
     private void markCheckBoxes() {
         downloadIncompleteMembers.setSelected(PTProperties.DOWNLOAD_INCOMPLETE.get());
+        includeNonPTRoutes.setSelected(PTProperties.INCLUDE_NON_PT_ROUTES.get());
 
         stopArea.setSelected(PTProperties.STOP_AREA_TESTS.get());
 

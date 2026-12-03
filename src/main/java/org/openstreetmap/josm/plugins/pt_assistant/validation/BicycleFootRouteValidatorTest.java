@@ -14,6 +14,7 @@ import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 
 /**
  * Performs tests for bicycle and foot routes.
@@ -31,6 +32,9 @@ public class BicycleFootRouteValidatorTest extends Test {
 
     @Override
     public void visit(Relation r) {
+        if (!PTProperties.INCLUDE_NON_PT_ROUTES.get()) {
+            return;
+        }
         if (r.hasIncompleteMembers()) {
             return;
         }
