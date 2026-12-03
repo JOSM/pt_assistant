@@ -134,6 +134,47 @@ class ComposedRouteRepairTest {
                 choices.get(0).path.get(1).nodes());
     }
 
+    @Test
+    void deduplicatesAndPreservesOrderAcrossMultipleDonorRoutes() {
+        Fixture fixture = new Fixture();
+        Relation target = fixture.broken();
+
+        Relation donorA = fixture.broken();
+        donorA.addMember(4, new RelationMember("", fixture.connector));
+
+        Relation donorB = fixture.broken();
+        donorB.addMember(4, new RelationMember("", fixture.connector));
+
+        Node detourNode = new Node(new LatLon(0.001, 0.0025));
+        fixture.data.addPrimitive(detourNode);
+        Way detour1 = fixture.way(fixture.first.lastNode(), detourNode);
+        Way detour2 = fixture.way(detourNode, fixture.last.firstNode());
+        Relation donorAlt = fixture.broken();
+        donorAlt.addMember(4, new RelationMember("", detour1));
+        donorAlt.addMember(5, new RelationMember("", detour2));
+
+        Node other1 = new Node(new LatLon(0.01, 0.01));
+        Node other2 = new Node(new LatLon(0.01, 0.02));
+        fixture.data.addPrimitive(other1);
+        fixture.data.addPrimitive(other2);
+        Way unrelatedWay = fixture.way(other1, other2);
+        Relation unrelated = new Relation();
+        unrelated.put("type", "route");
+        unrelated.put("route", "bus");
+        unrelated.put("public_transport:version", "2");
+        unrelated.addMember(new RelationMember("", unrelatedWay));
+        fixture.data.addPrimitive(unrelated);
+
+        List<ComposedRouteRepair.Donor> choices = fixture.repair().findDonors(fixture.segment(target));
+        assertEquals(2, choices.size());
+        assertEquals(List.of(fixture.first, fixture.connector, fixture.last),
+                choices.get(0).path.stream().map(w -> w.way()).toList());
+        assertEquals(List.of(donorA, donorB), new ArrayList<>(choices.get(0).relations));
+        assertEquals(List.of(fixture.first, detour1, detour2, fixture.last),
+                choices.get(1).path.stream().map(w -> w.way()).toList());
+        assertEquals(Set.of(donorAlt), choices.get(1).relations);
+    }
+
     private static final class Fixture {
         private final DataSet data = new DataSet();
         private final Way approach;

@@ -644,16 +644,14 @@ public class SegmentChecker extends Checker {
      */
     protected static void modifyStopByStopErrorMessages() {
 
-        Map<DataSet, ComposedRouteRepair> repairs = new HashMap<>();
         for (Entry<TestError.Builder, PTRouteSegment> entry : SegmentChecker.wrongSegmentBuilders.entrySet()) {
 
             // change the error code based on the availability of fixes:
             TestError.Builder builder = entry.getKey();
             PTRouteSegment wrongSegment = entry.getValue();
             Relation relation = wrongSegment.getRelation();
-            ComposedRouteRepair repair = relation.hasTag("route", "bus") && relation.getDataSet() != null
-                    ? repairs.computeIfAbsent(relation.getDataSet(),
-                            data -> new ComposedRouteRepair(ComposedBusRoutes.build(data.getRelations())))
+            ComposedRouteRepair repair = relation.hasTag("route", "bus")
+                    ? getOrBuildRepair(relation.getDataSet())
                     : null;
             boolean indexed = repair != null && repair.target(wrongSegment) != null;
             List<PTRouteSegment> correctSegmentsForThisError = new ArrayList<>();
@@ -982,21 +980,23 @@ public class SegmentChecker extends Checker {
                 : null;
     }
 
+    private static ComposedRouteRepair getOrBuildRepair(DataSet data) {
+        return data == null ? null : lookupFor(data).repair(data);
+    }
+
+    private static EligibilityLookup lookupFor(DataSet data) {
+        synchronized (ELIGIBILITY_LOOKUPS) {
+            return ELIGIBILITY_LOOKUPS.computeIfAbsent(data, EligibilityLookup::new);
+        }
+    }
+
     private static ComposedRouteRepair buildComposedRepair(PTRouteSegment segment) {
-        DataSet data = busRouteData(segment);
-        return data == null ? null : new ComposedRouteRepair(ComposedBusRoutes.build(data.getRelations()));
+        return getOrBuildRepair(busRouteData(segment));
     }
 
     private static boolean hasComposedRepair(PTRouteSegment segment) {
         DataSet data = busRouteData(segment);
-        if (data == null) {
-            return false;
-        }
-        EligibilityLookup lookup;
-        synchronized (ELIGIBILITY_LOOKUPS) {
-            lookup = ELIGIBILITY_LOOKUPS.computeIfAbsent(data, EligibilityLookup::new);
-        }
-        return lookup.hasDonors(data, segment);
+        return data != null && lookupFor(data).hasDonors(data, segment);
     }
 
     /**
@@ -1007,6 +1007,7 @@ public class SegmentChecker extends Checker {
         private final AtomicLong datasetVersion = new AtomicLong();
         private final Map<PTRouteSegment, Boolean> results = new WeakHashMap<>();
         // A route snapshot indirectly references its dataset.
+        private WeakReference<ComposedBusRoutes> routes = new WeakReference<>(null);
         private WeakReference<ComposedRouteRepair> lookup = new WeakReference<>(null);
         private long checkedVersion = -1;
 
@@ -1014,21 +1015,34 @@ public class SegmentChecker extends Checker {
             data.addDataSetListener(new DataSetListenerAdapter(event -> datasetVersion.incrementAndGet()));
         }
 
-        synchronized boolean hasDonors(DataSet data, PTRouteSegment segment) {
+        private void invalidateIfStale() {
             long version = datasetVersion.get();
             if (version != checkedVersion) {
                 results.clear();
+                routes.clear();
                 lookup.clear();
                 checkedVersion = version;
             }
-            return results.computeIfAbsent(segment, target -> {
-                ComposedRouteRepair repair = lookup.get();
-                if (repair == null) {
-                    repair = new ComposedRouteRepair(ComposedBusRoutes.build(data.getRelations()));
-                    lookup = new WeakReference<>(repair);
+        }
+
+        synchronized ComposedRouteRepair repair(DataSet data) {
+            invalidateIfStale();
+            ComposedRouteRepair repair = lookup.get();
+            if (repair == null) {
+                ComposedBusRoutes model = routes.get();
+                if (model == null) {
+                    model = ComposedBusRoutes.forDataSet(data);
+                    routes = new WeakReference<>(model);
                 }
-                return !repair.findDonors(target).isEmpty();
-            });
+                repair = new ComposedRouteRepair(model);
+                lookup = new WeakReference<>(repair);
+            }
+            return repair;
+        }
+
+        synchronized boolean hasDonors(DataSet data, PTRouteSegment segment) {
+            invalidateIfStale();
+            return results.computeIfAbsent(segment, target -> !repair(data).findDonors(target).isEmpty());
         }
     }
 

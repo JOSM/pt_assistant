@@ -6,6 +6,7 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -35,12 +36,18 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 final class ComposedRouteRepair {
     private final Map<Relation, List<WayOccurrence>> paths = new LinkedHashMap<>();
     private final Map<Relation, List<StopCall>> stops = new LinkedHashMap<>();
+    private final Map<Way, List<RouteOccurrence>> byWay = new HashMap<>();
 
     ComposedRouteRepair(ComposedBusRoutes routes) {
         for (Route route : routes.routes()) {
             stops.put(route.relation(), route.stops());
-            paths.put(route.relation(), route.path().stream()
-                    .flatMap(entry -> entry.ways().stream()).collect(Collectors.toList()));
+            List<WayOccurrence> occurrences = route.path().stream()
+                    .flatMap(entry -> entry.ways().stream()).collect(Collectors.toList());
+            paths.put(route.relation(), occurrences);
+            for (int i = 0; i + 1 < occurrences.size(); i++) {
+                byWay.computeIfAbsent(occurrences.get(i).way(), ignored -> new ArrayList<>())
+                        .add(new RouteOccurrence(route.relation(), occurrences, i));
+            }
         }
     }
 
@@ -50,31 +57,39 @@ final class ComposedRouteRepair {
             return Collections.emptyList();
         }
         Map<List<Way>, Donor> choices = new LinkedHashMap<>();
-        for (Map.Entry<Relation, List<WayOccurrence>> entry : paths.entrySet()) {
-            if (entry.getKey() == target.relation) {
+        for (RouteOccurrence occurrence : byWay.getOrDefault(target.first.way(), Collections.emptyList())) {
+            if (occurrence.relation == target.relation) {
                 continue;
             }
-            List<WayOccurrence> route = entry.getValue();
-            for (int start = 0; start + 1 < route.size(); start++) {
-                if (route.get(start).way() != target.first.way()) {
-                    continue;
+            List<WayOccurrence> route = occurrence.route;
+            int start = occurrence.start;
+            for (int end = start + 1; end < route.size(); end++) {
+                if (!joins(route.get(end - 1), route.get(end))
+                        || route.get(end - 1).memberIndex() + 1 != route.get(end).memberIndex()) {
+                    break;
                 }
-                for (int end = start + 1; end < route.size(); end++) {
-                    if (!joins(route.get(end - 1), route.get(end))
-                            || route.get(end - 1).memberIndex() + 1 != route.get(end).memberIndex()) {
-                        break;
-                    }
-                    if (route.get(end).way() == target.last.way()) {
-                        List<WayOccurrence> path = route.subList(start, end + 1);
-                        if (target.accepts(path)) {
-                            List<Way> ways = path.stream().map(WayOccurrence::way).collect(Collectors.toList());
-                            choices.computeIfAbsent(ways, key -> new Donor(path)).relations.add(entry.getKey());
-                        }
+                if (route.get(end).way() == target.last.way()) {
+                    List<WayOccurrence> path = route.subList(start, end + 1);
+                    if (target.accepts(path)) {
+                        List<Way> ways = path.stream().map(WayOccurrence::way).collect(Collectors.toList());
+                        choices.computeIfAbsent(ways, key -> new Donor(path)).relations.add(occurrence.relation);
                     }
                 }
             }
         }
         return new ArrayList<>(choices.values());
+    }
+
+    private static final class RouteOccurrence {
+        private final Relation relation;
+        private final List<WayOccurrence> route;
+        private final int start;
+
+        private RouteOccurrence(Relation relation, List<WayOccurrence> route, int start) {
+            this.relation = relation;
+            this.route = route;
+            this.start = start;
+        }
     }
 
     Target target(PTRouteSegment segment) {

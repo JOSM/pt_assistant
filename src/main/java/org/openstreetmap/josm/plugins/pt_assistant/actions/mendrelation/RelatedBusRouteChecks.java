@@ -66,7 +66,7 @@ final class RelatedBusRouteChecks {
         if (activeRoute.getDataSet() == null || mendedWays.isEmpty() || !activeRoute.hasTag("route", "bus")) {
             return alternatives;
         }
-        ComposedBusRoutes model = ComposedBusRoutes.build(activeRoute.getDataSet().getRelations());
+        ComposedBusRoutes model = ComposedBusRoutes.forDataSet(activeRoute.getDataSet());
         Route active = model.routes().stream().filter(route -> route.relation().equals(activeRoute)).findFirst().orElse(null);
         if (active == null) {
             return alternatives;
