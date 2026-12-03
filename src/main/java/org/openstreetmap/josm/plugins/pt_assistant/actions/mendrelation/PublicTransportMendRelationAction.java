@@ -1124,20 +1124,30 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     boolean isRestricted(Way currentWay, Way previousWay, Node commonNode) {
+        String violated = violatedRestriction(relation, currentWay, previousWay, commonNode);
+        if (violated != null) {
+            notice = violated;
+            return true;
+        }
+        return false;
+    }
+
+    static String violatedRestriction(Relation relation, Way currentWay, Way previousWay, Node commonNode) {
         Set<Relation> parentSet = OsmPrimitive.getParentRelations(previousWay.getNodes());
         if (parentSet == null || parentSet.isEmpty())
-            return false;
+            return null;
         List<Relation> parentRelation = new ArrayList<>(parentSet);
 
-        String[] restrictions = new String[] { "restriction", "restriction:bus", "restriction:trolleybus",
-                "restriction:tram", "restriction:subway", "restriction:light_rail", "restriction:rail",
-                "restriction:train", "restriction:trolleybus" };
+        String[] restrictions = new String[] { "restriction", "restriction:bus", "restriction:psv",
+                "restriction:trolleybus", "restriction:tram", "restriction:subway", "restriction:light_rail",
+                "restriction:rail", "restriction:train" };
 
         parentRelation.removeIf(rel -> {
             if (rel.hasKey("except")) {
                 String[] val = rel.get("except").split(";");
-                for (String s : val) {
-                    if (relation.hasTag("route", s))
+                for (String raw : val) {
+                    String s = raw.trim();
+                    if (relation.hasTag("route", s) || ("psv".equals(s) && isPsvRoute(relation)))
                         return true;
                 }
             }
@@ -1145,6 +1155,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             if (!rel.hasTag("type", restrictions))
                 return true;
             else if (rel.hasTag("type", "restriction") && rel.hasKey("restriction"))
+                return false;
+            else if (isPsvRoute(relation) && (rel.hasTag("type", "restriction:psv") || rel.hasKey("restriction:psv")))
                 return false;
             else {
                 final String routeValue = Optional.ofNullable(relation.get("route")).map(it -> "restriction:" + it).orElse("");
@@ -1176,9 +1188,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                         if (r.getMembersFor(Collections.singletonList(currentWay)).isEmpty()) {
                             for (String str : acceptedTags) {
                                 if (r.hasTag(s, str))
-                                    notice = str + " restriction violated";
+                                    return str + " restriction violated";
                             }
-                            return true;
+                            return acceptedTags[0] + " restriction violated";
                         }
                     }
                 }
@@ -1202,15 +1214,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     if (r.hasTag(s, acceptedTags)) {
                         for (String str : acceptedTags) {
                             if (r.hasTag(s, str))
-                                notice = str + " restriction violated";
+                                return str + " restriction violated";
                         }
-                        return true;
+                        return acceptedTags[0] + " restriction violated";
                     }
                 }
             }
         }
 
-        return false;
+        return null;
     }
 
     boolean isWaySuitableForOtherModes(Way way) {
@@ -1240,11 +1252,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return checkOneWaySatisfiability(relation, way, node);
     }
 
+    private static boolean isPsvRoute(Relation route) {
+        return route.hasTag("route", "bus", "trolleybus", "tram");
+    }
+
     static boolean checkOneWaySatisfiability(Relation relation, Way way, Node node) {
         String[] acceptedTags = new String[] { "yes", "designated" };
 
-        if ((way.hasTag("oneway:bus", acceptedTags) || way.hasTag("oneway:psv", acceptedTags))
-                && way.lastNode().equals(node) && relation.hasTag("route", "bus"))
+        if (((way.hasTag("oneway:bus", acceptedTags) && relation.hasTag("route", "bus"))
+                || (way.hasTag("oneway:psv", acceptedTags) && isPsvRoute(relation)))
+                && way.lastNode().equals(node))
             return false;
 
         int direction = RouteUtils.isOnewayForPublicTransport(way);

@@ -3,14 +3,17 @@ package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 
 class PublicTransportMendRelationActionTest {
@@ -61,5 +64,58 @@ class PublicTransportMendRelationActionTest {
         way.put("oneway", "-1");
         assertFalse(PublicTransportMendRelationAction.checkOneWaySatisfiability(route, way, first));
         assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(route, way, last));
+    }
+
+    @Test
+    void psvEncompassesBusTrolleybusAndTramInRestrictionsAndOneway() {
+        DataSet data = new DataSet();
+        Node a = new Node();
+        Node via = new Node();
+        Node b = new Node();
+        Way from = new Way();
+        from.setNodes(List.of(a, via));
+        Way to = new Way();
+        to.setNodes(List.of(via, b));
+        Relation restriction = new Relation();
+        restriction.put("type", "restriction");
+        restriction.put("restriction", "no_left_turn");
+        restriction.put("except", "bicycle; psv");
+        restriction.addMember(new RelationMember("from", from));
+        restriction.addMember(new RelationMember("via", via));
+        restriction.addMember(new RelationMember("to", to));
+        data.addPrimitive(a);
+        data.addPrimitive(via);
+        data.addPrimitive(b);
+        data.addPrimitive(from);
+        data.addPrimitive(to);
+        data.addPrimitive(restriction);
+
+        for (String mode : List.of("bus", "trolleybus", "tram")) {
+            Relation route = new Relation();
+            route.put("route", mode);
+            assertNull(PublicTransportMendRelationAction.violatedRestriction(route, to, from, via));
+        }
+
+        Relation train = new Relation();
+        train.put("route", "train");
+        assertEquals("no_left_turn restriction violated",
+                PublicTransportMendRelationAction.violatedRestriction(train, to, from, via));
+
+        restriction.remove("except");
+        restriction.put("type", "restriction:psv");
+        restriction.put("restriction:psv", "no_left_turn");
+        for (String mode : List.of("bus", "trolleybus", "tram")) {
+            Relation route = new Relation();
+            route.put("route", mode);
+            assertEquals("no_left_turn restriction violated",
+                    PublicTransportMendRelationAction.violatedRestriction(route, to, from, via));
+        }
+
+        from.put("oneway:psv", "yes");
+        for (String mode : List.of("bus", "trolleybus", "tram")) {
+            Relation route = new Relation();
+            route.put("route", mode);
+            assertFalse(PublicTransportMendRelationAction.checkOneWaySatisfiability(route, from, via));
+        }
     }
 }
