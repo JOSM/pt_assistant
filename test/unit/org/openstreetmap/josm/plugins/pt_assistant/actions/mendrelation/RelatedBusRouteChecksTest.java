@@ -135,6 +135,38 @@ class RelatedBusRouteChecksTest {
                 .map(issue -> issue.route).collect(Collectors.toList()));
     }
 
+    @Test
+    void trimsSharedPrefixAndSuffixWaysToTheFixedSegment() {
+        DataSet data = new DataSet();
+        Node from = stop(data, "Engels Plein");
+        Node n1 = node(data), n2 = node(data), n3 = node(data), n4 = node(data);
+        Node to = stop(data, "Station");
+        Way sharedPrefix = way(data, from, n1);
+        Way fixed = way(data, n1, n2);
+        Way sharedSuffix = way(data, n2, to);
+        Relation active = route(data, sharedPrefix, fixed, sharedSuffix);
+        addStops(active, from, to);
+
+        Way old1 = way(data, n1, n3);
+        Way old2 = way(data, n3, n4);
+        Way old3 = way(data, n4, n2);
+        Relation other = route(data, sharedPrefix, old1, old2, old3, sharedSuffix);
+        addStops(other, from, to);
+
+        List<RelatedBusRouteChecks.Issue> differences = RelatedBusRouteChecks.findAlternatives(active, List.of(fixed));
+        assertEquals(1, differences.size());
+        assertEquals(List.of(old1, old2, old3), differences.get(0).ways);
+        assertEquals(List.of(fixed), differences.get(0).replacementWays);
+
+        differences.get(0).createReplacementCommand().orElseThrow().executeCommand();
+        assertEquals(List.of(
+                new RelationMember("stop", from),
+                new RelationMember("stop", to),
+                new RelationMember("", sharedPrefix),
+                new RelationMember("", fixed),
+                new RelationMember("", sharedSuffix)), other.getMembers());
+    }
+
     private static Node platform(DataSet data, String name, double lat, double lon) {
         Node platform = node(data, lat, lon);
         platform.put("public_transport", "platform");

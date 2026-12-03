@@ -75,6 +75,8 @@ final class RelatedBusRouteChecks {
                         new Object[] { applyOption, editOption, cancelOption }, applyOption);
                 if (action == 0) {
                     UndoRedoHandler.getInstance().add(replacement.get());
+                    RelationEditor.getEditor(layer, issue.route, issue.route.getMembersFor(issue.replacementWays))
+                            .setVisible(true);
                 } else if (action == 1) {
                     RelationEditor.getEditor(layer, issue.route, issue.route.getMembersFor(issue.ways)).setVisible(true);
                 }
@@ -104,11 +106,36 @@ final class RelatedBusRouteChecks {
             for (StopSpan span : activePath.sharedSpans(other, repaired)) {
                 List<Way> different = other.findDifferentPath(span);
                 if (!different.isEmpty()) {
-                    alternatives.add(new Issue(route.relation(), different, span.ways, span.from.name(), span.to.name()));
+                    alternatives.add(trimmedAlternative(route.relation(), different, span.ways,
+                            span.from.name(), span.to.name()));
                 }
             }
         }
         return alternatives;
+    }
+
+    private static Issue trimmedAlternative(Relation route, List<Way> different, List<Way> repairedWays,
+            String from, String to) {
+        int prefix = 0;
+        int minSize = Math.min(different.size(), repairedWays.size());
+        while (prefix < minSize && different.get(prefix).equals(repairedWays.get(prefix))) {
+            prefix++;
+        }
+        int suffix = 0;
+        while (prefix + suffix < minSize
+                && different.get(different.size() - 1 - suffix).equals(repairedWays.get(repairedWays.size() - 1 - suffix))) {
+            suffix++;
+        }
+        if (prefix + suffix == different.size() || prefix + suffix == repairedWays.size()) {
+            if (prefix > 0) {
+                prefix--;
+            } else if (suffix > 0) {
+                suffix--;
+            }
+        }
+        List<Way> oldSlice = different.subList(prefix, different.size() - suffix);
+        List<Way> newSlice = repairedWays.subList(prefix, repairedWays.size() - suffix);
+        return new Issue(route, oldSlice, newSlice, from, to);
     }
 
     static List<Issue> findIssues(Relation activeRoute, Collection<Way> mendedWays) {
