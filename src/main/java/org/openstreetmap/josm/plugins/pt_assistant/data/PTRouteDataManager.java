@@ -75,34 +75,22 @@ public class PTRouteDataManager {
                     }
                 }
 
-                // check if there are consecutive elements that belong to
-                // the same stop:
-                if (stopExists) {
-                    // this PTStop already exists, so just add a new
-                    // element:
-                    prev.addStopElement(member);
-                    // TODO: something may need to be done if adding the
-                    // element
-                    // did not succeed. The failure is a result of the same
-                    // stop
-                    // having >1 stop_position, platform or stop_area.
-                } else {
-                    // this PTStop does not exist yet, so create it:
-                    try {
-                        PTStop ptstop = new PTStop(member);
-                        ptStops.add(ptstop);
-                        prev = ptstop;
-                    } catch (IllegalArgumentException ex) {
-                        if (ex.getMessage().equals(
-                                "The RelationMember type does not match its role " + member.getMember().getName())) {
-                            failedMembers.add(member);
-                        } else {
-                            throw ex;
-                        }
-                    }
-
+                if (stopExists && prev.addStopElement(member)) {
+                    continue;
                 }
 
+                try {
+                    PTStop ptstop = new PTStop(member);
+                    ptStops.add(ptstop);
+                    prev = ptstop;
+                } catch (IllegalArgumentException ex) {
+                    if (ex.getMessage().equals(
+                            "The RelationMember type does not match its role " + member.getMember().getName())) {
+                        failedMembers.add(member);
+                    } else {
+                        throw ex;
+                    }
+                }
             } else if (RouteUtils.isPTWay(member)) {
                 PTWay ptway = new PTWay(member);
                 ptWays.add(ptway);
