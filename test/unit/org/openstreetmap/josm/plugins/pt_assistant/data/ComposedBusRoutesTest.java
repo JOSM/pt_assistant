@@ -157,6 +157,33 @@ class ComposedBusRoutesTest {
         }
     }
 
+    @Test
+    void cachesSnapshotPerDataSetVersionAndInvalidatesOnMutation() {
+        DataSet data = new DataSet();
+        Node a = new Node(new LatLon(50.85, 4.35));
+        Node b = new Node(new LatLon(50.85, 4.36));
+        Way ab = new Way();
+        ab.setNodes(List.of(a, b));
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.addMember(new RelationMember("", ab));
+        data.addPrimitive(a);
+        data.addPrimitive(b);
+        data.addPrimitive(ab);
+        data.addPrimitive(route);
+
+        ComposedBusRoutes first = ComposedBusRoutes.forDataSet(data);
+        ComposedBusRoutes second = ComposedBusRoutes.forDataSet(data);
+        assertSame(first, second);
+        assertEquals(1, first.routes().size());
+
+        route.put("ref", "1");
+        ComposedBusRoutes third = ComposedBusRoutes.forDataSet(data);
+        assertEquals(1, third.routes().size());
+        assertEquals(false, first == third);
+    }
+
     private static List<Node> calls(Subroute subroute, Relation route) {
         return subroute.servedStops().stream().filter(stop -> stop.route().relation() == route)
                 .map(stop -> stop.call().node()).collect(Collectors.toList());

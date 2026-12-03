@@ -1,6 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.data;
 
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -12,12 +13,16 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
+import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.osm.event.DataSetListenerAdapter;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType.Direction;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
@@ -28,6 +33,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
  * The source relation members are retained for lossless expansion.
  */
 public final class ComposedBusRoutes {
+    private static final Map<DataSet, DatasetSnapshot> DATASET_CACHE = new WeakHashMap<>();
+
     private final List<Route> routes;
     private final List<Subroute> subroutes;
 
@@ -36,12 +43,45 @@ public final class ComposedBusRoutes {
         this.subroutes = List.copyOf(subroutes);
     }
 
+    /** Return a cached snapshot for {@code data}, rebuilding only when the dataset has changed. */
+    public static ComposedBusRoutes forDataSet(DataSet data) {
+        if (data == null) {
+            return new ComposedBusRoutes(Collections.emptyList(), Collections.emptyList());
+        }
+        DatasetSnapshot snapshot;
+        synchronized (DATASET_CACHE) {
+            snapshot = DATASET_CACHE.computeIfAbsent(data, DatasetSnapshot::new);
+        }
+        return snapshot.get(data);
+    }
+
     public List<Route> routes() {
         return routes;
     }
 
     public List<Subroute> subroutes() {
         return subroutes;
+    }
+
+    private static final class DatasetSnapshot {
+        private final AtomicLong version = new AtomicLong();
+        private long builtVersion = -1;
+        private WeakReference<ComposedBusRoutes> cached = new WeakReference<>(null);
+
+        private DatasetSnapshot(DataSet data) {
+            data.addDataSetListener(new DataSetListenerAdapter(event -> version.incrementAndGet()));
+        }
+
+        private synchronized ComposedBusRoutes get(DataSet data) {
+            long current = version.get();
+            ComposedBusRoutes model = cached.get();
+            if (model == null || current != builtVersion) {
+                model = build(data.getRelations());
+                cached = new WeakReference<>(model);
+                builtVersion = current;
+            }
+            return model;
+        }
     }
 
     /** Build from the loaded relations of one dataset. */
