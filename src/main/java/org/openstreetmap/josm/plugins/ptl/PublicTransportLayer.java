@@ -6,6 +6,7 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.util.Collection;
 import java.util.TreeSet;
@@ -32,6 +33,7 @@ import org.openstreetmap.josm.gui.mappaint.MultiCascade;
 import org.openstreetmap.josm.gui.mappaint.StyleKeys;
 import org.openstreetmap.josm.gui.mappaint.styleelement.TextLabel;
 import org.openstreetmap.josm.gui.mappaint.styleelement.placement.OnLineStrategy;
+import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.tools.ColorHelper;
 import org.openstreetmap.josm.tools.ImageProvider;
@@ -46,6 +48,7 @@ public class PublicTransportLayer extends Layer {
     private static final ImageProvider ICON = new ImageProvider("presets/misc", "route");
     private boolean doDrawArrows = true;
     private boolean doDrawRefLabels = true;
+    private boolean geographicBusRoutes = true;
 
     public PublicTransportLayer() {
         super(tr("Public transport routes"));
@@ -60,8 +63,15 @@ public class PublicTransportLayer extends Layer {
         renderer.getSettings(false);
 
         final Collection<Relation> selectedRelations = mv.getLayerManager().getEditLayer().data.getSelectedRelations();
+        if (geographicBusRoutes) {
+            BusRoutePainter.paint(g, mv::getPoint2D, new Rectangle(mv.getSize()),
+                    ComposedBusRoutes.build(selectedRelations), doDrawArrows, doDrawRefLabels);
+        }
         final MultiMap<Pair<Node, Node>, String> segmentRefs = new MultiMap<>();
         for (final Relation relation : selectedRelations) {
+            if (geographicBusRoutes && relation.hasTag("type", "route") && relation.hasTag("route", "bus")) {
+                continue;
+            }
             if (relation.isIncomplete() || relation.hasIncompleteMembers()
                     || !relation.hasTag("type", "route") || !relation.hasTag("public_transport:version", "2")) {
                 continue;
@@ -142,6 +152,13 @@ public class PublicTransportLayer extends Layer {
     @Override
     public Action[] getMenuEntries() {
         return new Action[]{
+                new AbstractAction(tr("Toggle geographic bus routes")) {
+                    @Override
+                    public void actionPerformed(ActionEvent e) {
+                        geographicBusRoutes = !geographicBusRoutes;
+                        MainApplication.getMap().repaint();
+                    }
+                },
                 new AbstractAction(tr("Toggle direction arrows")) {
                     @Override
                     public void actionPerformed(ActionEvent e) {
@@ -161,7 +178,8 @@ public class PublicTransportLayer extends Layer {
 
     public static class AddLayerAction extends JosmAction {
         public AddLayerAction() {
-            super(tr("Visualize public transport routes"), ICON, tr("Displays stops of selected public transport routes as graph"),
+            super(tr("Visualize public transport routes"), ICON,
+                    tr("Displays the paths and stops of selected public transport routes"),
                     null, false, null, false);
         }
 

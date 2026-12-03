@@ -1,0 +1,184 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
+import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
+
+class RelatedBusRouteChecksTest {
+    @Test
+    void offersRelatedReverseAndDisconnectedBusRoutesAtSharedOneWay() {
+        DataSet data = new DataSet();
+        Node start = node(data), end = node(data);
+        Way shared = way(data, start, end);
+        shared.put("oneway", "yes");
+        Way approach = way(data, node(data), start);
+        Way extension = way(data, end, node(data));
+        Way disconnected = way(data, node(data), node(data));
+
+        Relation active = route(data, approach, shared, extension);
+        Relation healthy = route(data, shared, extension);
+        Relation reverse = route(data, shared, approach);
+        Relation gap = route(data, shared, disconnected);
+        Map<Relation, Boolean> issues = RelatedBusRouteChecks.findIssues(active, List.of(shared)).stream()
+                .collect(Collectors.toMap(issue -> issue.route, issue -> issue.gap));
+
+        assertEquals(2, issues.size());
+        assertFalse(issues.containsKey(healthy));
+        assertEquals(Boolean.FALSE, issues.get(reverse));
+        assertEquals(Boolean.TRUE, issues.get(gap));
+        shared.put("oneway:bus", "no");
+        assertTrue(RelatedBusRouteChecks.findIssues(active, List.of(shared)).isEmpty());
+    }
+
+    @Test
+    void offersDifferentWaysOnlyBetweenTheStopsAroundTheRepair() {
+        DataSet data = new DataSet();
+        Node from = stop(data, "Engels Plein");
+        Node to = stop(data, "Station");
+        Node later = stop(data, "Next stop");
+        Node activeMiddle = stop(data, "Local stop");
+        Way bridge = way(data, from, activeMiddle);
+        Way exit = way(data, activeMiddle, to);
+        Way continuation = way(data, to, later);
+        Relation active = route(data, bridge, exit, continuation);
+        addStops(active, from, activeMiddle, to, later);
+
+        Node extra = stop(data, "Intervening stop");
+        Way alternativeEntry = way(data, from, extra);
+        Way alternativeExit = way(data, extra, to);
+        Relation alternative = route(data, alternativeEntry, alternativeExit);
+        addStops(alternative, from, extra, to);
+
+        Relation reverse = route(data, alternativeExit, alternativeEntry);
+        addStops(reverse, to, from);
+
+        Node elsewhere = node(data);
+        Relation differsLater = route(data, bridge, exit, way(data, to, elsewhere), way(data, elsewhere, later));
+        addStops(differsLater, from, to, later);
+
+        Node remote = node(data);
+        Relation disconnected = route(data, alternativeEntry, way(data, remote, to));
+        addStops(disconnected, from, to);
+
+        List<RelatedBusRouteChecks.Issue> differences = RelatedBusRouteChecks.findAlternatives(active, List.of(bridge));
+        assertEquals(1, differences.size());
+        assertEquals(alternative, differences.get(0).route);
+        assertEquals(List.of(alternativeEntry, alternativeExit), differences.get(0).ways);
+        assertTrue(differences.get(0).toString().contains("Engels Plein"));
+        assertTrue(differences.get(0).toString().contains("Station"));
+    }
+
+    @Test
+    void matchesDifferentStopPositionsInTheSameStopAreas() {
+        DataSet data = new DataSet();
+        Node from = stop(data, "Engels Plein");
+        Node to = stop(data, "Station");
+        Node otherFrom = stop(data, "Engels Plein platform");
+        Node otherTo = stop(data, "Station platform");
+        addStopArea(data, from, otherFrom);
+        addStopArea(data, to, otherTo);
+        Node firstMiddle = node(data), otherMiddle = node(data);
+        Way bridge = way(data, from, firstMiddle);
+        Relation active = route(data, bridge, way(data, firstMiddle, to));
+        addStops(active, from, to);
+        Relation alternative = route(data, way(data, otherFrom, otherMiddle), way(data, otherMiddle, otherTo));
+        addStops(alternative, otherFrom, otherTo);
+
+        assertEquals(List.of(alternative), RelatedBusRouteChecks.findAlternatives(active, List.of(bridge)).stream()
+                .map(issue -> issue.route).collect(Collectors.toList()));
+    }
+
+    @Test
+    void locatesSharedPlatformsAlongDifferentWaysDespiteAnUnloadedIntermediatePlatform() {
+        DataSet data = new DataSet();
+        Node from = platform(data, "Engels Plein", 50.000025, 4.0002);
+        Node to = platform(data, "Station", 50.000025, 4.0028);
+        Node start = node(data, 50.0, 4.0);
+        Node end = node(data, 50.0, 4.003);
+        Node bridge = node(data, 50.0002, 4.0015);
+        Node otherRoad = node(data, 49.9999, 4.0015);
+        Way bridgeApproach = way(data, start, bridge);
+        Relation active = route(data, bridgeApproach, way(data, bridge, end));
+        active.addMember(0, new RelationMember("platform", from));
+        active.addMember(1, new RelationMember("platform", to));
+        Relation alternative = route(data, way(data, start, otherRoad), way(data, otherRoad, end));
+        alternative.addMember(0, new RelationMember("platform", from));
+        Node incomplete = new Node(1000);
+        data.addPrimitive(incomplete);
+        alternative.addMember(1, new RelationMember("platform", incomplete));
+        alternative.addMember(2, new RelationMember("platform", to));
+
+        assertEquals(List.of(alternative), RelatedBusRouteChecks.findAlternatives(active, List.of(bridgeApproach)).stream()
+                .map(issue -> issue.route).collect(Collectors.toList()));
+    }
+
+    private static Node platform(DataSet data, String name, double lat, double lon) {
+        Node platform = node(data, lat, lon);
+        platform.put("public_transport", "platform");
+        platform.put("name", name);
+        return platform;
+    }
+
+    private static Node stop(DataSet data, String name) {
+        Node stop = node(data);
+        stop.put("public_transport", "stop_position");
+        stop.put("name", name);
+        return stop;
+    }
+
+    private static void addStops(Relation route, Node... stops) {
+        for (int i = 0; i < stops.length; i++) {
+            route.addMember(i, new RelationMember("stop", stops[i]));
+        }
+    }
+
+    private static void addStopArea(DataSet data, Node first, Node second) {
+        Relation area = new Relation();
+        area.put("type", "public_transport");
+        area.put("public_transport", "stop_area");
+        area.addMember(new RelationMember("stop", first));
+        area.addMember(new RelationMember("stop", second));
+        data.addPrimitive(area);
+    }
+
+    private static Node node(DataSet data) {
+        return node(data, 50, 4);
+    }
+
+    private static Node node(DataSet data, double lat, double lon) {
+        Node node = new Node(new LatLon(lat, lon));
+        data.addPrimitive(node);
+        return node;
+    }
+
+    private static Way way(DataSet data, Node a, Node b) {
+        Way way = new Way();
+        way.setNodes(List.of(a, b));
+        data.addPrimitive(way);
+        return way;
+    }
+
+    private static Relation route(DataSet data, Way... ways) {
+        Relation relation = new Relation();
+        relation.put("type", "route");
+        relation.put("route", "bus");
+        for (Way way : ways) {
+            relation.addMember(new RelationMember("", way));
+        }
+        data.addPrimitive(relation);
+        return relation;
+    }
+}
