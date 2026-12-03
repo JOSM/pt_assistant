@@ -11,7 +11,7 @@ import java.awt.event.ActionEvent;
 import java.lang.ref.WeakReference;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicLong;
@@ -61,22 +61,37 @@ public class PublicTransportLayer extends Layer {
     private final DataSetListenerAdapter datasetListener = new DataSetListenerAdapter(
             event -> datasetVersion.incrementAndGet());
     private long cachedVersion = -1;
-    private Set<Relation> cachedSelection = Collections.emptySet();
-    private ComposedBusRoutes cachedModel;
+    private Set<Long> cachedSelectionIds = Collections.emptySet();
+    private WeakReference<ComposedBusRoutes> cachedModel = new WeakReference<>(null);
 
     public PublicTransportLayer() {
         super(tr("Public transport routes"));
     }
 
-    private void clearCache() {
+    private synchronized void clearCache() {
         DataSet previous = cachedDataSet.get();
         if (previous != null) {
             previous.removeDataSetListener(datasetListener);
         }
         cachedDataSet = new WeakReference<>(null);
         cachedVersion = -1;
-        cachedSelection = Collections.emptySet();
-        cachedModel = null;
+        cachedSelectionIds = Collections.emptySet();
+        cachedModel = new WeakReference<>(null);
+    }
+
+    private static boolean selectionMatches(Set<Long> cachedIds, Collection<Relation> selectedRelations) {
+        if (selectedRelations == null || selectedRelations.isEmpty()) {
+            return cachedIds.isEmpty();
+        }
+        if (cachedIds.size() != selectedRelations.size()) {
+            return false;
+        }
+        for (Relation relation : selectedRelations) {
+            if (relation == null || !cachedIds.contains(relation.getUniqueId())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     synchronized ComposedBusRoutes cachedRoutes(DataSet data, Collection<Relation> selectedRelations) {
@@ -88,20 +103,33 @@ public class PublicTransportLayer extends Layer {
             }
         }
         long currentVersion = datasetVersion.get();
-        Set<Relation> selectionKey = selectedRelations == null
-                ? Collections.emptySet()
-                : new LinkedHashSet<>(selectedRelations);
-        if (cachedModel == null || currentVersion != cachedVersion || !selectionKey.equals(cachedSelection)) {
-            cachedModel = ComposedBusRoutes.build(selectionKey);
+        ComposedBusRoutes model = cachedModel.get();
+        if (model == null || currentVersion != cachedVersion
+                || !selectionMatches(cachedSelectionIds, selectedRelations)) {
+            Collection<Relation> relations = selectedRelations == null ? Collections.emptyList() : selectedRelations;
+            model = ComposedBusRoutes.build(relations);
+            Set<Long> selectionIds;
+            if (relations.isEmpty()) {
+                selectionIds = Collections.emptySet();
+            } else {
+                selectionIds = new HashSet<>();
+                for (Relation relation : relations) {
+                    if (relation != null) {
+                        selectionIds.add(relation.getUniqueId());
+                    }
+                }
+            }
+            cachedModel = new WeakReference<>(model);
             cachedVersion = currentVersion;
-            cachedSelection = selectionKey;
+            cachedSelectionIds = selectionIds.isEmpty() ? Collections.emptySet() : selectionIds;
         }
-        return cachedModel;
+        return model;
     }
 
     @Override
     public void paint(Graphics2D g, MapView mv, Bounds box) {
         if (mv == null || mv.getLayerManager().getEditLayer() == null) {
+            clearCache();
             return;
         }
         final DataSet data = mv.getLayerManager().getEditLayer().data;
