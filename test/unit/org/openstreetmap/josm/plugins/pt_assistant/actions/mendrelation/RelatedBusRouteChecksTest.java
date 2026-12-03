@@ -77,8 +77,18 @@ class RelatedBusRouteChecksTest {
         assertEquals(1, differences.size());
         assertEquals(alternative, differences.get(0).route);
         assertEquals(List.of(alternativeEntry, alternativeExit), differences.get(0).ways);
+        assertEquals(List.of(bridge, exit), differences.get(0).replacementWays);
         assertTrue(differences.get(0).toString().contains("Engels Plein"));
         assertTrue(differences.get(0).toString().contains("Station"));
+
+        org.openstreetmap.josm.command.Command command = differences.get(0).createReplacementCommand().orElseThrow();
+        command.executeCommand();
+        assertEquals(List.of(
+                new RelationMember("stop", from),
+                new RelationMember("stop", extra),
+                new RelationMember("stop", to),
+                new RelationMember("", bridge),
+                new RelationMember("", exit)), alternative.getMembers());
     }
 
     @Test

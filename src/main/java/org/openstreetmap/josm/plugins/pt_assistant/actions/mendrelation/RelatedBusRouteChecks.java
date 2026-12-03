@@ -5,17 +5,22 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import javax.swing.JOptionPane;
 
+import org.openstreetmap.josm.command.ChangeCommand;
+import org.openstreetmap.josm.command.Command;
+import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DefaultNameFormatter;
 import org.openstreetmap.josm.data.osm.Node;
@@ -57,7 +62,25 @@ final class RelatedBusRouteChecks {
                 tr("Review related bus routes"), JOptionPane.QUESTION_MESSAGE, null, issues.toArray(), issues.get(0));
         if (choice instanceof Issue) {
             Issue issue = (Issue) choice;
-            RelationEditor.getEditor(layer, issue.route, issue.route.getMembersFor(issue.ways)).setVisible(true);
+            Optional<Command> replacement = issue.createReplacementCommand();
+            if (replacement.isPresent()) {
+                String applyOption = tr("Apply repaired segment");
+                String editOption = tr("Open relation editor");
+                String cancelOption = tr("Cancel");
+                int action = JOptionPane.showOptionDialog(MainApplication.getMainFrame(),
+                        tr("Replace {0} way(s) with {1} repaired way(s) in {2}, or open its relation editor?",
+                                issue.ways.size(), issue.replacementWays.size(),
+                                issue.route.getDisplayName(DefaultNameFormatter.getInstance())),
+                        tr("Apply repaired segment"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
+                        new Object[] { applyOption, editOption, cancelOption }, applyOption);
+                if (action == 0) {
+                    UndoRedoHandler.getInstance().add(replacement.get());
+                } else if (action == 1) {
+                    RelationEditor.getEditor(layer, issue.route, issue.route.getMembersFor(issue.ways)).setVisible(true);
+                }
+            } else {
+                RelationEditor.getEditor(layer, issue.route, issue.route.getMembersFor(issue.ways)).setVisible(true);
+            }
         }
     }
 
@@ -81,7 +104,7 @@ final class RelatedBusRouteChecks {
             for (StopSpan span : activePath.sharedSpans(other, repaired)) {
                 List<Way> different = other.findDifferentPath(span);
                 if (!different.isEmpty()) {
-                    alternatives.add(new Issue(route.relation(), different, span.from.name(), span.to.name()));
+                    alternatives.add(new Issue(route.relation(), different, span.ways, span.from.name(), span.to.name()));
                 }
             }
         }
@@ -367,6 +390,7 @@ final class RelatedBusRouteChecks {
         final Relation route;
         final boolean gap;
         final List<Way> ways;
+        final List<Way> replacementWays;
         private final String from;
         private final String to;
 
@@ -374,16 +398,77 @@ final class RelatedBusRouteChecks {
             this.route = route;
             this.gap = gap;
             ways = List.of(way);
+            replacementWays = List.of();
             from = null;
             to = null;
         }
 
         Issue(Relation route, List<Way> ways, String from, String to) {
+            this(route, ways, List.of(), from, to);
+        }
+
+        Issue(Relation route, List<Way> ways, List<Way> replacementWays, String from, String to) {
             this.route = route;
             this.ways = List.copyOf(ways);
+            this.replacementWays = List.copyOf(replacementWays);
             this.from = from;
             this.to = to;
             gap = false;
+        }
+
+        Optional<Command> createReplacementCommand() {
+            if (replacementWays.isEmpty() || ways.isEmpty() || ways.equals(replacementWays)) {
+                return Optional.empty();
+            }
+            List<RelationMember> members = new ArrayList<>(route.getMembers());
+            int matchStart = findUniqueWaySlice(members, ways);
+            if (matchStart < 0) {
+                return Optional.empty();
+            }
+            String role = uniformRole(members.subList(matchStart, matchStart + ways.size()));
+            members.subList(matchStart, matchStart + ways.size()).clear();
+            List<RelationMember> replacements = replacementWays.stream()
+                    .map(way -> new RelationMember(role, way))
+                    .collect(Collectors.toList());
+            members.addAll(matchStart, replacements);
+            Relation updated = new Relation(route);
+            updated.setMembers(members);
+            return Optional.of(new ChangeCommand(route, updated));
+        }
+
+        private static int findUniqueWaySlice(List<RelationMember> members, List<Way> target) {
+            int match = -1;
+            int limit = members.size() - target.size();
+            for (int start = 0; start <= limit; start++) {
+                if (!matchesWaySlice(members, start, target)) {
+                    continue;
+                }
+                if (match >= 0) {
+                    return -1;
+                }
+                match = start;
+            }
+            return match;
+        }
+
+        private static boolean matchesWaySlice(List<RelationMember> members, int start, List<Way> target) {
+            for (int i = 0; i < target.size(); i++) {
+                RelationMember member = members.get(start + i);
+                if (!member.isWay() || PTStop.isPTStop(member) || !member.getWay().equals(target.get(i))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private static String uniformRole(List<RelationMember> slice) {
+            String role = slice.get(0).getRole();
+            for (int i = 1; i < slice.size(); i++) {
+                if (!role.equals(slice.get(i).getRole())) {
+                    return "";
+                }
+            }
+            return role;
         }
 
         @Override
