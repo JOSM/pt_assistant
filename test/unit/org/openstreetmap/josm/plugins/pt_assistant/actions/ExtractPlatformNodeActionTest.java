@@ -55,6 +55,58 @@ class ExtractPlatformNodeActionTest {
         assertEquals(entryPlatform, fixture.busRoute.getMember(1));
     }
 
+    @Test
+    void matchesPlatformsToIndividualVisitsOfTheSameStop() {
+        Fixture fixture = new Fixture(true);
+        Node otherStop = fixture.road.lastNode();
+        Node platform = new Node(PLATFORM_LOCATION);
+        fixture.dataSet.addPrimitive(platform);
+        RelationMember selectedStop = new RelationMember("stop", fixture.stop);
+        RelationMember otherVisit = new RelationMember("stop", otherStop);
+        RelationMember newPlatform = new RelationMember("platform", platform);
+        RelationMember routeWay = new RelationMember("", fixture.road);
+        fixture.busRoute.setMembers(List.of(selectedStop, otherVisit, selectedStop,
+                new RelationMember("platform", fixture.stop), routeWay));
+
+        List<Command> commands = CreatePlatformNodeThroughReplaceAction.getReplaceGeometryCommand(fixture.stop, platform);
+        assertTrue(new SequenceCommand("Extract platform memberships", commands).executeCommand());
+        assertEquals(List.of(selectedStop, newPlatform, otherVisit, selectedStop, newPlatform, routeWay),
+                fixture.busRoute.getMembers());
+    }
+
+    @Test
+    void preservesAnAlreadyPairedPlatformOnAnotherPrimitive() {
+        Fixture fixture = new Fixture(true);
+        Node existingPlatform = new Node(new LatLon(50.002, 4));
+        existingPlatform.put("public_transport", "platform");
+        fixture.dataSet.addPrimitive(existingPlatform);
+        Node platform = new Node(PLATFORM_LOCATION);
+        fixture.dataSet.addPrimitive(platform);
+        RelationMember stopMember = new RelationMember("stop_entry_only", fixture.stop);
+        RelationMember existingPlatformMember = new RelationMember("platform_entry_only", existingPlatform);
+        RelationMember roadMember = new RelationMember("", fixture.road);
+        List<RelationMember> members = List.of(stopMember, existingPlatformMember, roadMember);
+        fixture.busRoute.setMembers(members);
+
+        List<Command> commands = CreatePlatformNodeThroughReplaceAction.getReplaceGeometryCommand(fixture.stop, platform);
+        assertTrue(new SequenceCommand("Extract platform memberships", commands).executeCommand());
+        assertEquals(members, fixture.busRoute.getMembers());
+    }
+
+    @Test
+    void updatesExplicitMonorailPlatformMembership() {
+        Fixture fixture = new Fixture(true);
+        fixture.busRoute.put("route", "monorail");
+        Node platform = new Node(PLATFORM_LOCATION);
+        fixture.dataSet.addPrimitive(platform);
+        RelationMember oldPlatform = new RelationMember("platform", fixture.stop);
+        fixture.busRoute.setMembers(List.of(oldPlatform));
+
+        List<Command> commands = CreatePlatformNodeThroughReplaceAction.getReplaceGeometryCommand(fixture.stop, platform);
+        assertTrue(new SequenceCommand("Extract platform memberships", commands).executeCommand());
+        assertEquals(List.of(new RelationMember("platform", platform)), fixture.busRoute.getMembers());
+    }
+
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
     void keepsOriginalNodeOnRoadAndUndoesExtractionInOneCommand(boolean endpoint) {
@@ -75,6 +127,7 @@ class ExtractPlatformNodeActionTest {
         assertTrue(platform.hasTag("public_transport", "platform"));
         assertTrue(platform.hasTag("highway", "bus_stop"));
         assertTrue(platform.hasTag("name", "Central"));
+        assertTrue(platform.hasTag("bin", "yes"));
         assertFalse(platform.hasKey("traffic_signals"));
         assertEquals(originalNodeCount + 1, fixture.dataSet.getNodes().size());
         assertEquals(originalRoadNodes, fixture.road.getNodes());
@@ -119,6 +172,44 @@ class ExtractPlatformNodeActionTest {
         assertFalse(stop.hasKey("public_transport"));
     }
 
+    @Test
+    void selectsNewPlatformOnExecutionAndRedo() {
+        Fixture fixture = new Fixture(true);
+        fixture.dataSet.setSelected(fixture.stop);
+        Node platform = new Node(PLATFORM_LOCATION);
+        Command command = CreatePlatformNodeThroughReplaceAction.createPlatformCommand(fixture.stop, platform);
+
+        assertTrue(command.executeCommand());
+        assertEquals(List.of(platform), List.copyOf(fixture.dataSet.getSelected()));
+
+        command.undoCommand();
+        assertEquals(List.of(fixture.stop), List.copyOf(fixture.dataSet.getSelected()));
+
+        assertTrue(command.executeCommand());
+        assertEquals(List.of(platform), List.copyOf(fixture.dataSet.getSelected()));
+        fixture.assertExtractedMemberships(platform);
+    }
+
+    @Test
+    void extractsTrainPlatformWithoutAddingTramService() {
+        DataSet dataSet = new DataSet();
+        Node stop = new Node(new LatLon(50, 4));
+        stop.put("public_transport", "stop_position");
+        stop.put("railway", "stop");
+        stop.put("train", "yes");
+        dataSet.addPrimitive(stop);
+        Node platform = new Node(PLATFORM_LOCATION);
+
+        Command command = CreatePlatformNodeThroughReplaceAction.createPlatformCommand(stop, platform);
+        assertTrue(command.executeCommand());
+        assertTrue(platform.hasTag("public_transport", "platform"));
+        assertTrue(platform.hasTag("train", "yes"));
+        assertFalse(platform.hasTag("railway", "tram_stop"));
+        assertFalse(platform.hasKey("tram"));
+        assertFalse(stop.hasKey("tram"));
+        assertTrue(stop.hasTag("railway", "stop"));
+    }
+
     private static final class Fixture {
         final DataSet dataSet = new DataSet();
         final Node stop = new Node(new LatLon(50, 4));
@@ -136,6 +227,7 @@ class ExtractPlatformNodeActionTest {
             stop.put("public_transport", "stop_position");
             stop.put("highway", "bus_stop");
             stop.put("name", "Central");
+            stop.put("bin", "yes");
             stop.put("traffic_signals", "signal");
             Node before = new Node(new LatLon(50, 3.999));
             Node after = new Node(new LatLon(50, 4.001));

@@ -23,6 +23,7 @@ import org.openstreetmap.josm.command.AddCommand;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.command.Command;
+import org.openstreetmap.josm.command.SelectCommand;
 import org.openstreetmap.josm.command.SequenceCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.coor.EastNorth;
@@ -51,7 +52,7 @@ import org.openstreetmap.josm.tools.Shortcut;
 public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
 
     private static final Set<String> PLATFORM_DETAIL_KEYS = Set.of(
-            "name", "ref", "local_ref", "network", "operator", "wheelchair", "shelter", "bench", "covered",
+            "name", "ref", "local_ref", "network", "operator", "wheelchair", "shelter", "bench", "covered", "bin",
             "bus", "tram", "trolleybus", "share_taxi", "train", "light_rail", "subway", "monorail", "ferry");
 
     /**
@@ -123,7 +124,6 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
 
     static void createAndSelectPlatform(Node stopPosition, Node platform) {
         UndoRedoHandler.getInstance().add(createPlatformCommand(stopPosition, platform));
-        platform.getDataSet().setSelected(platform);
     }
 
     static Optional<Node> getSelectedStopPosition(DataSet dataSet) {
@@ -152,12 +152,12 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
         stopTags.put(OSMTags.PUBLIC_TRANSPORT_TAG, OSMTags.STOP_POSITION_TAG_VALUE);
         boolean busStop = stopPosition.hasTag(OSMTags.HIGHWAY_TAG, OSMTags.BUS_STOP_TAG_VALUE);
         boolean tramStop = stopPosition.hasTag(OSMTags.RAILWAY_TAG, OSMTags.TRAM_STOP_TAG_VALUE);
-        if (busStop || (!stopPosition.hasKey(OSMTags.RAILWAY_TAG) && stopPosition.hasKey(OSMTags.HIGHWAY_TAG))) {
+        if (busStop || stopPosition.hasTag(OSMTags.BUS_TAG, OSMTags.YES_TAG_VALUE)) {
             platformTags.put(OSMTags.HIGHWAY_TAG, OSMTags.BUS_STOP_TAG_VALUE);
             platformTags.put(OSMTags.BUS_TAG, OSMTags.YES_TAG_VALUE);
             stopTags.put(OSMTags.BUS_TAG, OSMTags.YES_TAG_VALUE);
         }
-        if (tramStop || (!busStop && stopPosition.hasKey(OSMTags.RAILWAY_TAG))) {
+        if (tramStop || stopPosition.hasTag(OSMTags.TRAM_TAG, OSMTags.YES_TAG_VALUE)) {
             platformTags.put(OSMTags.RAILWAY_TAG, OSMTags.TRAM_STOP_TAG_VALUE);
             platformTags.put(OSMTags.TRAM_TAG, OSMTags.YES_TAG_VALUE);
             stopTags.put(OSMTags.TRAM_TAG, OSMTags.YES_TAG_VALUE);
@@ -178,6 +178,7 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
         }
         commands.add(new ChangePropertyCommand(Collections.singleton(stopPosition), stopTags));
         commands.addAll(getReplaceGeometryCommand(stopPosition, platform));
+        commands.add(new SelectCommand(stopPosition.getDataSet(), Collections.singleton(platform)));
         return new SequenceCommand(tr("Extract platform node"), commands);
     }
 
@@ -189,18 +190,15 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
             }
             Relation relation = (Relation) referrer;
             boolean stopArea = StopUtils.isStopArea(relation);
-            if (!stopArea && !(relation.hasTag("type", "route") && RouteUtils.isPTRoute(relation))) {
+            if (!stopArea && !(relation.hasTag("type", "route")
+                    && (RouteUtils.isPTRoute(relation) || relation.hasTag("route", "monorail", "ferry")))) {
                 continue;
             }
             List<RelationMember> members = relation.getMembers();
-            Map<String, Integer> existingPlatforms = new HashMap<>();
-            for (RelationMember member : members) {
-                if ((member.refersTo(firstObject) || member.refersTo(secondObject)) && isPlatformRole(member)) {
-                    existingPlatforms.merge(member.getRole(), 1, Integer::sum);
-                }
-            }
+            Map<String, Integer> unpairedPlatforms = countUnpairedPlatforms(members, firstObject, secondObject, stopArea);
             List<RelationMember> updatedMembers = new ArrayList<>();
-            for (RelationMember member : members) {
+            for (int i = 0; i < members.size(); i++) {
+                RelationMember member = members.get(i);
                 if (!member.refersTo(firstObject)) {
                     updatedMembers.add(member);
                 } else if (isPlatformRole(member)) {
@@ -208,15 +206,15 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
                 } else {
                     updatedMembers.add(member);
                     String platformRole = matchingPlatformRole(member);
-                    if (platformRole != null) {
-                        int existingCount = existingPlatforms.getOrDefault(platformRole, 0);
+                    if (platformRole != null && (stopArea || !hasFollowingPlatform(members, i, platformRole))) {
+                        int existingCount = unpairedPlatforms.getOrDefault(platformRole, 0);
                         if (existingCount == 0) {
                             updatedMembers.add(new RelationMember(platformRole, secondObject));
                             if (stopArea) {
-                                existingPlatforms.put(platformRole, 1);
+                                unpairedPlatforms.put(platformRole, 1);
                             }
                         } else if (!stopArea) {
-                            existingPlatforms.put(platformRole, existingCount - 1);
+                            unpairedPlatforms.put(platformRole, existingCount - 1);
                         }
                     }
                 }
@@ -228,6 +226,29 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
             }
         }
         return commands;
+    }
+
+    private static Map<String, Integer> countUnpairedPlatforms(List<RelationMember> members,
+            OsmPrimitive stop, OsmPrimitive platform, boolean stopArea) {
+        Map<String, Integer> counts = new HashMap<>();
+        for (int i = 0; i < members.size(); i++) {
+            RelationMember member = members.get(i);
+            if ((member.refersTo(stop) || member.refersTo(platform)) && isPlatformRole(member)) {
+                // A platform immediately after this stop is already reserved for that visit.
+                if (!stopArea && i > 0) {
+                    RelationMember previous = members.get(i - 1);
+                    if (previous.refersTo(stop) && member.getRole().equals(matchingPlatformRole(previous))) {
+                        continue;
+                    }
+                }
+                counts.merge(member.getRole(), 1, Integer::sum);
+            }
+        }
+        return counts;
+    }
+
+    private static boolean hasFollowingPlatform(List<RelationMember> members, int index, String platformRole) {
+        return index + 1 < members.size() && members.get(index + 1).hasRole(platformRole);
     }
 
     private static boolean isPlatformRole(RelationMember member) {
