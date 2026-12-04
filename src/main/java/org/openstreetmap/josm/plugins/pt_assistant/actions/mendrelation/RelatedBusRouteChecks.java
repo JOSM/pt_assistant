@@ -21,6 +21,7 @@ import java.util.stream.Collectors;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
+import org.openstreetmap.josm.actions.AutoScaleAction;
 import org.openstreetmap.josm.actions.relation.DownloadSelectedIncompleteMembersAction;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.Command;
@@ -149,15 +150,24 @@ final class RelatedBusRouteChecks {
                         new Object[] { applyOption, editOption, cancelOption }, applyOption);
                 if (action == 0) {
                     UndoRedoHandler.getInstance().add(replacement.get());
-                    RelationEditor.getEditor(layer, issue.route, issue.route.getMembersFor(issue.replacementWays))
-                            .setVisible(true);
+                    openEditorAndZoom(layer, issue.route, issue.replacementWays);
                 } else if (action == 1) {
-                    RelationEditor.getEditor(layer, issue.route, issue.route.getMembersFor(issue.ways)).setVisible(true);
+                    openEditorAndZoom(layer, issue.route, issue.ways);
                 }
             } else {
-                RelationEditor.getEditor(layer, issue.route, issue.route.getMembersFor(issue.ways)).setVisible(true);
+                openEditorAndZoom(layer, issue.route, issue.ways);
             }
         }
+    }
+
+    private static void openEditorAndZoom(OsmDataLayer layer, Relation route, List<Way> focusWays) {
+        if (!focusWays.isEmpty()) {
+            if (layer.data != null) {
+                layer.data.setSelected(focusWays);
+            }
+            AutoScaleAction.zoomTo(focusWays);
+        }
+        RelationEditor.getEditor(layer, route, route.getMembersFor(focusWays)).setVisible(true);
     }
 
     static List<Issue> findAlternatives(Relation activeRoute, Collection<Way> mendedWays) {

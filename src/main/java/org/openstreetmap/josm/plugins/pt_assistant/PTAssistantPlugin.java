@@ -28,6 +28,7 @@ import org.openstreetmap.josm.plugins.Plugin;
 import org.openstreetmap.josm.plugins.PluginInformation;
 import org.openstreetmap.josm.plugins.customizepublictransportstop.CustomizeStopAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.AddStopPositionAction;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.CompareRoutesWithGpxAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformNodeAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformNodeThroughReplaceAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformShortcutAction;
@@ -152,6 +153,7 @@ public class PTAssistantPlugin extends Plugin {
         menu.addSeparator();
         MainMenu.add(menu, new PublicTransportLayer.AddLayerAction());
         MainMenu.add(menu, new DistanceBetweenStops());
+        MainMenu.add(menu, new CompareRoutesWithGpxAction());
         menu.addSeparator();
         MainMenu.add(menu, CustomizeStopAction.createCustomizeStopAction());
     }

@@ -503,12 +503,42 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     }
 
+    static Node inferExitNodeFromPrevious(List<RelationMember> members, int index, Way way) {
+        if (way == null || way.isClosed() || members == null || index <= 0 || index >= members.size()) {
+            return null;
+        }
+        for (int prevIdx = index - 1; prevIdx >= 0; prevIdx--) {
+            RelationMember prevMember = members.get(prevIdx);
+            if (!prevMember.isWay() || PTStop.isPTStop(prevMember)) {
+                continue;
+            }
+            Way prev = prevMember.getWay();
+            if (prev == null || WayUtils.findNumberOfCommonFirstLastNodes(way, prev) != 1) {
+                return null;
+            }
+            Node common = WayUtils.findCommonFirstLastNode(way, prev, null).orElse(null);
+            if (common == null) {
+                return null;
+            }
+            return way.firstNode().equals(common) ? way.lastNode() : way.firstNode();
+        }
+        return null;
+    }
+
     void callNextWay(int i) {
         Logging.debug("callNextWay(" + i + ")");
         downloadCounter++;
         if (i < members.size() && members.get(i).isWay()) {
-            if (currentNode == null)
-                noLinkToPreviousWay = true;
+            Way way = members.get(i).getWay();
+            if (currentNode == null) {
+                Node inferred = inferExitNodeFromPrevious(members, i, way);
+                if (inferred != null) {
+                    currentNode = inferred;
+                    noLinkToPreviousWay = false;
+                } else {
+                    noLinkToPreviousWay = true;
+                }
+            }
 
             // find the next index in members which is a way
             int j = getNextWayIndex(i);
@@ -517,7 +547,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 return;
             }
 
-            Way way = members.get(i).getWay();
             this.wayToReachAfterGap = members.get(j).getWay();
 
             // if some ways are invalid then remove them
@@ -536,7 +565,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     // not connected in both ways
                     currentWay = way;
                     nextIndex = false;
-                    findNextWayBeforeDownload(way, way.firstNode(), way.lastNode());
+                    int dir = RouteUtils.isOnewayForPublicTransport(way);
+                    if (dir != 0) {
+                        currentNode = dir > 0 ? way.lastNode() : way.firstNode();
+                        noLinkToPreviousWay = false;
+                        findNextWayBeforeDownload(way, currentNode);
+                    } else {
+                        findNextWayBeforeDownload(way, way.firstNode(), way.lastNode());
+                    }
                 } else {
                     noLinkToPreviousWay = false;
                     currentNode = getOtherNode(wayToReachAfterGap, node);
