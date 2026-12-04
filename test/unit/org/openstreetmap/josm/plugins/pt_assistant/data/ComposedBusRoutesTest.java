@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.data;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -21,6 +22,7 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.projection.Projection;
 import org.openstreetmap.josm.data.projection.ProjectionRegistry;
 import org.openstreetmap.josm.data.projection.Projections;
+import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.Subroute;
 
 class ComposedBusRoutesTest {
@@ -183,6 +185,14 @@ class ComposedBusRoutesTest {
         ComposedBusRoutes third = ComposedBusRoutes.forDataSet(data);
         assertEquals(1, third.routes().size());
         assertNotSame(first, third);
+    }
+
+    @Test
+    void buildForPaintingOptionallyIncludesNonPtModesAndLoadsF74F75() {
+        DataSet cycling = TestFiles.importOsmFile(TestFiles.F74_F75(), "F74_F75");
+        assertEquals(0, ComposedBusRoutes.build(cycling.getRelations()).routes().size());
+        ComposedBusRoutes painted = ComposedBusRoutes.buildForPainting(cycling.getRelations(), true);
+        assertFalse(painted.routes().isEmpty());
     }
 
     private static List<Node> calls(Subroute subroute, Relation route) {

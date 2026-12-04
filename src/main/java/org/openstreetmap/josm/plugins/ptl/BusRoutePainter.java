@@ -86,7 +86,7 @@ final class BusRoutePainter {
     }
 
     private static List<Node> geometry(WayOccurrence way) {
-        if (way.nodes().isEmpty() && !way.way().isIncomplete() && !way.way().isClosed()) {
+        if (way.nodes().isEmpty() && !way.way().isIncomplete()) {
             return way.way().getNodes();
         }
         return way.nodes();

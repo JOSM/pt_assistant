@@ -42,6 +42,7 @@ import org.openstreetmap.josm.gui.mappaint.styleelement.TextLabel;
 import org.openstreetmap.josm.gui.mappaint.styleelement.placement.OnLineStrategy;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.tools.ColorHelper;
 import org.openstreetmap.josm.tools.ImageProvider;
 import org.openstreetmap.josm.tools.Logging;
@@ -61,6 +62,7 @@ public class PublicTransportLayer extends Layer {
     private final DataSetListenerAdapter datasetListener = new DataSetListenerAdapter(
             event -> datasetVersion.incrementAndGet());
     private long cachedVersion = -1;
+    private boolean cachedIncludeNonPt;
     private Set<Long> cachedSelectionIds = Collections.emptySet();
     private WeakReference<ComposedBusRoutes> cachedModel = new WeakReference<>(null);
 
@@ -108,6 +110,7 @@ public class PublicTransportLayer extends Layer {
     }
 
     synchronized ComposedBusRoutes cachedRoutes(DataSet data, Collection<Relation> selectedRelations) {
+        boolean includeNonPt = PTProperties.INCLUDE_NON_PT_ROUTES.get();
         if (cachedDataSet.get() != data) {
             clearCache();
             if (data != null) {
@@ -117,10 +120,10 @@ public class PublicTransportLayer extends Layer {
         }
         long currentVersion = datasetVersion.get();
         ComposedBusRoutes model = cachedModel.get();
-        if (model == null || currentVersion != cachedVersion
+        if (model == null || currentVersion != cachedVersion || cachedIncludeNonPt != includeNonPt
                 || !selectionMatches(cachedSelectionIds, selectedRelations)) {
             Collection<Relation> relations = selectedRelations == null ? Collections.emptyList() : selectedRelations;
-            model = ComposedBusRoutes.build(relations);
+            model = ComposedBusRoutes.buildForPainting(relations, includeNonPt);
             Set<Long> selectionIds;
             if (relations.isEmpty()) {
                 selectionIds = Collections.emptySet();
@@ -134,6 +137,7 @@ public class PublicTransportLayer extends Layer {
             }
             cachedModel = new WeakReference<>(model);
             cachedVersion = currentVersion;
+            cachedIncludeNonPt = includeNonPt;
             cachedSelectionIds = selectionIds.isEmpty() ? Collections.emptySet() : selectionIds;
         }
         return model;
@@ -158,8 +162,11 @@ public class PublicTransportLayer extends Layer {
                     cachedRoutes(data, selectedRelations), doDrawArrows, doDrawRefLabels);
         }
         final MultiMap<Pair<Node, Node>, String> segmentRefs = new MultiMap<>();
+        final boolean includeNonPt = PTProperties.INCLUDE_NON_PT_ROUTES.get();
         for (final Relation relation : selectedRelations) {
-            if (geographicBusRoutes && relation.hasTag("type", "route") && relation.hasTag("route", "bus")) {
+            if (geographicBusRoutes && relation.hasTag("type", "route")
+                    && (relation.hasTag("route", "bus")
+                            || (includeNonPt && relation.hasTag("route", "bicycle", "foot", "horse")))) {
                 continue;
             }
             if (relation.isIncomplete() || relation.hasIncompleteMembers()
