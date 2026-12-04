@@ -53,6 +53,8 @@ import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SplitWayCommand;
 import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.data.UndoRedoHandler;
+import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.BBox;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.NodePair;
@@ -79,6 +81,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.tools.GBC;
 import org.openstreetmap.josm.tools.I18n;
@@ -236,7 +239,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             final JCheckBox button1 = new JCheckBox("Around Stops");
             final JCheckBox button2 = new JCheckBox("Around Gaps");
             final JCheckBox button3 = new JCheckBox("On the fly");
-            button3.setSelected(true);
+            if (getListOfAllWays().isEmpty()) {
+                button1.setSelected(true);
+            } else {
+                button3.setSelected(true);
+            }
             panel.add(new JLabel(tr("How would you want the download to take place?")), GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button1, GBC.eol().fill(GBC.HORIZONTAL));
@@ -260,20 +267,214 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
+    private Optional<Bounds> stopDownloadBounds() {
+        BBox bbox = null;
+        for (RelationMember member : members) {
+            if (!PTStop.isPTStop(member)) {
+                continue;
+            }
+            OsmPrimitive primitive = member.getMember();
+            if (primitive != null && primitive.isUsable() && primitive.getBBox().isValid()) {
+                if (bbox == null) {
+                    bbox = new BBox(primitive.getBBox());
+                } else {
+                    bbox.add(primitive.getBBox());
+                }
+            }
+        }
+        return BoundsUtils.createBoundsWithPadding(bbox, .1);
+    }
+
+    private void seedWaysAndStart() {
+        if (abort) {
+            return;
+        }
+        List<Way> seeded = seedWaysFromStops(relation);
+        if (seeded.isEmpty()) {
+            new Notification(tr("No suitable ways found near the stops.")).show();
+            setEnable = true;
+            setEnabled(true);
+            return;
+        }
+        int insertAfter = members.size() - 1;
+        addNewWays(seeded, insertAfter);
+        save();
+        currentIndex = insertAfter + 1;
+        callNextWay(currentIndex);
+    }
+
+    static List<Way> seedWaysFromStops(Relation relation) {
+        if (relation == null || relation.getDataSet() == null) {
+            return Collections.emptyList();
+        }
+        DataSet dataSet = relation.getDataSet();
+        String routeMode = relation.get("route");
+        List<Way> seeded = new ArrayList<>();
+        for (RelationMember member : relation.getMembers()) {
+            if (!PTStop.isPTStop(member)) {
+                continue;
+            }
+            Way chosen = findWayForStop(relation, dataSet, routeMode, member);
+            if (chosen != null && (seeded.isEmpty() || !seeded.get(seeded.size() - 1).equals(chosen))) {
+                seeded.add(chosen);
+            }
+        }
+        return seeded;
+    }
+
+    private static Way findWayForStop(Relation relation, DataSet dataSet, String routeMode, RelationMember stopMember) {
+        OsmPrimitive stopPrimitive = stopMember.getMember();
+        if (stopPrimitive == null || !stopPrimitive.isUsable()) {
+            return null;
+        }
+        Set<Node> stopNodes = new LinkedHashSet<>();
+        if (PTStop.isPTStopPosition(stopMember) && stopMember.isNode()) {
+            stopNodes.add(stopMember.getNode());
+        } else if (PTStop.isPTPlatform(stopMember)) {
+            for (OsmPrimitive ref : stopPrimitive.getReferrers(true)) {
+                if (ref instanceof Relation && StopUtils.isStopArea((Relation) ref)) {
+                    for (RelationMember areaMember : ((Relation) ref).getMembers()) {
+                        if (PTStop.isPTStopPosition(areaMember) && areaMember.isNode()
+                                && areaMember.getNode().isUsable()) {
+                            stopNodes.add(areaMember.getNode());
+                        }
+                    }
+                }
+            }
+        }
+
+        Set<OsmPrimitive> matchPrimitives = new LinkedHashSet<>();
+        matchPrimitives.add(stopPrimitive);
+        matchPrimitives.addAll(stopNodes);
+        for (OsmPrimitive ref : stopPrimitive.getReferrers(true)) {
+            if (ref instanceof Relation && StopUtils.isStopArea((Relation) ref)) {
+                for (RelationMember areaMember : ((Relation) ref).getMembers()) {
+                    if (PTStop.isPTStop(areaMember)) {
+                        matchPrimitives.add(areaMember.getMember());
+                    }
+                }
+            }
+        }
+
+        LatLon stopCenter = stopPrimitive.getBBox().isValid() ? stopPrimitive.getBBox().getCenter() : null;
+
+        // Prefer ways already used by other route relations of the same mode serving this stop.
+        for (Relation other : dataSet.getRelations()) {
+            if (other.equals(relation) || other.isIncomplete() || other.isDeleted()
+                    || !other.hasTag("type", "route")
+                    || (routeMode != null && !other.hasTag("route", routeMode))) {
+                continue;
+            }
+            boolean sharesStop = other.getMembers().stream()
+                    .anyMatch(m -> PTStop.isPTStop(m) && matchPrimitives.contains(m.getMember()));
+            if (!sharesStop) {
+                continue;
+            }
+            Way fromOther = pickNearestSuitableWay(relation, other.getMembers().stream()
+                    .filter(m -> m.isWay() && !PTStop.isPTStop(m))
+                    .map(RelationMember::getWay)
+                    .collect(Collectors.toList()), stopNodes, stopCenter);
+            if (fromOther != null) {
+                return fromOther;
+            }
+        }
+
+        // Fallback: suitable ways adjacent to the stop_position node, or nearest suitable way to the platform.
+        List<Way> candidates = new ArrayList<>();
+        for (Node node : stopNodes) {
+            for (Way parent : node.getParentWays()) {
+                if (parent.isUsable() && isWaySuitableForMode(relation, parent)) {
+                    candidates.add(parent);
+                }
+            }
+        }
+        if (!candidates.isEmpty()) {
+            return candidates.get(0);
+        }
+        if (stopCenter == null) {
+            return null;
+        }
+        return pickNearestSuitableWay(relation, dataSet.getWays(), stopNodes, stopCenter);
+    }
+
+    private static Way pickNearestSuitableWay(Relation relation, Collection<Way> ways, Set<Node> stopNodes,
+            LatLon stopCenter) {
+        Way best = null;
+        double bestDist = 50.0;
+        for (Way way : ways) {
+            if (way == null || !way.isUsable() || !isWaySuitableForMode(relation, way)) {
+                continue;
+            }
+            for (Node node : stopNodes) {
+                if (way.containsNode(node)) {
+                    return way;
+                }
+            }
+            if (stopCenter != null) {
+                double dist = distanceToWay(stopCenter, way);
+                if (dist < bestDist) {
+                    bestDist = dist;
+                    best = way;
+                }
+            }
+        }
+        return best;
+    }
+
+    private static double distanceToWay(LatLon point, Way way) {
+        double best = Double.POSITIVE_INFINITY;
+        List<Node> nodes = way.getNodes();
+        double scale = Math.cos(Math.toRadians(point.lat()));
+        for (int i = 1; i < nodes.size(); i++) {
+            Node a = nodes.get(i - 1);
+            Node b = nodes.get(i);
+            if (!a.isLatLonKnown() || !b.isLatLonKnown()) {
+                continue;
+            }
+            double dx = (b.lon() - a.lon()) * scale;
+            double dy = b.lat() - a.lat();
+            double lenSq = dx * dx + dy * dy;
+            double t = lenSq == 0 ? 0
+                    : Math.max(0, Math.min(1, ((point.lon() - a.lon()) * scale * dx + (point.lat() - a.lat()) * dy) / lenSq));
+            LatLon proj = new LatLon(a.lat() + t * (b.lat() - a.lat()), a.lon() + t * (b.lon() - a.lon()));
+            best = Math.min(best, point.greatCircleDistance(proj));
+        }
+        return best;
+    }
+
     void downloadEntireArea() {
         if (abort)
             return;
 
         DownloadOsmTask task = new DownloadOsmTask();
         List<Way> wayList = getListOfAllWays();
-
-        if (wayList.isEmpty()) {
-            callNextWay(currentIndex);
-            return;
-        }
-
         final String query = getOverpassAPIQuery();
         Logging.debug(query);
+
+        if (wayList.isEmpty()) {
+            Optional<Bounds> stopArea = stopDownloadBounds();
+            if ((aroundStops || aroundGaps) && query != null && stopArea.isPresent()) {
+                Bounds area = stopArea.get();
+                final Future<?> future = task.download(
+                        new OverpassDownloadReader(area, OverpassDownloadReader.OVERPASS_SERVER.get(), query),
+                        DEFAULT_DOWNLOAD_PARAMS, area, null);
+
+                MainApplication.worker.submit(() -> {
+                    try {
+                        NotificationUtils.downloadWithNotifications(future, tr("Entire area"));
+                        SwingUtilities.invokeLater(this::seedWaysAndStart);
+                    } catch (InterruptedException e1) {
+                        Thread.currentThread().interrupt();
+                        Logging.error(e1);
+                    } catch (ExecutionException e1) {
+                        Logging.error(e1);
+                    }
+                });
+            } else {
+                seedWaysAndStart();
+            }
+            return;
+        }
 
         if ((aroundStops || aroundGaps) && query != null) {
             BoundsUtils.createBoundsWithPadding(wayList, .1).ifPresent(area -> {
@@ -1234,25 +1435,31 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     boolean isWaySuitableForOtherModes(Way way) {
+        return isWaySuitableForMode(relation, way);
+    }
 
-        if (relation.hasTag("route", "tram"))
+    static boolean isWaySuitableForMode(Relation relation, Way way) {
+        if (relation.hasTag("route", "bus")) {
+            return WayUtils.isSuitableForBuses(way);
+        }
+        if (relation.hasTag("route", "tram")) {
             return way.hasTag("railway", "tram");
-
-        if (relation.hasTag("route", "subway"))
+        }
+        if (relation.hasTag("route", "subway")) {
             return way.hasTag("railway", "subway");
-
-        if (relation.hasTag("route", "light_rail"))
+        }
+        if (relation.hasTag("route", "light_rail")) {
             return way.hasTag("railway", "light_rail");
-
-        if (relation.hasTag("route", "rail"))
+        }
+        if (relation.hasTag("route", "rail")) {
             return way.hasTag("railway", "rail");
-
-        if (relation.hasTag("route", "train"))
+        }
+        if (relation.hasTag("route", "train")) {
             return way.hasTag("railway", "train");
-
-        if (relation.hasTag("route", "trolleybus"))
+        }
+        if (relation.hasTag("route", "trolleybus")) {
             return way.hasTag("trolley_wire", "yes");
-
+        }
         return false;
     }
 

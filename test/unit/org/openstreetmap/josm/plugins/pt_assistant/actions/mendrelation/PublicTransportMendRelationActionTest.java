@@ -192,4 +192,55 @@ class PublicTransportMendRelationActionTest {
             assertFalse(PublicTransportMendRelationAction.canAddBusOnewayException(route, conflict));
         }
     }
+
+    @Test
+    void seedsWaysFromStopsUsingOtherRoutesFirstAndModeSuitableFallback() {
+        DataSet data = new DataSet();
+        Node stop1 = new Node(new LatLon(50.8500, 4.3500));
+        stop1.put("public_transport", "stop_position");
+        Node stop2 = new Node(new LatLon(50.8510, 4.3500));
+        stop2.put("public_transport", "stop_position");
+        Node end1 = new Node(new LatLon(50.8500, 4.3510));
+        Node end2 = new Node(new LatLon(50.8510, 4.3510));
+        Node footEnd = new Node(new LatLon(50.8512, 4.3500));
+        data.addPrimitive(stop1);
+        data.addPrimitive(stop2);
+        data.addPrimitive(end1);
+        data.addPrimitive(end2);
+        data.addPrimitive(footEnd);
+
+        Way otherBusWay = new Way();
+        otherBusWay.setNodes(List.of(stop1, end1));
+        otherBusWay.put("highway", "tertiary");
+        Way preferredByOther = new Way();
+        preferredByOther.setNodes(List.of(stop1, end2));
+        preferredByOther.put("highway", "residential");
+        Way footway = new Way();
+        footway.setNodes(List.of(stop2, footEnd));
+        footway.put("highway", "footway");
+        Way fallbackRoad = new Way();
+        fallbackRoad.setNodes(List.of(stop2, end2));
+        fallbackRoad.put("highway", "unclassified");
+        data.addPrimitive(otherBusWay);
+        data.addPrimitive(preferredByOther);
+        data.addPrimitive(footway);
+        data.addPrimitive(fallbackRoad);
+
+        Relation otherRoute = new Relation();
+        otherRoute.put("type", "route");
+        otherRoute.put("route", "bus");
+        otherRoute.addMember(new RelationMember("stop", stop1));
+        otherRoute.addMember(new RelationMember("", preferredByOther));
+        data.addPrimitive(otherRoute);
+
+        Relation target = new Relation();
+        target.put("type", "route");
+        target.put("route", "bus");
+        target.addMember(new RelationMember("stop", stop1));
+        target.addMember(new RelationMember("stop", stop2));
+        data.addPrimitive(target);
+
+        assertEquals(List.of(preferredByOther, fallbackRoad),
+                PublicTransportMendRelationAction.seedWaysFromStops(target));
+    }
 }
