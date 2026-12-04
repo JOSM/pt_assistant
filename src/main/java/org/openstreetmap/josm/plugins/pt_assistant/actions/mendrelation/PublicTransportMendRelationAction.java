@@ -1337,6 +1337,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
                 char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
                 if (allowedCharacters.contains(typedKeyUpperCase)) {
+                    e.consume();
                     int idx = typedKeyUpperCase - 65;
                     if (numeric) {
                         // for numpad numerics and the plain numerics
@@ -1369,6 +1370,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     }
                 }
                 if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                    e.consume();
                     onEscapeKeyPressed(this);
                 }
             }
@@ -1426,6 +1428,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
                 char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
                 if (allowedCharacters.contains(typedKeyUpperCase)) {
+                    e.consume();
                     int idx = typedKeyUpperCase - 65;
                     if (numeric) {
                         // for numpad numerics and the plain numerics
@@ -1459,6 +1462,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     }
                 }
                 if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                    e.consume();
                     onEscapeKeyPressed(this);
                 }
             }
@@ -1628,6 +1632,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
                 char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
                 if (allowedCharacters.contains(typedKeyUpperCase)) {
+                    e.consume();
                     int idx = typedKeyUpperCase - 65;
                     if (numeric) {
                         // for numpad numerics and the plain numerics
@@ -1660,6 +1665,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     }
                 }
                 if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                    e.consume();
                     onEscapeKeyPressed(this);
                 }
             }
@@ -1737,6 +1743,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 Character typedKey = e.getKeyChar();
                 Character typedKeyUpperCase = typedKey.toString().toUpperCase().toCharArray()[0];
                 if (allowedCharacters.contains(typedKeyUpperCase)) {
+                    e.consume();
                     nextIndex = true;
                     MainApplication.getMap().mapView.removeKeyListener(this);
                     MainApplication.getMap().mapView.removeTemporaryLayer(temporaryLayer);
@@ -1747,6 +1754,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     RemoveWayAfterSelection(wayIndices, typedKeyUpperCase);
                 }
                 if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                    e.consume();
                     onEscapeKeyPressed(this);
                 }
             }
