@@ -62,8 +62,8 @@ class RelatedBusRouteChecksTest {
         Relation alternative = route(data, alternativeEntry, alternativeExit);
         addStops(alternative, from, to);
 
-        Relation extraStopRoute = route(data, alternativeEntry, alternativeExit);
         Node interveningStop = stop(data, "Intervening stop");
+        Relation extraStopRoute = route(data, way(data, from, interveningStop), way(data, interveningStop, to));
         extraStopRoute.addMember(0, new RelationMember("stop", from));
         extraStopRoute.addMember(1, new RelationMember("stop", interveningStop));
         extraStopRoute.addMember(2, new RelationMember("stop", to));

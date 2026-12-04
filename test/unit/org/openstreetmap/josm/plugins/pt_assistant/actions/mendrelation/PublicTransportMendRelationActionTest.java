@@ -70,9 +70,9 @@ class PublicTransportMendRelationActionTest {
     @Test
     void psvEncompassesBusTrolleybusAndTramInRestrictionsAndOneway() {
         DataSet data = new DataSet();
-        Node a = new Node();
-        Node via = new Node();
-        Node b = new Node();
+        Node a = new Node(new LatLon(50.0, 4.0));
+        Node via = new Node(new LatLon(50.0005, 4.0));
+        Node b = new Node(new LatLon(50.0005, 4.0005));
         Way from = new Way();
         from.setNodes(List.of(a, via));
         Way to = new Way();

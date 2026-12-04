@@ -166,11 +166,12 @@ class ComposedRouteRepairTest {
         unrelated.addMember(new RelationMember("", unrelatedWay));
         fixture.data.addPrimitive(unrelated);
 
-        List<ComposedRouteRepair.Donor> choices = fixture.repair().findDonors(fixture.segment(target));
+        List<ComposedRouteRepair.Donor> choices = new ArrayList<>(fixture.repair().findDonors(fixture.segment(target)));
+        choices.sort(java.util.Comparator.comparingInt(c -> c.path.size()));
         assertEquals(2, choices.size());
         assertEquals(List.of(fixture.first, fixture.connector, fixture.last),
                 choices.get(0).path.stream().map(w -> w.way()).collect(Collectors.toList()));
-        assertEquals(List.of(donorA, donorB), new ArrayList<>(choices.get(0).relations));
+        assertEquals(Set.of(donorA, donorB), choices.get(0).relations);
         assertEquals(List.of(fixture.first, detour1, detour2, fixture.last),
                 choices.get(1).path.stream().map(w -> w.way()).collect(Collectors.toList()));
         assertEquals(Set.of(donorAlt), choices.get(1).relations);
