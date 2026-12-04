@@ -242,9 +242,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             final JCheckBox button3 = new JCheckBox("On the fly");
             if (!hasRouteWays()) {
                 button1.setSelected(true);
-            } else {
-                button3.setSelected(true);
             }
+            button3.setSelected(true);
             panel.add(new JLabel(tr("How would you want the download to take place?")), GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button1, GBC.eol().fill(GBC.HORIZONTAL));
@@ -255,9 +254,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             if (i == JOptionPane.OK_OPTION) {
                 if (button1.isSelected()) {
                     aroundStops = true;
-                } else if (button2.isSelected()) {
+                }
+                if (button2.isSelected()) {
                     aroundGaps = true;
-                } else if (button3.isSelected()) {
+                }
+                if (button3.isSelected()) {
                     onFly = true;
                 }
                 downloadEntireArea();
