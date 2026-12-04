@@ -602,7 +602,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         nextIndex = false;
         DataSet ds = MainApplication.getLayerManager().getEditDataSet();
         ds.setSelected(way);
-        AutoScaleAction.zoomTo(Collections.singletonList(way));
+        zoomToDecisionArea(node, Collections.singletonList(way));
         downloadAreaAroundWay(way, node, null);
     }
 
@@ -980,6 +980,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return parentWays;
     }
 
+    private void zoomToDecisionArea(Node decisionNode, Collection<? extends OsmPrimitive> fallbackPrimitives) {
+        if (decisionNode != null && decisionNode.isLatLonKnown()
+                && MainApplication.isDisplayingMapView() && MainApplication.getMap() != null) {
+            MainApplication.getMap().mapView.zoomTo(frontierBounds(decisionNode));
+        } else if (!fallbackPrimitives.isEmpty()) {
+            AutoScaleAction.zoomTo(fallbackPrimitives);
+        }
+    }
+
     static Bounds frontierBounds(Node endpoint) {
         double padding = 0.001;
         return new Bounds(endpoint.lat() - padding, endpoint.lon() - padding,
@@ -1310,7 +1319,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
 
         // zoom to problem:
-        AutoScaleAction.zoomTo(fixVariants);
+        zoomToDecisionArea(currentNode, fixVariants);
 
         // display the fix variants:
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
@@ -1399,7 +1408,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
 
         // zoom to problem:
-        AutoScaleAction.zoomTo(fixVariants);
+        zoomToDecisionArea(currentNode, fixVariants);
 
         // display the fix variants:
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
@@ -1601,7 +1610,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
 
         // zoom to problem:
-        AutoScaleAction.zoomTo(fixVariants.stream().flatMap(Collection::stream).collect(Collectors.toList()));
+        zoomToDecisionArea(currentNode, fixVariants.stream().flatMap(Collection::stream).collect(Collectors.toList()));
 
         // display the fix variants:
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddMultipleLayer();
@@ -2003,6 +2012,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             Way nexWay = members.get(currentIndex + 1).getWay();
             Node n = WayUtils.findCommonFirstLastNode(nexWay, way, currentNode).orElse(null);
             currentNode = getOtherNode(nexWay, n);
+            if (currentNode != null) {
+                noLinkToPreviousWay = false;
+            }
             save();
         } else {
             currentNode = null;
