@@ -56,11 +56,17 @@ class RelatedBusRouteChecksTest {
         Relation active = route(data, bridge, exit, continuation);
         addStops(active, from, activeMiddle, to, later);
 
-        Node extra = stop(data, "Intervening stop");
+        Node extra = node(data);
         Way alternativeEntry = way(data, from, extra);
         Way alternativeExit = way(data, extra, to);
         Relation alternative = route(data, alternativeEntry, alternativeExit);
-        addStops(alternative, from, extra, to);
+        addStops(alternative, from, to);
+
+        Relation extraStopRoute = route(data, alternativeEntry, alternativeExit);
+        Node interveningStop = stop(data, "Intervening stop");
+        extraStopRoute.addMember(0, new RelationMember("stop", from));
+        extraStopRoute.addMember(1, new RelationMember("stop", interveningStop));
+        extraStopRoute.addMember(2, new RelationMember("stop", to));
 
         Relation reverse = route(data, alternativeExit, alternativeEntry);
         addStops(reverse, to, from);
@@ -85,7 +91,6 @@ class RelatedBusRouteChecksTest {
         command.executeCommand();
         assertEquals(List.of(
                 new RelationMember("stop", from),
-                new RelationMember("stop", extra),
                 new RelationMember("stop", to),
                 new RelationMember("", bridge),
                 new RelationMember("", exit)), alternative.getMembers());

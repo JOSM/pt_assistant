@@ -426,6 +426,8 @@ final class RelatedBusRouteChecks {
                         }
                     }
                     origins.clear();
+                } else if (!stop.matches(span.from)) {
+                    origins.clear();
                 }
                 if (stop.matches(span.from)) {
                     origins.add(stop);
