@@ -211,7 +211,7 @@ public class RouteChecker extends Checker {
 
         PTStop stop = manager.getFirstStop();
         Way way = manager.getFirstWay();
-        if (!way.equals(assigner.get(stop))) {
+        if (way != null && !way.equals(assigner.get(stop))) {
             TestError.Builder builder = TestError.builder(this.test, Severity.WARNING,
                     PTAssistantValidatorTest.ERROR_CODE_FIRST_LAST_STOP_WAY_TAG);
             builder.message(tr("PT: The first stop of the route does not match the first way"));
@@ -235,7 +235,7 @@ public class RouteChecker extends Checker {
 
         stop = manager.getLastStop();
         way = manager.getLastWay();
-        if (!way.equals(assigner.get(stop))) {
+        if (way != null && !way.equals(assigner.get(stop))) {
             TestError.Builder builder = TestError.builder(this.test, Severity.WARNING,
                     PTAssistantValidatorTest.ERROR_CODE_FIRST_LAST_STOP_WAY_TAG);
             builder.message(tr("PT: The last stop of the route does not match the last way"));

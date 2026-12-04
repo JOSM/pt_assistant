@@ -2,6 +2,8 @@
 package org.openstreetmap.josm.plugins.pt_assistant.actions;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.Collection;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.command.SplitWayCommand;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.SimplePrimitiveId;
@@ -70,6 +73,41 @@ class SplitRoundaboutTest {
         splitWays.add(result.getOriginalWay());
         action.getUpdateRelationsCommand(savedPositions, splitNodes, splitWays).executeCommand();
         return splitWays;
+    }
+
+    @Test
+    void testInvalidSelectionDisablesAction() throws IllegalDataException {
+        init();
+        try {
+            List<List<OsmPrimitive>> invalidSelections = List.of(
+                    Collections.emptyList(), List.of(r1.firstNode()), List.of(r1, r2));
+            for (List<OsmPrimitive> selection : invalidSelections) {
+                action.updateEnabledState(List.of(r1));
+                assertTrue(action.isEnabled());
+                action.updateEnabledState(selection);
+                assertFalse(action.isEnabled(), () -> "Enabled for selection " + selection);
+            }
+        } finally {
+            action.destroy();
+            MainApplication.getLayerManager().removeLayer(layer);
+        }
+    }
+
+    @Test
+    void testInvocationIgnoresInvalidSelections() throws IllegalDataException {
+        init();
+        try {
+            List<List<OsmPrimitive>> invalidSelections = List.of(
+                    Collections.emptyList(), List.of(r1.firstNode()), List.of(r1.firstNode(), r1.getNode(1)));
+            for (List<OsmPrimitive> selection : invalidSelections) {
+                ds.setSelected(selection);
+                action.actionPerformed(null);
+                assertEquals(selection.size(), ds.getSelected().size());
+            }
+        } finally {
+            action.destroy();
+            MainApplication.getLayerManager().removeLayer(layer);
+        }
     }
 
     @Test

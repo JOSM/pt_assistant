@@ -11,7 +11,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -30,6 +29,7 @@ import org.openstreetmap.josm.command.SplitWayCommand;
 import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.BBox;
+import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -70,8 +70,11 @@ public class SplitRoundaboutAction extends JosmAction {
 
     @Override
     public void actionPerformed(ActionEvent e) {
-
-        Way roundabout = (Way) getLayerManager().getEditDataSet().getSelected().iterator().next();
+        DataSet dataSet = getLayerManager().getEditDataSet();
+        Way roundabout = dataSet == null ? null : getSelectedRoundabout(dataSet.getSelected());
+        if (roundabout == null) {
+            return;
+        }
 
         // download the bbox around the roundabout
         DownloadOsmTask task = new DownloadOsmTask();
@@ -716,11 +719,19 @@ public class SplitRoundaboutAction extends JosmAction {
 
     @Override
     protected void updateEnabledState(final Collection<? extends OsmPrimitive> selection) {
-        if (selection != null && selection.size() == 1) {
-            Optional<Way> selectedWay = Optional.ofNullable(selection.iterator().next())
-                    .map(it -> it instanceof Way ? (Way) it : null);
-            selectedWay.ifPresent(way -> setEnabled(way.isClosed() && (way.hasTag("junction", "roundabout") || way.hasTag("oneway", "yes"))));
+        setEnabled(getSelectedRoundabout(selection) != null);
+    }
+
+    private static Way getSelectedRoundabout(Collection<? extends OsmPrimitive> selection) {
+        if (selection == null || selection.size() != 1) {
+            return null;
         }
-        // setEnabled(false);
+        OsmPrimitive selected = selection.iterator().next();
+        if (!(selected instanceof Way)) {
+            return null;
+        }
+        Way way = (Way) selected;
+        return way.isClosed() && (way.hasTag("junction", "roundabout") || way.hasTag("oneway", "yes"))
+                ? way : null;
     }
 }
