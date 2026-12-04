@@ -19,17 +19,19 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
-import java.util.NoSuchElementException;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -40,6 +42,7 @@ import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
 import org.openstreetmap.josm.actions.AutoScaleAction;
 import org.openstreetmap.josm.actions.downloadtasks.DownloadOsmTask;
@@ -68,6 +71,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorUpdate
 import org.openstreetmap.josm.gui.dialogs.relation.sort.RelationSorter;
 import org.openstreetmap.josm.gui.layer.AbstractMapViewPaintable;
 import org.openstreetmap.josm.gui.layer.MapViewPaintable;
+import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.layer.validation.PaintVisitor;
 import org.openstreetmap.josm.io.OverpassDownloadReader;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
@@ -128,6 +132,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     AbstractMapViewPaintable temporaryLayer = null;
     String notice = null;
     List<Node> backNodes = new ArrayList<>();
+    private final Set<Node> downloadedFrontiers = new HashSet<>();
+    private final Set<Way> mendedWays = new LinkedHashSet<>();
+    private final Map<Way, Way> previewSources = new HashMap<>();
 
     public PublicTransportMendRelationAction(IRelationEditorActionAccess editorAccess) {
         super(editorAccess, IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION);
@@ -217,6 +224,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             shorterRoutes = false;
             showOption0 = false;
             currentIndex = 0;
+            downloadedFrontiers.clear();
+            mendedWays.clear();
+            previewSources.clear();
+            aroundStops = false;
+            aroundGaps = false;
+            onFly = false;
 
             final JPanel panel = new JPanel(new GridBagLayout());
             panel.setBorder(BorderFactory.createEmptyBorder(0, 10, 10, 10));
@@ -427,6 +440,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         setEnable = true;
         setEnabled(true);
         halt = false;
+        if (!mendedWays.isEmpty() && !abort) {
+            OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
+            Set<Way> repaired = new LinkedHashSet<>(mendedWays);
+            mendedWays.clear();
+            if (layer != null && layer.data == relation.getDataSet()) {
+                SwingUtilities.invokeLater(() -> RelatedBusRouteChecks.offer(layer, relation, repaired));
+            }
+        }
     }
 
     void removeWay(int j) {
@@ -580,7 +601,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         nextIndex = false;
         DataSet ds = MainApplication.getLayerManager().getEditDataSet();
         ds.setSelected(way);
-        AutoScaleAction.zoomTo(Collections.singletonList(way));
+        zoomToDecisionArea(node, Collections.singletonList(way));
         downloadAreaAroundWay(way, node, null);
     }
 
@@ -595,9 +616,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (abort)
             return;
 
-        List<Way> parentWays = findNextWay(way, node1);
-        if (node2 != null)
-            parentWays.addAll(findNextWay(way, node2));
+        Map<Way, Node> entries = new LinkedHashMap<>();
+        findNextWay(way, node1).forEach(candidate -> entries.put(candidate, node1));
+        if (node2 != null) {
+            findNextWay(way, node2).forEach(candidate -> entries.putIfAbsent(candidate, node2));
+        }
+        List<Way> parentWays = rankChoices(entries);
 
         List<List<Way>> directRoute = getDirectRouteBetweenWaysByLookingAtOtherRouteRelations(currentWay, wayToReachAfterGap);
         if (directRoute == null || directRoute.size() == 0)
@@ -610,6 +634,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             && !shorterRoutes
             && parentWays.size() > 0
             && notice == null) {
+                directRoute.sort(Comparator.comparingDouble(path -> path.stream().mapToDouble(Way::getLength).sum()));
                 displayFixVariantsWithOverlappingWays(directRoute);
                 return;
         }
@@ -620,6 +645,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             nextIndex = false;
             displayFixVariants(parentWays);
         } else {
+            if (downloadAtFrontier(node1, () -> findNextWayAfterDownload(way, node1, node2))
+                    || downloadAtFrontier(node2, () -> findNextWayAfterDownload(way, node1, node2))) {
+                return;
+            }
+            if (onFly) {
+                new Notification(tr("No usable continuation was found from the selected way.")).show();
+                displayFixVariants(Collections.emptyList());
+                return;
+            }
             nextIndex = true;
 
             if (currentIndex >= members.size() - 1) {
@@ -653,7 +687,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         for (Relation r : rel) {
             List<Way> lst = searchWaySequenceFromOtherRouteRelations(r, current, next);
             boolean alreadyPresent = false;
-            if (lst != null) {
+            if (lst != null && isUsableDonor(current, lst, next)) {
                 for (List<Way> l : list) {
                     if (l.containsAll(lst))
                         alreadyPresent = true;
@@ -666,6 +700,38 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return list;
     }
 
+    private boolean isUsableDonor(Way start, List<Way> path, Way target) {
+        int direction = RouteUtils.isOnewayForPublicTransport(start);
+        Node oneWayExit = direction > 0 ? start.lastNode() : start.firstNode();
+        Node exit = noLinkToPreviousWay && direction != 0 ? oneWayExit : currentNode;
+        if (exit == null) {
+            return followsDonor(start, start.firstNode(), path, target)
+                    || followsDonor(start, start.lastNode(), path, target);
+        }
+        return followsDonor(start, exit, path, target);
+    }
+
+    private boolean followsDonor(Way start, Node exit, List<Way> path, Way target) {
+        List<Way> sequence = new ArrayList<>(path);
+        sequence.add(target);
+        Way previous = start;
+        String oldNotice = notice;
+        try {
+            for (Way way : sequence) {
+                if (!way.isFirstLastNode(exit) || !checkOneWaySatisfiability(way, exit)
+                        || (relation.hasTag("route", "bus") && !WayUtils.isSuitableForBuses(way))
+                        || isRestricted(way, previous, exit)) {
+                    return false;
+                }
+                exit = getOtherNode(way, exit);
+                previous = way;
+            }
+            return true;
+        } finally {
+            notice = oldNotice;
+        }
+    }
+
     List<Way> searchWaySequenceFromOtherRouteRelations(Relation r, Way current, Way next) {
         List<RelationMember> member = r.getMembers();
         List<Way> lst = new ArrayList<>();
@@ -675,7 +741,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             if (member.get(i).isWay()) {
                 Way w = member.get(i).getWay();
                 if (w.equals(current)) {
-                    // todo check for oneway validity and suitability for mode of transport
                     lst.clear();
                     canAdd = true;
                     prev = w;
@@ -737,23 +802,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
             downloadAreaAroundWay(parents.get(0), way, wayList);
         } else if (parents.size() > 1) {
-            // keep the most probable option as option A
-
-            final Way minWay = parents.stream()
-                .min(Comparator.comparingDouble(parent -> WayUtils.calcDistanceSqToFirstOrLastWayNode(entranceNode.get(), wayToReachAfterGap)))
-                .orElseThrow(NoSuchElementException::new);
-            parents.remove(minWay);
-            parents.add(0, minWay);
-
-            // add all the list of ways to list of list of ways
-            for (final Way parent : parents) {
-                List<Way> wl = new ArrayList<>(wayList);
-                wl.add(parent);
-                lst.add(wl);
+            Map<Way, Node> entries = new LinkedHashMap<>();
+            parents.forEach(parent -> entries.put(parent, exitNode));
+            for (Way parent : rankChoices(entries)) {
+                List<Way> option = new ArrayList<>(wayList);
+                option.add(parent);
+                lst.add(option);
             }
 
             displayFixVariantsWithOverlappingWays(lst);
-        } else {
+        } else if (!downloadAtFrontier(exitNode, () -> {
+            wayList.remove(wayList.size() - 1);
+            goToNextWays(way, prevWay, wayList);
+        })) {
             lst.add(wayList);
             displayFixVariantsWithOverlappingWays(lst);
         }
@@ -771,46 +832,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
         }
 
-        // put the most likely solution in front
-        Way frontWay = parentWays.stream().filter(it -> checkIfWayConnectsToNextWay(it, 0, node)).findFirst()
-                .orElse(null);
-
-        if (frontWay == null && !parentWays.isEmpty()) {
-            frontWay = parentWays.stream()
-                .min(Comparator.comparingDouble(parentWay -> WayUtils.calcDistanceSqToFirstOrLastWayNode(getOtherNode(parentWay, node), wayToReachAfterGap)))
-                .orElseThrow(NoSuchElementException::new);
-        }
-
-        if (frontWay != null) {
-            parentWays.remove(frontWay);
-            parentWays.add(0, frontWay);
-        }
-
         return parentWays;
     }
 
-    boolean checkIfWayConnectsToNextWay(Way way, int count, Node node) {
-
-        if (count < 50) {
-            if (way.equals(wayToReachAfterGap))
-                return true;
-
-            // check if one of the way's intermediate nodes is next way's first or last node
-            if (way.getNodes().contains(wayToReachAfterGap.firstNode()) || way.getNodes().contains(wayToReachAfterGap.lastNode()))
-                return true;
-
-            node = getOtherNode(way, node);
-            List<Way> parents = node.getParentWays();
-            if (parents.size() != 1)
-                return false;
-            else
-                way = parents.get(0);
-
-            count += 1;
-            if (checkIfWayConnectsToNextWay(way, count, node))
-                return true;
+    private List<Way> rankChoices(Map<Way, Node> entries) {
+        String oldNotice = notice;
+        try {
+            return BusRouteChoiceRanking.rank(entries.keySet(), entries, previewSources, wayToReachAfterGap,
+                    way -> relation.hasTag("route", "bus") ? WayUtils.isSuitableForBuses(way)
+                            : isWaySuitableForOtherModes(way),
+                    (from, to, via) -> !isRestricted(to, from, via));
+        } finally {
+            notice = oldNotice;
         }
-        return false;
     }
 
     List<Way> removeInvalidWaysFromParentWays(List<Way> parentWays, Node node, Way way) {
@@ -818,88 +852,18 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (abort)
             return null;
         List<Way> waysToBeRemoved = new ArrayList<>();
-        // check if any of the way is joining with its intermediate nodes
         List<Way> waysToBeAdded = new ArrayList<>();
-        for (Way w : parentWays) {
-            if (node != null && !w.isFirstLastNode(node)) {
-                Way w1 = new Way();
-                Way w2 = new Way();
-
-                List<Node> lst1 = new ArrayList<>();
-                List<Node> lst2 = new ArrayList<>();
-                boolean firsthalf = true;
-
-                for (Pair<Node, Node> nodePair : w.getNodePairs(false)) {
-                    if (firsthalf) {
-                        lst1.add(nodePair.a);
-                        lst1.add(nodePair.b);
-                        if (nodePair.b.equals(node))
-                            firsthalf = false;
-                    } else {
-                        lst2.add(nodePair.a);
-                        lst2.add(nodePair.b);
-                    }
-                }
-
-                w1.setNodes(lst1);
-                w2.setNodes(lst2);
-
-                w1.setKeys(w.getKeys());
-                w2.setKeys(w.getKeys());
-
-                if (!WayUtils.isRoundabout(w)) {
-                    waysToBeRemoved.add(w);
-                    waysToBeAdded.add(w1);
-                    waysToBeAdded.add(w2);
+        for (Way candidate : parentWays) {
+            List<Way> pieces = previewPieces(candidate, node, wayToReachAfterGap);
+            if (!pieces.isEmpty()) {
+                waysToBeRemoved.add(candidate);
+                for (Way piece : pieces) {
+                    previewSources.put(piece, candidate);
+                    waysToBeAdded.add(piece);
                 }
             }
         }
 
-        // check if one of the way's intermediate node equals the first or last node of next way,
-        // if so then split it (finally split in method getNextWayAfterSelection if the way is chosen)
-        for (Way w : parentWays) {
-            Node nextWayNode = null;
-            if (w.getNodes().contains(wayToReachAfterGap.firstNode()) && !w.isFirstLastNode(wayToReachAfterGap.firstNode())) {
-                nextWayNode = wayToReachAfterGap.firstNode();
-            } else if (w.getNodes().contains(wayToReachAfterGap.lastNode()) && !w.isFirstLastNode(wayToReachAfterGap.lastNode())) {
-                nextWayNode = wayToReachAfterGap.lastNode();
-            }
-
-            if (nextWayNode != null) {
-                Way w1 = new Way();
-                Way w2 = new Way();
-
-                List<Node> lst1 = new ArrayList<>();
-                List<Node> lst2 = new ArrayList<>();
-                boolean firsthalf = true;
-
-                for (Pair<Node, Node> nodePair : w.getNodePairs(false)) {
-                    if (firsthalf) {
-                        lst1.add(nodePair.a);
-                        lst1.add(nodePair.b);
-                        if (nodePair.b.equals(nextWayNode))
-                            firsthalf = false;
-                    } else {
-                        lst2.add(nodePair.a);
-                        lst2.add(nodePair.b);
-                    }
-                }
-
-                w1.setNodes(lst1);
-                w2.setNodes(lst2);
-
-                w1.setKeys(w.getKeys());
-                w2.setKeys(w.getKeys());
-
-                if (!WayUtils.isRoundabout(w)) {
-                    waysToBeRemoved.add(w);
-                    if (w1.containsNode(node))
-                        waysToBeAdded.add(w1);
-                    if (w2.containsNode(node))
-                        waysToBeAdded.add(w2);
-                }
-            }
-        }
         parentWays.addAll(waysToBeAdded);
         // oneway direction doesn't match
         parentWays.stream().filter(it -> WayUtils.isOneWay(it) && !checkOneWaySatisfiability(it, node))
@@ -934,11 +898,43 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         waysToBeRemoved.clear();
 
         // check restrictions
-        parentWays.stream().filter(it -> isRestricted(it, way, node)).forEach(waysToBeRemoved::add);
+        Way incoming = previewSources.getOrDefault(way, way);
+        parentWays.stream().filter(it -> isRestricted(previewSources.getOrDefault(it, it), incoming, node))
+                .forEach(waysToBeRemoved::add);
 
         parentWays.removeAll(waysToBeRemoved);
 
         return parentWays;
+    }
+
+    static List<Way> previewPieces(Way candidate, Node entry, Way target) {
+        if (WayUtils.isRoundabout(candidate) || entry == null) {
+            return Collections.emptyList();
+        }
+        List<Node> nodes = candidate.getNodes();
+        Set<Integer> breaks = new TreeSet<>();
+        for (int i = 1; i < nodes.size() - 1; i++) {
+            Node node = nodes.get(i);
+            if (node.equals(entry) || target.isFirstLastNode(node)) {
+                breaks.add(i);
+            }
+        }
+        if (breaks.isEmpty()) {
+            return Collections.emptyList();
+        }
+        breaks.add(nodes.size() - 1);
+        List<Way> pieces = new ArrayList<>();
+        int first = 0;
+        for (int last : breaks) {
+            if (entry.equals(nodes.get(first)) || entry.equals(nodes.get(last))) {
+                Way piece = new Way();
+                piece.setNodes(nodes.subList(first, last + 1));
+                piece.setKeys(candidate.getKeys());
+                pieces.add(piece);
+            }
+            first = last;
+        }
+        return pieces;
     }
 
     List<Way> removeInvalidWaysFromParentWaysOfRoundabouts(List<Way> parents, Node node, Way way) {
@@ -983,6 +979,45 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return parentWays;
     }
 
+    private void zoomToDecisionArea(Node decisionNode, Collection<? extends OsmPrimitive> fallbackPrimitives) {
+        if (decisionNode != null && decisionNode.isLatLonKnown()
+                && MainApplication.isDisplayingMapView() && MainApplication.getMap() != null) {
+            MainApplication.getMap().mapView.zoomTo(frontierBounds(decisionNode));
+        } else if (!fallbackPrimitives.isEmpty()) {
+            AutoScaleAction.zoomTo(fallbackPrimitives);
+        }
+    }
+
+    static Bounds frontierBounds(Node endpoint) {
+        double padding = 0.001;
+        return new Bounds(endpoint.lat() - padding, endpoint.lon() - padding,
+                endpoint.lat() + padding, endpoint.lon() + padding);
+    }
+
+    private boolean downloadAtFrontier(Node endpoint, Runnable resume) {
+        if (!onFly || abort || endpoint == null || !endpoint.isLatLonKnown() || !downloadedFrontiers.add(endpoint)) {
+            return false;
+        }
+        DownloadOsmTask task = new DownloadOsmTask();
+        Future<?> future = task.download(DEFAULT_DOWNLOAD_PARAMS, frontierBounds(endpoint), null);
+        MainApplication.worker.submit(() -> {
+            try {
+                NotificationUtils.downloadWithNotifications(future, tr("Roads beyond the selected way"));
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (ExecutionException exception) {
+                Logging.error(exception);
+            }
+            SwingUtilities.invokeLater(() -> {
+                if (!abort && MainApplication.getLayerManager().getEditDataSet() == relation.getDataSet()) {
+                    resume.run();
+                }
+            });
+        });
+        return true;
+    }
+
     void downloadAreaAroundWay(Way way, Node node1, Node node2) {
         if (abort)
             return;
@@ -998,7 +1033,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 MainApplication.worker.submit(() -> {
                     try {
                         NotificationUtils.downloadWithNotifications(future, tr("Area around way") + " (1)");
-                        findNextWayAfterDownload(way, node1, node2);
+                        SwingUtilities.invokeLater(() -> findNextWayAfterDownload(way, node1, node2));
                     } catch (InterruptedException | ExecutionException e1) {
                         Logging.error(e1);
                     }
@@ -1046,7 +1081,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (abort)
             return;
 
-        if ((downloadCounter > 160 || way.isOutsideDownloadArea() || way.isNew()) && onFly) {
+        if (onFly && !previewSources.containsKey(way)
+                && (downloadCounter > 160 || way.isNew() || way.isOutsideDownloadArea())) {
             downloadCounter = 0;
 
             DownloadOsmTask task = new DownloadOsmTask();
@@ -1057,7 +1093,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 MainApplication.worker.submit(() -> {
                     try {
                         NotificationUtils.downloadWithNotifications(future, tr("Area around way") + " (3)");
-                        goToNextWays(way, prevWay, ways);
+                        SwingUtilities.invokeLater(() -> goToNextWays(way, prevWay, ways));
                     } catch (InterruptedException | ExecutionException e1) {
                         Logging.error(e1);
                     }
@@ -1096,20 +1132,30 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     boolean isRestricted(Way currentWay, Way previousWay, Node commonNode) {
+        String violated = violatedRestriction(relation, currentWay, previousWay, commonNode);
+        if (violated != null) {
+            notice = violated;
+            return true;
+        }
+        return false;
+    }
+
+    static String violatedRestriction(Relation relation, Way currentWay, Way previousWay, Node commonNode) {
         Set<Relation> parentSet = OsmPrimitive.getParentRelations(previousWay.getNodes());
         if (parentSet == null || parentSet.isEmpty())
-            return false;
+            return null;
         List<Relation> parentRelation = new ArrayList<>(parentSet);
 
-        String[] restrictions = new String[] { "restriction", "restriction:bus", "restriction:trolleybus",
-                "restriction:tram", "restriction:subway", "restriction:light_rail", "restriction:rail",
-                "restriction:train", "restriction:trolleybus" };
+        String[] restrictions = new String[] { "restriction", "restriction:bus", "restriction:psv",
+                "restriction:trolleybus", "restriction:tram", "restriction:subway", "restriction:light_rail",
+                "restriction:rail", "restriction:train" };
 
         parentRelation.removeIf(rel -> {
             if (rel.hasKey("except")) {
                 String[] val = rel.get("except").split(";");
-                for (String s : val) {
-                    if (relation.hasTag("route", s))
+                for (String raw : val) {
+                    String s = raw.trim();
+                    if (relation.hasTag("route", s) || ("psv".equals(s) && isPsvRoute(relation)))
                         return true;
                 }
             }
@@ -1117,6 +1163,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             if (!rel.hasTag("type", restrictions))
                 return true;
             else if (rel.hasTag("type", "restriction") && rel.hasKey("restriction"))
+                return false;
+            else if (isPsvRoute(relation) && (rel.hasTag("type", "restriction:psv") || rel.hasKey("restriction:psv")))
                 return false;
             else {
                 final String routeValue = Optional.ofNullable(relation.get("route")).map(it -> "restriction:" + it).orElse("");
@@ -1148,9 +1196,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                         if (r.getMembersFor(Collections.singletonList(currentWay)).isEmpty()) {
                             for (String str : acceptedTags) {
                                 if (r.hasTag(s, str))
-                                    notice = str + " restriction violated";
+                                    return str + " restriction violated";
                             }
-                            return true;
+                            return acceptedTags[0] + " restriction violated";
                         }
                     }
                 }
@@ -1174,15 +1222,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     if (r.hasTag(s, acceptedTags)) {
                         for (String str : acceptedTags) {
                             if (r.hasTag(s, str))
-                                notice = str + " restriction violated";
+                                return str + " restriction violated";
                         }
-                        return true;
+                        return acceptedTags[0] + " restriction violated";
                     }
                 }
             }
         }
 
-        return false;
+        return null;
     }
 
     boolean isWaySuitableForOtherModes(Way way) {
@@ -1212,11 +1260,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return checkOneWaySatisfiability(relation, way, node);
     }
 
+    private static boolean isPsvRoute(Relation route) {
+        return route.hasTag("route", "bus", "trolleybus", "tram");
+    }
+
     static boolean checkOneWaySatisfiability(Relation relation, Way way, Node node) {
         String[] acceptedTags = new String[] { "yes", "designated" };
 
-        if (relation.hasTag("route", "bus") && !way.hasTag("oneway:bus", "no")
-                && (way.hasTag("oneway:bus", acceptedTags) || way.hasTag("oneway:psv", acceptedTags))
+        if (((way.hasTag("oneway:bus", acceptedTags) && relation.hasTag("route", "bus"))
+                || (way.hasTag("oneway:psv", acceptedTags) && isPsvRoute(relation)
+                        && !(relation.hasTag("route", "bus") && way.hasTag("oneway:bus", "no"))))
                 && way.lastNode().equals(node))
             return false;
 
@@ -1266,7 +1319,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
 
         // zoom to problem:
-        AutoScaleAction.zoomTo(fixVariants);
+        zoomToDecisionArea(currentNode, fixVariants);
 
         // display the fix variants:
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
@@ -1284,6 +1337,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
                 char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
                 if (allowedCharacters.contains(typedKeyUpperCase)) {
+                    e.consume();
                     int idx = typedKeyUpperCase - 65;
                     if (numeric) {
                         // for numpad numerics and the plain numerics
@@ -1316,6 +1370,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     }
                 }
                 if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                    e.consume();
                     onEscapeKeyPressed(this);
                 }
             }
@@ -1355,7 +1410,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
 
         // zoom to problem:
-        AutoScaleAction.zoomTo(fixVariants);
+        zoomToDecisionArea(currentNode, fixVariants);
 
         // display the fix variants:
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
@@ -1373,6 +1428,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
                 char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
                 if (allowedCharacters.contains(typedKeyUpperCase)) {
+                    e.consume();
                     int idx = typedKeyUpperCase - 65;
                     if (numeric) {
                         // for numpad numerics and the plain numerics
@@ -1406,6 +1462,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     }
                 }
                 if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                    e.consume();
                     onEscapeKeyPressed(this);
                 }
             }
@@ -1557,7 +1614,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
 
         // zoom to problem:
-        AutoScaleAction.zoomTo(fixVariants.stream().flatMap(Collection::stream).collect(Collectors.toList()));
+        zoomToDecisionArea(currentNode, fixVariants.stream().flatMap(Collection::stream).collect(Collectors.toList()));
 
         // display the fix variants:
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddMultipleLayer();
@@ -1575,6 +1632,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
                 char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
                 if (allowedCharacters.contains(typedKeyUpperCase)) {
+                    e.consume();
                     int idx = typedKeyUpperCase - 65;
                     if (numeric) {
                         // for numpad numerics and the plain numerics
@@ -1607,6 +1665,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     }
                 }
                 if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                    e.consume();
                     onEscapeKeyPressed(this);
                 }
             }
@@ -1684,6 +1743,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 Character typedKey = e.getKeyChar();
                 Character typedKeyUpperCase = typedKey.toString().toUpperCase().toCharArray()[0];
                 if (allowedCharacters.contains(typedKeyUpperCase)) {
+                    e.consume();
                     nextIndex = true;
                     MainApplication.getMap().mapView.removeKeyListener(this);
                     MainApplication.getMap().mapView.removeTemporaryLayer(temporaryLayer);
@@ -1694,6 +1754,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     RemoveWayAfterSelection(wayIndices, typedKeyUpperCase);
                 }
                 if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                    e.consume();
                     onEscapeKeyPressed(this);
                 }
             }
@@ -1816,7 +1877,41 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 List<Node> breakNode = null;
                 boolean brk = false;
 
-                if (w.isNew()) {
+                Way source = previewSources.get(w);
+                if (source != null) {
+                    List<Node> selectedNodes = w.getNodes();
+                    if (Collections.indexOfSubList(source.getNodes(), selectedNodes) < 0) {
+                        new Notification(tr("The selected road changed. Run Routing Assistant again.")).show();
+                        stop();
+                        return;
+                    }
+                    List<Node> splitNodes = Stream.of(w.firstNode(), w.lastNode())
+                            .filter(node -> source.containsNode(node) && !source.isFirstLastNode(node))
+                            .distinct().collect(Collectors.toList());
+                    Way selected = source;
+                    if (!splitNodes.isEmpty()) {
+                        SplitWayCommand split = SplitWayCommand.split(source, splitNodes, Collections.emptyList());
+                        if (split == null) {
+                            findNextWayAfterDownload(currentWay, currentNode, null);
+                            return;
+                        }
+                        UndoRedoHandler.getInstance().add(split);
+                        selected = Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
+                                .filter(piece -> piece.getNodes().equals(selectedNodes)).findFirst().orElse(null);
+                        if (selected == null) {
+                            new Notification(tr("The selected road changed. Run Routing Assistant again.")).show();
+                            stop();
+                            return;
+                        }
+                    } else if (!source.getNodes().equals(w.getNodes())) {
+                        new Notification(tr("The selected road changed. Run Routing Assistant again.")).show();
+                        stop();
+                        return;
+                    }
+                    addNewWays(Collections.singletonList(selected), ind);
+                    prev = selected;
+                    ind++;
+                } else if (w.isNew()) {
                     if (prev != null) {
                         List<Way> par = new ArrayList<>(prev.firstNode().getParentWays());
                         par.addAll(prev.lastNode().getParentWays());
@@ -1907,15 +2002,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
             }
             Way way = members.get(currentIndex).getWay();
+            if (ind > currentIndex) {
+                mendedWays.add(way);
+                for (int index = currentIndex + 1; index <= ind; index++) {
+                    mendedWays.add(members.get(index).getWay());
+                }
+            }
             Way nexWay = members.get(currentIndex + 1).getWay();
             Node n = WayUtils.findCommonFirstLastNode(nexWay, way, currentNode).orElse(null);
             currentNode = getOtherNode(nexWay, n);
-            save();
-            try {
-                TimeUnit.SECONDS.sleep(2);
-            } catch (InterruptedException e) {
-                Logging.error(e);
+            if (currentNode != null) {
+                noLinkToPreviousWay = false;
             }
+            save();
         } else {
             currentNode = null;
         }

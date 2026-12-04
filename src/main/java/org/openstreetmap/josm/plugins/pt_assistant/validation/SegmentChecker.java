@@ -5,16 +5,25 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
+import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Optional;
+import java.util.WeakHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
+import javax.swing.DefaultListCellRenderer;
+import javax.swing.JList;
+import javax.swing.JOptionPane;
+import javax.swing.JScrollPane;
 import javax.swing.SwingUtilities;
 
 import org.openstreetmap.josm.actions.AutoScaleAction;
@@ -22,11 +31,13 @@ import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.osm.event.DataSetListenerAdapter;
 import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
@@ -37,6 +48,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
+import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
@@ -56,6 +68,8 @@ public class SegmentChecker extends Checker {
 
     /* PTRouteSegments that have been validated and are correct */
     private static List<PTRouteSegment> correctSegments = new ArrayList<>();
+    private static KeyListener fixVariantListener;
+    private static final Map<DataSet, EligibilityLookup> ELIGIBILITY_LOOKUPS = new WeakHashMap<>();
 
     /* PTRouteSegments that are wrong, stored in case the user calls the fix */
     protected static HashMap<TestError, PTRouteSegment> wrongSegments = new HashMap<>();
@@ -581,8 +595,11 @@ public class SegmentChecker extends Checker {
          */
 
         if (testError.getCode() == PTAssistantValidatorTest.ERROR_CODE_STOP_BY_STOP) {
-            return !"PT: Problem in the route segment with no automatic fix".equals(
-                    testError.getMessage());
+            if (!tr("PT: Problem in the route segment with no automatic fix").equals(testError.getMessage())) {
+                return true;
+            }
+            PTRouteSegment segment = wrongSegments.get(testError);
+            return hasComposedRepair(segment);
         }
 
         return false;
@@ -632,20 +649,25 @@ public class SegmentChecker extends Checker {
             // change the error code based on the availability of fixes:
             TestError.Builder builder = entry.getKey();
             PTRouteSegment wrongSegment = entry.getValue();
+            Relation relation = wrongSegment.getRelation();
+            ComposedRouteRepair repair = relation.hasTag("route", "bus")
+                    ? getOrBuildRepair(relation.getDataSet())
+                    : null;
+            boolean indexed = repair != null && repair.target(wrongSegment) != null;
             List<PTRouteSegment> correctSegmentsForThisError = new ArrayList<>();
-            for (PTRouteSegment segment : correctSegments) {
+            for (PTRouteSegment segment : indexed ? Collections.<PTRouteSegment>emptyList() : correctSegments) {
                 if (wrongSegment.getFirstWay().getUniqueId() == segment.getFirstWay().getUniqueId()
                         && wrongSegment.getLastWay().getUniqueId() == segment.getLastWay().getUniqueId()) {
                     correctSegmentsForThisError.add(segment);
                 }
             }
 
-            int numberOfFixes = correctSegmentsForThisError.size();
+            int numberOfFixes = indexed ? repair.findDonors(wrongSegment).size() : correctSegmentsForThisError.size();
 
             if (numberOfFixes == 0) {
                 numberOfFixes = wrongSegment.getFixVariants().size();
             }
-            if (numberOfFixes == 0) {
+            if (numberOfFixes == 0 && !indexed) {
                 for (PTRouteSegment segment : correctSegments) {
                     if (wrongSegment.getFirstStop().equalsStop(segment.getFirstStop())
                             && wrongSegment.getLastStop().equalsStop(segment.getLastStop())) {
@@ -757,12 +779,28 @@ public class SegmentChecker extends Checker {
         // if fix options for another route are displayed in the pt_assistant
         // layer, clear them:
         ((PTAssistantValidatorTest) testError.getTester()).clearFixVariants();
+        if (fixVariantListener != null && MainApplication.getMap() != null) {
+            MainApplication.getMap().mapView.removeKeyListener(fixVariantListener);
+            fixVariantListener = null;
+        }
 
         PTRouteSegment wrongSegment = wrongSegments.get(testError);
+        if (wrongSegment == null) {
+            return null;
+        }
+        ComposedRouteRepair repair = buildComposedRepair(wrongSegment);
+        boolean indexed = repair != null && repair.target(wrongSegment) != null;
+        if (indexed) {
+            List<ComposedRouteRepair.Donor> donors = repair.findDonors(wrongSegment);
+            if (!donors.isEmpty()) {
+                displayComposedVariants(testError, donors, repair.target(wrongSegment), 0);
+                return null;
+            }
+        }
 
         // 1) try to fix by using the correct segment:
         List<PTRouteSegment> correctSegmentsForThisError = new ArrayList<>();
-        for (PTRouteSegment segment : correctSegments) {
+        for (PTRouteSegment segment : indexed ? Collections.<PTRouteSegment>emptyList() : correctSegments) {
             if (wrongSegment.getFirstWay().getUniqueId() == segment.getFirstWay().getUniqueId()
                     && wrongSegment.getLastWay().getUniqueId() == segment.getLastWay().getUniqueId()) {
                 correctSegmentsForThisError.add(segment);
@@ -771,7 +809,7 @@ public class SegmentChecker extends Checker {
 
         // if no correct segment found, apply less strict criteria to look for
         // one:
-        if (correctSegmentsForThisError.isEmpty() && wrongSegment.getFixVariants().isEmpty()) {
+        if (!indexed && correctSegmentsForThisError.isEmpty() && wrongSegment.getFixVariants().isEmpty()) {
             for (PTRouteSegment segment : correctSegments) {
                 if (wrongSegment.getFirstStop().equalsStop(segment.getFirstStop())
                         && wrongSegment.getLastStop().equalsStop(segment.getLastStop())) {
@@ -834,14 +872,25 @@ public class SegmentChecker extends Checker {
      * @param testError
      *            test error
      */
+    private static final int FIX_VARIANTS_PER_PAGE = 5;
+
     private static void displayFixVariants(List<List<PTWay>> fixVariants, TestError testError) {
-        // find the letters of the fix variants:
-        char alphabet = 'A';
-        final List<Character> allowedCharacters = new ArrayList<>();
-        for (int i = 0; i < fixVariants.size(); i++) {
-            allowedCharacters.add(alphabet);
-            alphabet++;
-        }
+        displayFixVariants(fixVariants, testError, null, null, null);
+    }
+
+    private static void displayComposedVariants(TestError testError, List<ComposedRouteRepair.Donor> donors,
+            ComposedRouteRepair.Target target, int start) {
+        int end = Math.min(donors.size(), start + FIX_VARIANTS_PER_PAGE);
+        List<ComposedRouteRepair.Donor> page = donors.subList(start, end);
+        List<List<PTWay>> variants = page.stream().map(donor -> target.replacementWays(donor.path))
+                .collect(Collectors.toList());
+        Runnable nextPage = donors.size() <= FIX_VARIANTS_PER_PAGE ? null
+                : () -> displayComposedVariants(testError, donors, target, end == donors.size() ? 0 : end);
+        displayFixVariants(variants, testError, page, target, nextPage);
+    }
+
+    private static void displayFixVariants(List<List<PTWay>> fixVariants, TestError testError,
+            List<ComposedRouteRepair.Donor> donors, ComposedRouteRepair.Target previewTarget, Runnable nextPage) {
 
         // zoom to problem:
         final Collection<OsmPrimitive> waysToZoom = new ArrayList<>();
@@ -868,7 +917,7 @@ public class SegmentChecker extends Checker {
 
         // // add the key listener:
         MainApplication.getMap().mapView.requestFocus();
-        MainApplication.getMap().mapView.addKeyListener(new KeyListener() {
+        fixVariantListener = new KeyListener() {
 
             @Override
             public void keyTyped(KeyEvent e) {
@@ -877,17 +926,24 @@ public class SegmentChecker extends Checker {
 
             @Override
             public void keyPressed(KeyEvent e) {
-                Character typedKey = e.getKeyChar();
-                Character typedKeyUpperCase = typedKey.toString().toUpperCase().toCharArray()[0];
-                if (allowedCharacters.contains(typedKeyUpperCase)) {
-                    MainApplication.getMap().mapView.removeKeyListener(this);
-                    List<PTWay> selectedFix = test.getFixVariant(typedKeyUpperCase);
-                    test.clearFixVariants();
-                    carryOutSelectedFix(testErrorParameter, selectedFix);
+                char typedKey = e.getKeyChar();
+                int index = typedKey - '1';
+                boolean picked = index >= 0 && index < Math.min(fixVariants.size(), FIX_VARIANTS_PER_PAGE);
+                boolean next = nextPage != null && (typedKey == 'n' || typedKey == 'N');
+                if (!picked && !next && e.getKeyCode() != KeyEvent.VK_ESCAPE) {
+                    return;
                 }
-                if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
-                    MainApplication.getMap().mapView.removeKeyListener(this);
-                    test.clearFixVariants();
+                MainApplication.getMap().mapView.removeKeyListener(this);
+                fixVariantListener = null;
+                test.clearFixVariants();
+                if (picked) {
+                    if (donors == null) {
+                        carryOutSelectedFix(testErrorParameter, fixVariants.get(index));
+                    } else {
+                        applyComposedRepair(testErrorParameter, previewTarget, donors.get(index));
+                    }
+                } else if (next) {
+                    nextPage.run();
                 }
             }
 
@@ -895,20 +951,212 @@ public class SegmentChecker extends Checker {
             public void keyReleased(KeyEvent e) {
                 // TODO Auto-generated method stub
             }
-        });
+        };
+        MainApplication.getMap().mapView.addKeyListener(fixVariantListener);
 
-        // display the notification:
-        if (SwingUtilities.isEventDispatchThread()) {
-            Notification notification = new Notification(
-                    tr("Type letter to select the fix variant or press Escape for no fix"));
-            notification.show();
-        } else {
-            SwingUtilities.invokeLater(() -> {
-                Notification notification = new Notification(
-                        tr("Type letter to select the fix variant or press Escape for no fix"));
-                notification.show();
-            });
+        String message = tr("Type the number of the fix variant or press Escape to cancel");
+        if (donors != null) {
+            List<String> labels = new ArrayList<>();
+            for (int i = 0; i < fixVariants.size(); i++) {
+                String routes = donors.get(i).relations.stream().map(SegmentChecker::routeLabel)
+                        .collect(Collectors.joining(", "));
+                labels.add(tr("{0} from {1}", i + 1, routes));
+            }
+            message = tr("{0} ({1})", message, String.join("; ", labels));
         }
+        if (nextPage != null) {
+            message = tr("{0}. Press N for more paths", message);
+        }
+        String notification = message;
+        if (SwingUtilities.isEventDispatchThread()) {
+            new Notification(notification).show();
+        } else {
+            SwingUtilities.invokeLater(() -> new Notification(notification).show());
+        }
+    }
+
+    private static DataSet busRouteData(PTRouteSegment segment) {
+        return segment != null && segment.getRelation().hasTag("route", "bus") ? segment.getRelation().getDataSet()
+                : null;
+    }
+
+    private static ComposedRouteRepair getOrBuildRepair(DataSet data) {
+        return data == null ? null : lookupFor(data).repair(data);
+    }
+
+    private static EligibilityLookup lookupFor(DataSet data) {
+        synchronized (ELIGIBILITY_LOOKUPS) {
+            return ELIGIBILITY_LOOKUPS.computeIfAbsent(data, EligibilityLookup::new);
+        }
+    }
+
+    private static ComposedRouteRepair buildComposedRepair(PTRouteSegment segment) {
+        return getOrBuildRepair(busRouteData(segment));
+    }
+
+    private static boolean hasComposedRepair(PTRouteSegment segment) {
+        DataSet data = busRouteData(segment);
+        return data != null && lookupFor(data).hasDonors(data, segment);
+    }
+
+    /**
+     * The validator queries fixability repeatedly while displaying its tree. Reuse
+     * those results until a dataset change, including an applied fix or undo.
+     */
+    private static final class EligibilityLookup {
+        private final AtomicLong datasetVersion = new AtomicLong();
+        private final Map<PTRouteSegment, Boolean> results = new WeakHashMap<>();
+        // A route snapshot indirectly references its dataset.
+        private WeakReference<ComposedBusRoutes> routes = new WeakReference<>(null);
+        private WeakReference<ComposedRouteRepair> lookup = new WeakReference<>(null);
+        private long checkedVersion = -1;
+
+        EligibilityLookup(DataSet data) {
+            data.addDataSetListener(new DataSetListenerAdapter(event -> datasetVersion.incrementAndGet()));
+        }
+
+        private void invalidateIfStale() {
+            long version = datasetVersion.get();
+            if (version != checkedVersion) {
+                results.clear();
+                routes.clear();
+                lookup.clear();
+                checkedVersion = version;
+            }
+        }
+
+        synchronized ComposedRouteRepair repair(DataSet data) {
+            invalidateIfStale();
+            ComposedRouteRepair repair = lookup.get();
+            if (repair == null) {
+                ComposedBusRoutes model = routes.get();
+                if (model == null) {
+                    model = ComposedBusRoutes.forDataSet(data);
+                    routes = new WeakReference<>(model);
+                }
+                repair = new ComposedRouteRepair(model);
+                lookup = new WeakReference<>(repair);
+            }
+            return repair;
+        }
+
+        synchronized boolean hasDonors(DataSet data, PTRouteSegment segment) {
+            ComposedRouteRepair repair = repair(data);
+            Boolean cached = results.get(segment);
+            if (cached == null) {
+                cached = !repair.findDonors(segment).isEmpty();
+                results.put(segment, cached);
+            }
+            return cached;
+        }
+    }
+
+    private static void applyComposedRepair(TestError primary, ComposedRouteRepair.Target previewTarget,
+            ComposedRouteRepair.Donor previewDonor) {
+        PTRouteSegment segment = wrongSegments.get(primary);
+        ComposedRouteRepair repair = buildComposedRepair(segment);
+        if (repair == null || !previewTarget.snapshot.equals(previewTarget.relation.getMembers())) {
+            showChangedRepair();
+            return;
+        }
+        ComposedRouteRepair.Donor donor = currentDonor(repair, segment, previewDonor);
+        if (donor == null) {
+            showChangedRepair();
+            return;
+        }
+
+        Map<TestError, ComposedRouteRepair.Target> eligible = new LinkedHashMap<>();
+        eligible.put(primary, repair.target(segment));
+        wrongSegments.entrySet().stream()
+                .filter(entry -> entry.getKey() != primary)
+                .sorted(Comparator.comparingLong(entry -> entry.getValue().getRelation().getUniqueId()))
+                .forEach(entry -> {
+                    ComposedRouteRepair.Target target = repair.target(entry.getValue());
+                    if (target != null && target.accepts(donor.path)) {
+                        eligible.put(entry.getKey(), target);
+                    }
+                });
+
+        List<TestError> selected = promptForRepairTargets(primary, eligible);
+        if (selected.isEmpty()) {
+            return;
+        }
+
+        // Recreate the donor after the modal preview and verify every selected target before editing.
+        ComposedRouteRepair current = buildComposedRepair(segment);
+        ComposedRouteRepair.Donor confirmedDonor = current == null ? null : currentDonor(current, segment, donor);
+        if (confirmedDonor == null) {
+            showChangedRepair();
+            return;
+        }
+        List<ComposedRouteRepair.Target> targets = new ArrayList<>();
+        for (TestError error : selected) {
+            PTRouteSegment wrong = wrongSegments.get(error);
+            ComposedRouteRepair.Target target = wrong == null ? null : current.target(wrong);
+            if (target == null || !eligible.get(error).snapshot.equals(target.snapshot)
+                    || !target.accepts(confirmedDonor.path)) {
+                showChangedRepair();
+                return;
+            }
+            targets.add(target);
+        }
+
+        Optional<Command> command = ComposedRouteRepair.createCommand(targets, confirmedDonor);
+        if (command.isEmpty()) {
+            showChangedRepair();
+            return;
+        }
+        UndoRedoHandler.getInstance().add(command.get());
+        selected.forEach(wrongSegments::remove);
+        if (MainApplication.getMap() != null && MainApplication.getMap().validatorDialog != null) {
+            List<TestError> remaining = new ArrayList<>(MainApplication.getMap().validatorDialog.tree.getErrors());
+            remaining.removeAll(selected);
+            MainApplication.getMap().validatorDialog.tree.setErrors(remaining);
+        }
+    }
+
+    private static ComposedRouteRepair.Donor currentDonor(ComposedRouteRepair repair, PTRouteSegment segment,
+            ComposedRouteRepair.Donor previous) {
+        return repair.findDonors(segment).stream().filter(candidate -> candidate.samePath(previous))
+                .findFirst().orElse(null);
+    }
+
+    private static List<TestError> promptForRepairTargets(TestError primary,
+            Map<TestError, ComposedRouteRepair.Target> eligible) {
+        if (eligible.size() == 1) {
+            return List.of(primary);
+        }
+        JList<TestError> additionalRoutes = new JList<>(eligible.keySet().stream()
+                .filter(error -> error != primary).toArray(TestError[]::new));
+        DefaultListCellRenderer renderer = new DefaultListCellRenderer();
+        additionalRoutes.setCellRenderer((list, error, index, selected, focused) -> {
+            ComposedRouteRepair.Target target = eligible.get(error);
+            String label = tr("{0}, way members {1}–{2}", routeLabel(target.relation),
+                    target.first.memberIndex() + 1, target.last.memberIndex() + 1);
+            return renderer.getListCellRendererComponent(list, label, index, selected, focused);
+        });
+        Object[] preview = {tr("Repair {0}. Select any other routes to repair with the same path.",
+                routeLabel(eligible.get(primary).relation)), new JScrollPane(additionalRoutes)};
+        if (JOptionPane.showConfirmDialog(MainApplication.getMainFrame(), preview, tr("Repair shared bus route section"),
+                JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+            return Collections.emptyList();
+        }
+        List<TestError> selected = new ArrayList<>();
+        selected.add(primary);
+        selected.addAll(additionalRoutes.getSelectedValuesList());
+        return selected;
+    }
+
+    private static String routeLabel(Relation route) {
+        String name = route.get("name");
+        if (name == null) {
+            name = route.get("ref");
+        }
+        return name == null ? tr("Relation {0}", Long.toString(route.getUniqueId())) : name;
+    }
+
+    private static void showChangedRepair() {
+        new Notification(tr("Route members changed or overlap. Validate the routes and choose the repair again.")).show();
     }
 
     /**
