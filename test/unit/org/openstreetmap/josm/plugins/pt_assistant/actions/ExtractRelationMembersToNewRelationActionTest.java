@@ -84,10 +84,12 @@ class ExtractRelationMembersToNewRelationActionTest {
     @Test
     void splitsSharedBusSubroutesIntoSuperrouteMembers() {
         DataSet data = new DataSet();
+        Node z = node(data, 50.85, 4.34);
         Node a = node(data, 50.85, 4.35);
         Node b = node(data, 50.85, 4.36);
         Node c = node(data, 50.85, 4.37);
         Node d = node(data, 50.85, 4.38);
+        Way za = way(data, z, a);
         Way ab = way(data, a, b);
         Way bc = way(data, b, c);
         Way cd = way(data, c, d);
@@ -95,6 +97,7 @@ class ExtractRelationMembersToNewRelationActionTest {
         Relation r1 = new Relation();
         r1.put("type", "route");
         r1.put("route", "bus");
+        r1.addMember(new RelationMember("", za));
         r1.addMember(new RelationMember("", ab));
         r1.addMember(new RelationMember("", bc));
         data.addPrimitive(r1);
