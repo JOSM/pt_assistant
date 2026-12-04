@@ -133,6 +133,8 @@ class RelatedBusRouteChecksTest {
 
         assertEquals(List.of(alternative), RelatedBusRouteChecks.findAlternatives(active, List.of(bridgeApproach)).stream()
                 .map(issue -> issue.route).collect(Collectors.toList()));
+        assertEquals(List.of(alternative),
+                RelatedBusRouteChecks.candidateRoutesWithIncompleteMembers(active, List.of(bridgeApproach)));
     }
 
     @Test

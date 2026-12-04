@@ -14,10 +14,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.stream.Collectors;
 
 import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
 
+import org.openstreetmap.josm.actions.relation.DownloadSelectedIncompleteMembersAction;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.data.UndoRedoHandler;
@@ -29,6 +33,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes;
@@ -36,8 +41,11 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.Route;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.StopCall;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.WayOccurrence;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
+import org.openstreetmap.josm.tools.Logging;
+import org.openstreetmap.josm.tools.Utils;
 
 /** Offers a separate review of related bus routes after a routing repair. */
 final class RelatedBusRouteChecks {
@@ -48,9 +56,75 @@ final class RelatedBusRouteChecks {
 
     /** Called on the event dispatch thread after the routing assistant has released its controls. */
     static void offer(OsmDataLayer layer, Relation activeRoute, Collection<Way> mendedWays) {
-        if (layer == null) {
+        if (layer == null || activeRoute == null || activeRoute.getDataSet() == null) {
             return;
         }
+        List<Relation> incompleteRoutes = candidateRoutesWithIncompleteMembers(activeRoute, mendedWays);
+        if (incompleteRoutes.isEmpty()) {
+            showIssuesDialog(layer, activeRoute, mendedWays);
+            return;
+        }
+        Collection<OsmPrimitive> missingMembers = Utils.filteredCollection(
+                DownloadSelectedIncompleteMembersAction.buildSetOfIncompleteMembers(new ArrayList<>(incompleteRoutes)),
+                OsmPrimitive.class);
+        if (missingMembers.isEmpty()) {
+            showIssuesDialog(layer, activeRoute, mendedWays);
+            return;
+        }
+        Future<?> future = MainApplication.worker
+                .submit(new DownloadRelationMemberTask(incompleteRoutes, missingMembers, layer));
+        MainApplication.worker.submit(() -> {
+            try {
+                NotificationUtils.downloadWithNotifications(future, tr("Related bus routes"));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (ExecutionException e) {
+                Logging.error(e);
+            }
+            SwingUtilities.invokeLater(() -> {
+                if (MainApplication.getLayerManager().getEditDataSet() == activeRoute.getDataSet()) {
+                    showIssuesDialog(layer, activeRoute, mendedWays);
+                }
+            });
+        });
+    }
+
+    static List<Relation> candidateRoutesWithIncompleteMembers(Relation activeRoute, Collection<Way> mendedWays) {
+        if (activeRoute == null || activeRoute.getDataSet() == null || mendedWays.isEmpty()
+                || !activeRoute.hasTag("route", "bus")) {
+            return Collections.emptyList();
+        }
+        Set<OsmPrimitive> activePrimitives = new LinkedHashSet<>(mendedWays);
+        for (RelationMember member : activeRoute.getMembers()) {
+            if (PTStop.isPTStop(member)) {
+                OsmPrimitive stop = member.getMember();
+                activePrimitives.add(stop);
+                for (OsmPrimitive parent : stop.getReferrers(true)) {
+                    if (parent instanceof Relation && StopUtils.isStopArea((Relation) parent)) {
+                        for (RelationMember areaMember : ((Relation) parent).getMembers()) {
+                            activePrimitives.add(areaMember.getMember());
+                        }
+                    }
+                }
+            }
+        }
+        List<Relation> incomplete = new ArrayList<>();
+        for (Relation candidate : activeRoute.getDataSet().getRelations()) {
+            if (candidate.equals(activeRoute) || !candidate.isUsable() || !candidate.hasTag("type", "route")
+                    || !candidate.hasTag("route", "bus") || (!candidate.isIncomplete() && !candidate.hasIncompleteMembers())) {
+                continue;
+            }
+            boolean related = candidate.getMembers().stream()
+                    .anyMatch(member -> activePrimitives.contains(member.getMember()));
+            if (related) {
+                incomplete.add(candidate);
+            }
+        }
+        return incomplete;
+    }
+
+    private static void showIssuesDialog(OsmDataLayer layer, Relation activeRoute, Collection<Way> mendedWays) {
         List<Issue> issues = findIssues(activeRoute, mendedWays);
         issues.addAll(findAlternatives(activeRoute, mendedWays));
         if (issues.isEmpty()) {
