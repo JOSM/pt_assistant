@@ -85,14 +85,28 @@ public final class ComposedBusRoutes {
         }
     }
 
-    /** Build from the loaded relations of one dataset. */
+    /** Build from the loaded bus route relations of one dataset. */
     public static ComposedBusRoutes build(Collection<Relation> relations) {
+        return build(relations, false);
+    }
+
+    /**
+     * Build from loaded route relations, optionally including non-PT modes
+     * ({@code bicycle}, {@code foot}, {@code horse}) for geographic rendering.
+     */
+    public static ComposedBusRoutes buildForPainting(Collection<Relation> relations, boolean includeNonPtRoutes) {
+        return build(relations, includeNonPtRoutes);
+    }
+
+    private static ComposedBusRoutes build(Collection<Relation> relations, boolean includeNonPtRoutes) {
         Map<Relation, List<RelationMember>> membersByRoute = new LinkedHashMap<>();
         Map<Relation, List<WayOccurrence>> waysByRoute = new LinkedHashMap<>();
         Map<DirectedWay, Uses> uses = new HashMap<>();
         WayConnectionTypeCalculator calculator = new WayConnectionTypeCalculator();
         for (Relation relation : relations) {
-            if (relation.isIncomplete() || !relation.hasTag("type", "route") || !relation.hasTag("route", "bus")
+            boolean isBus = relation.hasTag("route", "bus");
+            boolean isNonPt = includeNonPtRoutes && relation.hasTag("route", "bicycle", "foot", "horse");
+            if (relation.isIncomplete() || !relation.hasTag("type", "route") || (!isBus && !isNonPt)
                     || membersByRoute.containsKey(relation)) {
                 continue;
             }

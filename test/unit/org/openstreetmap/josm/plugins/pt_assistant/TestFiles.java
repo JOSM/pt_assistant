@@ -62,6 +62,8 @@ public final class TestFiles {
 
     public static InputStream BICYCLE_LOOP_BACK_TEST() { return TestFiles.class.getResourceAsStream("/map4.osm"); }
 
+    public static InputStream F74_F75() { return TestFiles.class.getResourceAsStream("/F74_F75.osm"); }
+
     public static DataSet importOsmFile(final InputStream fileContent, String layerName) {
         try {
             return new OsmImporter().loadLayer(fileContent, null, layerName, NullProgressMonitor.INSTANCE).getLayer().getDataSet();
