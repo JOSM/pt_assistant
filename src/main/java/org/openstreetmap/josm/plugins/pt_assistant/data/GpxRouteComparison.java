@@ -343,18 +343,26 @@ public final class GpxRouteComparison {
             double thresholdMetres) {
         List<List<LatLon>> segments = new ArrayList<>();
         List<LatLon> current = new ArrayList<>();
-        for (LatLon pt : gpx) {
+        boolean hasOffRoute = false;
+        for (int i = 0; i < gpx.size(); i++) {
+            LatLon pt = gpx.get(i);
             double d = distanceAlongPolyline(pt, osmPoints).distance;
             if (d > thresholdMetres) {
+                if (!hasOffRoute && i > 0) {
+                    current.add(gpx.get(i - 1));
+                }
                 current.add(pt);
-            } else if (current.size() >= 2) {
-                segments.add(current);
+                hasOffRoute = true;
+            } else if (hasOffRoute) {
+                current.add(pt);
+                if (current.size() >= 2) {
+                    segments.add(current);
+                }
                 current = new ArrayList<>();
-            } else {
-                current.clear();
+                hasOffRoute = false;
             }
         }
-        if (current.size() >= 2) {
+        if (hasOffRoute && current.size() >= 2) {
             segments.add(current);
         }
         return segments;
