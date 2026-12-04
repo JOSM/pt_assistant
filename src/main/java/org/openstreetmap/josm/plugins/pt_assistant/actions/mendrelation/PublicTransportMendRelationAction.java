@@ -240,7 +240,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             final JCheckBox button1 = new JCheckBox("Around Stops");
             final JCheckBox button2 = new JCheckBox("Around Gaps");
             final JCheckBox button3 = new JCheckBox("On the fly");
-            if (getListOfAllWays().isEmpty()) {
+            if (!hasRouteWays()) {
                 button1.setSelected(true);
             } else {
                 button3.setSelected(true);
@@ -266,6 +266,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             halt = false;
             callNextWay(currentIndex);
         }
+    }
+
+    private boolean hasRouteWays() {
+        return members.stream().anyMatch(m -> m.isWay() && !PTStop.isPTStop(m));
     }
 
     private Optional<Bounds> stopDownloadBounds() {
@@ -452,7 +456,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         final String query = getOverpassAPIQuery();
         Logging.debug(query);
 
-        if (wayList.isEmpty()) {
+        if (!hasRouteWays()) {
             Optional<Bounds> stopArea = stopDownloadBounds();
             if ((aroundStops || aroundGaps) && query != null && stopArea.isPresent()) {
                 Bounds area = stopArea.get();
