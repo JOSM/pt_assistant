@@ -243,4 +243,20 @@ class PublicTransportMendRelationActionTest {
         assertEquals(List.of(preferredByOther, fallbackRoad),
                 PublicTransportMendRelationAction.seedWaysFromStops(target));
     }
+
+    @Test
+    void infersExitNodeFromPreviousWayAsTheUnsharedEndpoint() {
+        Node a = new Node(new LatLon(50.8500, 4.3500));
+        Node b = new Node(new LatLon(50.8500, 4.3510));
+        Node c = new Node(new LatLon(50.8500, 4.3520));
+        Way first = new Way();
+        first.setNodes(List.of(a, b));
+        Way second = new Way();
+        second.setNodes(List.of(b, c));
+
+        List<RelationMember> members = List.of(
+                new RelationMember("", first),
+                new RelationMember("", second));
+        assertEquals(c, PublicTransportMendRelationAction.inferExitNodeFromPrevious(members, 1, second));
+    }
 }
