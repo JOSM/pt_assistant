@@ -32,7 +32,7 @@ git clone https://gitlab.com/JOSM/plugin/pt_assistant.git
 
 Then you can enter the newly created project directory `pt_assistant` and should be able to build the project.
 
-We are using and and maven as build systems.
+We are using ant and maven as build systems.
 
 ---
 
