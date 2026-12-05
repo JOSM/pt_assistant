@@ -28,44 +28,11 @@ Clone the repository by going to the directory into which the project directory 
 git clone https://github.com/JOSM/pt_assistant.git
 git clone https://gitlab.com/JOSM/plugin/pt_assistant.git
 ```
-
 ---
 
 Then you can enter the newly created project directory `pt_assistant` and should be able to build the project.
 
-We are using Gradle as build system, so you can run the following to see which tasks are available to run on the project:
-
-On Windows:
-```shell script
-gradlew.bat tasks
-```
-On other OSes:
-```shell script
-./gradlew tasks
-```
-
----
-
-To then run a task of your choice, run the following on the command line (replace `‹task_name›` with the name of the task, of course 😉):
-
-On Windows:
-```shell script
-gradlew.bat ‹task_name›
-```
-On other OSes:
-```shell script
-./gradlew ‹task_name›
-```
-
-These are some tasks that will probably be useful for development:
-* `runJosm`: compiles the plugin and starts a clean JOSM instance (independent of any JOSM installations on your system) with just the current state of the plugin loaded
-* `build`: runs a complete build including running unit tests
-* `test`: runs just the unit tests with reports in `$projectDir/build/reports/`
-* `dist`: builds the distribution *.jar file in `$projectDir/build/dist/`
-* `compileJava_minJosm`, `compileJava_testedJosm`, `compileJava_latestJosm`: compiles the plugin against the JOSM version set as minimum compatible version, or the current `latest` or `tested` JOSM versions
-* …
-
-The `gradle-josm-plugin` also has some documentation on how to develop Gradle-based JOSM plugins: [https://gitlab.com/floscher/gradle-josm-plugin](https://gitlab.com/floscher/gradle-josm-plugin/-/blob/master/README.md)
+We are using and and maven as build systems.
 
 ---
 
