@@ -142,25 +142,11 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     }
 
     private void visitSpiderBundles(List<Relation> relations) {
-        Map<Way, List<Relation>> bundles = SpiderOffsetCalculator.collectWayBundles(relations);
-        List<Relation> orderedRoutes = new ArrayList<>();
-        for (List<Relation> rels : bundles.values()) {
-            for (Relation rel : rels) {
-                if (!orderedRoutes.contains(rel)) {
-                    orderedRoutes.add(rel);
-                }
-            }
-        }
+        Map<Way, List<Color>> wayColors = SpiderOffsetCalculator.collectWayColors(relations);
 
-        Map<Relation, Color> routeColors = new LinkedHashMap<>();
-        for (int i = 0; i < orderedRoutes.size(); i++) {
-            Relation rel = orderedRoutes.get(i);
-            routeColors.put(rel, SpiderOffsetCalculator.resolveRouteColor(rel, i, orderedRoutes.size()));
-        }
-
-        for (Entry<Way, List<Relation>> entry : bundles.entrySet()) {
+        for (Entry<Way, List<Color>> entry : wayColors.entrySet()) {
             Way way = entry.getKey();
-            List<Relation> rels = entry.getValue();
+            List<Color> colors = entry.getValue();
             List<SpiderOffsetCalculator.OffsetPoint> screenPts = new ArrayList<>(way.getNodesCount());
             for (Node node : way.getNodes()) {
                 if (node.isDrawable()) {
@@ -171,10 +157,10 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             if (screenPts.size() < 2) {
                 continue;
             }
-            for (int lane = 0; lane < rels.size(); lane++) {
-                double offset = SpiderOffsetCalculator.laneOffset(lane, rels.size(), 6.0);
+            for (int lane = 0; lane < colors.size(); lane++) {
+                double offset = SpiderOffsetCalculator.laneOffset(lane, colors.size(), 6.0);
                 List<SpiderOffsetCalculator.OffsetPoint> offsetPts = SpiderOffsetCalculator.offsetPolyline(screenPts, offset);
-                drawPolyline(offsetPts, routeColors.get(rels.get(lane)));
+                drawPolyline(offsetPts, colors.get(lane));
             }
         }
 

@@ -132,6 +132,42 @@ public final class SpiderOffsetCalculator {
         return bundles;
     }
 
+    /**
+     * Collects the distinct colors each {@link Way} segment must render for the given route relations.
+     * Duplicate colors required by multiple relations on the same way are collapsed to a single entry.
+     */
+    public static Map<Way, List<Color>> collectWayColors(Collection<Relation> routes) {
+        Map<Way, List<Relation>> bundles = collectWayBundles(routes);
+        List<Relation> orderedRoutes = new ArrayList<>();
+        Set<Relation> seenRoutes = new LinkedHashSet<>();
+        for (List<Relation> rels : bundles.values()) {
+            for (Relation rel : rels) {
+                if (seenRoutes.add(rel)) {
+                    orderedRoutes.add(rel);
+                }
+            }
+        }
+
+        Map<Relation, Color> routeColors = new LinkedHashMap<>(orderedRoutes.size());
+        for (int i = 0; i < orderedRoutes.size(); i++) {
+            Relation rel = orderedRoutes.get(i);
+            routeColors.put(rel, resolveRouteColor(rel, i, orderedRoutes.size()));
+        }
+
+        Map<Way, List<Color>> wayColors = new LinkedHashMap<>(bundles.size());
+        for (Map.Entry<Way, List<Relation>> entry : bundles.entrySet()) {
+            Set<Color> distinct = new LinkedHashSet<>();
+            for (Relation rel : entry.getValue()) {
+                Color color = routeColors.get(rel);
+                if (color != null) {
+                    distinct.add(color);
+                }
+            }
+            wayColors.put(entry.getKey(), List.copyOf(distinct));
+        }
+        return wayColors;
+    }
+
     private static void collectRouteWays(Relation relation, Set<Relation> visited, List<Way> out) {
         if (relation == null || relation.isDeleted() || relation.isIncomplete() || !visited.add(relation)) {
             return;
