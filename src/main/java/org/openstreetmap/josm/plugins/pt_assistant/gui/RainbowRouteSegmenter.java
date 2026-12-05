@@ -3,7 +3,11 @@ package org.openstreetmap.josm.plugins.pt_assistant.gui;
 
 import java.awt.Color;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.openstreetmap.josm.data.coor.ILatLon;
 import org.openstreetmap.josm.data.osm.Node;
@@ -24,7 +28,10 @@ public final class RainbowRouteSegmenter {
 
     public record RainbowPlan(List<StopColor> stops, List<WayColor> ways) {}
 
+    private record RouteWay(Way way, Relation sourceSegment) {}
+
     private static final Color UNATTACHED_COLOR = new Color(160, 160, 160, 200);
+    private static final float GOLDEN_CONJUGATE = 0.38196602f;
 
     private RainbowRouteSegmenter() {
     }
@@ -61,12 +68,16 @@ public final class RainbowRouteSegmenter {
         }
 
         List<RelationMember> stopMembers = new ArrayList<>();
-        List<Way> ways = new ArrayList<>();
+        List<RouteWay> routeWays = new ArrayList<>();
+        Set<Relation> visitedSegments = new LinkedHashSet<>();
+        visitedSegments.add(relation);
         for (RelationMember rm : relation.getMembers()) {
             if (PTStop.isPTStop(rm) && rm.getMember() != null && !rm.getMember().isIncomplete()) {
                 stopMembers.add(rm);
             } else if (rm.isWay() && RouteUtils.isPTWay(rm) && rm.getWay() != null && !rm.getWay().isIncomplete()) {
-                ways.add(rm.getWay());
+                routeWays.add(new RouteWay(rm.getWay(), null));
+            } else if (rm.isRelation() && RouteUtils.isPTWay(rm) && rm.getRelation() != null) {
+                expandSegmentWays(rm.getRelation(), rm.getRelation(), visitedSegments, routeWays);
             }
         }
 
@@ -77,21 +88,36 @@ public final class RainbowRouteSegmenter {
             stops.add(new StopColor(rm.getMember(), PTStop.isPTStopPosition(rm), i, stopColor(i, totalStops)));
         }
 
-        if (ways.isEmpty()) {
+        if (routeWays.isEmpty()) {
             return new RainbowPlan(List.copyOf(stops), List.of());
         }
+
+        Map<Relation, Color> segmentColors = new LinkedHashMap<>();
+        int segmentOrder = 0;
+        for (RouteWay rw : routeWays) {
+            if (rw.sourceSegment() != null && !segmentColors.containsKey(rw.sourceSegment())) {
+                float hue = (segmentOrder * GOLDEN_CONJUGATE) % 1.0f;
+                segmentColors.put(rw.sourceSegment(), Color.getHSBColor(hue, 0.9f, 0.9f));
+                segmentOrder++;
+            }
+        }
+
         if (totalStops < 2) {
             Color single = totalStops == 1 ? stops.get(0).color() : UNATTACHED_COLOR;
-            List<WayColor> wayColors = ways.stream()
-                .map(w -> new WayColor(w, 0, single))
+            List<WayColor> wayColors = routeWays.stream()
+                .map(rw -> new WayColor(
+                    rw.way(),
+                    0,
+                    rw.sourceSegment() != null ? segmentColors.get(rw.sourceSegment()) : single
+                ))
                 .toList();
             return new RainbowPlan(List.copyOf(stops), wayColors);
         }
 
-        int[] wayInterval = new int[ways.size()];
+        int[] wayInterval = new int[routeWays.size()];
         int currentStop = 0;
-        for (int wIdx = 0; wIdx < ways.size(); wIdx++) {
-            Way way = ways.get(wIdx);
+        for (int wIdx = 0; wIdx < routeWays.size(); wIdx++) {
+            Way way = routeWays.get(wIdx).way();
             while (currentStop + 1 < totalStops && startsAtStop(way, stops.get(currentStop + 1).primitive())) {
                 currentStop++;
             }
@@ -102,22 +128,48 @@ public final class RainbowRouteSegmenter {
         }
 
         int[] countsPerInterval = new int[totalStops - 1];
-        for (int interval : wayInterval) {
-            countsPerInterval[interval]++;
+        for (int wIdx = 0; wIdx < routeWays.size(); wIdx++) {
+            if (routeWays.get(wIdx).sourceSegment() == null) {
+                countsPerInterval[wayInterval[wIdx]]++;
+            }
         }
 
         int[] seenPerInterval = new int[totalStops - 1];
-        List<WayColor> wayColors = new ArrayList<>(ways.size());
-        for (int wIdx = 0; wIdx < ways.size(); wIdx++) {
+        List<WayColor> wayColors = new ArrayList<>(routeWays.size());
+        for (int wIdx = 0; wIdx < routeWays.size(); wIdx++) {
+            RouteWay rw = routeWays.get(wIdx);
             int interval = wayInterval[wIdx];
-            int count = countsPerInterval[interval];
-            int pos = seenPerInterval[interval]++;
-            double t = count <= 1 ? 0.5 : (pos + 0.5) / count;
-            Color c = interpolateColor(stops.get(interval).color(), stops.get(interval + 1).color(), t);
-            wayColors.add(new WayColor(ways.get(wIdx), interval, c));
+            Color c;
+            if (rw.sourceSegment() != null) {
+                c = segmentColors.get(rw.sourceSegment());
+            } else {
+                int count = countsPerInterval[interval];
+                int pos = seenPerInterval[interval]++;
+                double t = count <= 1 ? 0.5 : (pos + 0.5) / count;
+                c = interpolateColor(stops.get(interval).color(), stops.get(interval + 1).color(), t);
+            }
+            wayColors.add(new WayColor(rw.way(), interval, c));
         }
 
         return new RainbowPlan(List.copyOf(stops), List.copyOf(wayColors));
+    }
+
+    private static void expandSegmentWays(
+        Relation segment,
+        Relation rootSegment,
+        Set<Relation> visited,
+        List<RouteWay> out
+    ) {
+        if (segment == null || segment.isDeleted() || segment.isIncomplete() || !visited.add(segment)) {
+            return;
+        }
+        for (RelationMember rm : segment.getMembers()) {
+            if (rm.isWay() && RouteUtils.isPTWay(rm) && rm.getWay() != null && !rm.getWay().isIncomplete()) {
+                out.add(new RouteWay(rm.getWay(), rootSegment));
+            } else if (rm.isRelation() && RouteUtils.isPTWay(rm) && rm.getRelation() != null) {
+                expandSegmentWays(rm.getRelation(), rootSegment, visited, out);
+            }
+        }
     }
 
     private static boolean startsAtStop(Way way, OsmPrimitive stopPrimitive) {
