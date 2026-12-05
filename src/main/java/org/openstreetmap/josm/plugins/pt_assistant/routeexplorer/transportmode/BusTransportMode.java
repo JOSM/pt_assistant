@@ -38,7 +38,8 @@ public class BusTransportMode extends AbstractTransportMode {
 
     @Override
     public boolean canBeUsedForRelation(@NotNull final IRelation<?> relation) {
-        return relation.hasTag("route", "bus", "coach", "minibus") && super.canBeUsedForRelation(relation);
+        return relation.hasTag("route", "bus", "coach", "minibus", "share_taxi")
+            && super.canBeUsedForRelation(relation);
     }
 
     @Override
