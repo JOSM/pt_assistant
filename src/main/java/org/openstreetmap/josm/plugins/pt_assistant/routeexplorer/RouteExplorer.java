@@ -17,6 +17,7 @@ import javax.swing.JOptionPane;
 import com.drew.lang.annotations.NotNull;
 import org.openstreetmap.josm.data.osm.AbstractPrimitive;
 import org.openstreetmap.josm.data.osm.DataSelectionListener;
+import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
@@ -25,6 +26,7 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
+import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.transportmode.ITransportMode;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.DialogUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -273,7 +275,7 @@ public class RouteExplorer implements DataSelectionListener {
         for (RelationMember rm : relation.getMembers()) {
             if (RouteUtils.isRouteWayMember(rm) && rm.getWay() != null && !rm.getWay().isIncomplete()) {
                 out.add(rm);
-            } else if (rm.isRelation() && RouteUtils.isPTWay(rm) && rm.getRelation() != null) {
+            } else if (rm.isRelation() && !PTStop.isPTStop(rm) && rm.getRelation() != null) {
                 collectWayMembers(rm.getRelation(), visited, out);
             }
         }
@@ -281,35 +283,53 @@ public class RouteExplorer implements DataSelectionListener {
 
     /**
      * Extracts ordered route segments for segment-to-segment navigation.
-     * Composed sub-relations become individual segments; flat contiguous way runs are split at gaps.
+     * Composed sub-relations become individual segments; flat contiguous way runs are split at gaps
+     * and (when no sub-relations are present) at stop positions.
      */
     static List<RouteSegment> extractSegments(Relation relation) {
         if (relation == null) {
             return List.of();
         }
+        Set<Node> stopNodes = new LinkedHashSet<>();
+        boolean hasSubRelations = false;
+        for (RelationMember rm : relation.getMembers()) {
+            if (PTStop.isPTStopPosition(rm) && rm.isNode() && rm.getNode() != null) {
+                stopNodes.add(rm.getNode());
+            } else if (rm.isRelation() && !PTStop.isPTStop(rm) && rm.getRelation() != null
+                    && !collectWayMembers(rm.getRelation()).isEmpty()) {
+                hasSubRelations = true;
+            }
+        }
+
         List<RouteSegment> segments = new ArrayList<>();
         List<Way> currentRun = new ArrayList<>();
         RelationMember runFirstMember = null;
 
         for (RelationMember rm : relation.getMembers()) {
-            if (rm.isRelation() && RouteUtils.isPTWay(rm) && rm.getRelation() != null) {
-                if (!currentRun.isEmpty()) {
-                    segments.add(new RouteSegment(runFirstMember, List.copyOf(currentRun)));
-                    currentRun.clear();
-                    runFirstMember = null;
-                }
+            if (rm.isRelation() && !PTStop.isPTStop(rm) && rm.getRelation() != null) {
                 List<Way> subWays = collectWayMembers(rm.getRelation()).stream()
                     .map(RelationMember::getWay)
                     .toList();
                 if (!subWays.isEmpty()) {
+                    if (!currentRun.isEmpty()) {
+                        segments.add(new RouteSegment(runFirstMember, List.copyOf(currentRun)));
+                        currentRun.clear();
+                        runFirstMember = null;
+                    }
                     segments.add(new RouteSegment(rm, subWays));
                 }
             } else if (RouteUtils.isRouteWayMember(rm) && rm.getWay() != null && !rm.getWay().isIncomplete()) {
                 Way way = rm.getWay();
-                if (!currentRun.isEmpty() && !WayUtils.isTouchingOtherWay(currentRun.get(currentRun.size() - 1), way)) {
-                    segments.add(new RouteSegment(runFirstMember, List.copyOf(currentRun)));
-                    currentRun.clear();
-                    runFirstMember = null;
+                if (!currentRun.isEmpty()) {
+                    Way prev = currentRun.get(currentRun.size() - 1);
+                    boolean gap = !WayUtils.isTouchingOtherWay(prev, way);
+                    boolean stopBoundary = !hasSubRelations && stopNodes.size() >= 2
+                        && sharesStopEndpoint(prev, way, stopNodes);
+                    if (gap || stopBoundary) {
+                        segments.add(new RouteSegment(runFirstMember, List.copyOf(currentRun)));
+                        currentRun.clear();
+                        runFirstMember = null;
+                    }
                 }
                 if (runFirstMember == null) {
                     runFirstMember = rm;
@@ -321,6 +341,15 @@ public class RouteExplorer implements DataSelectionListener {
             segments.add(new RouteSegment(runFirstMember, List.copyOf(currentRun)));
         }
         return List.copyOf(segments);
+    }
+
+    private static boolean sharesStopEndpoint(Way prev, Way next, Set<Node> stopNodes) {
+        Node pFirst = prev.firstNode();
+        Node pLast = prev.lastNode();
+        Node nFirst = next.firstNode();
+        Node nLast = next.lastNode();
+        return (stopNodes.contains(pFirst) && (pFirst.equals(nFirst) || pFirst.equals(nLast)))
+            || (stopNodes.contains(pLast) && (pLast.equals(nFirst) || pLast.equals(nLast)));
     }
 
     public void goToNextGap() {

@@ -102,4 +102,50 @@ class RouteExplorerSegmentTest {
         assertEquals(List.of(w1, w2), segments.get(0).ways());
         assertEquals(List.of(w3), segments.get(1).ways());
     }
+
+    @Test
+    void testExtractSegmentsSplitsConnectedFlatWaysAtStops() {
+        DataSet ds = new DataSet();
+        Node s1 = new Node(new LatLon(50.0, 4.0));
+        s1.put("public_transport", "stop_position");
+        Node nMid = new Node(new LatLon(50.001, 4.0));
+        Node s2 = new Node(new LatLon(50.002, 4.0));
+        s2.put("public_transport", "stop_position");
+        Node s3 = new Node(new LatLon(50.003, 4.0));
+        s3.put("public_transport", "stop_position");
+
+        Way w1 = new Way();
+        w1.addNode(s1);
+        w1.addNode(nMid);
+        Way w2 = new Way();
+        w2.addNode(nMid);
+        w2.addNode(s2);
+        Way w3 = new Way();
+        w3.addNode(s2);
+        w3.addNode(s3);
+
+        ds.addPrimitive(s1);
+        ds.addPrimitive(nMid);
+        ds.addPrimitive(s2);
+        ds.addPrimitive(s3);
+        ds.addPrimitive(w1);
+        ds.addPrimitive(w2);
+        ds.addPrimitive(w3);
+
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.addMember(new RelationMember("stop", s1));
+        route.addMember(new RelationMember("stop", s2));
+        route.addMember(new RelationMember("stop", s3));
+        route.addMember(new RelationMember("", w1));
+        route.addMember(new RelationMember("", w2));
+        route.addMember(new RelationMember("", w3));
+        ds.addPrimitive(route);
+
+        List<RouteSegment> segments = RouteExplorer.extractSegments(route);
+        assertEquals(2, segments.size());
+        assertEquals(List.of(w1, w2), segments.get(0).ways());
+        assertEquals(List.of(w3), segments.get(1).ways());
+    }
 }
