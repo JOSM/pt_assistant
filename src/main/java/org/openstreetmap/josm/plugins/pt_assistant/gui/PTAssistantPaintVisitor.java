@@ -23,6 +23,7 @@ import java.util.regex.Pattern;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
+import org.openstreetmap.josm.data.osm.OsmUtils;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
@@ -304,9 +305,32 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
 
     private void drawWay(Way way, Color color) {
         List<Node> nodes = way.getNodes();
+        int oneway = resolveWayOneway(way);
         for (int i = 0; i < nodes.size() - 1; i++) {
-            drawSegment(nodes.get(i), nodes.get(i + 1), color, 1, false);
+            drawSegment(nodes.get(i), nodes.get(i + 1), color, oneway, false);
         }
+    }
+
+    /**
+     * Resolves the oneway visualization code for {@code w}:
+     * {@code 0} two-way, {@code 1}/{@code -1} oneway, {@code 2}/{@code -2} oneway with PT exemption.
+     */
+    static int resolveWayOneway(Way w) {
+        if (w == null || w.hasTag("oneway", "no")) {
+            return 0;
+        }
+        int ptOneway = RouteUtils.isOnewayForPublicTransport(w);
+        if (ptOneway != 0) {
+            return ptOneway;
+        }
+        if (OsmUtils.isTrue(w.get("oneway")) || w.hasTag("junction", "roundabout")
+                || w.hasTag("highway", "motorway")) {
+            return 2;
+        }
+        if (OsmUtils.isReversed(w.get("oneway"))) {
+            return -2;
+        }
+        return 0;
     }
 
     public void visit(Way w, boolean revisit) {
@@ -314,40 +338,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             return;
         }
 
-        /*-
-         * oneway values:
-         * 0 two-way street
-         * 1 oneway street in the way's direction
-         * 2 oneway street in ways's direction but public transport allowed
-         * -1 oneway street in reverse direction
-         * -2 oneway street in reverse direction but public transport allowed
-         */
-        int oneway = 0;
-
-        if (w.hasTag("junction", "roundabout") || w.hasTag("highway", "motorway")) {
-            oneway = 1;
-        } else if (w.hasTag("oneway", "1") || w.hasTag("oneway", "yes") || w.hasTag("oneway", "true")) {
-            if (w.hasTag("busway", "lane") || w.hasTag("busway:left", "lane") || w.hasTag("busway:right", "lane")
-                    || w.hasTag("oneway:bus", "no") || w.hasTag("oneway:trolleybus", "no")
-                    || w.hasTag("busway", "opposite_lane")
-                    || w.hasTag("oneway:psv", "no") || w.hasTag("trolley_wire", "backward")) {
-                oneway = 2;
-            } else {
-                oneway = 1;
-            }
-        } else if (w.hasTag("oneway", "-1") || w.hasTag("oneway", "reverse")) {
-            if (w.hasTag("busway", "lane") || w.hasTag("busway:left", "lane") || w.hasTag("busway:right", "lane")
-                    || w.hasTag("oneway:bus", "no") || w.hasTag("oneway:trolleybus", "no")
-                    || w.hasTag("busway", "opposite_lane")
-                    || w.hasTag("oneway:psv", "no") || w.hasTag("trolley_wire", "backward")) {
-                oneway = -2;
-            } else {
-                oneway = -1;
-            }
-        }
-
-        visit(w.getNodes(), oneway, revisit);
-
+        visit(w.getNodes(), resolveWayOneway(w), revisit);
     }
 
     /**
@@ -474,47 +465,59 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             g.fillOval(p2.x - 9, p2.y - 9, 18, 18);
         }
 
-        if (oneway != 0) {
-            double middleX = (p1.x + p2.x) / 2.0;
-            double middleY = (p1.y + p2.y) / 2.0;
-            double cosTriangle = 6 * Math.cos(t);
-            double sinTriangle = 6 * Math.sin(t);
+        double segLen = Math.hypot((double) p2.x - p1.x, (double) p2.y - p1.y);
+        if (oneway != 0 && segLen >= 6.0) {
             g.setColor(Color.WHITE);
+            int dir = oneway > 0 ? 1 : -1;
+            int[][] fill = buildOnewayTriangle(p1, p2, dir);
+            g.fillPolygon(fill[0], fill[1], 3);
 
-            if (oneway > 0) {
-                int[] xFillTriangle = {(int) (middleX + cosTriangle), (int) (middleX - cosTriangle),
-                        (int) (middleX + 2 * sinTriangle) };
-                int[] yFillTriangle = {(int) (middleY - sinTriangle), (int) (middleY + sinTriangle),
-                        (int) (middleY + 2 * cosTriangle) };
-                g.fillPolygon(xFillTriangle, yFillTriangle, 3);
-
-                if (oneway == 2) {
-                    int[] xDrawTriangle = {(int) (middleX + cosTriangle), (int) (middleX - cosTriangle),
-                            (int) (middleX - 2 * sinTriangle) };
-                    int[] yDrawTriangle = {(int) (middleY - sinTriangle), (int) (middleY + sinTriangle),
-                            (int) (middleY - 2 * cosTriangle) };
-                    g.drawPolygon(xDrawTriangle, yDrawTriangle, 3);
+            if (Math.abs(oneway) == 2) {
+                int[][] outline = buildOnewayTriangle(p1, p2, -dir);
+                if (g instanceof Graphics2D g2d) {
+                    Stroke prevStroke = g2d.getStroke();
+                    g2d.setStroke(new BasicStroke(1.2f));
+                    g2d.drawPolygon(outline[0], outline[1], 3);
+                    g2d.setStroke(prevStroke);
+                } else {
+                    g.drawPolygon(outline[0], outline[1], 3);
                 }
             }
-
-            if (oneway < 0) {
-                int[] xFillTriangle = {(int) (middleX + cosTriangle), (int) (middleX - cosTriangle),
-                        (int) (middleX - 2 * sinTriangle) };
-                int[] yFillTriangle = {(int) (middleY - sinTriangle), (int) (middleY + sinTriangle),
-                        (int) (middleY - 2 * cosTriangle) };
-                g.fillPolygon(xFillTriangle, yFillTriangle, 3);
-
-                if (oneway == -2) {
-                    int[] xDrawTriangle = {(int) (middleX + cosTriangle), (int) (middleX - cosTriangle),
-                            (int) (middleX + 2 * sinTriangle) };
-                    int[] yDrawTriangle = {(int) (middleY - sinTriangle), (int) (middleY + sinTriangle),
-                            (int) (middleY + 2 * cosTriangle) };
-                    g.drawPolygon(xDrawTriangle, yDrawTriangle, 3);
-                }
-            }
-
         }
 
+    }
+
+    /**
+     * Builds a centered 12px-long, 12px-wide direction triangle along segment {@code p1 -> p2}.
+     *
+     * @param p1 segment start point
+     * @param p2 segment end point
+     * @param direction {@code +1} for {@code p1 -> p2}, {@code -1} for {@code p2 -> p1}
+     * @return {@code {xCoords, yCoords}} of the 3 vertices
+     */
+    static int[][] buildOnewayTriangle(Point p1, Point p2, int direction) {
+        double dx = (double) p2.x - p1.x;
+        double dy = (double) p2.y - p1.y;
+        double len = Math.hypot(dx, dy);
+        double ux = len > 0 ? (dx / len) * (direction >= 0 ? 1.0 : -1.0) : 0.0;
+        double uy = len > 0 ? (dy / len) * (direction >= 0 ? 1.0 : -1.0) : 0.0;
+        double px = -uy;
+        double py = ux;
+        double middleX = (p1.x + p2.x) / 2.0;
+        double middleY = (p1.y + p2.y) / 2.0;
+        double halfSize = 6.0;
+
+        int[] xs = {
+                (int) Math.round(middleX - halfSize * ux + halfSize * px),
+                (int) Math.round(middleX - halfSize * ux - halfSize * px),
+                (int) Math.round(middleX + halfSize * ux)
+        };
+        int[] ys = {
+                (int) Math.round(middleY - halfSize * uy + halfSize * py),
+                (int) Math.round(middleY - halfSize * uy - halfSize * py),
+                (int) Math.round(middleY + halfSize * uy)
+        };
+        return new int[][] { xs, ys };
     }
 
     /**

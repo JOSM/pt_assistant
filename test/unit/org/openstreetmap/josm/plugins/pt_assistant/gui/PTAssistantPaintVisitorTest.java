@@ -1,15 +1,18 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gui;
 
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Point;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 
 
@@ -51,5 +54,49 @@ class PTAssistantPaintVisitorTest {
 
         assertTrue(PTAssistantPaintVisitor.shouldShowLabels(2.0, true, 5.0));
         assertTrue(PTAssistantPaintVisitor.shouldShowLabels(10.0, false, 0.7));
+    }
+
+    @Test
+    void testResolveWayOneway() {
+        Way twoWay = new Way();
+        twoWay.put("highway", "residential");
+        assertEquals(0, PTAssistantPaintVisitor.resolveWayOneway(twoWay));
+
+        Way oneway = new Way();
+        oneway.put("highway", "residential");
+        oneway.put("oneway", "yes");
+        assertEquals(1, PTAssistantPaintVisitor.resolveWayOneway(oneway));
+
+        oneway.put("oneway:bus", "no");
+        assertEquals(2, PTAssistantPaintVisitor.resolveWayOneway(oneway));
+
+        oneway.put("oneway", "no");
+        assertEquals(0, PTAssistantPaintVisitor.resolveWayOneway(oneway));
+
+        Way roundabout = new Way();
+        roundabout.put("junction", "roundabout");
+        assertEquals(1, PTAssistantPaintVisitor.resolveWayOneway(roundabout));
+        roundabout.put("oneway:psv", "no");
+        assertEquals(2, PTAssistantPaintVisitor.resolveWayOneway(roundabout));
+
+        Way reversed = new Way();
+        reversed.put("oneway", "-1");
+        assertEquals(-1, PTAssistantPaintVisitor.resolveWayOneway(reversed));
+        reversed.put("oneway:bus", "no");
+        assertEquals(-2, PTAssistantPaintVisitor.resolveWayOneway(reversed));
+    }
+
+    @Test
+    void testBuildOnewayTriangleIsCenteredAndDirectional() {
+        Point p1 = new Point(0, 0);
+        Point p2 = new Point(100, 0);
+
+        int[][] forward = PTAssistantPaintVisitor.buildOnewayTriangle(p1, p2, 1);
+        assertArrayEquals(new int[] { 44, 44, 56 }, forward[0]);
+        assertArrayEquals(new int[] { 6, -6, 0 }, forward[1]);
+
+        int[][] reverse = PTAssistantPaintVisitor.buildOnewayTriangle(p1, p2, -1);
+        assertArrayEquals(new int[] { 56, 56, 44 }, reverse[0]);
+        assertArrayEquals(new int[] { -6, 6, 0 }, reverse[1]);
     }
 }

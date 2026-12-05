@@ -1022,6 +1022,41 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         final Node exitNode = entranceNode.map(entrance -> entrance.equals(way.firstNode()) ? way.lastNode() : null).orElse(way.firstNode());
 
         wayList.add(way);
+        if (WayUtils.isNonSplitRoundAbout(way)) {
+            if (way.containsNode(wayToReachAfterGap.firstNode()) || way.containsNode(wayToReachAfterGap.lastNode())) {
+                lst.add(wayList);
+                displayFixVariantsWithOverlappingWays(lst);
+                return;
+            }
+            Set<Way> roundaboutExits = new LinkedHashSet<>();
+            for (Node n : way.getNodes()) {
+                List<Way> nodeParents = removeInvalidWaysFromParentWaysOfRoundabouts(n.getParentWays(), n, way);
+                if (nodeParents != null) {
+                    roundaboutExits.addAll(nodeParents);
+                }
+            }
+            List<Way> exits = new ArrayList<>(roundaboutExits);
+            if (exits.size() == 1) {
+                if (wayList.contains(exits.get(0))) {
+                    lst.add(wayList);
+                    displayFixVariantsWithOverlappingWays(lst);
+                    return;
+                }
+                downloadAreaAroundWay(exits.get(0), way, wayList);
+            } else if (exits.size() > 1) {
+                for (Way exit : exits) {
+                    List<Way> option = new ArrayList<>(wayList);
+                    option.add(exit);
+                    lst.add(option);
+                }
+                displayFixVariantsWithOverlappingWays(lst);
+            } else {
+                lst.add(wayList);
+                displayFixVariantsWithOverlappingWays(lst);
+            }
+            return;
+        }
+
         List<Way> parents = exitNode.getParentWays();
         parents.remove(way);
 
@@ -1111,8 +1146,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
 
         parentWays.addAll(waysToBeAdded);
-        // oneway direction doesn't match
-        parentWays.stream().filter(it -> WayUtils.isOneWay(it) && !checkOneWaySatisfiability(it, node))
+        // oneway direction doesn't match (non-split roundabouts are closed loops and can be entered at any node)
+        parentWays.stream()
+                .filter(it -> isCandidateBlockedByOnewayOrSplitRoundabout(relation, way, node, it))
                 .forEach(waysToBeRemoved::add);
 
         parentWays.removeAll(waysToBeRemoved);
@@ -1124,12 +1160,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 waysToBeRemoved.add(w);
             }
         }
-
-        // check if any of them belong to roundabout, if yes then show ways accordingly
-        parentWays.stream()
-                .filter(it -> WayUtils.isRoundabout(it)
-                        && WayUtils.findNumberOfCommonFirstLastNodes(way, it) == 1 && it.lastNode().equals(node))
-                .forEach(waysToBeRemoved::add);
 
         // check mode of transport, also check if there is no loop
         if (relation.hasTag("route", "bus")) {
@@ -1190,29 +1220,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return null;
         List<Way> waysToBeRemoved = new ArrayList<>();
 
-        // one way direction doesn't match
         for (Way w : parentWays) {
-            if (w.isOneway() != 0) {
-                if (!checkOneWaySatisfiability(w, node)) {
-                    waysToBeRemoved.add(w);
-                }
-            }
-        }
-
-        // check if any of them belong to roundabout, if yes then show ways accordingly
-        for (Way w : parentWays) {
-            if (WayUtils.isRoundabout(w)) {
-                if (WayUtils.findNumberOfCommonFirstLastNodes(way, w) == 1) {
-                    if (w.lastNode().equals(node)) {
-                        waysToBeRemoved.add(w);
-                    }
-                }
+            if (isCandidateBlockedByOnewayOrSplitRoundabout(relation, way, node, w)) {
+                waysToBeRemoved.add(w);
             }
         }
 
         // check mode of transport, also check if there is no loop
         for (Way w : parentWays) {
-            if (!WayUtils.isSuitableForBuses(w)) {
+            if (relation.hasTag("route", "bus")) {
+                if (!WayUtils.isSuitableForBuses(w)) {
+                    waysToBeRemoved.add(w);
+                }
+            } else if (RouteUtils.isPTRoute(relation) && !isWaySuitableForOtherModes(w)) {
                 waysToBeRemoved.add(w);
             }
 
@@ -1513,6 +1533,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     || way.hasTag("psv", "yes", "designated"));
         }
         return false;
+    }
+
+    static boolean isCandidateBlockedByOnewayOrSplitRoundabout(
+            Relation relation, Way currentWay, Node node, Way candidate) {
+        if (WayUtils.isNonSplitRoundAbout(candidate)) {
+            return false;
+        }
+        if (WayUtils.isOneWay(candidate) && !checkOneWaySatisfiability(relation, candidate, node)) {
+            return true;
+        }
+        return WayUtils.isRoundabout(candidate)
+                && WayUtils.findNumberOfCommonFirstLastNodes(currentWay, candidate) == 1
+                && candidate.lastNode().equals(node);
     }
 
     boolean checkOneWaySatisfiability(Way way, Node node) {

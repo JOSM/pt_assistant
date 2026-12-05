@@ -430,4 +430,35 @@ class PublicTransportMendRelationActionTest {
         assertTrue(PublicTransportMendRelationAction.isWaySuitableForMode(trolley, unwiredRoad));
         assertFalse(PublicTransportMendRelationAction.isWaySuitableForMode(trolley, forbiddenRoad));
     }
+
+    @Test
+    void nonSplitRoundaboutIsNotBlockedEvenAtSeamNode() {
+        Node seam = new Node(new LatLon(50.0, 4.0));
+        Node r2 = new Node(new LatLon(50.0001, 4.0001));
+        Node r3 = new Node(new LatLon(50.0, 4.0002));
+        Node approachStart = new Node(new LatLon(49.999, 4.0));
+
+        Way approach = new Way();
+        approach.setNodes(List.of(approachStart, seam));
+        approach.put("highway", "residential");
+
+        Way nonSplitRoundabout = new Way();
+        nonSplitRoundabout.setNodes(List.of(seam, r2, r3, seam));
+        nonSplitRoundabout.put("highway", "residential");
+        nonSplitRoundabout.put("junction", "roundabout");
+
+        Way splitRoundabout = new Way();
+        splitRoundabout.setNodes(List.of(r2, r3, seam));
+        splitRoundabout.put("highway", "residential");
+        splitRoundabout.put("junction", "roundabout");
+
+        Relation bus = new Relation();
+        bus.put("type", "route");
+        bus.put("route", "bus");
+
+        assertFalse(PublicTransportMendRelationAction.isCandidateBlockedByOnewayOrSplitRoundabout(
+                bus, approach, seam, nonSplitRoundabout));
+        assertTrue(PublicTransportMendRelationAction.isCandidateBlockedByOnewayOrSplitRoundabout(
+                bus, approach, seam, splitRoundabout));
+    }
 }
