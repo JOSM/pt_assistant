@@ -142,25 +142,11 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     }
 
     private void visitSpiderBundles(List<Relation> relations) {
-        Map<Way, List<Relation>> bundles = SpiderOffsetCalculator.collectWayBundles(relations);
-        List<Relation> orderedRoutes = new ArrayList<>();
-        for (List<Relation> rels : bundles.values()) {
-            for (Relation rel : rels) {
-                if (!orderedRoutes.contains(rel)) {
-                    orderedRoutes.add(rel);
-                }
-            }
-        }
+        Map<Way, List<Color>> wayColors = SpiderOffsetCalculator.collectWayColors(relations);
 
-        Map<Relation, Color> routeColors = new LinkedHashMap<>();
-        for (int i = 0; i < orderedRoutes.size(); i++) {
-            Relation rel = orderedRoutes.get(i);
-            routeColors.put(rel, SpiderOffsetCalculator.resolveRouteColor(rel, i, orderedRoutes.size()));
-        }
-
-        for (Entry<Way, List<Relation>> entry : bundles.entrySet()) {
+        for (Entry<Way, List<Color>> entry : wayColors.entrySet()) {
             Way way = entry.getKey();
-            List<Relation> rels = entry.getValue();
+            List<Color> colors = entry.getValue();
             List<SpiderOffsetCalculator.OffsetPoint> screenPts = new ArrayList<>(way.getNodesCount());
             for (Node node : way.getNodes()) {
                 if (node.isDrawable()) {
@@ -171,10 +157,10 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             if (screenPts.size() < 2) {
                 continue;
             }
-            for (int lane = 0; lane < rels.size(); lane++) {
-                double offset = SpiderOffsetCalculator.laneOffset(lane, rels.size(), 6.0);
+            for (int lane = 0; lane < colors.size(); lane++) {
+                double offset = SpiderOffsetCalculator.laneOffset(lane, colors.size(), 6.0);
                 List<SpiderOffsetCalculator.OffsetPoint> offsetPts = SpiderOffsetCalculator.offsetPolyline(screenPts, offset);
-                drawPolyline(offsetPts, routeColors.get(rels.get(lane)));
+                drawPolyline(offsetPts, colors.get(lane));
             }
         }
 
@@ -219,7 +205,19 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         g2d.setColor(prevColor);
     }
 
+    static boolean shouldShowLabels(double currentScale, boolean hideAboveScale, double maxScale) {
+        if (!hideAboveScale) {
+            return true;
+        }
+        return currentScale < maxScale;
+    }
+
     private void showRefs(Relation r) {
+        double scale = mv != null ? mv.getScale() : MainApplication.getMap().mapView.getScale();
+        if (!shouldShowLabels(scale, PTProperties.HIDE_LABELS_ABOVE_SCALE.get(), PTProperties.LABEL_MAX_SCALE.get())) {
+            return;
+        }
+
         // in the end, draw labels of the given route r:
         HashMap<Long, String> stopOrderMap = new HashMap<>();
         int stopCount = 1;
@@ -253,9 +251,8 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         if (MainApplication.getLayerManager().getEditLayer() != null
                 && MainApplication.getLayerManager().getEditLayer().getDataSet() != null)
             allRelations = MainApplication.getLayerManager().getEditLayer().getDataSet().getRelations();
-        double scale = MainApplication.getMap().mapView.getScale();
 
-        if (allRelations != null && scale < 0.7) {
+        if (allRelations != null) {
             for (Relation rel : allRelations) {
                 for (RelationMember rm : rel.getMembers()) {
                     if (PTStop.isPTStop(rm) || (rm.getMember().isIncomplete()

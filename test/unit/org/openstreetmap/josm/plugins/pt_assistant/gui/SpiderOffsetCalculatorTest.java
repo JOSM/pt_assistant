@@ -107,4 +107,56 @@ class SpiderOffsetCalculatorTest {
         assertTrue(PTViewMode.fromKey("spider_bundles") == PTViewMode.SPIDER_BUNDLES);
         assertTrue(PTViewMode.fromKey("unknown") == PTViewMode.DEFAULT);
     }
+
+    @Test
+    void testCollectWayColorsDeduplicatesRepeatedColorsPerSegment() {
+        DataSet ds = new DataSet();
+        Node n1 = new Node(new LatLon(50.0, 4.0));
+        Node n2 = new Node(new LatLon(50.001, 4.0));
+        Node n3 = new Node(new LatLon(50.002, 4.0));
+        Way shared = new Way();
+        shared.addNode(n1);
+        shared.addNode(n2);
+        Way blueOnly = new Way();
+        blueOnly.addNode(n2);
+        blueOnly.addNode(n3);
+        ds.addPrimitive(n1);
+        ds.addPrimitive(n2);
+        ds.addPrimitive(n3);
+        ds.addPrimitive(shared);
+        ds.addPrimitive(blueOnly);
+
+        Relation r1 = new Relation();
+        r1.put("type", "route");
+        r1.put("route", "bus");
+        r1.put("ref", "1");
+        r1.put("colour", "red");
+        r1.addMember(new RelationMember("", shared));
+
+        Relation r1Return = new Relation();
+        r1Return.put("type", "route");
+        r1Return.put("route", "bus");
+        r1Return.put("ref", "1B");
+        r1Return.put("colour", "#E53935");
+        r1Return.addMember(new RelationMember("", shared));
+
+        Relation r2 = new Relation();
+        r2.put("type", "route");
+        r2.put("route", "bus");
+        r2.put("ref", "2");
+        r2.put("colour", "blue");
+        r2.addMember(new RelationMember("", shared));
+        r2.addMember(new RelationMember("", blueOnly));
+
+        ds.addPrimitive(r1);
+        ds.addPrimitive(r1Return);
+        ds.addPrimitive(r2);
+
+        Map<Way, List<Color>> wayColors = SpiderOffsetCalculator.collectWayColors(List.of(r1, r1Return, r2));
+        Color red = SpiderOffsetCalculator.resolveRouteColor(r1, 0, 3);
+        Color blue = SpiderOffsetCalculator.resolveRouteColor(r2, 2, 3);
+
+        assertEquals(List.of(red, blue), wayColors.get(shared));
+        assertEquals(List.of(blue), wayColors.get(blueOnly));
+    }
 }

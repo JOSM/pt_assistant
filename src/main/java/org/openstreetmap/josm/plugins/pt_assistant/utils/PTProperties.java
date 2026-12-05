@@ -5,6 +5,7 @@ import java.util.List;
 
 import org.openstreetmap.josm.data.Preferences;
 import org.openstreetmap.josm.data.preferences.BooleanProperty;
+import org.openstreetmap.josm.data.preferences.DoubleProperty;
 import org.openstreetmap.josm.data.preferences.IntegerProperty;
 import org.openstreetmap.josm.data.preferences.StringProperty;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformNodeAction;
@@ -24,6 +25,10 @@ public final class PTProperties {
     public static void setPaintViewMode(PTViewMode mode) {
         PAINT_VIEW_MODE.put(mode == null ? PTViewMode.DEFAULT.getKey() : mode.getKey());
     }
+    public static final BooleanProperty HIDE_LABELS_ABOVE_SCALE =
+        new BooleanProperty("pt_assistant.hide-labels-above-scale", true);
+    public static final DoubleProperty LABEL_MAX_SCALE =
+        new DoubleProperty("pt_assistant.label-max-scale", 0.7);
     public static final BooleanProperty DOWNLOAD_INCOMPLETE =
         new BooleanProperty("pt_assistant.download-incomplete", false);
     public static final BooleanProperty STOP_AREA_TESTS =
