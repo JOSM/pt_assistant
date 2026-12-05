@@ -92,10 +92,13 @@ public final class RainbowRouteSegmenter {
         int currentStop = 0;
         for (int wIdx = 0; wIdx < ways.size(); wIdx++) {
             Way way = ways.get(wIdx);
-            while (currentStop + 1 < totalStops && isWayAtOrPastStop(way, stops.get(currentStop + 1).primitive())) {
+            while (currentStop + 1 < totalStops && startsAtStop(way, stops.get(currentStop + 1).primitive())) {
                 currentStop++;
             }
             wayInterval[wIdx] = Math.min(currentStop, totalStops - 2);
+            while (currentStop + 1 < totalStops && isWayAtOrPastStop(way, stops.get(currentStop + 1).primitive())) {
+                currentStop++;
+            }
         }
 
         int[] countsPerInterval = new int[totalStops - 1];
@@ -115,6 +118,10 @@ public final class RainbowRouteSegmenter {
         }
 
         return new RainbowPlan(List.copyOf(stops), List.copyOf(wayColors));
+    }
+
+    private static boolean startsAtStop(Way way, OsmPrimitive stopPrimitive) {
+        return stopPrimitive instanceof Node stopNode && way.getNodesCount() > 0 && way.firstNode().equals(stopNode);
     }
 
     private static boolean isWayAtOrPastStop(Way way, OsmPrimitive stopPrimitive) {
