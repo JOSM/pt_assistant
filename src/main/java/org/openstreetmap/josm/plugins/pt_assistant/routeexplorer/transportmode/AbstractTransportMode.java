@@ -22,9 +22,9 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 public abstract class AbstractTransportMode implements ITransportMode {
     String modeOfTransport = "";
-    String[] additionalTypesForTurnRestriction;
-    String[] turnRestrictionExceptionsFor;
-    String[] oneWayExceptionsFor;
+    String[] additionalTypesForTurnRestriction = {};
+    String[] turnRestrictionExceptionsFor = {};
+    String[] oneWayExceptionsFor = {};
 
     @Override
     public boolean canBeUsedForRelation(@NotNull final IRelation<?> relation) {

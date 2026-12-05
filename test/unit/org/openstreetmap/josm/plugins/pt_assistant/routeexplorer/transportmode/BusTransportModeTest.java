@@ -1,10 +1,9 @@
 package org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.transportmode;
 
-import org.junit.Rule;
-import org.junit.Test;
+import org.junit.jupiter.api.Test;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.WayTraversalDirection.*;
 
 import org.openstreetmap.josm.data.coor.LatLon;
@@ -13,16 +12,13 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
-import org.openstreetmap.josm.testutils.JOSMTestRules;
 
-public class BusTransportModeTest {
-    @Rule
-    public JOSMTestRules rules = new JOSMTestRules();
+class BusTransportModeTest {
 
     private static final ITransportMode transportMode = new BusTransportMode();
 
     @Test
-    public void testCanBeUsedForRelation() {
+    void testCanBeUsedForRelation() {
         Relation route = new Relation();
         route.put("type", "route");
         route.put("route", "bus");
@@ -48,7 +44,7 @@ public class BusTransportModeTest {
     }
 
     @Test
-    public void testCanTraverseWay() {
+    void testCanTraverseWay() {
         Node n1 = new Node();
         Node n2 = new Node();
 
@@ -191,7 +187,7 @@ public class BusTransportModeTest {
     }
 
     @Test
-    public void testCanTurn() {
+    void testCanTurn() {
         Node n1 = new Node();
         Node n2 = new Node();
         Node n3 = new Node();
@@ -253,25 +249,25 @@ public class BusTransportModeTest {
             for (String mot : appliesForOtherModesOfTransport) {
                 restrictionFor = "restriction:" + mot;
                 rel.put("restriction:" + mot, prohibitingType);
-                assertTrue(String.format("%s %s", restrictionFor, prohibitingType), transportMode.canTurn(w12, n2, w23));
+                assertTrue(transportMode.canTurn(w12, n2, w23), String.format("%s %s", restrictionFor, prohibitingType));
                 rel.remove("restriction:" + mot);
             }
             restrictionFor = "restriction:bus";
             rel.put(restrictionFor, prohibitingType);
-            assertFalse(String.format("%s %s", restrictionFor, prohibitingType), transportMode.canTurn(w12, n2, w23));
+            assertFalse(transportMode.canTurn(w12, n2, w23), String.format("%s %s", restrictionFor, prohibitingType));
             rel.remove(restrictionFor);
 
             rel.put("restriction", prohibitingType);
-            assertFalse(String.format("%s", prohibitingType), transportMode.canTurn(w12, n2, w23));
+            assertFalse(transportMode.canTurn(w12, n2, w23), String.format("%s", prohibitingType));
 
             for (String exc : exceptForOtherModesOfTransport) {
                 rel.put("except", exc);
-                assertFalse(String.format("%s", exc), transportMode.canTurn(w12, n2, w23));
+                assertFalse(transportMode.canTurn(w12, n2, w23), String.format("%s", exc));
             }
 
             for (String exc : exceptForThisModeOfTransport) {
                 rel.put("except", exc);
-                assertTrue(String.format("%s", exc), transportMode.canTurn(w12, n2, w23));
+                assertTrue(transportMode.canTurn(w12, n2, w23), String.format("%s", exc));
             }
         }
 
@@ -286,25 +282,25 @@ public class BusTransportModeTest {
             for (String mot : appliesForOtherModesOfTransport) {
                 restrictionFor = "restriction:" + mot;
                 rel.put(restrictionFor, prohibitingType);
-                assertTrue(String.format("%s %s", restrictionFor, prohibitingType), transportMode.canTurn(w12, w23, w34));
+                assertTrue(transportMode.canTurn(w12, w23, w34), String.format("%s %s", restrictionFor, prohibitingType));
                 rel.remove(restrictionFor);
             }
             restrictionFor = "restriction:bus";
             rel.put(restrictionFor, prohibitingType);
-            assertFalse(String.format("%s %s", restrictionFor, prohibitingType), transportMode.canTurn(w12, w23, w34));
+            assertFalse(transportMode.canTurn(w12, w23, w34), String.format("%s %s", restrictionFor, prohibitingType));
             rel.remove(restrictionFor);
 
             rel.put("restriction", prohibitingType);
-            assertFalse(String.format("%s", prohibitingType), transportMode.canTurn(w12, w23, w34));
+            assertFalse(transportMode.canTurn(w12, w23, w34), String.format("%s", prohibitingType));
 
             for (String exc : exceptForOtherModesOfTransport) {
                 rel.put("except", exc);
-                assertFalse(String.format("%s", exc), transportMode.canTurn(w12, w23, w34));
+                assertFalse(transportMode.canTurn(w12, w23, w34), String.format("%s", exc));
             }
 
             for (String exc : exceptForThisModeOfTransport) {
                 rel.put("except", exc);
-                assertTrue(String.format("%s", exc), transportMode.canTurn(w12, w23, w34));
+                assertTrue(transportMode.canTurn(w12, w23, w34), String.format("%s", exc));
             }
         }
 

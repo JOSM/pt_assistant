@@ -2,14 +2,11 @@
 package org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.transportmode;
 
 import java.util.List;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import com.drew.lang.annotations.NotNull;
 import org.openstreetmap.josm.data.osm.IRelation;
 import org.openstreetmap.josm.data.osm.IWay;
-import org.openstreetmap.josm.data.osm.Node;
-import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.WayTraversalDirection;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTIcons;
 import org.openstreetmap.josm.tools.I18n;
@@ -21,13 +18,14 @@ public class BicycleTransportMode extends AbstractTransportMode {
         // This list is ordered from most suitable to least suitable
         Stream.of("cycleway", "cyclestreet", "path", "residential", "unclassified", "service", "track", "living_street"),
         Stream.of("tertiary", "secondary", "primary", "trunk").flatMap(it -> Stream.of(it, it + "_link"))
-    ).collect(Collectors.toList());
+    ).toList();
 
     public BicycleTransportMode() {
         // should only be instantiable in `ITransportMode`
         modeOfTransport = "bicycle";
-        additionalTypeForTurnRestriction = "bicycle";
-        oneWayExceptionFor = "bicycle";
+        additionalTypesForTurnRestriction = new String[]{"bicycle"};
+        turnRestrictionExceptionsFor = new String[]{"bicycle"};
+        oneWayExceptionsFor = new String[]{"bicycle"};
     }
 
     @Override

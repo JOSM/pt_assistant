@@ -13,8 +13,9 @@ public class TrolleyBusTransportMode extends BusTransportMode {
     protected TrolleyBusTransportMode() {
         // should only be instantiable in `ITransportMode`
         modeOfTransport = "trolleybus";
-        additionalTypeForTurnRestriction = "trolleybus";
-        oneWayExceptionFor = "psv";
+        additionalTypesForTurnRestriction = new String[]{"trolleybus", "bus", "psv"};
+        turnRestrictionExceptionsFor = new String[]{"trolleybus", "bus", "psv"};
+        oneWayExceptionsFor = new String[]{"trolleybus", "bus", "psv"};
     }
 
     @Override
