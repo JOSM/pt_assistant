@@ -7,16 +7,21 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
+import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
+import org.openstreetmap.josm.testutils.annotations.Projection;
 
+@Projection
 class SegmentCheckerTest {
     @Test
     void replacesOnlyTheMatchingTraversalOfARepeatedWay() {
@@ -73,5 +78,82 @@ class SegmentCheckerTest {
                 segmentChecker.getManager(), segmentChecker.getAssigner());
         assertEquals(27, SegmentChecker.getCorrectSegmentCount());
         assertEquals(0, segmentChecker.getErrors().size());
+    }
+
+    @Test
+    void closedPlatformAreaBetweenRoundaboutsIsServed() {
+        DataSet ds = new DataSet();
+        Node r1 = new Node(new LatLon(50.9628, 6.8400));
+        Node r2 = new Node(new LatLon(50.9629, 6.8401));
+        Node stopPos = new Node(new LatLon(50.9629395, 6.8406876));
+        stopPos.put("public_transport", "stop_position");
+        stopPos.put("bus", "yes");
+        stopPos.put("name", "Rosmarinweg");
+        Node r3 = new Node(new LatLon(50.9630, 6.8410));
+        Node r4 = new Node(new LatLon(50.9631, 6.8411));
+
+        Way roundabout1 = new Way();
+        roundabout1.put("highway", "residential");
+        roundabout1.put("junction", "roundabout");
+        roundabout1.addNode(r1);
+        roundabout1.addNode(r2);
+        roundabout1.addNode(r1);
+
+        Way servingWay = new Way();
+        servingWay.put("highway", "residential");
+        servingWay.put("oneway", "yes");
+        servingWay.put("name", "Unter Linden");
+        servingWay.addNode(r2);
+        servingWay.addNode(stopPos);
+        servingWay.addNode(r3);
+
+        Way roundabout2 = new Way();
+        roundabout2.put("highway", "residential");
+        roundabout2.put("junction", "roundabout");
+        roundabout2.addNode(r3);
+        roundabout2.addNode(r4);
+        roundabout2.addNode(r3);
+
+        Node p1 = new Node(new LatLon(50.96287, 6.84062));
+        Node p2 = new Node(new LatLon(50.96291, 6.84062));
+        Node p3 = new Node(new LatLon(50.96291, 6.84069));
+        Node p4 = new Node(new LatLon(50.96287, 6.84069));
+        Way platformArea = new Way();
+        platformArea.put("area", "yes");
+        platformArea.put("highway", "platform");
+        platformArea.put("public_transport", "platform");
+        platformArea.put("bus", "yes");
+        platformArea.put("name", "Rosmarinweg");
+        platformArea.setNodes(List.of(p1, p2, p3, p4, p1));
+
+        for (Node n : List.of(r1, r2, stopPos, r3, r4, p1, p2, p3, p4)) {
+            ds.addPrimitive(n);
+        }
+        for (Way w : List.of(roundabout1, servingWay, roundabout2, platformArea)) {
+            ds.addPrimitive(w);
+        }
+
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.put("public_transport:version", "2");
+        route.addMember(new RelationMember("stop", stopPos));
+        route.addMember(new RelationMember("platform", platformArea));
+        route.addMember(new RelationMember("", roundabout1));
+        route.addMember(new RelationMember("", servingWay));
+        route.addMember(new RelationMember("", roundabout2));
+        ds.addPrimitive(route);
+
+        PTRouteDataManager manager = new PTRouteDataManager(route);
+        StopToWayAssigner assigner = new StopToWayAssigner(manager.getPTWays());
+        assertEquals(1, manager.getPTStops().size());
+        PTStop stop = manager.getPTStops().get(0);
+        assertEquals(servingWay, assigner.get(stop));
+
+        SegmentChecker segmentChecker = new SegmentChecker(route, new PTAssistantValidatorTest());
+        segmentChecker.setManager(manager);
+        segmentChecker.setAssigner(assigner);
+        segmentChecker.performStopNotServedTest();
+        assertTrue(segmentChecker.getErrors().isEmpty());
     }
 }
