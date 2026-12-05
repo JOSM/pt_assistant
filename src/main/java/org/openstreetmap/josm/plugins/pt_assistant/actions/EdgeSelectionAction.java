@@ -158,7 +158,8 @@ public class EdgeSelectionAction extends MapMode {
             return way.hasTag("railway", "monorail");
 
         if ("trolleybus".equals(modeOfTravel)) {
-            return way.hasTag("trolley_wire", "yes");
+            return !way.hasTag("trolleybus", "no")
+                && (RouteUtils.isWaySuitableForBuses(way) || way.hasTag("trolley_wire", "yes"));
         }
 
         return RouteUtils.isWaySuitableForPublicTransport(way);

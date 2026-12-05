@@ -1506,9 +1506,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return way.hasTag("railway", "monorail");
         }
         if (relation.hasTag("route", "trolleybus")) {
-            return way.hasTag("trolley_wire", "yes")
-                || way.hasTag("trolleybus", "yes", "designated")
-                || way.hasTag("psv", "yes", "designated");
+            return !way.hasTag("trolleybus", "no")
+                && (WayUtils.isSuitableForBuses(way)
+                    || way.hasTag("trolley_wire", "yes")
+                    || way.hasTag("trolleybus", "yes", "designated")
+                    || way.hasTag("psv", "yes", "designated"));
         }
         return false;
     }

@@ -20,7 +20,7 @@ public class TrolleyBusTransportMode extends BusTransportMode {
 
     @Override
     public boolean canTraverseWay(@NotNull final IWay<?> way, @NotNull final WayTraversalDirection direction) {
-        return super.canTraverseWay(way, direction) && way.hasTag("trolley_wire", "yes");
+        return super.canTraverseWay(way, direction) && !way.hasTag("trolleybus", "no");
     }
 
     @Override
