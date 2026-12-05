@@ -32,6 +32,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -77,6 +78,8 @@ import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.layer.validation.PaintVisitor;
 import org.openstreetmap.josm.io.OverpassDownloadReader;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
+import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
+import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
@@ -1574,56 +1577,17 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
-        // // add the key listener:
-        MainApplication.getMap().mapView.requestFocus();
-        MainApplication.getMap().mapView.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent e) {
-                downloadCounter = 0;
-                if (abort) {
-                    removeKeyListenerAndTemporaryLayer(this);
-                    return;
-                }
-                char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
-                if (allowedCharacters.contains(typedKeyUpperCase)) {
-                    e.consume();
-                    int idx = typedKeyUpperCase - 65;
-                    if (numeric) {
-                        // for numpad numerics and the plain numerics
-                        if (typedKeyUpperCase <= 57)
-                            idx = typedKeyUpperCase - 49;
-                        else
-                            idx = typedKeyUpperCase - 97;
-                    }
-                    nextIndex = true;
-                    if (typedKeyUpperCase == 'S' || typedKeyUpperCase == '7') {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        getNextWayAfterSelection(null);
-                    } else if (typedKeyUpperCase == 'Q' || typedKeyUpperCase == '9') {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        removeCurrentEdge();
-                    } else if (typedKeyUpperCase == 'W' || typedKeyUpperCase == '0') {
-                        shorterRoutes = !shorterRoutes;
-                        removeKeyListenerAndTemporaryLayer(this);
-                        callNextWay(currentIndex);
-                    } else if (typedKeyUpperCase == 'V' || typedKeyUpperCase == '8') {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        backtrackCurrentEdge();
-                    } else {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        getNextWayAfterSelection(Collections.singletonList(fixVariants.get(idx)));
-                    }
-                }
-                if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
-                    e.consume();
-                    onEscapeKeyPressed(this);
-                }
-            }
-        });
+        List<List<Way>> candidates = fixVariants.stream()
+            .limit(5)
+            .map(Collections::singletonList)
+            .toList();
+        installChoicePrompt(
+            numeric,
+            allowedCharacters,
+            candidates,
+            idx -> getNextWayAfterSelection(Collections.singletonList(fixVariants.get(idx))),
+            this::backtrackCurrentEdge
+        );
     }
 
     void displayBacktrackFixVariant(List<Way> fixVariants, int idx1) {
@@ -1665,57 +1629,20 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
-        // // add the key listener:
-        MainApplication.getMap().mapView.requestFocus();
-        MainApplication.getMap().mapView.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent e) {
-                downloadCounter = 0;
-                if (abort) {
-                    removeKeyListenerAndTemporaryLayer(this);
-                    return;
-                }
-                char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
-                if (allowedCharacters.contains(typedKeyUpperCase)) {
-                    e.consume();
-                    int idx = typedKeyUpperCase - 65;
-                    if (numeric) {
-                        // for numpad numerics and the plain numerics
-                        if (typedKeyUpperCase <= 57)
-                            idx = typedKeyUpperCase - 49;
-                        else
-                            idx = typedKeyUpperCase - 97;
-                    }
-                    nextIndex = true;
-                    if (typedKeyUpperCase == 'S' || typedKeyUpperCase == '7') {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        getNextWayAfterSelection(null);
-                    } else if (typedKeyUpperCase == 'Q' || typedKeyUpperCase == '9') {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        removeCurrentEdge();
-                    } else if (typedKeyUpperCase == 'W' || typedKeyUpperCase == '0') {
-                        shorterRoutes = !shorterRoutes;
-                        removeKeyListenerAndTemporaryLayer(this);
-                        callNextWay(currentIndex);
-                    } else if (typedKeyUpperCase == 'V' || typedKeyUpperCase == '8') {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        backTrack(currentWay, idx1 + 1);
-                    } else {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        findWayAfterChunk(currentWay);
-                        getNextWayAfterBackTrackSelection(fixVariants.get(idx));
-                    }
-                }
-                if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
-                    e.consume();
-                    onEscapeKeyPressed(this);
-                }
-            }
-        });
+        List<List<Way>> candidates = fixVariants.stream()
+            .limit(5)
+            .map(Collections::singletonList)
+            .toList();
+        installChoicePrompt(
+            numeric,
+            allowedCharacters,
+            candidates,
+            idx -> {
+                findWayAfterChunk(currentWay);
+                getNextWayAfterBackTrackSelection(fixVariants.get(idx));
+            },
+            () -> backTrack(currentWay, idx1 + 1)
+        );
     }
 
     void backtrackCurrentEdge() {
@@ -1826,6 +1753,120 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private void removeKeyListenerAndTemporaryLayer(KeyListener keyListener) {
         MainApplication.getMap().mapView.removeKeyListener(keyListener);
         MainApplication.getMap().mapView.removeTemporaryLayer(temporaryLayer);
+        RoutingHelperChoicePanel.hideFromMap();
+    }
+
+    private void installChoicePrompt(
+        boolean numeric,
+        List<Character> allowedCharacters,
+        List<List<Way>> candidates,
+        IntConsumer onCandidateSelected,
+        Runnable onBacktrack
+    ) {
+        KeyListener keyListener = new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                downloadCounter = 0;
+                if (abort) {
+                    removeKeyListenerAndTemporaryLayer(this);
+                    return;
+                }
+                char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
+                if (allowedCharacters.contains(typedKeyUpperCase)) {
+                    e.consume();
+                    int idx = typedKeyUpperCase - 65;
+                    if (numeric) {
+                        if (typedKeyUpperCase <= 57) {
+                            idx = typedKeyUpperCase - 49;
+                        } else {
+                            idx = typedKeyUpperCase - 97;
+                        }
+                    }
+                    nextIndex = true;
+                    if (typedKeyUpperCase == 'S' || typedKeyUpperCase == '7') {
+                        removeKeyListenerAndTemporaryLayer(this);
+                        shorterRoutes = false;
+                        getNextWayAfterSelection(null);
+                    } else if (typedKeyUpperCase == 'Q' || typedKeyUpperCase == '9') {
+                        removeKeyListenerAndTemporaryLayer(this);
+                        shorterRoutes = false;
+                        removeCurrentEdge();
+                    } else if (typedKeyUpperCase == 'W' || typedKeyUpperCase == '0') {
+                        shorterRoutes = !shorterRoutes;
+                        removeKeyListenerAndTemporaryLayer(this);
+                        callNextWay(currentIndex);
+                    } else if (typedKeyUpperCase == 'V' || typedKeyUpperCase == '8') {
+                        removeKeyListenerAndTemporaryLayer(this);
+                        shorterRoutes = false;
+                        onBacktrack.run();
+                    } else {
+                        removeKeyListenerAndTemporaryLayer(this);
+                        shorterRoutes = false;
+                        onCandidateSelected.accept(idx);
+                    }
+                }
+                if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                    e.consume();
+                    onEscapeKeyPressed(this);
+                }
+            }
+        };
+
+        char firstChar = numeric ? '1' : 'A';
+        List<ChoiceOption> variantOptions = new ArrayList<>(candidates.size());
+        for (int i = 0; i < candidates.size() && i < ColorPalette.FIVE_COLORS.length; i++) {
+            final int choiceIdx = i;
+            char key = (char) (firstChar + i);
+            variantOptions.add(new ChoiceOption(
+                key,
+                RoutingHelperChoicePanel.describeWays(candidates.get(i)),
+                ColorPalette.FIVE_COLORS[i],
+                () -> {
+                    downloadCounter = 0;
+                    nextIndex = true;
+                    removeKeyListenerAndTemporaryLayer(keyListener);
+                    shorterRoutes = false;
+                    onCandidateSelected.accept(choiceIdx);
+                }
+            ));
+        }
+
+        List<ChoiceOption> actionOptions = new ArrayList<>();
+        actionOptions.add(new ChoiceOption(numeric ? '7' : 'S', tr("Skip"), null, () -> {
+            downloadCounter = 0;
+            nextIndex = true;
+            removeKeyListenerAndTemporaryLayer(keyListener);
+            shorterRoutes = false;
+            getNextWayAfterSelection(null);
+        }));
+        actionOptions.add(new ChoiceOption(numeric ? '8' : 'V', tr("Backtrack"), null, () -> {
+            downloadCounter = 0;
+            nextIndex = true;
+            removeKeyListenerAndTemporaryLayer(keyListener);
+            shorterRoutes = false;
+            onBacktrack.run();
+        }));
+        actionOptions.add(new ChoiceOption(numeric ? '9' : 'Q', tr("Remove"), null, () -> {
+            downloadCounter = 0;
+            nextIndex = true;
+            removeKeyListenerAndTemporaryLayer(keyListener);
+            shorterRoutes = false;
+            removeCurrentEdge();
+        }));
+        if (showOption0) {
+            actionOptions.add(new ChoiceOption(numeric ? '0' : 'W', tr("Shorter"), null, () -> {
+                downloadCounter = 0;
+                nextIndex = true;
+                shorterRoutes = !shorterRoutes;
+                removeKeyListenerAndTemporaryLayer(keyListener);
+                callNextWay(currentIndex);
+            }));
+        }
+        actionOptions.add(new ChoiceOption('\u238B', tr("Cancel"), null, () -> onEscapeKeyPressed(keyListener)));
+
+        RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(variantOptions, actionOptions));
+        MainApplication.getMap().mapView.requestFocus();
+        MainApplication.getMap().mapView.addKeyListener(keyListener);
     }
 
     void displayFixVariantsWithOverlappingWays(List<List<Way>> fixVariants) {
@@ -1869,56 +1910,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddMultipleLayer();
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
-        // // add the key listener:
-        MainApplication.getMap().mapView.requestFocus();
-        MainApplication.getMap().mapView.addKeyListener(new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent e) {
-                downloadCounter = 0;
-                if (abort) {
-                    removeKeyListenerAndTemporaryLayer(this);
-                    return;
-                }
-                char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
-                if (allowedCharacters.contains(typedKeyUpperCase)) {
-                    e.consume();
-                    int idx = typedKeyUpperCase - 65;
-                    if (numeric) {
-                        // for numpad numerics and the plain numerics
-                        if (typedKeyUpperCase <= 57)
-                            idx = typedKeyUpperCase - 49;
-                        else
-                            idx = typedKeyUpperCase - 97;
-                    }
-                    nextIndex = true;
-                    if (typedKeyUpperCase == 'S' || typedKeyUpperCase == '7') {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        getNextWayAfterSelection(null);
-                    } else if (typedKeyUpperCase == 'Q' || typedKeyUpperCase == '9') {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        removeCurrentEdge();
-                    } else if (typedKeyUpperCase == 'W' || typedKeyUpperCase == '0') {
-                        shorterRoutes = shorterRoutes ? false : true;
-                        removeKeyListenerAndTemporaryLayer(this);
-                        callNextWay(currentIndex);
-                    } else if (typedKeyUpperCase == 'V' || typedKeyUpperCase == '8') {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        backtrackCurrentEdge();
-                    } else {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        getNextWayAfterSelection(fixVariants.get(idx));
-                    }
-                }
-                if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
-                    e.consume();
-                    onEscapeKeyPressed(this);
-                }
-            }
-        });
+        List<List<Way>> candidates = fixVariants.stream().limit(5).toList();
+        installChoicePrompt(
+            numeric,
+            allowedCharacters,
+            candidates,
+            idx -> getNextWayAfterSelection(fixVariants.get(idx)),
+            this::backtrackCurrentEdge
+        );
     }
 
     void displayWaysToRemove(List<Integer> wayIndices) {
@@ -2354,6 +2353,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         for (final MapViewPaintable tempLayer : tempLayers) {
             MainApplication.getMap().mapView.removeTemporaryLayer(tempLayer);
         }
+        RoutingHelperChoicePanel.hideFromMap();
     }
 
     void defaultStates() {
@@ -2432,32 +2432,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         void drawVariants() {
             drawFixVariantsWithParallelLines(true);
-
-            double letterX = MainApplication.getMap().mapView.getBounds().getMinX() + 20;
-            double letterY = MainApplication.getMap().mapView.getBounds().getMinY() + 100;
-
-            final char firstCharacter = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get() ? '1' : 'A';
-
-            if (showOption0) {
-                for (final RouteFixVariant fixVariant : Collections.singletonList(RouteFixVariant.TURN_BY_TURN_NEXT_INTERSECTION)) {
-                    drawFixVariant(PublicTransportMendRelationAction.this, fixVariant, letterX, letterY);
-                    letterY += 60;
-                }
-            }
-
-            for (int i = 0; i < 5; i++) {
-                if (wayColoring.containsValue((char) (firstCharacter + i))) {
-                    drawKeyboardHint(String.valueOf((char) (firstCharacter + i)), ColorPalette.FIVE_COLORS[i], letterX, letterY, 35);
-                    letterY = letterY + 60;
-                }
-            }
-
-            // display the "Esc", "Skip" label:
-            drawEscapeKeyboardHint(letterX, letterY);
-            for (final RouteFixVariant fixVariant : Arrays.asList(RouteFixVariant.SKIP, RouteFixVariant.BACKTRACK_WHITE_EDGE, RouteFixVariant.REMOVE_CURRENT_EDGE)) {
-                letterY += 60;
-                drawFixVariant(PublicTransportMendRelationAction.this, fixVariant, letterX, letterY);
-            }
         }
 
         void drawOptionsToRemoveWays() {
@@ -2489,35 +2463,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             waysColoring = new HashMap<>();
             addFixVariants(fixVariants);
             drawFixVariantsWithParallelLines(waysColoring);
-
-            int colorIndex = 0;
-
-            double letterX = MainApplication.getMap().mapView.getBounds().getMinX() + 20;
-            double letterY = MainApplication.getMap().mapView.getBounds().getMinY() + 100;
-
-            if (showOption0) {
-                for (final RouteFixVariant fixVariant : Collections.singletonList(RouteFixVariant.TURN_BY_TURN_NEXT_INTERSECTION)) {
-                    drawFixVariant(PublicTransportMendRelationAction.this, fixVariant, letterX, letterY);
-                    letterY += 60;
-                }
-            }
-
-            for (Entry<Character, List<Way>> entry : fixVariants.entrySet()) {
-                Character c = entry.getKey();
-                if (fixVariants.get(c) != null) {
-                    drawKeyboardHint(c.toString(), ColorPalette.FIVE_COLORS[colorIndex % 5], letterX, letterY, 35);
-                    colorIndex++;
-                    letterY = letterY + 60;
-                }
-            }
-
-            // display the "Esc", "Skip" label:
-            drawEscapeKeyboardHint(letterX, letterY);
-
-            for (final RouteFixVariant fixVariant : Arrays.asList(RouteFixVariant.SKIP, RouteFixVariant.BACKTRACK_WHITE_EDGE, RouteFixVariant.REMOVE_CURRENT_EDGE)) {
-                letterY += 60;
-                drawFixVariant(PublicTransportMendRelationAction.this, fixVariant, letterX, letterY);
-            }
         }
 
         protected void drawFixVariantsWithParallelLines(final boolean drawNextWay) {
@@ -2676,5 +2621,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         halt = true;
         setEnabled(true);
         MainApplication.getMap().mapView.removeTemporaryLayer(temporaryLayer);
+        RoutingHelperChoicePanel.hideFromMap();
     }
 }
