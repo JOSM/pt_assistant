@@ -31,6 +31,7 @@ public interface ITransportMode {
     }
 
     /**
+     * Check if a way can be traversed
      * @param way the way that is checked, if the transport mode can traverse
      * @param direction the travel direction for which we check
      * @return {@code true} iff the transport mode can travel along the given way in the given direction. Otherwise {@code false}.
@@ -45,6 +46,7 @@ public interface ITransportMode {
     boolean canBeUsedForRelation(@NotNull final IRelation<?> relation);
 
     /**
+     * Check if a vehicle can turn
      * @param from the way from which the vehicle is coming
      * @param via the node that the vehicle travels through, must be part of {@code from} and {@code to} ways,
      *            or this method will return false
@@ -56,6 +58,7 @@ public interface ITransportMode {
     boolean canTurn(@NotNull final Way from, @NotNull final Node via, @NotNull final Way to);
 
     /**
+     * Check if a vehicle can turn
      * @param from the way from which the vehicle is coming
      * @param via the way that the vehicle travels through
      * @param to the way onto which the vehicle makes the turn
@@ -66,11 +69,13 @@ public interface ITransportMode {
     boolean canTurn(@NotNull final Way from, @NotNull final Way via, @NotNull final Way to);
 
     /**
+     * Get the icon for the transport mode
      * @return an icon representing the transport mode
      */
     ImageProvider getIcon();
 
     /**
+     * Get the name of the transport mode
      * @return a unique name for the transport mode. This string should be translatable, so please use {@link I18n#marktr} on the string that's returned!
      */
     String getName();

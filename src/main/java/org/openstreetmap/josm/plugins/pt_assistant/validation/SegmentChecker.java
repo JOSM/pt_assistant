@@ -863,17 +863,13 @@ public class SegmentChecker extends Checker {
 
     }
 
+    private static final int FIX_VARIANTS_PER_PAGE = 5;
     /**
      * This is largely a copy of the displayFixVariants() method, adapted for
      * use with the key listener
-     *
-     * @param fixVariants
-     *            fix variants
-     * @param testError
-     *            test error
+     * @param fixVariants fix variants
+     * @param testError test error
      */
-    private static final int FIX_VARIANTS_PER_PAGE = 5;
-
     private static void displayFixVariants(List<List<PTWay>> fixVariants, TestError testError) {
         displayFixVariants(fixVariants, testError, null, null, null);
     }

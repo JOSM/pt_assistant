@@ -239,8 +239,6 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         otherDirRel.clearOsmMetadata();
         otherDirRel.put("from", newRel.get("to"));
         otherDirRel.put("to", newRel.get("from"));
-//        RouteUtils.addWayMembersAdjacentToPlatforms(otherDirRel);
-        // RouteUtils.createGPXLayerForWayMembers(newRel);
 
         RouteUtils.removeMembersWithRoles(newRel, "backward_stop", "backward_platform");
         RouteUtils.removeMembersWithRoles(otherDirRel, "forward_stop", "forward_platform");
@@ -254,7 +252,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         final PTRouteDataManager route_manager = new PTRouteDataManager(rel);
 
         final String from = route_manager.get("from");
-        final Optional<String> firstStopName = Optional.ofNullable(route_manager.getFirstStop()).map(PTStop::getName)
+        /* final Optional<String> firstStopName = */ Optional.ofNullable(route_manager.getFirstStop()).map(PTStop::getName)
                 .filter(name -> !name.isEmpty()).map(name -> {
                     if (
                         (from.isEmpty() && DialogUtils.showYesNoQuestion(
@@ -273,7 +271,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                     return name;
                 });
 
-        final Optional<String> lastStopName = Optional.ofNullable(route_manager.getLastStop()).map(PTStop::getName)
+        /* final Optional<String> lastStopName = */ Optional.ofNullable(route_manager.getLastStop()).map(PTStop::getName)
                 .filter(name -> !name.isEmpty()).map(name -> {
                     final String to = route_manager.get("to");
                     if (
@@ -615,7 +613,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         }
         // based on the order of the ways, add the stops to the relation
         //my solution
-        HashMap<Way, Boolean> checkValidityOfWrongStops = wayCanBeTraversedAgain(wayMembers);
+        Map<Way, Boolean> checkValidityOfWrongStops = wayCanBeTraversedAgain(wayMembers);
         for (int i = 0; i < wayMembers.size(); i++) {
             RelationMember wm = wayMembers.get(i);
             Way prev = null;
@@ -748,7 +746,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
             rel.addMember(stop.getPlatformRM());
     }
 
-    private static HashMap<Way, Boolean> wayCanBeTraversedAgain(List<RelationMember> wayMembers) {
+    private static Map<Way, Boolean> wayCanBeTraversedAgain(List<RelationMember> wayMembers) {
         Way prev;
         Way next;
         HashMap<Way, Boolean> setWay = new HashMap<>();

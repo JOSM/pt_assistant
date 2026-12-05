@@ -26,6 +26,7 @@ public final class DialogUtils {
     }
 
     /**
+     * Show a dialog with Yes/No options
      * @param title the window title of the displayed dialog
      * @param question the question that is displayed in the dialog
      * @return {@code true}, iff the user clicked yes. In all other cases, {@code false} is returned.

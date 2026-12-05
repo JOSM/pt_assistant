@@ -2459,7 +2459,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             drawEscapeKeyboardHint(letterX, letterY);
         }
 
-        void drawMultipleVariants(HashMap<Character, List<Way>> fixVariants) {
+        void drawMultipleVariants(Map<Character, List<Way>> fixVariants) {
             waysColoring = new HashMap<>();
             addFixVariants(fixVariants);
             drawFixVariantsWithParallelLines(waysColoring);
@@ -2565,7 +2565,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             g.fillOval(p2.x - 9, p2.y - 9, 18, 18);
         }
 
-        void addFixVariants(HashMap<Character, List<Way>> fixVariants) {
+        void addFixVariants(Map<Character, List<Way>> fixVariants) {
             for (Entry<Character, List<Way>> entry : fixVariants.entrySet()) {
                 Character currentFixVariantLetter = entry.getKey();
                 List<Way> fixVariant = entry.getValue();

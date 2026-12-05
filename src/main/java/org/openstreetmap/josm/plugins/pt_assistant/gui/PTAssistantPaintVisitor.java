@@ -693,7 +693,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
      *            fix variants
      * @param wayColoring Color codes (A to E)
      */
-    protected void visitFixVariants(HashMap<Character, List<PTWay>> fixVariants,
+    protected void visitFixVariants(Map<Character, List<PTWay>> fixVariants,
             Map<Way, List<Character>> wayColoring) {
 
         drawFixVariantsWithParallelLines(wayColoring);
