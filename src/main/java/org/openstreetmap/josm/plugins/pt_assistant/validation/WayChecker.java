@@ -66,7 +66,7 @@ public class WayChecker extends Checker {
                         isUnderConstruction = true;
                     }
                 } else if (relation.hasTag(RouteUtils.TAG_ROUTE, "trolleybus")) {
-                    if (!(RouteUtils.isWaySuitableForBuses(way) && way.hasTag("trolley_wire", "yes"))) {
+                    if (!RouteUtils.isWaySuitableForBuses(way) || way.hasTag("trolleybus", "no")) {
                         isCorrectRoadType = false;
                     }
                     if (way.hasTag("highway", "construction")) {

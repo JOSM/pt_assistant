@@ -312,4 +312,21 @@ class PublicTransportMendRelationActionTest {
         bus.put("route", "bus");
         assertFalse(PublicTransportMendRelationAction.checkOneWaySatisfiability(bus, w, b));
     }
+
+    @Test
+    void trolleybusIsSuitableForOffWireBusRoadsUnlessForbidden() {
+        Way unwiredRoad = new Way();
+        unwiredRoad.put("highway", "secondary");
+        unwiredRoad.put("trolley_wire", "no");
+
+        Way forbiddenRoad = new Way();
+        forbiddenRoad.put("highway", "secondary");
+        forbiddenRoad.put("trolleybus", "no");
+
+        Relation trolley = new Relation();
+        trolley.put("type", "route");
+        trolley.put("route", "trolleybus");
+        assertTrue(PublicTransportMendRelationAction.isWaySuitableForMode(trolley, unwiredRoad));
+        assertFalse(PublicTransportMendRelationAction.isWaySuitableForMode(trolley, forbiddenRoad));
+    }
 }
