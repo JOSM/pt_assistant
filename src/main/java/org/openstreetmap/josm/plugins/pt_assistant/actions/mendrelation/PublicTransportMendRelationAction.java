@@ -1484,11 +1484,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     static boolean isWaySuitableForMode(Relation relation, Way way) {
-        if (relation.hasTag("route", "bus")) {
+        if (relation.hasTag("route", "bus", "share_taxi")) {
             return WayUtils.isSuitableForBuses(way);
         }
         if (relation.hasTag("route", "tram")) {
-            return way.hasTag("railway", "tram");
+            return way.hasTag("railway", "tram") || way.hasTag("psv", "yes", "designated");
         }
         if (relation.hasTag("route", "subway")) {
             return way.hasTag("railway", "subway");
@@ -1503,7 +1503,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return way.hasTag("railway", "train");
         }
         if (relation.hasTag("route", "trolleybus")) {
-            return way.hasTag("trolley_wire", "yes");
+            return way.hasTag("trolley_wire", "yes")
+                || way.hasTag("trolleybus", "yes", "designated")
+                || way.hasTag("psv", "yes", "designated");
         }
         return false;
     }

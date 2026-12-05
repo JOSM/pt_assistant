@@ -259,4 +259,36 @@ class PublicTransportMendRelationActionTest {
                 new RelationMember("", second));
         assertEquals(c, PublicTransportMendRelationAction.inferExitNodeFromPrevious(members, 1, second));
     }
+
+    @Test
+    void psvYesAllowsBusTrolleybusAndTram() {
+        Way psvStreet = new Way();
+        psvStreet.put("highway", "pedestrian");
+        psvStreet.put("access", "no");
+        psvStreet.put("psv", "yes");
+
+        Way busOnly = new Way();
+        busOnly.put("highway", "service");
+        busOnly.put("access", "no");
+        busOnly.put("bus", "yes");
+
+        Way closedStreet = new Way();
+        closedStreet.put("highway", "residential");
+        closedStreet.put("access", "no");
+
+        for (String mode : List.of("bus", "trolleybus", "tram")) {
+            Relation route = new Relation();
+            route.put("type", "route");
+            route.put("route", mode);
+            assertTrue(PublicTransportMendRelationAction.isWaySuitableForMode(route, psvStreet),
+                    "psv=yes should allow " + mode);
+            assertFalse(PublicTransportMendRelationAction.isWaySuitableForMode(route, closedStreet),
+                    "access=no without psv/mode override should not allow " + mode);
+        }
+
+        Relation busRoute = new Relation();
+        busRoute.put("type", "route");
+        busRoute.put("route", "bus");
+        assertTrue(PublicTransportMendRelationAction.isWaySuitableForMode(busRoute, busOnly));
+    }
 }

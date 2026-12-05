@@ -86,4 +86,25 @@ class WayUtilsTest {
         TestUtil.invokeHiddenMethod(w, OsmPrimitive.class, "setIncomplete", void.class, new Class<?>[]{ boolean.class }, false);
         return w;
     }
+
+    @Test
+    void testIsSuitableForBusesHandlesAccessNoAndBusOrPsvOverrides() {
+        Way pedestrianBusYes = new Way();
+        pedestrianBusYes.put("highway", "pedestrian");
+        pedestrianBusYes.put("access", "no");
+        pedestrianBusYes.put("bus", "yes");
+        assertTrue(WayUtils.isSuitableForBuses(pedestrianBusYes));
+        assertTrue(RouteUtils.isWaySuitableForBuses(pedestrianBusYes));
+
+        Way footwayPsvYes = new Way();
+        footwayPsvYes.put("highway", "footway");
+        footwayPsvYes.put("access", "no");
+        footwayPsvYes.put("psv", "yes");
+        assertTrue(WayUtils.isSuitableForBuses(footwayPsvYes));
+
+        Way residentialAccessNo = new Way();
+        residentialAccessNo.put("highway", "residential");
+        residentialAccessNo.put("access", "no");
+        assertFalse(WayUtils.isSuitableForBuses(residentialAccessNo));
+    }
 }
