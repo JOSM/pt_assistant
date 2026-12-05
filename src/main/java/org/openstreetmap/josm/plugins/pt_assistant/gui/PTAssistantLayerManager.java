@@ -44,9 +44,7 @@ public class PTAssistantLayerManager
 
         for (OsmPrimitive primitive : event.getSelection()) {
             if (primitive.getType().equals(OsmPrimitiveType.RELATION)
-                    && (RouteUtils.isVersionTwoPTRoute((Relation) primitive)
-                        || (PTProperties.INCLUDE_NON_PT_ROUTES.get()
-                            && isNonPTRoute((Relation) primitive)))) {
+                    && isHighlightableRoute((Relation) primitive)) {
                 routes.add(primitive);
             }
         }
@@ -74,11 +72,16 @@ public class PTAssistantLayerManager
             GenericRelationEditor editor = (GenericRelationEditor) evt.getNewValue();
             Relation relation = editor.getRelation();
 
-            if (RouteUtils.isVersionTwoPTRoute(relation)
-                    || (PTProperties.INCLUDE_NON_PT_ROUTES.get() && isNonPTRoute(relation))) {
+            if (isHighlightableRoute(relation)) {
                 getLayer().repaint(relation);
             }
         }
+    }
+
+    static boolean isHighlightableRoute(Relation relation) {
+        return relation != null
+            && (RouteUtils.isVersionTwoPTRoute(relation)
+                || (PTProperties.INCLUDE_NON_PT_ROUTES.get() && isNonPTRoute(relation)));
     }
 
     private static boolean isNonPTRoute(Relation relation) {

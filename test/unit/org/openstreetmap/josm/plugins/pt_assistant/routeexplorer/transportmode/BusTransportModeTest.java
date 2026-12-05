@@ -39,6 +39,9 @@ class BusTransportModeTest {
         route.put("route", "minibus");
         assertTrue(transportMode.canBeUsedForRelation(route));
 
+        route.put("route", "share_taxi");
+        assertTrue(transportMode.canBeUsedForRelation(route));
+
         route.remove("route");
         assertFalse(transportMode.canBeUsedForRelation(route));
     }
