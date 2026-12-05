@@ -2432,32 +2432,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         void drawVariants() {
             drawFixVariantsWithParallelLines(true);
-
-            double letterX = MainApplication.getMap().mapView.getBounds().getMinX() + 20;
-            double letterY = MainApplication.getMap().mapView.getBounds().getMinY() + 100;
-
-            final char firstCharacter = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get() ? '1' : 'A';
-
-            if (showOption0) {
-                for (final RouteFixVariant fixVariant : Collections.singletonList(RouteFixVariant.TURN_BY_TURN_NEXT_INTERSECTION)) {
-                    drawFixVariant(PublicTransportMendRelationAction.this, fixVariant, letterX, letterY);
-                    letterY += 60;
-                }
-            }
-
-            for (int i = 0; i < 5; i++) {
-                if (wayColoring.containsValue((char) (firstCharacter + i))) {
-                    drawKeyboardHint(String.valueOf((char) (firstCharacter + i)), ColorPalette.FIVE_COLORS[i], letterX, letterY, 35);
-                    letterY = letterY + 60;
-                }
-            }
-
-            // display the "Esc", "Skip" label:
-            drawEscapeKeyboardHint(letterX, letterY);
-            for (final RouteFixVariant fixVariant : Arrays.asList(RouteFixVariant.SKIP, RouteFixVariant.BACKTRACK_WHITE_EDGE, RouteFixVariant.REMOVE_CURRENT_EDGE)) {
-                letterY += 60;
-                drawFixVariant(PublicTransportMendRelationAction.this, fixVariant, letterX, letterY);
-            }
         }
 
         void drawOptionsToRemoveWays() {
@@ -2489,35 +2463,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             waysColoring = new HashMap<>();
             addFixVariants(fixVariants);
             drawFixVariantsWithParallelLines(waysColoring);
-
-            int colorIndex = 0;
-
-            double letterX = MainApplication.getMap().mapView.getBounds().getMinX() + 20;
-            double letterY = MainApplication.getMap().mapView.getBounds().getMinY() + 100;
-
-            if (showOption0) {
-                for (final RouteFixVariant fixVariant : Collections.singletonList(RouteFixVariant.TURN_BY_TURN_NEXT_INTERSECTION)) {
-                    drawFixVariant(PublicTransportMendRelationAction.this, fixVariant, letterX, letterY);
-                    letterY += 60;
-                }
-            }
-
-            for (Entry<Character, List<Way>> entry : fixVariants.entrySet()) {
-                Character c = entry.getKey();
-                if (fixVariants.get(c) != null) {
-                    drawKeyboardHint(c.toString(), ColorPalette.FIVE_COLORS[colorIndex % 5], letterX, letterY, 35);
-                    colorIndex++;
-                    letterY = letterY + 60;
-                }
-            }
-
-            // display the "Esc", "Skip" label:
-            drawEscapeKeyboardHint(letterX, letterY);
-
-            for (final RouteFixVariant fixVariant : Arrays.asList(RouteFixVariant.SKIP, RouteFixVariant.BACKTRACK_WHITE_EDGE, RouteFixVariant.REMOVE_CURRENT_EDGE)) {
-                letterY += 60;
-                drawFixVariant(PublicTransportMendRelationAction.this, fixVariant, letterX, letterY);
-            }
         }
 
         protected void drawFixVariantsWithParallelLines(final boolean drawNextWay) {
