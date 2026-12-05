@@ -121,9 +121,7 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
 
         paintVisitor = new PTAssistantPaintVisitor(g, mv);
 
-        for (OsmPrimitive primitive : primitives) {
-            paintVisitor.visit(primitive);
-        }
+        paintVisitor.visitPrimitives(primitives);
 
         paintVisitor.visitFixVariants(fixVariants, wayColoring);
     }
@@ -190,9 +188,7 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
             paintVisitor = new PTAssistantPaintVisitor(mv.getGraphics(), mv);
         }
 
-        for (OsmPrimitive primitive : primitives) {
-            paintVisitor.visit(primitive);
-        }
+        paintVisitor.visitPrimitives(primitives);
 
         paintVisitor.visitFixVariants(fixVariants, wayColoring);
 
