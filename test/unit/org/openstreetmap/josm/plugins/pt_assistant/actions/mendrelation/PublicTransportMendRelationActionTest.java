@@ -16,6 +16,7 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 class PublicTransportMendRelationActionTest {
     @Test
@@ -65,6 +66,107 @@ class PublicTransportMendRelationActionTest {
         way.put("oneway", "-1");
         assertFalse(PublicTransportMendRelationAction.checkOneWaySatisfiability(route, way, first));
         assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(route, way, last));
+    }
+
+    @Test
+    void doesNotFlagWaysWithoutOnewayEvenWhenTraversedInReverse() {
+        Relation busRoute = new Relation();
+        busRoute.put("route", "bus");
+        Node first = new Node();
+        Node middle = new Node();
+        Node last = new Node();
+
+        Way residential = new Way();
+        residential.setNodes(List.of(first, middle, last));
+        residential.put("highway", "residential");
+
+        assertEquals(0, RouteUtils.isOnewayForPublicTransport(residential));
+        assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, residential, first));
+        assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, residential, last));
+
+        residential.put("oneway", "no");
+        assertEquals(0, RouteUtils.isOnewayForPublicTransport(residential));
+        assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, residential, first));
+        assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, residential, last));
+
+        assertEquals(0, RouteUtils.isOnewayForBicycles(residential));
+    }
+
+    @Test
+    void handlesOnewayExemptionsAndImpliedOnewaysWithoutFalsePositives() {
+        Relation busRoute = new Relation();
+        busRoute.put("route", "bus");
+        Node first = new Node();
+        Node last = new Node();
+
+        for (String[] exemption : List.of(
+                new String[] { "oneway:bus", "no" },
+                new String[] { "oneway:psv", "no" },
+                new String[] { "busway", "lane" },
+                new String[] { "busway", "opposite_lane" },
+                new String[] { "busway:left", "lane" },
+                new String[] { "busway:right", "lane" })) {
+            Way way = new Way();
+            way.setNodes(List.of(first, last));
+            way.put("highway", "tertiary");
+            way.put("oneway", "yes");
+            way.put(exemption[0], exemption[1]);
+
+            assertEquals(0, RouteUtils.isOnewayForPublicTransport(way));
+            assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, way, first));
+            assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, way, last));
+        }
+
+        Way motorway = new Way();
+        motorway.setNodes(List.of(first, last));
+        motorway.put("highway", "motorway");
+        assertEquals(1, RouteUtils.isOnewayForPublicTransport(motorway));
+        assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, motorway, first));
+        assertFalse(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, motorway, last));
+
+        motorway.put("oneway", "no");
+        assertEquals(0, RouteUtils.isOnewayForPublicTransport(motorway));
+        assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, motorway, last));
+
+        Way roundabout = new Way();
+        roundabout.setNodes(List.of(first, last));
+        roundabout.put("junction", "roundabout");
+        assertEquals(1, RouteUtils.isOnewayForPublicTransport(roundabout));
+        assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, roundabout, first));
+        assertFalse(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, roundabout, last));
+
+        Way busOnlyOneway = new Way();
+        busOnlyOneway.setNodes(List.of(first, last));
+        busOnlyOneway.put("highway", "unclassified");
+        busOnlyOneway.put("oneway:bus", "yes");
+        assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, busOnlyOneway, first));
+        assertFalse(PublicTransportMendRelationAction.checkOneWaySatisfiability(busRoute, busOnlyOneway, last));
+    }
+
+    @Test
+    void checksBicycleOnewayTagsWithoutFalsePositives() {
+        Node first = new Node();
+        Node last = new Node();
+        Way way = new Way();
+        way.setNodes(List.of(first, last));
+        way.put("highway", "residential");
+
+        assertEquals(0, RouteUtils.isOnewayForBicycles(way));
+
+        way.put("oneway", "yes");
+        assertEquals(1, RouteUtils.isOnewayForBicycles(way));
+
+        way.put("oneway:bicycle", "no");
+        assertEquals(0, RouteUtils.isOnewayForBicycles(way));
+
+        way.remove("oneway:bicycle");
+        way.put("cycleway", "opposite_lane");
+        assertEquals(0, RouteUtils.isOnewayForBicycles(way));
+
+        way.remove("cycleway");
+        way.put("oneway", "-1");
+        assertEquals(-1, RouteUtils.isOnewayForBicycles(way));
+    }
     }
 
     @Test
