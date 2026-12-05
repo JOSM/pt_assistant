@@ -3,11 +3,16 @@ package org.openstreetmap.josm.plugins.pt_assistant;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
 
+import java.awt.Component;
+import java.awt.FlowLayout;
+
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
 
 import org.openstreetmap.josm.data.preferences.BooleanProperty;
 import org.openstreetmap.josm.gui.help.HelpUtil;
@@ -34,6 +39,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     private final JCheckBox modeOfTransportToStop;
     private final JCheckBox splitWay1;
     private final JCheckBox splitWay2;
+    private final JCheckBox hideLabelsAboveScale;
+    private final JSpinner labelMaxScaleSpinner;
     public static final BooleanProperty TRANSFER_DETAILS = new BooleanProperty("pt_assistant.transfer-details-action", false);
     public static final BooleanProperty NUMERICAL_OPTIONS = new BooleanProperty("pt_assistant.keep-options-numerical-in-mend-action", false);
     public static final BooleanProperty COMPARE_FROM_TAG = new BooleanProperty("pt_assistant.compare-name-from-tag", false);
@@ -63,6 +70,9 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         modeOfTransportToStop = new JCheckBox(tr("Don’t add public_transport=platform and mode of transport to node representing the stop (suffice with highway=bus_stop or railway=tram_stop)"));
         splitWay1 = new JCheckBox(tr("Add public_transport=stop_position + mode of transport on these nodes"));
         splitWay2 = new JCheckBox(tr("Always split ways, even if they are not at the end of the itinerary"));
+        hideLabelsAboveScale = new JCheckBox(tr("Hide stop/route labels when zoomed out beyond map scale (m/px):"));
+        labelMaxScaleSpinner = new JSpinner(new SpinnerNumberModel(0.7, 0.0, 1000.0, 0.1));
+        hideLabelsAboveScale.addActionListener(e -> labelMaxScaleSpinner.setEnabled(hideLabelsAboveScale.isSelected()));
         // CHECKSTYLE.ON: LineLength
     }
 
@@ -100,6 +110,14 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
                 GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(splitWay1);
         mainPanel.add(splitWay2);
+        mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+
+        mainPanel.add(new JLabel("<html><b>"+tr("Visualization :")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+        JPanel labelScalePanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        labelScalePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        labelScalePanel.add(hideLabelsAboveScale);
+        labelScalePanel.add(labelMaxScaleSpinner);
+        mainPanel.add(labelScalePanel);
 
         createPreferenceTabWithScrollPane(gui, mainPanel);
     }
@@ -124,6 +142,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         ADD_MODE_OF_TRANSPORT.put(this.modeOfTransportToStop.isSelected());
         SPLITWAY_1.put(this.splitWay1.isSelected());
         SPLITWAY_2.put(this.splitWay2.isSelected());
+        PTProperties.HIDE_LABELS_ABOVE_SCALE.put(this.hideLabelsAboveScale.isSelected());
+        PTProperties.LABEL_MAX_SCALE.put(((Number) this.labelMaxScaleSpinner.getValue()).doubleValue());
 
         return false;
     }
@@ -155,6 +175,11 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         splitWay1.setSelected(SPLITWAY_1.get());
 
         splitWay2.setSelected(SPLITWAY_2.get());
+
+        boolean hideLabels = PTProperties.HIDE_LABELS_ABOVE_SCALE.get();
+        hideLabelsAboveScale.setSelected(hideLabels);
+        labelMaxScaleSpinner.setValue(PTProperties.LABEL_MAX_SCALE.get());
+        labelMaxScaleSpinner.setEnabled(hideLabels);
     }
 
     @Override

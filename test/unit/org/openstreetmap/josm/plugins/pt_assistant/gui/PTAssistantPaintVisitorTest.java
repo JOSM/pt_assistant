@@ -2,6 +2,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.gui;
 
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -9,6 +10,7 @@ import java.util.Comparator;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 
 
 class PTAssistantPaintVisitorTest {
@@ -35,5 +37,19 @@ class PTAssistantPaintVisitorTest {
         listToSort.sort(c);
 
         assertEquals(Arrays.asList("", "1", "5Ä", "42", "123", "123a", "54321", "19999999999", "ABC", "Ä5"), listToSort);
+    }
+
+    @Test
+    void testShouldShowLabelsRespectsConfiguredZoomScale() {
+        assertTrue(PTProperties.HIDE_LABELS_ABOVE_SCALE.getDefaultValue());
+        assertEquals(0.7, PTProperties.LABEL_MAX_SCALE.getDefaultValue(), 1e-6);
+
+        assertTrue(PTAssistantPaintVisitor.shouldShowLabels(0.5, true, 0.7));
+        assertFalse(PTAssistantPaintVisitor.shouldShowLabels(0.7, true, 0.7));
+        assertFalse(PTAssistantPaintVisitor.shouldShowLabels(1.5, true, 0.7));
+        assertFalse(PTAssistantPaintVisitor.shouldShowLabels(0.1, true, 0.0));
+
+        assertTrue(PTAssistantPaintVisitor.shouldShowLabels(2.0, true, 5.0));
+        assertTrue(PTAssistantPaintVisitor.shouldShowLabels(10.0, false, 0.7));
     }
 }

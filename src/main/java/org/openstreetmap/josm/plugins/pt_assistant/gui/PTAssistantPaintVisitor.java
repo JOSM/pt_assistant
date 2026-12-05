@@ -205,7 +205,19 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         g2d.setColor(prevColor);
     }
 
+    static boolean shouldShowLabels(double currentScale, boolean hideAboveScale, double maxScale) {
+        if (!hideAboveScale) {
+            return true;
+        }
+        return currentScale < maxScale;
+    }
+
     private void showRefs(Relation r) {
+        double scale = mv != null ? mv.getScale() : MainApplication.getMap().mapView.getScale();
+        if (!shouldShowLabels(scale, PTProperties.HIDE_LABELS_ABOVE_SCALE.get(), PTProperties.LABEL_MAX_SCALE.get())) {
+            return;
+        }
+
         // in the end, draw labels of the given route r:
         HashMap<Long, String> stopOrderMap = new HashMap<>();
         int stopCount = 1;
@@ -239,9 +251,8 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         if (MainApplication.getLayerManager().getEditLayer() != null
                 && MainApplication.getLayerManager().getEditLayer().getDataSet() != null)
             allRelations = MainApplication.getLayerManager().getEditLayer().getDataSet().getRelations();
-        double scale = MainApplication.getMap().mapView.getScale();
 
-        if (allRelations != null && scale < 0.7) {
+        if (allRelations != null) {
             for (Relation rel : allRelations) {
                 for (RelationMember rm : rel.getMembers()) {
                     if (PTStop.isPTStop(rm) || (rm.getMember().isIncomplete()
