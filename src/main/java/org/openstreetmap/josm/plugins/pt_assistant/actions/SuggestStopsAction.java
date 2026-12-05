@@ -54,7 +54,7 @@ public class SuggestStopsAction extends AbstractRelationEditorAction {
     public SuggestStopsAction(IRelationEditorActionAccess editorAccess) {
         super(editorAccess, IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION);
         putValue(SHORT_DESCRIPTION, tr("Suggest stops along the route ways"));
-        new ImageProvider("presets/transport/bus_stop").getResource().attachImageIcon(this, true);
+        new ImageProvider("presets/transport", "bus").getResource().attachImageIcon(this, true);
         editor = (GenericRelationEditor) editorAccess.getEditor();
         updateEnabledState();
     }
