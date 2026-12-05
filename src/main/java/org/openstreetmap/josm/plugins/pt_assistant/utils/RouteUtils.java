@@ -191,22 +191,48 @@ public final class RouteUtils {
      *         for public transport
      */
     public static int isOnewayForPublicTransport(Way way) {
+        return isOnewayForPublicTransport(way, null);
+    }
 
+    /**
+     * Checks if the given way is oneway for the public transport mode of {@code route}.
+     *
+     * @param way way to check
+     * @param route optional route relation providing transport mode context (e.g. bus, trolleybus, tram)
+     * @return 0 if the way is not oneway for the route's public transport mode,
+     *         1 if oneway forward, -1 if reversely oneway
+     */
+    public static int isOnewayForPublicTransport(Way way, Relation route) {
         if (OsmUtils.isTrue(way.get("oneway")) || OsmUtils.isReversed(way.get("oneway"))
                 || way.hasTag("junction", "roundabout") || way.hasTag("highway", "motorway")) {
 
-            if (!way.hasTag("busway", "lane") && !way.hasTag("busway", "opposite_lane")
-                    && !way.hasTag("busway:left", "lane") && !way.hasTag("busway:right", "lane")
-                    && !way.hasTag("oneway:bus", "no") && !way.hasTag("oneway","no") && !way.hasTag("oneway:psv", "no")
-                    && !way.hasTag("trolley_wire", "backward")) {
-
-                if (OsmUtils.isReversed(way.get("oneway"))) {
-                    return -1;
-                }
-                return 1;
+            if (isOnewayExemptForRoute(way, route)) {
+                return 0;
             }
+            if (OsmUtils.isReversed(way.get("oneway"))) {
+                return -1;
+            }
+            return 1;
         }
         return 0;
+    }
+
+    private static boolean isOnewayExemptForRoute(Way way, Relation route) {
+        if (way.hasTag("oneway", "no") || way.hasTag("oneway:psv", "no")) {
+            return true;
+        }
+        if (route != null && route.hasTag("route", "tram")) {
+            return way.hasTag("oneway:tram", "no");
+        }
+        if (way.hasTag("busway", "lane") || way.hasTag("busway", "opposite_lane")
+                || way.hasTag("busway:left", "lane") || way.hasTag("busway:right", "lane")
+                || way.hasTag("trolley_wire", "backward")) {
+            return true;
+        }
+        if (route != null && route.hasTag("route", "trolleybus")) {
+            return way.hasTag("oneway:trolleybus", "no");
+        }
+        return way.hasTag("oneway:bus", "no");
     }
 
     /**

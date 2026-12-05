@@ -331,7 +331,8 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             oneway = 1;
         } else if (w.hasTag("oneway", "1") || w.hasTag("oneway", "yes") || w.hasTag("oneway", "true")) {
             if (w.hasTag("busway", "lane") || w.hasTag("busway:left", "lane") || w.hasTag("busway:right", "lane")
-                    || w.hasTag("oneway:bus", "no") || w.hasTag("busway", "opposite_lane")
+                    || w.hasTag("oneway:bus", "no") || w.hasTag("oneway:trolleybus", "no")
+                    || w.hasTag("busway", "opposite_lane")
                     || w.hasTag("oneway:psv", "no") || w.hasTag("trolley_wire", "backward")) {
                 oneway = 2;
             } else {
@@ -339,7 +340,8 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             }
         } else if (w.hasTag("oneway", "-1") || w.hasTag("oneway", "reverse")) {
             if (w.hasTag("busway", "lane") || w.hasTag("busway:left", "lane") || w.hasTag("busway:right", "lane")
-                    || w.hasTag("oneway:bus", "no") || w.hasTag("busway", "opposite_lane")
+                    || w.hasTag("oneway:bus", "no") || w.hasTag("oneway:trolleybus", "no")
+                    || w.hasTag("busway", "opposite_lane")
                     || w.hasTag("oneway:psv", "no") || w.hasTag("trolley_wire", "backward")) {
                 oneway = -2;
             } else {

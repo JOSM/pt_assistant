@@ -235,13 +235,13 @@ public class WayChecker extends Checker {
      */
     private boolean touchCorrectly(Way prev, Way curr, Way next) {
 
-        if (RouteUtils.isOnewayForPublicTransport(curr) == 0) {
+        if (RouteUtils.isOnewayForPublicTransport(curr, relation) == 0) {
             return true;
         }
 
         if (prev != null && WayUtils.isTouchingOtherWay(curr, prev)) {
             Node nodeInQuestion;
-            if (RouteUtils.isOnewayForPublicTransport(curr) == 1) {
+            if (RouteUtils.isOnewayForPublicTransport(curr, relation) == 1) {
                 nodeInQuestion = curr.firstNode();
             } else {
                 nodeInQuestion = curr.lastNode();
@@ -256,7 +256,7 @@ public class WayChecker extends Checker {
 
         if (next != null && WayUtils.isTouchingOtherWay(curr, next)) {
             Node nodeInQuestion;
-            if (RouteUtils.isOnewayForPublicTransport(curr) == 1) {
+            if (RouteUtils.isOnewayForPublicTransport(curr, relation) == 1) {
                 nodeInQuestion = curr.lastNode();
             } else {
                 nodeInQuestion = curr.firstNode();
@@ -280,13 +280,13 @@ public class WayChecker extends Checker {
         resultSet.addAll(flags);
         resultSet.add(curr);
 
-        if (RouteUtils.isOnewayForPublicTransport(curr) == 0) {
+        if (RouteUtils.isOnewayForPublicTransport(curr, relation) == 0) {
             return resultSet;
         }
 
         Node firstNodeInRouteDirection;
         Node lastNodeInRouteDirection;
-        if (RouteUtils.isOnewayForPublicTransport(curr) == 1) {
+        if (RouteUtils.isOnewayForPublicTransport(curr, relation) == 1) {
             firstNodeInRouteDirection = curr.lastNode();
             lastNodeInRouteDirection = curr.firstNode();
         } else {
@@ -303,7 +303,7 @@ public class WayChecker extends Checker {
                 continue;
             }
 
-            int oneway = RouteUtils.isOnewayForPublicTransport(nb);
+            int oneway = RouteUtils.isOnewayForPublicTransport(nb, relation);
             if ((oneway == 1 && nb.firstNode() == firstNodeInRouteDirection) ||
                     (oneway == -1 && nb.lastNode() == firstNodeInRouteDirection)) {
                 Set<Way> newSet = checkAdjacentWays(nb, resultSet);
@@ -317,7 +317,7 @@ public class WayChecker extends Checker {
                 continue;
             }
 
-            int oneway = RouteUtils.isOnewayForPublicTransport(nb);
+            int oneway = RouteUtils.isOnewayForPublicTransport(nb, relation);
             if ((oneway == 1 && nb.lastNode() == lastNodeInRouteDirection) ||
                     (oneway == -1 && nb.firstNode() == lastNodeInRouteDirection)) {
                 Set<Way> newSet = checkAdjacentWays(nb, resultSet);

@@ -291,4 +291,25 @@ class PublicTransportMendRelationActionTest {
         busRoute.put("route", "bus");
         assertTrue(PublicTransportMendRelationAction.isWaySuitableForMode(busRoute, busOnly));
     }
+
+    @Test
+    void trolleybusOnewayExceptionExemptsTrolleybusNotBus() {
+        Node a = new Node(new LatLon(50.8500, 4.3500));
+        Node b = new Node(new LatLon(50.8500, 4.3510));
+        Way w = new Way();
+        w.setNodes(List.of(a, b));
+        w.put("highway", "residential");
+        w.put("oneway", "yes");
+        w.put("oneway:trolleybus", "no");
+
+        Relation trolley = new Relation();
+        trolley.put("type", "route");
+        trolley.put("route", "trolleybus");
+        assertTrue(PublicTransportMendRelationAction.checkOneWaySatisfiability(trolley, w, b));
+
+        Relation bus = new Relation();
+        bus.put("type", "route");
+        bus.put("route", "bus");
+        assertFalse(PublicTransportMendRelationAction.checkOneWaySatisfiability(bus, w, b));
+    }
 }

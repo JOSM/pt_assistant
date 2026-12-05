@@ -1522,12 +1522,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         String[] acceptedTags = new String[] { "yes", "designated" };
 
         if (((way.hasTag("oneway:bus", acceptedTags) && relation.hasTag("route", "bus"))
+                || (way.hasTag("oneway:trolleybus", acceptedTags) && relation.hasTag("route", "trolleybus"))
                 || (way.hasTag("oneway:psv", acceptedTags) && isPsvRoute(relation)
-                        && !(relation.hasTag("route", "bus") && way.hasTag("oneway:bus", "no"))))
+                        && !(relation.hasTag("route", "bus") && way.hasTag("oneway:bus", "no"))
+                        && !(relation.hasTag("route", "trolleybus") && way.hasTag("oneway:trolleybus", "no"))))
                 && way.lastNode().equals(node))
             return false;
 
-        int direction = RouteUtils.isOnewayForPublicTransport(way);
+        int direction = RouteUtils.isOnewayForPublicTransport(way, relation);
         return !(direction == 1 && way.lastNode().equals(node))
                 && !(direction == -1 && way.firstNode().equals(node));
     }
