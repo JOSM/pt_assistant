@@ -1,15 +1,19 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.gui;
 
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.Point;
+import java.awt.Stroke;
+import java.awt.geom.Path2D;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -63,6 +67,35 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         this.mv = mv;
     }
 
+    /**
+     * Visits a collection of layer primitives, allowing multi-relation modes such as spider bundles
+     * to coordinate across all selected routes.
+     *
+     * @param primitives primitives to render
+     */
+    public void visitPrimitives(Collection<OsmPrimitive> primitives) {
+        if (primitives == null || primitives.isEmpty()) {
+            return;
+        }
+        if (PTProperties.getPaintViewMode() == PTViewMode.SPIDER_BUNDLES) {
+            List<Relation> relations = new ArrayList<>();
+            for (OsmPrimitive primitive : primitives) {
+                if (primitive instanceof Relation relation) {
+                    relations.add(relation);
+                } else {
+                    visit(primitive);
+                }
+            }
+            if (!relations.isEmpty()) {
+                visitSpiderBundles(relations);
+            }
+            return;
+        }
+        for (OsmPrimitive primitive : primitives) {
+            visit(primitive);
+        }
+    }
+
     @Override
     public void visit(Relation r) {
         if (PTProperties.INCLUDE_NON_PT_ROUTES.get()
@@ -70,6 +103,14 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             drawCycleRoute(r);
             return;
         }
+        switch (PTProperties.getPaintViewMode()) {
+            case SPIDER_BUNDLES -> visitSpiderBundles(List.of(r));
+            case RAINBOW_STOPS -> visitRainbowStops(r);
+            case DEFAULT -> visitDefault(r);
+        }
+    }
+
+    private void visitDefault(Relation r) {
         List<RelationMember> rmList = new ArrayList<>();
         List<RelationMember> revisitedWayList = new ArrayList<>();
         // first, draw primitives:
@@ -98,6 +139,84 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
 
         // show refs for all the relations in the layer
         showRefs(r);
+    }
+
+    private void visitSpiderBundles(List<Relation> relations) {
+        Map<Way, List<Relation>> bundles = SpiderOffsetCalculator.collectWayBundles(relations);
+        List<Relation> orderedRoutes = new ArrayList<>();
+        for (List<Relation> rels : bundles.values()) {
+            for (Relation rel : rels) {
+                if (!orderedRoutes.contains(rel)) {
+                    orderedRoutes.add(rel);
+                }
+            }
+        }
+
+        Map<Relation, Color> routeColors = new LinkedHashMap<>();
+        for (int i = 0; i < orderedRoutes.size(); i++) {
+            Relation rel = orderedRoutes.get(i);
+            routeColors.put(rel, SpiderOffsetCalculator.resolveRouteColor(rel, i, orderedRoutes.size()));
+        }
+
+        for (Entry<Way, List<Relation>> entry : bundles.entrySet()) {
+            Way way = entry.getKey();
+            List<Relation> rels = entry.getValue();
+            List<SpiderOffsetCalculator.OffsetPoint> screenPts = new ArrayList<>(way.getNodesCount());
+            for (Node node : way.getNodes()) {
+                if (node.isDrawable()) {
+                    Point pt = mv.getPoint(node);
+                    screenPts.add(new SpiderOffsetCalculator.OffsetPoint(pt.x, pt.y));
+                }
+            }
+            if (screenPts.size() < 2) {
+                continue;
+            }
+            for (int lane = 0; lane < rels.size(); lane++) {
+                double offset = SpiderOffsetCalculator.laneOffset(lane, rels.size(), 6.0);
+                List<SpiderOffsetCalculator.OffsetPoint> offsetPts = SpiderOffsetCalculator.offsetPolyline(screenPts, offset);
+                drawPolyline(offsetPts, routeColors.get(rels.get(lane)));
+            }
+        }
+
+        for (Relation r : relations) {
+            for (RelationMember rm : r.getMembers()) {
+                if (PTStop.isPTStopPosition(rm)) {
+                    drawStop(rm.getMember(), true);
+                } else if (PTStop.isPTPlatform(rm)) {
+                    drawStop(rm.getMember(), false);
+                }
+            }
+            showRefs(r);
+        }
+    }
+
+    private void visitRainbowStops(Relation r) {
+        RainbowRouteSegmenter.RainbowPlan plan = RainbowRouteSegmenter.segment(r);
+        for (RainbowRouteSegmenter.WayColor wc : plan.ways()) {
+            drawWay(wc.way(), wc.color());
+        }
+        for (RainbowRouteSegmenter.StopColor sc : plan.stops()) {
+            drawStop(sc.primitive(), sc.isStopPosition(), sc.color());
+        }
+        showRefs(r);
+    }
+
+    private void drawPolyline(List<SpiderOffsetCalculator.OffsetPoint> points, Color color) {
+        if (points.size() < 2 || !(g instanceof Graphics2D g2d)) {
+            return;
+        }
+        Stroke prevStroke = g2d.getStroke();
+        Color prevColor = g2d.getColor();
+        g2d.setColor(color);
+        g2d.setStroke(new BasicStroke(4.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        Path2D.Double path = new Path2D.Double();
+        path.moveTo(points.get(0).x(), points.get(0).y());
+        for (int i = 1; i < points.size(); i++) {
+            path.lineTo(points.get(i).x(), points.get(i).y());
+        }
+        g2d.draw(path);
+        g2d.setStroke(prevStroke);
+        g2d.setColor(prevColor);
     }
 
     private void showRefs(Relation r) {
@@ -429,13 +548,17 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
      * @param stopPosition whether to draw a circle (true) or square (false)
      */
     protected void drawStop(OsmPrimitive primitive, Boolean stopPosition) {
+        drawStop(primitive, Boolean.TRUE.equals(stopPosition), Color.BLUE);
+    }
+
+    protected void drawStop(OsmPrimitive primitive, boolean stopPosition, Color color) {
 
         // find the point to which the stop visualization will be linked:
         Node n = new Node(primitive.getBBox().getCenter());
 
         Point p = mv.getPoint(n);
 
-        g.setColor(Color.BLUE);
+        g.setColor(color);
 
         if (stopPosition) {
             g.fillOval(p.x - 8, p.y - 8, 16, 16);

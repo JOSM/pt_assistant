@@ -1,0 +1,94 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.gui;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.awt.Color;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.SpiderOffsetCalculator.OffsetPoint;
+
+class SpiderOffsetCalculatorTest {
+
+    @Test
+    void testLaneOffsetCentering() {
+        assertEquals(0.0, SpiderOffsetCalculator.laneOffset(0, 1, 6.0), 1e-6);
+        assertEquals(-3.0, SpiderOffsetCalculator.laneOffset(0, 2, 6.0), 1e-6);
+        assertEquals(3.0, SpiderOffsetCalculator.laneOffset(1, 2, 6.0), 1e-6);
+        assertEquals(-6.0, SpiderOffsetCalculator.laneOffset(0, 3, 6.0), 1e-6);
+        assertEquals(0.0, SpiderOffsetCalculator.laneOffset(1, 3, 6.0), 1e-6);
+        assertEquals(6.0, SpiderOffsetCalculator.laneOffset(2, 3, 6.0), 1e-6);
+    }
+
+    @Test
+    void testOffsetPolylinePerpendicular() {
+        List<OffsetPoint> line = List.of(new OffsetPoint(0, 0), new OffsetPoint(10, 0));
+        List<OffsetPoint> shifted = SpiderOffsetCalculator.offsetPolyline(line, 5.0);
+        assertEquals(2, shifted.size());
+        assertEquals(0.0, shifted.get(0).x(), 1e-6);
+        assertEquals(5.0, shifted.get(0).y(), 1e-6);
+        assertEquals(10.0, shifted.get(1).x(), 1e-6);
+        assertEquals(5.0, shifted.get(1).y(), 1e-6);
+    }
+
+    @Test
+    void testCollectWayBundlesOrdersByRefAndGroupsSharedWays() {
+        DataSet ds = new DataSet();
+        Node n1 = new Node();
+        Node n2 = new Node();
+        Way shared = new Way();
+        shared.addNode(n1);
+        shared.addNode(n2);
+        Way branch = new Way();
+        branch.addNode(n1);
+        branch.addNode(n2);
+        ds.addPrimitive(n1);
+        ds.addPrimitive(n2);
+        ds.addPrimitive(shared);
+        ds.addPrimitive(branch);
+
+        Relation r10 = new Relation();
+        r10.put("type", "route");
+        r10.put("route", "bus");
+        r10.put("ref", "10");
+        r10.addMember(new RelationMember("", shared));
+
+        Relation r2 = new Relation();
+        r2.put("type", "route");
+        r2.put("route", "bus");
+        r2.put("ref", "2");
+        r2.addMember(new RelationMember("", shared));
+        r2.addMember(new RelationMember("", branch));
+
+        ds.addPrimitive(r10);
+        ds.addPrimitive(r2);
+
+        Map<Way, List<Relation>> bundles = SpiderOffsetCalculator.collectWayBundles(List.of(r10, r2));
+        assertEquals(List.of(r2, r10), bundles.get(shared));
+        assertEquals(List.of(r2), bundles.get(branch));
+    }
+
+    @Test
+    void testResolveRouteColorPrefersOsmColourTag() {
+        Relation colored = new Relation();
+        colored.put("colour", "#112233");
+        assertEquals(new Color(0x11, 0x22, 0x33), SpiderOffsetCalculator.resolveRouteColor(colored, 0, 2));
+
+        Relation uncolored = new Relation();
+        uncolored.put("colour", "not-a-color");
+        Color c0 = SpiderOffsetCalculator.resolveRouteColor(uncolored, 0, 3);
+        Color c1 = SpiderOffsetCalculator.resolveRouteColor(uncolored, 1, 3);
+        assertNotEquals(c0, c1);
+        assertTrue(PTViewMode.fromKey("spider_bundles") == PTViewMode.SPIDER_BUNDLES);
+        assertTrue(PTViewMode.fromKey("unknown") == PTViewMode.DEFAULT);
+    }
+}

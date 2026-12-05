@@ -10,7 +10,9 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
+import javax.swing.ButtonGroup;
 import javax.swing.JMenu;
+import javax.swing.JRadioButtonMenuItem;
 
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.event.SelectionEventManager;
@@ -44,6 +46,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.SplitRoundaboutAction
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RouteExplorer;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.PTViewMode;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.BicycleFootRouteValidatorTest;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.PTAssistantValidatorTest;
 import org.openstreetmap.josm.plugins.ptl.DistanceBetweenStops;
@@ -156,8 +160,30 @@ public class PTAssistantPlugin extends Plugin {
         MainMenu.add(menu, new PublicTransportLayer.AddLayerAction());
         MainMenu.add(menu, new DistanceBetweenStops());
         MainMenu.add(menu, new CompareRoutesWithGpxAction());
+        menu.add(createViewModeMenu());
         menu.addSeparator();
         MainMenu.add(menu, CustomizeStopAction.createCustomizeStopAction());
+    }
+
+    private static JMenu createViewModeMenu() {
+        JMenu viewModeMenu = new JMenu(org.openstreetmap.josm.tools.I18n.tr("Visualization Mode"));
+        ButtonGroup group = new ButtonGroup();
+        PTViewMode current = PTProperties.getPaintViewMode();
+        for (PTViewMode mode : PTViewMode.values()) {
+            JRadioButtonMenuItem item = new JRadioButtonMenuItem(
+                org.openstreetmap.josm.tools.I18n.tr(mode.getLabelKey()),
+                mode == current
+            );
+            item.addActionListener(e -> {
+                PTProperties.setPaintViewMode(mode);
+                if (MainApplication.getMap() != null) {
+                    MainApplication.getMap().mapView.repaint();
+                }
+            });
+            group.add(item);
+            viewModeMenu.add(item);
+        }
+        return viewModeMenu;
     }
 
     private static void initialiseWizard() {

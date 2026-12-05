@@ -8,11 +8,22 @@ import org.openstreetmap.josm.data.preferences.BooleanProperty;
 import org.openstreetmap.josm.data.preferences.IntegerProperty;
 import org.openstreetmap.josm.data.preferences.StringProperty;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformNodeAction;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.PTViewMode;
 
 /**
  * PT assistant plugin properties.
  */
 public final class PTProperties {
+    public static final StringProperty PAINT_VIEW_MODE =
+        new StringProperty("pt_assistant.paint-view-mode", PTViewMode.DEFAULT.getKey());
+
+    public static PTViewMode getPaintViewMode() {
+        return PTViewMode.fromKey(PAINT_VIEW_MODE.get());
+    }
+
+    public static void setPaintViewMode(PTViewMode mode) {
+        PAINT_VIEW_MODE.put(mode == null ? PTViewMode.DEFAULT.getKey() : mode.getKey());
+    }
     public static final BooleanProperty DOWNLOAD_INCOMPLETE =
         new BooleanProperty("pt_assistant.download-incomplete", false);
     public static final BooleanProperty STOP_AREA_TESTS =
