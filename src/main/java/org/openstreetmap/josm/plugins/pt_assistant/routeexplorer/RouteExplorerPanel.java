@@ -19,8 +19,10 @@ import javax.swing.border.EmptyBorder;
 
 import com.drew.lang.annotations.NotNull;
 import com.drew.lang.annotations.Nullable;
+import org.openstreetmap.josm.actions.AutoScaleAction;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
@@ -125,6 +127,35 @@ public class RouteExplorerPanel extends JPanel {
         updateContainerPanel(wayTraversalPanel);
     }
 
+    public void onCurrentSegmentChange(
+        @NotNull final Relation parentRelation,
+        @NotNull final RouteExplorer.RouteSegment segment,
+        @NotNull final ConnectionType previousConnection,
+        @NotNull final ConnectionType nextConnection,
+        final int currentSegmentIndex,
+        final int numSegmentsTotal
+    ) {
+        highlighter.clear();
+        highlighter.highlight(segment.ways());
+        AutoScaleAction.zoomTo(segment.ways());
+        activeWayLabel.setText(segment.label(currentSegmentIndex, numSegmentsTotal));
+        previousWayConnectionLabel.setIcon(previousConnection.icon);
+        previousWayConnectionLabel.setText(previousConnection.previousWayText);
+        nextWayConnectionLabel.setIcon(nextConnection.icon);
+        nextWayConnectionLabel.setText(nextConnection.nextWayText);
+        openRelationEditorButton.setAction(new AbstractAction(I18n.tr("Open in relation editor")) {
+            @Override
+            public void actionPerformed(ActionEvent __) {
+                new GenericRelationEditor(
+                    MainApplication.getLayerManager().getActiveDataLayer(),
+                    parentRelation,
+                    segment.sourceMember() != null ? Collections.singleton(segment.sourceMember()) : Collections.emptySet()
+                ).setVisible(true);
+            }
+        });
+        updateContainerPanel(wayTraversalPanel);
+    }
+
     private void updateContainerPanel(final JPanel newPanel) {
         if (containerPanel.getComponentCount() != 1 || containerPanel.getComponent(0) != newPanel) {
             containerPanel.removeAll();
@@ -150,6 +181,7 @@ public class RouteExplorerPanel extends JPanel {
         wayTraversalPanel.add(
             GuiUtils.createJPanel(
                 new FlowLayout(FlowLayout.LEFT),
+                GuiUtils.createJButton("« previous segment", routingHelperAction::goToPreviousSegment),
                 GuiUtils.createJButton("‹ to previous way", routingHelperAction::goToPreviousWay)
             ),
             BorderLayout.WEST
@@ -170,7 +202,8 @@ public class RouteExplorerPanel extends JPanel {
         wayTraversalPanel.add(
             GuiUtils.createJPanel(
                 new FlowLayout(FlowLayout.RIGHT),
-                GuiUtils.createJButton("to next way ›", routingHelperAction::goToNextWay)
+                GuiUtils.createJButton("to next way ›", routingHelperAction::goToNextWay),
+                GuiUtils.createJButton("next segment »", routingHelperAction::goToNextSegment)
             ),
             BorderLayout.EAST
         );
