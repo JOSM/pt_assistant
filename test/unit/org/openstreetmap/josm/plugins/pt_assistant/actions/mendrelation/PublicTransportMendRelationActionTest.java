@@ -167,7 +167,6 @@ class PublicTransportMendRelationActionTest {
         way.put("oneway", "-1");
         assertEquals(-1, RouteUtils.isOnewayForBicycles(way));
     }
-    }
 
     @Test
     void psvEncompassesBusTrolleybusAndTramInRestrictionsAndOneway() {
