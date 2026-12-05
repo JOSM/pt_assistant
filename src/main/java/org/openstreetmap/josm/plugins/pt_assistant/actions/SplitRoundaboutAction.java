@@ -41,6 +41,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationDialogManager;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.tools.Logging;
@@ -154,7 +155,7 @@ public class SplitRoundaboutAction extends JosmAction {
         MainApplication.worker.submit(() -> {
             try {
                 future.get();
-                continueAfterDownload(roundabout);
+                GuiHelper.runInEDT(() -> continueAfterDownload(roundabout));
             } catch (InterruptedException | ExecutionException e1) {
                 Logging.error(e1);
             }
