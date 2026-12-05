@@ -10,10 +10,12 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
@@ -45,6 +47,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorAction
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorUpdateOn;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.RelationSorter;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.customizepublictransportstop.OSMTags;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
@@ -99,7 +102,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         Relation rel = editor.getRelation();
         editor.apply();
 
-        if (rel.hasIncompleteMembers()) {
+        if (!collectIncompletePrimitives(rel).isEmpty()) {
             if (
                 DialogUtils.showYesNoQuestion(
                     MainApplication.getMainFrame(),
@@ -107,25 +110,80 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                     tr("The relation has incomplete members.\nDo you want to download them and continue with the sorting?")
                 )
             ) {
-
-                List<Relation> incomplete = Collections.singletonList(rel);
-                Future<?> future = MainApplication.worker.submit(new DownloadRelationMemberTask(incomplete,
-                        Utils.filteredCollection(DownloadSelectedIncompleteMembersAction
-                                .buildSetOfIncompleteMembers(Collections.singletonList(rel)), OsmPrimitive.class),
-                        MainApplication.getLayerManager().getEditLayer()));
-
-                MainApplication.worker.submit(() -> {
-                    try {
-                        future.get();
-                        continueAfterDownload(rel);
-                    } catch (InterruptedException | ExecutionException e1) {
-                        Logging.error(e1);
-                    }
-                });
+                downloadIncompleteAndContinue(rel, () -> continueAfterDownload(rel));
             }
         } else {
             continueAfterDownload(rel);
         }
+    }
+
+    /**
+     * Collects all incomplete members of {@code rel}, recursively descending into child relations
+     * (such as platform multipolygons) and checking platform/route ways for incomplete nodes.
+     */
+    static Set<OsmPrimitive> collectIncompletePrimitives(Relation rel) {
+        Set<OsmPrimitive> incomplete = new LinkedHashSet<>();
+        collectIncompletePrimitives(rel, new LinkedHashSet<>(), incomplete, new LinkedHashSet<>());
+        return incomplete;
+    }
+
+    private static void collectIncompletePrimitives(
+        Relation rel,
+        Set<Relation> visited,
+        Set<OsmPrimitive> incompletePrimitives,
+        Set<Relation> parentsWithIncomplete
+    ) {
+        if (rel == null || !visited.add(rel)) {
+            return;
+        }
+        for (RelationMember rm : rel.getMembers()) {
+            OsmPrimitive member = rm.getMember();
+            if (member == null) {
+                continue;
+            }
+            if (member.isIncomplete()) {
+                incompletePrimitives.add(member);
+                parentsWithIncomplete.add(rel);
+            } else if (member instanceof Way way && way.hasIncompleteNodes()) {
+                incompletePrimitives.add(way);
+                parentsWithIncomplete.add(rel);
+            } else if (member instanceof Relation childRel) {
+                collectIncompletePrimitives(childRel, visited, incompletePrimitives, parentsWithIncomplete);
+            }
+        }
+    }
+
+    static void downloadIncompleteAndContinue(Relation rel, Runnable onComplete) {
+        MainApplication.worker.submit(() -> {
+            try {
+                for (int pass = 0; pass < 3; pass++) {
+                    Set<OsmPrimitive> incomplete = new LinkedHashSet<>();
+                    Set<Relation> parents = new LinkedHashSet<>();
+                    collectIncompletePrimitives(rel, new LinkedHashSet<>(), incomplete, parents);
+                    if (incomplete.isEmpty()) {
+                        break;
+                    }
+                    Future<?> future = MainApplication.worker.submit(new DownloadRelationMemberTask(
+                        new ArrayList<>(parents),
+                        incomplete,
+                        MainApplication.getLayerManager().getEditLayer()
+                    ));
+                    future.get();
+                }
+                if (!collectIncompletePrimitives(rel).isEmpty()) {
+                    GuiHelper.runInEDT(() -> JOptionPane.showMessageDialog(
+                        MainApplication.getMainFrame(),
+                        tr("Some members (such as platform ways or multipolygon relations) remain incomplete; sorting aborted."),
+                        tr("Incomplete Members"),
+                        JOptionPane.WARNING_MESSAGE
+                    ));
+                    return;
+                }
+                GuiHelper.runInEDT(onComplete);
+            } catch (InterruptedException | ExecutionException e1) {
+                Logging.error(e1);
+            }
+        });
     }
 
     private void continueAfterDownload(Relation rel) {
