@@ -23,7 +23,9 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
+import org.openstreetmap.josm.testutils.annotations.Projection;
 
+@Projection
 class ComposedRouteRepairTest {
     @Test
     void canUseNewlyRepairedRouteAndPreservesTargetMembers() {
