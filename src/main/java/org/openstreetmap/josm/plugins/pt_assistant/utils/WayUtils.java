@@ -115,24 +115,24 @@ public final class WayUtils {
     }
 
     public static boolean isSuitableForBuses(Way way) {
-        return
-            way.hasTag(
+        if (way == null) {
+            return false;
+        }
+        boolean hasBusOrPsvOverride = way.hasTag("bus", "yes", "designated")
+            || way.hasTag("psv", "yes", "designated");
+        if (way.hasTag("access", "no") && !hasBusOrPsvOverride) {
+            return false;
+        }
+        if (hasBusOrPsvOverride && way.hasKey("highway")) {
+            return true;
+        }
+        return way.hasTag(
                 "highway",
                 "motorway", "trunk", "primary", "secondary", "tertiary",
                 "unclassified", "road", "residential", "service", "motorway_link", "trunk_link", "primary_link",
-                "secondary_link", "tertiary_link", "living_street", "busway", "bus_guideway", "road"
+                "secondary_link", "tertiary_link", "living_street", "busway", "bus_guideway"
             )
-            || way.hasTag(
-                "cycleway",
-                "share_busway", "shared_lane"
-            )
-            || (
-                way.hasTag("highway", "pedestrian")
-                && (
-                    way.hasTag("bus", "yes", "designated")
-                    || way.hasTag("psv", "yes", "designated")
-                )
-            );
+            || way.hasTag("cycleway", "share_busway", "shared_lane");
     }
 
     public static boolean isSuitableForBicycle(Way way) {
