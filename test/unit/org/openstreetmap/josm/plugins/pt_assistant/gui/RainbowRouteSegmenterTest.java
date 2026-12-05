@@ -75,6 +75,56 @@ class RainbowRouteSegmenterTest {
     }
 
     @Test
+    void testComposedSharedSegmentsGetDistinctColorsPerSegment() {
+        DataSet ds = new DataSet();
+        Node s1 = new Node(new LatLon(50.0, 4.0));
+        s1.put("public_transport", "stop_position");
+        Node nMid = new Node(new LatLon(50.001, 4.0));
+        Node s2 = new Node(new LatLon(50.002, 4.0));
+        s2.put("public_transport", "stop_position");
+
+        Way w1 = new Way();
+        w1.addNode(s1);
+        w1.addNode(nMid);
+        Way w2 = new Way();
+        w2.addNode(nMid);
+        w2.addNode(s2);
+
+        ds.addPrimitive(s1);
+        ds.addPrimitive(nMid);
+        ds.addPrimitive(s2);
+        ds.addPrimitive(w1);
+        ds.addPrimitive(w2);
+
+        Relation seg1 = new Relation();
+        seg1.put("type", "route");
+        seg1.put("route", "bus");
+        seg1.addMember(new RelationMember("", w1));
+
+        Relation seg2 = new Relation();
+        seg2.put("type", "route");
+        seg2.put("route", "bus");
+        seg2.addMember(new RelationMember("", w2));
+
+        Relation parent = new Relation();
+        parent.put("type", "route");
+        parent.put("route", "bus");
+        parent.addMember(new RelationMember("stop", s1));
+        parent.addMember(new RelationMember("stop", s2));
+        parent.addMember(new RelationMember("", seg1));
+        parent.addMember(new RelationMember("", seg2));
+
+        ds.addPrimitive(seg1);
+        ds.addPrimitive(seg2);
+        ds.addPrimitive(parent);
+
+        RainbowPlan plan = RainbowRouteSegmenter.segment(parent);
+        assertEquals(2, plan.stops().size());
+        assertEquals(2, plan.ways().size());
+        assertNotEquals(plan.ways().get(0).color(), plan.ways().get(1).color());
+    }
+
+    @Test
     void testInterpolateColorEndpoints() {
         Color a = new Color(0, 100, 200);
         Color b = new Color(200, 100, 0);

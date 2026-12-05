@@ -76,6 +76,21 @@ class SpiderOffsetCalculatorTest {
         Map<Way, List<Relation>> bundles = SpiderOffsetCalculator.collectWayBundles(List.of(r10, r2));
         assertEquals(List.of(r2, r10), bundles.get(shared));
         assertEquals(List.of(r2), bundles.get(branch));
+
+        Relation seg = new Relation();
+        seg.put("type", "route");
+        seg.put("route", "bus");
+        seg.addMember(new RelationMember("", branch));
+        Relation composed = new Relation();
+        composed.put("type", "route");
+        composed.put("route", "bus");
+        composed.put("ref", "5");
+        composed.addMember(new RelationMember("", seg));
+        ds.addPrimitive(seg);
+        ds.addPrimitive(composed);
+
+        Map<Way, List<Relation>> composedBundles = SpiderOffsetCalculator.collectWayBundles(List.of(r2, composed));
+        assertEquals(List.of(r2, composed), composedBundles.get(branch));
     }
 
     @Test

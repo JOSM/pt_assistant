@@ -120,16 +120,29 @@ public final class SpiderOffsetCalculator {
 
         Map<Way, Set<Relation>> raw = new LinkedHashMap<>();
         for (Relation route : sortedRoutes) {
-            for (RelationMember rm : route.getMembers()) {
-                if (rm.isWay() && RouteUtils.isPTWay(rm) && rm.getWay() != null) {
-                    raw.computeIfAbsent(rm.getWay(), k -> new LinkedHashSet<>()).add(route);
-                }
+            List<Way> ways = new ArrayList<>();
+            collectRouteWays(route, new LinkedHashSet<>(), ways);
+            for (Way way : ways) {
+                raw.computeIfAbsent(way, k -> new LinkedHashSet<>()).add(route);
             }
         }
 
         Map<Way, List<Relation>> bundles = new LinkedHashMap<>(raw.size());
         raw.forEach((way, rels) -> bundles.put(way, List.copyOf(rels)));
         return bundles;
+    }
+
+    private static void collectRouteWays(Relation relation, Set<Relation> visited, List<Way> out) {
+        if (relation == null || relation.isDeleted() || relation.isIncomplete() || !visited.add(relation)) {
+            return;
+        }
+        for (RelationMember rm : relation.getMembers()) {
+            if (rm.isWay() && RouteUtils.isPTWay(rm) && rm.getWay() != null && !rm.getWay().isIncomplete()) {
+                out.add(rm.getWay());
+            } else if (rm.isRelation() && RouteUtils.isPTWay(rm) && rm.getRelation() != null) {
+                collectRouteWays(rm.getRelation(), visited, out);
+            }
+        }
     }
 
     /**
