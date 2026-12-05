@@ -5,24 +5,16 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.awt.event.ActionEvent;
 import java.util.Collection;
-import java.util.Collections;
-import java.util.List;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
 
 import javax.swing.JOptionPane;
 
 import org.openstreetmap.josm.actions.JosmAction;
-import org.openstreetmap.josm.actions.relation.DownloadSelectedIncompleteMembersAction;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.MainApplication;
-import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
-import org.openstreetmap.josm.tools.Logging;
-import org.openstreetmap.josm.tools.Utils;
 
 /**
  * Sorts the members of a PT route. It orders first the ways, then the stops
@@ -43,28 +35,12 @@ public class SortPTRouteMembersMenuBar extends JosmAction {
     @Override
     public void actionPerformed(ActionEvent e) {
         for (Relation rel : getLayerManager().getEditDataSet().getSelectedRelations()) {
-            if (rel.hasIncompleteMembers()) {
+            if (!SortPTRouteMembersAction.collectIncompletePrimitives(rel).isEmpty()) {
                 if (JOptionPane.YES_OPTION == JOptionPane.showOptionDialog(MainApplication.getMainFrame(),
                         tr("The relation has incomplete members. Do you want to download them and continue with the sorting?"),
                         tr("Incomplete Members"), JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE,
                         null, null, null)) {
-
-                    List<Relation> incomplete = Collections.singletonList(rel);
-                    Future<?> future = MainApplication.worker.submit(new DownloadRelationMemberTask(
-                            incomplete,
-                            Utils.filteredCollection(
-                                    DownloadSelectedIncompleteMembersAction.buildSetOfIncompleteMembers(
-                                    Collections.singletonList(rel)), OsmPrimitive.class),
-                            MainApplication.getLayerManager().getEditLayer()));
-
-                    MainApplication.worker.submit(() -> {
-                        try {
-                            future.get();
-                            continueAfterDownload(rel);
-                        } catch (InterruptedException | ExecutionException e1) {
-                            Logging.error(e1);
-                        }
-                    });
+                    SortPTRouteMembersAction.downloadIncompleteAndContinue(rel, () -> continueAfterDownload(rel));
                 } else {
                     return;
                 }

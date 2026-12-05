@@ -4,15 +4,19 @@ package org.openstreetmap.josm.plugins.pt_assistant.actions;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.TestUtils;
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
@@ -209,5 +213,49 @@ class SortPTRouteMembersActionTest {
             ? new RelationMember("platform", member.getMember()) : member).collect(Collectors.toList());
         relation.setMembers(membersList);
         assertDoesNotThrow(() -> SortPTRouteMembersAction.sortPTRouteMembers(relation));
+    }
+
+    @Test
+    void testCollectIncompletePrimitivesDetectsPlatformWaysAndMultipolygons() {
+        DataSet testDs = new DataSet();
+        Node completeNode = new Node(new LatLon(50.0, 4.0));
+        Node incompleteNode = new Node(1001L);
+
+        Way platformWayWithIncompleteNodes = new Way();
+        platformWayWithIncompleteNodes.put("public_transport", "platform");
+        platformWayWithIncompleteNodes.addNode(completeNode);
+        platformWayWithIncompleteNodes.addNode(incompleteNode);
+
+        Way incompleteOuterWay = new Way(2001L);
+        Relation platformMultipolygon = new Relation();
+        platformMultipolygon.put("type", "multipolygon");
+        platformMultipolygon.put("public_transport", "platform");
+        platformMultipolygon.addMember(new RelationMember("outer", incompleteOuterWay));
+
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.addMember(new RelationMember("platform", platformWayWithIncompleteNodes));
+        route.addMember(new RelationMember("platform", platformMultipolygon));
+
+        testDs.addPrimitive(completeNode);
+        testDs.addPrimitive(incompleteNode);
+        testDs.addPrimitive(platformWayWithIncompleteNodes);
+        testDs.addPrimitive(incompleteOuterWay);
+        testDs.addPrimitive(platformMultipolygon);
+        testDs.addPrimitive(route);
+
+        Set<OsmPrimitive> incomplete = SortPTRouteMembersAction.collectIncompletePrimitives(route);
+        assertTrue(incomplete.contains(platformWayWithIncompleteNodes));
+        assertTrue(incomplete.contains(incompleteOuterWay));
+        assertEquals(2, incomplete.size());
+
+        // Once nodes/ways are complete, nothing remains to download
+        Way completeOuterWay = new Way();
+        completeOuterWay.addNode(completeNode);
+        testDs.addPrimitive(completeOuterWay);
+        platformWayWithIncompleteNodes.setNodes(List.of(completeNode));
+        platformMultipolygon.setMembers(List.of(new RelationMember("outer", completeOuterWay)));
+        assertTrue(SortPTRouteMembersAction.collectIncompletePrimitives(route).isEmpty());
     }
 }
