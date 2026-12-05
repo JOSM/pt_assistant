@@ -91,8 +91,8 @@ public class ExtractRelationMembersToNewRelationAction extends AbstractRelationE
                 numberOfParentRelations,
                 I18n.trn("relation", "relations", numberOfParentRelations)));
         final JCheckBox cbConvertToSuperroute = new JCheckBox(I18n.tr("Convert this relation to superroute"));
-        final JCheckBox cbProposed = new JCheckBox(I18n.tr("subrelation is proposed (wenslijn)"));
-        final JCheckBox cbDeviation = new JCheckBox(I18n.tr("subrelation is deviation (omleiding)"));
+        final JCheckBox cbProposed = new JCheckBox(I18n.tr("subrelation is proposed"));
+        final JCheckBox cbDeviation = new JCheckBox(I18n.tr("subrelation is deviation"));
         final JCheckBox cbFindAllSegmentsAutomatically = new JCheckBox(
                 I18n.tr("Process complete route relation for segments and extract into multiple sub route relations"));
         final JTextField tfNameTag = new JTextField(originalRelation.get("name"));
@@ -160,10 +160,10 @@ public class ExtractRelationMembersToNewRelationAction extends AbstractRelationE
             String name = tfNameTag.getText();
             if (cbProposed.isSelected()) {
                 extraTags.put("state", "proposed");
-                name = name + " (wenslijn)";
+                name = I18n.tr("%s (proposed)", name);
             }
             if (cbDeviation.isSelected()) {
-                name = name + " (omleiding)";
+                name = I18n.tr("%s (deviation)", name);
             }
             if (name != null && !name.isEmpty()) {
                 extraTags.put("name", name);
