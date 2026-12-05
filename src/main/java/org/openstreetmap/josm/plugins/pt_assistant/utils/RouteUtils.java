@@ -49,7 +49,7 @@ public final class RouteUtils {
     }
 
     private static final String[] acceptedRouteTags = {"bus", "trolleybus", "share_taxi", "tram", "light_rail",
-            "subway", "train" };
+            "subway", "train", "monorail" };
 
     /**
      * Adds the version of the PT route schema to the given PT route.

@@ -1502,6 +1502,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (relation.hasTag("route", "train")) {
             return way.hasTag("railway", "train");
         }
+        if (relation.hasTag("route", "monorail")) {
+            return way.hasTag("railway", "monorail");
+        }
         if (relation.hasTag("route", "trolleybus")) {
             return way.hasTag("trolley_wire", "yes")
                 || way.hasTag("trolleybus", "yes", "designated")

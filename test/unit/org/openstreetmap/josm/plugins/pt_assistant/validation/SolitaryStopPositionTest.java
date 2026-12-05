@@ -2,11 +2,18 @@
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 class SolitaryStopPositionTest {
     @Test
@@ -38,5 +45,36 @@ class SolitaryStopPositionTest {
         assertEquals(PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION,
                 checkerStopPosition.getErrors().get(0).getCode());
 
+    }
+
+    @Test
+    void testMonorailStopPositionOnMonorailWayIsNotSolitary() {
+        DataSet ds = new DataSet();
+        Node n1 = new Node(new LatLon(50.0, 4.0));
+        Node stopPos = new Node(new LatLon(50.001, 4.0));
+        stopPos.put("public_transport", "stop_position");
+        stopPos.put("monorail", "yes");
+        Node n2 = new Node(new LatLon(50.002, 4.0));
+
+        Way monorailWay = new Way();
+        monorailWay.put("railway", "monorail");
+        monorailWay.setNodes(List.of(n1, stopPos, n2));
+
+        ds.addPrimitive(n1);
+        ds.addPrimitive(stopPos);
+        ds.addPrimitive(n2);
+        ds.addPrimitive(monorailWay);
+
+        NodeChecker checker = new NodeChecker(stopPos, new PTAssistantValidatorTest());
+        checker.performSolitaryStopPositionTest();
+        assertTrue(checker.getErrors().isEmpty(),
+                "stop_position on railway=monorail should not trigger solitary stop_position error");
+
+        Relation monorailRoute = new Relation();
+        monorailRoute.put("type", "route");
+        monorailRoute.put("route", "monorail");
+        monorailRoute.put("public_transport:version", "2");
+        assertTrue(RouteUtils.isPTRoute(monorailRoute));
+        assertTrue(RouteUtils.isVersionTwoPTRoute(monorailRoute));
     }
 }

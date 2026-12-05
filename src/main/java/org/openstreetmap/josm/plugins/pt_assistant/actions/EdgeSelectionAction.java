@@ -154,6 +154,9 @@ public class EdgeSelectionAction extends MapMode {
         if ("tram".equals(modeOfTravel))
             return way.hasTag("railway", "tram");
 
+        if ("monorail".equals(modeOfTravel))
+            return way.hasTag("railway", "monorail");
+
         if ("trolleybus".equals(modeOfTravel)) {
             return way.hasTag("trolley_wire", "yes");
         }
