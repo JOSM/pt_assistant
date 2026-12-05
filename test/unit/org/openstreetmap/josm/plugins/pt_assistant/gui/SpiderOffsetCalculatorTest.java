@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -43,8 +44,8 @@ class SpiderOffsetCalculatorTest {
     @Test
     void testCollectWayBundlesOrdersByRefAndGroupsSharedWays() {
         DataSet ds = new DataSet();
-        Node n1 = new Node();
-        Node n2 = new Node();
+        Node n1 = new Node(new LatLon(50.0, 4.0));
+        Node n2 = new Node(new LatLon(50.001, 4.0));
         Way shared = new Way();
         shared.addNode(n1);
         shared.addNode(n2);

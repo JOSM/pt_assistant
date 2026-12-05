@@ -21,9 +21,12 @@ class RainbowRouteSegmenterTest {
     void testSegmentAssignsDistinctStopHuesAndInterpolatesWaysBetweenStops() {
         DataSet ds = new DataSet();
         Node s1 = new Node(new LatLon(50.0, 4.0));
+        s1.put("public_transport", "stop_position");
         Node nMid = new Node(new LatLon(50.001, 4.0));
         Node s2 = new Node(new LatLon(50.002, 4.0));
+        s2.put("public_transport", "stop_position");
         Node s3 = new Node(new LatLon(50.003, 4.0));
+        s3.put("public_transport", "stop_position");
 
         Way w1 = new Way();
         w1.addNode(s1);
