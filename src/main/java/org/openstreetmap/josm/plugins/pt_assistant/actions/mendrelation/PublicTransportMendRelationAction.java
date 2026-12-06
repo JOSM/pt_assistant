@@ -494,7 +494,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 MainApplication.worker.submit(() -> {
                     try {
                         NotificationUtils.downloadWithNotifications(future, tr("Entire area"));
-                        callNextWay(currentIndex);
+                        SwingUtilities.invokeLater(() -> {
+                            if (!abort) {
+                                callNextWay(currentIndex);
+                            }
+                        });
                     } catch (InterruptedException | ExecutionException e1) {
                         Logging.error(e1);
                     }
@@ -778,7 +782,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         MainApplication.worker.submit(() -> {
             try {
                 NotificationUtils.downloadWithNotifications(future, tr("Incomplete relations"));
-                initialise();
+                SwingUtilities.invokeLater(() -> {
+                    if (!abort) {
+                        initialise();
+                    }
+                });
             } catch (InterruptedException | ExecutionException e1) {
                 Logging.error(e1);
             }
@@ -1324,11 +1332,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 MainApplication.worker.submit(() -> {
                     try {
                         NotificationUtils.downloadWithNotifications(future, tr("Area around way") + " (2)");
-                        if (currentIndex >= members.size() - 1) {
-                            deleteExtraWays();
-                        } else {
-                            callNextWay(++currentIndex);
-                        }
+                        SwingUtilities.invokeLater(() -> {
+                            if (abort) {
+                                return;
+                            }
+                            if (currentIndex >= members.size() - 1) {
+                                deleteExtraWays();
+                            } else {
+                                callNextWay(++currentIndex);
+                            }
+                        });
                     } catch (InterruptedException | ExecutionException e1) {
                         Logging.error(e1);
                     }
@@ -1389,7 +1402,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             MainApplication.worker.submit(() -> {
                 try {
                     NotificationUtils.downloadWithNotifications(future, tr("Area before removal"));
-                    displayWaysToRemove(Int);
+                    SwingUtilities.invokeLater(() -> {
+                        if (!abort) {
+                            displayWaysToRemove(Int);
+                        }
+                    });
                 } catch (InterruptedException | ExecutionException e1) {
                     Logging.error(e1);
                 }
