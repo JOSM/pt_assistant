@@ -503,4 +503,22 @@ class PublicTransportMendRelationActionTest {
         assertTrue(cmd.executeCommand());
         assertEquals("no", w.get("oneway:trolleybus"));
     }
+
+    @Test
+    void platformWaysAreNotTreatedAsRouteItineraryWays() {
+        Way highwayPlatform = new Way();
+        highwayPlatform.put("highway", "platform");
+        highwayPlatform.put("oneway", "yes");
+
+        Way ptPlatform = new Way();
+        ptPlatform.put("public_transport", "platform");
+
+        Way street = new Way();
+        street.put("highway", "residential");
+
+        assertFalse(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("", highwayPlatform)));
+        assertFalse(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("platform", ptPlatform)));
+        assertFalse(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("platform", street)));
+        assertTrue(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("", street)));
+    }
 }

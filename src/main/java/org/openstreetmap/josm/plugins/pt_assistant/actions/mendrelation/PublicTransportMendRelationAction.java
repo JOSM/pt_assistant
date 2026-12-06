@@ -175,7 +175,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     List<Node> getBrokenNodes() {
         List<Node> lst = new ArrayList<>();
         for (int i = 0; i < members.size(); i++) {
-            if (members.get(i).isWay()) {
+            if (isRouteWayMember(members.get(i))) {
                 int j = getNextWayIndex(i);
                 if (j < members.size()) {
                     Way w = members.get(i).getWay();
@@ -272,8 +272,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
+    static boolean isRouteWayMember(RelationMember rm) {
+        return rm != null && rm.isWay() && !PTStop.isPTStop(rm) && RouteUtils.isPTWay(rm);
+    }
+
     private boolean hasRouteWays() {
-        return members.stream().anyMatch(m -> m.isWay() && !PTStop.isPTStop(m));
+        return members.stream().anyMatch(PublicTransportMendRelationAction::isRouteWayMember);
     }
 
     private Optional<Bounds> stopDownloadBounds() {
@@ -512,7 +516,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         for (int prevIdx = index - 1; prevIdx >= 0; prevIdx--) {
             RelationMember prevMember = members.get(prevIdx);
-            if (!prevMember.isWay() || PTStop.isPTStop(prevMember)) {
+            if (!isRouteWayMember(prevMember)) {
                 continue;
             }
             Way prev = prevMember.getWay();
@@ -531,7 +535,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     void callNextWay(int i) {
         Logging.debug("callNextWay(" + i + ")");
         downloadCounter++;
-        if (i < members.size() && members.get(i).isWay()) {
+        if (i < members.size() && isRouteWayMember(members.get(i))) {
             Way way = members.get(i).getWay();
             if (currentNode == null) {
                 Node inferred = inferExitNodeFromPrevious(members, i, way);
@@ -740,7 +744,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     int getNextWayIndex(int idx) {
         int j = idx + 1;
         while (j < members.size()) {
-            if (members.get(j).isWay())
+            if (isRouteWayMember(members.get(j)))
                 break;
             j++;
         }
@@ -750,7 +754,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     int getPreviousWayIndex(int idx) {
         int j = idx - 1;
         while (j >= 0) {
-            if (members.get(j).isWay())
+            if (isRouteWayMember(members.get(j)))
                 return j;
             j--;
         }
@@ -817,13 +821,13 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     void deleteWayAfterIndex(Way way, int index) {
         for (int i = index + 1; i < members.size(); i++) {
-            if (members.get(i).isWay() && members.get(i).getWay().equals(way)) {
+            if (isRouteWayMember(members.get(i)) && members.get(i).getWay().equals(way)) {
                 Way prev = null;
                 Way next = null;
                 boolean del = true;
-                if (i > 0 && members.get(i - 1).isWay())
+                if (i > 0 && isRouteWayMember(members.get(i - 1)))
                     prev = members.get(i - 1).getWay();
-                if (i < members.size() - 1 && members.get(i + 1).isWay())
+                if (i < members.size() - 1 && isRouteWayMember(members.get(i + 1)))
                     next = members.get(i + 1).getWay();
                 // if the next index where the same way comes is well connected with its prev
                 // and next way then don't delete it in that index
@@ -2312,7 +2316,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             // calculate the previous index
             int prevIndex = -1;
             for (int i = currentIndex - 1; i >= 0; i--) {
-                if (members.get(i).isWay()) {
+                if (isRouteWayMember(members.get(i))) {
                     prevIndex = i;
                     break;
                 }
