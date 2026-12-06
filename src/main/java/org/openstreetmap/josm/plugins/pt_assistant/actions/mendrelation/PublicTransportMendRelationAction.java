@@ -885,18 +885,23 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 return;
         }
 
+        List<Way> blockedWays = findOnewayBlockedContinuations(way, node1, node2);
+
         if (parentWays.size() == 1) {
             goToNextWays(parentWays.get(0), way, new ArrayList<>());
         } else if (parentWays.size() > 1) {
             nextIndex = false;
-            displayFixVariants(parentWays);
+            if (!blockedWays.isEmpty()) {
+                displayFixVariantsWithBlockedOneways(parentWays, blockedWays, way, node1, node2);
+            } else {
+                displayFixVariants(parentWays);
+            }
         } else {
             if (downloadAtFrontier(node1, () -> findNextWayAfterDownload(way, node1, node2))
                     || downloadAtFrontier(node2, () -> findNextWayAfterDownload(way, node1, node2))) {
                 return;
             }
             if (onFly) {
-                List<Way> blockedWays = findOnewayBlockedContinuations(way, node1, node2);
                 String infoText = !blockedWays.isEmpty()
                     ? buildRemovalPromptInfo(ONEWAY_CONFLICT, blockedWays)
                     : buildRemovalPromptInfo(tr("No usable continuation was found from the selected way."),
@@ -1585,6 +1590,17 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void displayFixVariants(List<Way> fixVariants) {
+        displayFixVariants(fixVariants, null, Collections.emptyList(), null, null, null);
+    }
+
+    private void displayFixVariantsWithBlockedOneways(
+            List<Way> fixVariants, List<Way> blockedWays, Way way, Node node1, Node node2) {
+        String infoText = buildRemovalPromptInfo(ONEWAY_CONFLICT, blockedWays);
+        displayFixVariants(fixVariants, infoText, blockedWays, way, node1, node2);
+    }
+
+    private void displayFixVariants(
+            List<Way> fixVariants, String infoText, List<Way> blockedWays, Way way, Node node1, Node node2) {
         // find the letters of the fix variants:
         char alphabet = 'A';
         boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
@@ -1611,6 +1627,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             alphabet++;
         }
 
+        final KeyListener[] holder = new KeyListener[1];
+        List<ChoiceOption> extraOptions = buildOnewayExceptionOptions(
+                numeric, allowedCharacters, blockedWays, way, node1, node2, holder);
+
         // remove any existing temporary layer
         removeTemporarylayers();
 
@@ -1628,10 +1648,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             .limit(5)
             .map(Collections::singletonList)
             .toList();
-        installChoicePrompt(
+        holder[0] = installChoicePrompt(
             numeric,
             allowedCharacters,
             candidates,
+            infoText,
+            extraOptions,
             idx -> getNextWayAfterSelection(Collections.singletonList(fixVariants.get(idx))),
             this::backtrackCurrentEdge
         );
@@ -1814,7 +1836,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     continue;
                 }
                 if (isWaySuitableForMode(relation, candidate)
-                        && isCandidateBlockedByOnewayOrSplitRoundabout(relation, way, node, candidate)) {
+                        && (!checkOneWaySatisfiability(relation, candidate, node)
+                                || isCandidateBlockedByOnewayOrSplitRoundabout(relation, way, node, candidate))) {
                     blocked.add(candidate);
                 }
             }
@@ -1822,20 +1845,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return new ArrayList<>(blocked);
     }
 
-    private void displayNoContinuationPrompt(
-            String infoText, List<Way> blockedWays, Way way, Node node1, Node node2) {
-        boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
-        wayColoring = new HashMap<>();
-        List<Character> allowedCharacters = new ArrayList<>(numeric
-                ? Arrays.asList('7', '8', '9')
-                : Arrays.asList('S', 'V', 'Q'));
-        if (showOption0) {
-            allowedCharacters.add(numeric ? '0' : 'W');
-        }
+    private List<ChoiceOption> buildOnewayExceptionOptions(
+            boolean numeric,
+            List<Character> allowedCharacters,
+            List<Way> blockedWays,
+            Way way,
+            Node node1,
+            Node node2,
+            KeyListener[] holder) {
         List<ChoiceOption> extraOptions = new ArrayList<>();
-        final KeyListener[] holder = new KeyListener[1];
-        if (!blockedWays.isEmpty() && relation != null && relation.hasKey("route")) {
-            char exceptionKey = numeric ? '4' : 'C';
+        if (way != null && !blockedWays.isEmpty() && relation != null && relation.hasKey("route")) {
+            char exceptionKey = numeric
+                    ? (allowedCharacters.contains('4') ? '6' : '4')
+                    : (allowedCharacters.contains('C') ? 'O' : 'C');
             allowedCharacters.add(exceptionKey);
             extraOptions.add(new ChoiceOption(
                 exceptionKey,
@@ -1851,6 +1873,22 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
             ));
         }
+        return extraOptions;
+    }
+
+    private void displayNoContinuationPrompt(
+            String infoText, List<Way> blockedWays, Way way, Node node1, Node node2) {
+        boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
+        wayColoring = new HashMap<>();
+        List<Character> allowedCharacters = new ArrayList<>(numeric
+                ? Arrays.asList('7', '8', '9')
+                : Arrays.asList('S', 'V', 'Q'));
+        if (showOption0) {
+            allowedCharacters.add(numeric ? '0' : 'W');
+        }
+        final KeyListener[] holder = new KeyListener[1];
+        List<ChoiceOption> extraOptions = buildOnewayExceptionOptions(
+                numeric, allowedCharacters, blockedWays, way, node1, node2, holder);
 
         removeTemporarylayers();
         if (abort) {
