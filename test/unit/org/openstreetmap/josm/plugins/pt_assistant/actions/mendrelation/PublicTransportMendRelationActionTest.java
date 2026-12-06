@@ -481,4 +481,26 @@ class PublicTransportMendRelationActionTest {
         assertTrue(info.contains("oneway:bicycle=yes"));
         assertFalse(info.contains("Bismarckstraße"));
     }
+
+    @Test
+    void addsModeSpecificOnewayExceptionForNonBusRoutes() {
+        DataSet ds = new DataSet();
+        Way w = new Way();
+        w.put("highway", "residential");
+        w.put("oneway", "yes");
+        ds.addPrimitive(w);
+
+        Relation trolleybus = new Relation();
+        trolleybus.put("type", "route");
+        trolleybus.put("route", "trolleybus");
+        ds.addPrimitive(trolleybus);
+
+        assertEquals("oneway:trolleybus", PublicTransportMendRelationAction.onewayExceptionKey(trolleybus));
+        assertTrue(PublicTransportMendRelationAction.canAddBusOnewayException(
+                trolleybus, "vehicle travels against oneway restriction"));
+
+        Command cmd = PublicTransportMendRelationAction.createOnewayExceptionCommand(trolleybus, List.of(w));
+        assertTrue(cmd.executeCommand());
+        assertEquals("no", w.get("oneway:trolleybus"));
+    }
 }
