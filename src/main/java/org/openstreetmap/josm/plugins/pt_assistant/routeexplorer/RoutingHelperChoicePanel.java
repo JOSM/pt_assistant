@@ -3,10 +3,14 @@ package org.openstreetmap.josm.plugins.pt_assistant.routeexplorer;
 
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Graphics;
+import java.awt.Insets;
 import java.util.List;
 
+import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JLabel;
@@ -27,18 +31,95 @@ public class RoutingHelperChoicePanel extends JPanel {
     public record ChoiceOption(char key, String label, Color badgeColor, Runnable onSelect) {}
 
     public RoutingHelperChoicePanel(List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions) {
+        this(null, variantOptions, actionOptions);
+    }
+
+    public RoutingHelperChoicePanel(String infoText, List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions) {
         setBackground(ColorPalette.ROUTING_HELPER_BACKGROUND);
-        setLayout(new FlowLayout(FlowLayout.LEFT, 6, 4));
 
-        JLabel title = GuiUtils.createJLabel(true);
-        title.setText(I18n.tr("Routing helper:"));
-        add(title);
+        if (infoText != null && !infoText.isBlank()) {
+            setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
 
-        for (ChoiceOption option : variantOptions) {
-            add(createChoiceButton(option));
+            JPanel infoRow = new JPanel(new WrapFlowLayout(FlowLayout.LEFT, 6, 2));
+            infoRow.setOpaque(false);
+            infoRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+            JLabel title = GuiUtils.createJLabel(true);
+            title.setText(I18n.tr("Routing helper:"));
+            infoRow.add(title);
+            JLabel info = GuiUtils.createJLabel(false);
+            info.setText(infoText);
+            infoRow.add(info);
+            add(infoRow);
+
+            JPanel buttonRow = new JPanel(new WrapFlowLayout(FlowLayout.LEFT, 6, 4));
+            buttonRow.setOpaque(false);
+            buttonRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+            for (ChoiceOption option : variantOptions) {
+                buttonRow.add(createChoiceButton(option));
+            }
+            for (ChoiceOption option : actionOptions) {
+                buttonRow.add(createChoiceButton(option));
+            }
+            add(buttonRow);
+        } else {
+            setLayout(new WrapFlowLayout(FlowLayout.LEFT, 6, 4));
+            JLabel title = GuiUtils.createJLabel(true);
+            title.setText(I18n.tr("Routing helper:"));
+            add(title);
+            for (ChoiceOption option : variantOptions) {
+                add(createChoiceButton(option));
+            }
+            for (ChoiceOption option : actionOptions) {
+                add(createChoiceButton(option));
+            }
         }
-        for (ChoiceOption option : actionOptions) {
-            add(createChoiceButton(option));
+    }
+
+    private static final class WrapFlowLayout extends FlowLayout {
+        private WrapFlowLayout(int align, int hgap, int vgap) {
+            super(align, hgap, vgap);
+        }
+
+        @Override
+        public Dimension preferredLayoutSize(Container target) {
+            synchronized (target.getTreeLock()) {
+                int targetWidth = target.getWidth();
+                Container parent = target.getParent();
+                while (targetWidth == 0 && parent != null) {
+                    targetWidth = parent.getWidth();
+                    parent = parent.getParent();
+                }
+                if (targetWidth <= 0) {
+                    targetWidth = Integer.MAX_VALUE;
+                }
+
+                Insets insets = target.getInsets();
+                int maxWidth = targetWidth - (insets.left + insets.right + getHgap() * 2);
+                int rowWidth = 0;
+                int rowHeight = 0;
+                int totalWidth = 0;
+                int totalHeight = insets.top + insets.bottom + getVgap() * 2;
+
+                for (int i = 0; i < target.getComponentCount(); i++) {
+                    Component m = target.getComponent(i);
+                    if (!m.isVisible()) {
+                        continue;
+                    }
+                    Dimension d = m.getPreferredSize();
+                    if (rowWidth > 0 && rowWidth + getHgap() + d.width > maxWidth) {
+                        totalWidth = Math.max(totalWidth, rowWidth);
+                        totalHeight += rowHeight + getVgap();
+                        rowWidth = d.width;
+                        rowHeight = d.height;
+                    } else {
+                        rowWidth += (rowWidth > 0 ? getHgap() : 0) + d.width;
+                        rowHeight = Math.max(rowHeight, d.height);
+                    }
+                }
+                totalWidth = Math.max(totalWidth, rowWidth) + insets.left + insets.right + getHgap() * 2;
+                totalHeight += rowHeight;
+                return new Dimension(totalWidth, totalHeight);
+            }
         }
     }
 

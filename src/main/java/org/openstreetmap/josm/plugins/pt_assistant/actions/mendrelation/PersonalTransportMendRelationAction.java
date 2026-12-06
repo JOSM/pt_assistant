@@ -111,7 +111,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         save();
         Logging.debug("Index + " + idx);
         super.downloadCounter++;
-        if (idx < super.members.size() && super.members.get(idx).isWay()) {
+        if (idx < super.members.size() && isRouteWayMember(super.members.get(idx))) {
             if (super.currentNode == null)
                 super.noLinkToPreviousWay = true;
 
@@ -917,13 +917,13 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     @Override
     void deleteWayAfterIndex(Way way, int index) {
         for (int i = index + 1; i < super.members.size(); i++) {
-            if (super.members.get(i).isWay() && super.members.get(i).getWay().equals(way)) {
+            if (isRouteWayMember(super.members.get(i)) && super.members.get(i).getWay().equals(way)) {
                 Way prev = null;
                 Way next = null;
                 boolean del = true;
-                if (i > 0 && super.members.get(i - 1).isWay())
+                if (i > 0 && isRouteWayMember(super.members.get(i - 1)))
                     prev = super.members.get(i - 1).getWay();
-                if (i < super.members.size() - 1 && super.members.get(i + 1).isWay())
+                if (i < super.members.size() - 1 && isRouteWayMember(super.members.get(i + 1)))
                     next = super.members.get(i + 1).getWay();
                 // if the next index where the same way comes is well connected with its prev
                 // and next way then don't delete it in that index
@@ -1055,7 +1055,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             // calculate the previous index
             int prevIndex = -1;
             for (int i = super.currentIndex - 1; i >= 0; i--) {
-                if (super.members.get(i).isWay()) {
+                if (isRouteWayMember(super.members.get(i))) {
                     prevIndex = i;
                     break;
                 }

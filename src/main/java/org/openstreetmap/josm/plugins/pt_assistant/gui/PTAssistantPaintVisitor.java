@@ -114,7 +114,8 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     private void visitDefault(Relation r) {
         List<RelationMember> rmList = new ArrayList<>();
         List<RelationMember> revisitedWayList = new ArrayList<>();
-        // first, draw primitives:
+        List<Way> visitedWays = new ArrayList<>();
+        // first, draw primitives (colored bands before oneway triangles):
         for (RelationMember rm : r.getMembers()) {
 
             if (PTStop.isPTStopPosition(rm)) {
@@ -125,17 +126,23 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 if (rm.isWay()) {
                     if (rmList.contains(rm)) {
                         if (!revisitedWayList.contains(rm)) {
-                            visit(rm.getWay(), true);
+                            visit(rm.getWay().getNodes(), 0, true);
                             revisitedWayList.add(rm);
                         }
                     } else {
-                        visit(rm.getWay(), false);
+                        visit(rm.getWay().getNodes(), 0, false);
+                        visitedWays.add(rm.getWay());
                     }
                 } else if (rm.isRelation()) {
                     visit(rm.getRelation());
                 }
                 rmList.add(rm);
             }
+        }
+
+        // draw oneway triangles on top of all colored bands
+        for (Way w : visitedWays) {
+            drawWayOnewayTriangles(w);
         }
 
         // show refs for all the relations in the layer
@@ -305,9 +312,23 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
 
     private void drawWay(Way way, Color color) {
         List<Node> nodes = way.getNodes();
-        int oneway = resolveWayOneway(way);
         for (int i = 0; i < nodes.size() - 1; i++) {
-            drawSegment(nodes.get(i), nodes.get(i + 1), color, oneway, false);
+            drawSegment(nodes.get(i), nodes.get(i + 1), color, 0, false);
+        }
+        drawWayOnewayTriangles(way);
+    }
+
+    private void drawWayOnewayTriangles(Way way) {
+        if (way == null) {
+            return;
+        }
+        int oneway = resolveWayOneway(way);
+        if (oneway == 0) {
+            return;
+        }
+        List<Node> nodes = way.getNodes();
+        for (int i = 0; i < nodes.size() - 1; i++) {
+            drawSegmentOnewayTriangles(nodes.get(i), nodes.get(i + 1), oneway);
         }
     }
 
@@ -359,10 +380,21 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 continue;
             }
             if (!revisit)
-                drawSegment(lastN, n, new Color(128, 0, 128, 100), oneway, revisit);
+                drawSegment(lastN, n, new Color(128, 0, 128, 100), 0, revisit);
             else
-                drawSegment(lastN, n, new Color(0, 0, 0, 180), oneway, revisit);
+                drawSegment(lastN, n, new Color(0, 0, 0, 180), 0, revisit);
             lastN = n;
+        }
+        if (oneway != 0) {
+            lastN = null;
+            for (Node n : nodes) {
+                if (lastN == null) {
+                    lastN = n;
+                    continue;
+                }
+                drawSegmentOnewayTriangles(lastN, n, oneway);
+                lastN = n;
+            }
         }
     }
 
@@ -465,15 +497,32 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             g.fillOval(p2.x - 9, p2.y - 9, 18, 18);
         }
 
+        drawSegmentOnewayTriangles(p1, p2, oneway);
+
+    }
+
+    private void drawSegmentOnewayTriangles(Node n1, Node n2, int oneway) {
+        if (oneway == 0 || !n1.isDrawable() || !n2.isDrawable() || !isSegmentVisible(n1, n2)) {
+            return;
+        }
+        try {
+            drawSegmentOnewayTriangles(mv.getPoint(n1), mv.getPoint(n2), oneway);
+        } catch (NullPointerException ex) {
+            Logging.trace(ex);
+        }
+    }
+
+    private void drawSegmentOnewayTriangles(Point p1, Point p2, int oneway) {
         double segLen = Math.hypot((double) p2.x - p1.x, (double) p2.y - p1.y);
         if (oneway != 0 && segLen >= 6.0) {
             g.setColor(Color.WHITE);
             int dir = oneway > 0 ? 1 : -1;
-            int[][] fill = buildOnewayTriangle(p1, p2, dir);
+            boolean hasExemption = Math.abs(oneway) == 2;
+            int[][] fill = buildOnewayTriangle(p1, p2, dir, hasExemption);
             g.fillPolygon(fill[0], fill[1], 3);
 
-            if (Math.abs(oneway) == 2) {
-                int[][] outline = buildOnewayTriangle(p1, p2, -dir);
+            if (hasExemption) {
+                int[][] outline = buildOnewayTriangle(p1, p2, -dir, true);
                 if (g instanceof Graphics2D g2d) {
                     Stroke prevStroke = g2d.getStroke();
                     g2d.setStroke(new BasicStroke(1.2f));
@@ -484,18 +533,24 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 }
             }
         }
+    }
 
+    static int[][] buildOnewayTriangle(Point p1, Point p2, int direction) {
+        return buildOnewayTriangle(p1, p2, direction, false);
     }
 
     /**
-     * Builds a centered 12px-long, 12px-wide direction triangle along segment {@code p1 -> p2}.
+     * Builds a direction triangle along segment {@code p1 -> p2}.
+     * When {@code baseAtMiddle} is {@code true}, the 12px base sits on the segment midpoint
+     * so paired opposite triangles touch base-to-base in a diamond shape.
      *
      * @param p1 segment start point
      * @param p2 segment end point
      * @param direction {@code +1} for {@code p1 -> p2}, {@code -1} for {@code p2 -> p1}
+     * @param baseAtMiddle {@code true} to place the base at the midpoint, {@code false} to center the triangle
      * @return {@code {xCoords, yCoords}} of the 3 vertices
      */
-    static int[][] buildOnewayTriangle(Point p1, Point p2, int direction) {
+    static int[][] buildOnewayTriangle(Point p1, Point p2, int direction, boolean baseAtMiddle) {
         double dx = (double) p2.x - p1.x;
         double dy = (double) p2.y - p1.y;
         double len = Math.hypot(dx, dy);
@@ -505,17 +560,19 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         double py = ux;
         double middleX = (p1.x + p2.x) / 2.0;
         double middleY = (p1.y + p2.y) / 2.0;
-        double halfSize = 6.0;
+        double halfWidth = 6.0;
+        double baseOffset = baseAtMiddle ? 0.0 : -6.0;
+        double tipOffset = baseAtMiddle ? 10.0 : 6.0;
 
         int[] xs = {
-                (int) Math.round(middleX - halfSize * ux + halfSize * px),
-                (int) Math.round(middleX - halfSize * ux - halfSize * px),
-                (int) Math.round(middleX + halfSize * ux)
+                (int) Math.round(middleX + baseOffset * ux + halfWidth * px),
+                (int) Math.round(middleX + baseOffset * ux - halfWidth * px),
+                (int) Math.round(middleX + tipOffset * ux)
         };
         int[] ys = {
-                (int) Math.round(middleY - halfSize * uy + halfSize * py),
-                (int) Math.round(middleY - halfSize * uy - halfSize * py),
-                (int) Math.round(middleY + halfSize * uy)
+                (int) Math.round(middleY + baseOffset * uy + halfWidth * py),
+                (int) Math.round(middleY + baseOffset * uy - halfWidth * py),
+                (int) Math.round(middleY + tipOffset * uy)
         };
         return new int[][] { xs, ys };
     }

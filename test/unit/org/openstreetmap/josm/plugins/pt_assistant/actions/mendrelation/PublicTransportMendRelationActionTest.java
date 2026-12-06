@@ -16,6 +16,8 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
+import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 class PublicTransportMendRelationActionTest {
@@ -280,9 +282,11 @@ class PublicTransportMendRelationActionTest {
     }
 
     @Test
-    void offersBusExceptionOnlyForBusRoutesWithOnewayConflict() {
+    void offersModeOnewayExceptionForRoutesWithOnewayConflict() {
         Relation route = new Relation();
         String conflict = "vehicle travels against oneway restriction";
+        assertFalse(PublicTransportMendRelationAction.canAddBusOnewayException(route, conflict));
+
         route.put("route", "bus");
         assertTrue(PublicTransportMendRelationAction.canAddBusOnewayException(route, conflict));
         assertFalse(PublicTransportMendRelationAction.canAddBusOnewayException(route, "unconnected ways"));
@@ -290,7 +294,7 @@ class PublicTransportMendRelationActionTest {
 
         for (String mode : List.of("tram", "trolleybus", "bicycle")) {
             route.put("route", mode);
-            assertFalse(PublicTransportMendRelationAction.canAddBusOnewayException(route, conflict));
+            assertTrue(PublicTransportMendRelationAction.canAddBusOnewayException(route, conflict));
         }
     }
 
@@ -460,5 +464,105 @@ class PublicTransportMendRelationActionTest {
                 bus, approach, seam, nonSplitRoundabout));
         assertTrue(PublicTransportMendRelationAction.isCandidateBlockedByOnewayOrSplitRoundabout(
                 bus, approach, seam, splitRoundabout));
+    }
+
+    @Test
+    void formatsRelevantOnewayTagsForRemovalPanel() {
+        Way way = new Way();
+        way.put("highway", "residential");
+        way.put("name", "Bismarckstraße");
+        way.put("lit", "yes");
+        way.put("oneway", "yes");
+        way.put("oneway:bicycle", "yes");
+
+        String formatted = PublicTransportMendRelationAction.formatRelevantOnewayTags(List.of(way));
+        assertEquals("highway=residential, oneway=yes, oneway:bicycle=yes", formatted);
+
+        String info = PublicTransportMendRelationAction.buildRemovalPromptInfo(
+                "vehicle travels against oneway restriction", List.of(way));
+        assertTrue(info.contains("vehicle travels against oneway restriction"));
+        assertTrue(info.contains("oneway=yes"));
+        assertTrue(info.contains("oneway:bicycle=yes"));
+        assertFalse(info.contains("Bismarckstraße"));
+    }
+
+    @Test
+    void addsModeSpecificOnewayExceptionForNonBusRoutes() {
+        DataSet ds = new DataSet();
+        Way w = new Way();
+        w.put("highway", "residential");
+        w.put("oneway", "yes");
+        ds.addPrimitive(w);
+
+        Relation trolleybus = new Relation();
+        trolleybus.put("type", "route");
+        trolleybus.put("route", "trolleybus");
+        ds.addPrimitive(trolleybus);
+
+        assertEquals("oneway:trolleybus", PublicTransportMendRelationAction.onewayExceptionKey(trolleybus));
+        assertTrue(PublicTransportMendRelationAction.canAddBusOnewayException(
+                trolleybus, "vehicle travels against oneway restriction"));
+
+        Command cmd = PublicTransportMendRelationAction.createOnewayExceptionCommand(trolleybus, List.of(w));
+        assertTrue(cmd.executeCommand());
+        assertEquals("no", w.get("oneway:trolleybus"));
+    }
+
+    @Test
+    void platformWaysAreNotTreatedAsRouteItineraryWays() {
+        Way highwayPlatform = new Way();
+        highwayPlatform.put("highway", "platform");
+        highwayPlatform.put("oneway", "yes");
+
+        Way ptPlatform = new Way();
+        ptPlatform.put("public_transport", "platform");
+
+        Way street = new Way();
+        street.put("highway", "residential");
+
+        assertFalse(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("", highwayPlatform)));
+        assertFalse(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("platform", ptPlatform)));
+        assertFalse(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("platform", street)));
+        assertTrue(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("", street)));
+    }
+
+    @Test
+    void inferExitNodeFromPreviousSkipsPlatformWaysBetweenRouteWays() {
+        Node a = new Node(new LatLon(50.8500, 4.3500));
+        Node b = new Node(new LatLon(50.8500, 4.3510));
+        Node c = new Node(new LatLon(50.8500, 4.3520));
+
+        Way first = new Way();
+        first.setNodes(List.of(a, b));
+        first.put("highway", "residential");
+
+        Way platform = new Way();
+        platform.setNodes(List.of(new Node(new LatLon(50.8501, 4.3510)), new Node(new LatLon(50.8501, 4.3515))));
+        platform.put("highway", "platform");
+        platform.put("oneway", "yes");
+
+        Way second = new Way();
+        second.setNodes(List.of(b, c));
+        second.put("highway", "residential");
+
+        List<RelationMember> members = List.of(
+                new RelationMember("", first),
+                new RelationMember("", platform),
+                new RelationMember("", second));
+        assertEquals(c, PublicTransportMendRelationAction.inferExitNodeFromPrevious(members, 2, second));
+    }
+
+    @Test
+    void routingHelperChoicePanelDisplaysInfoAndWrapsActionButtons() {
+        RoutingHelperChoicePanel panel = new RoutingHelperChoicePanel(
+                "Error: vehicle travels against oneway restriction | Oneway tags: oneway=yes",
+                List.of(),
+                List.of(
+                        new ChoiceOption('A', "Remove ways", null, () -> {}),
+                        new ChoiceOption('C', "Add oneway:bus=no to way", null, () -> {})
+                ));
+        assertEquals(2, panel.getComponentCount());
+        assertTrue(panel.getPreferredSize().height > 0);
+        assertTrue(panel.getPreferredSize().width > 0);
     }
 }
