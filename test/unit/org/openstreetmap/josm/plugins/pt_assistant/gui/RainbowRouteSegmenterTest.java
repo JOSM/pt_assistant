@@ -183,7 +183,7 @@ class RainbowRouteSegmenterTest {
 
         RainbowPlan alt = RainbowRouteSegmenter.segment(route, RainbowSegmentStyle.ALTERNATING);
         assertEquals(3, alt.ways().size());
-        assertNotEquals(alt.ways().get(0).color(), alt.ways().get(1).color());
-        assertEquals(alt.ways().get(0).color(), alt.ways().get(2).color());
+        assertEquals(alt.ways().get(0).color(), alt.ways().get(1).color());
+        assertNotEquals(alt.ways().get(1).color(), alt.ways().get(2).color());
     }
 }

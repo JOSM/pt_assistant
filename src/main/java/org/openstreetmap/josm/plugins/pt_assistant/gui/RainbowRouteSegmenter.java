@@ -120,11 +120,13 @@ public final class RainbowRouteSegmenter {
         }
 
         Map<Relation, Color> segmentColors = new LinkedHashMap<>();
+        Map<Relation, Integer> segmentIndices = new LinkedHashMap<>();
         int segmentOrder = 0;
         for (RouteWay rw : routeWays) {
             if (rw.sourceSegment() != null && !segmentColors.containsKey(rw.sourceSegment())) {
                 float hue = (segmentOrder * GOLDEN_CONJUGATE) % 1.0f;
                 segmentColors.put(rw.sourceSegment(), Color.getHSBColor(hue, 0.9f, 0.9f));
+                segmentIndices.put(rw.sourceSegment(), segmentOrder);
                 segmentOrder++;
             }
         }
@@ -134,11 +136,12 @@ public final class RainbowRouteSegmenter {
                     ? oppositeContrastColor(stops.get(0).color())
                     : UNATTACHED_COLOR;
             List<WayColor> wayColors = new ArrayList<>(routeWays.size());
-            for (int wIdx = 0; wIdx < routeWays.size(); wIdx++) {
-                RouteWay rw = routeWays.get(wIdx);
+            for (RouteWay rw : routeWays) {
                 Color c;
                 if (resolvedStyle == RainbowSegmentStyle.ALTERNATING) {
-                    c = alternatingSegmentColor(wIdx);
+                    c = rw.sourceSegment() != null
+                            ? alternatingSegmentColor(segmentIndices.get(rw.sourceSegment()))
+                            : alternatingSegmentColor(0);
                 } else {
                     c = rw.sourceSegment() != null ? segmentColors.get(rw.sourceSegment()) : single;
                 }
@@ -174,7 +177,9 @@ public final class RainbowRouteSegmenter {
             int interval = wayInterval[wIdx];
             Color c;
             if (resolvedStyle == RainbowSegmentStyle.ALTERNATING) {
-                c = alternatingSegmentColor(wIdx);
+                c = rw.sourceSegment() != null
+                        ? alternatingSegmentColor(segmentIndices.get(rw.sourceSegment()))
+                        : alternatingSegmentColor(interval);
             } else if (rw.sourceSegment() != null) {
                 c = segmentColors.get(rw.sourceSegment());
             } else {
