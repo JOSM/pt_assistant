@@ -207,8 +207,12 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         boolean showLabels = PTProperties.isShowStopLabels(PTViewMode.RAINBOW_STOPS);
         int opacity = PTProperties.getModeOpacity(PTViewMode.RAINBOW_STOPS);
 
+        Collection<Relation> bundleRoutes = r != null && r.getDataSet() != null
+                ? r.getDataSet().getRelations().stream().filter(RouteUtils::isPTRoute).toList()
+                : (r != null ? List.of(r) : List.of());
+        Map<Way, List<Relation>> wayBundles = SpiderOffsetCalculator.collectWayBundles(bundleRoutes);
         RainbowRouteSegmenter.RainbowPlan plan =
-            RainbowRouteSegmenter.segment(r, PTProperties.getRainbowSegmentStyle());
+            RainbowRouteSegmenter.segment(r, PTProperties.getRainbowSegmentStyle(), wayBundles);
         for (RainbowRouteSegmenter.WayColor wc : plan.ways()) {
             drawWay(wc.way(), withOpacity(wc.color(), opacity));
         }

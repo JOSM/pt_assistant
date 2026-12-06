@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 
 import java.awt.Color;
+import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.coor.LatLon;
@@ -185,5 +187,76 @@ class RainbowRouteSegmenterTest {
         assertEquals(3, alt.ways().size());
         assertEquals(alt.ways().get(0).color(), alt.ways().get(1).color());
         assertNotEquals(alt.ways().get(1).color(), alt.ways().get(2).color());
+    }
+
+    @Test
+    void testAlternatingStyleAlternatesAcrossSharedRouteBundleSegments() {
+        DataSet ds = new DataSet();
+        Node s1 = new Node(new LatLon(50.0, 4.0));
+        s1.put("public_transport", "stop_position");
+        Node n1 = new Node(new LatLon(50.001, 4.0));
+        Node n2 = new Node(new LatLon(50.002, 4.0));
+        Node n3 = new Node(new LatLon(50.003, 4.0));
+        Node n4 = new Node(new LatLon(50.004, 4.0));
+        Node s2 = new Node(new LatLon(50.005, 4.0));
+        s2.put("public_transport", "stop_position");
+
+        Way w1 = new Way();
+        w1.setNodes(List.of(s1, n1));
+        Way w2 = new Way();
+        w2.setNodes(List.of(n1, n2));
+        Way w3 = new Way();
+        w3.setNodes(List.of(n2, n3));
+        Way w4 = new Way();
+        w4.setNodes(List.of(n3, n4));
+        Way w5 = new Way();
+        w5.setNodes(List.of(n4, s2));
+
+        ds.addPrimitive(s1);
+        ds.addPrimitive(n1);
+        ds.addPrimitive(n2);
+        ds.addPrimitive(n3);
+        ds.addPrimitive(n4);
+        ds.addPrimitive(s2);
+        ds.addPrimitive(w1);
+        ds.addPrimitive(w2);
+        ds.addPrimitive(w3);
+        ds.addPrimitive(w4);
+        ds.addPrimitive(w5);
+
+        Relation r1 = new Relation();
+        r1.put("type", "route");
+        r1.put("route", "bus");
+        r1.addMember(new RelationMember("stop", s1));
+        r1.addMember(new RelationMember("stop", s2));
+        r1.addMember(new RelationMember("", w1));
+        r1.addMember(new RelationMember("", w2));
+        r1.addMember(new RelationMember("", w3));
+        r1.addMember(new RelationMember("", w4));
+        r1.addMember(new RelationMember("", w5));
+
+        Relation r2 = new Relation();
+        r2.put("type", "route");
+        r2.put("route", "bus");
+        r2.addMember(new RelationMember("", w1));
+        r2.addMember(new RelationMember("", w2));
+        r2.addMember(new RelationMember("", w4));
+        r2.addMember(new RelationMember("", w5));
+
+        ds.addPrimitive(r1);
+        ds.addPrimitive(r2);
+
+        Map<Way, List<Relation>> bundles = SpiderOffsetCalculator.collectWayBundles(List.of(r1, r2));
+        RainbowPlan plan = RainbowRouteSegmenter.segment(r1, RainbowSegmentStyle.ALTERNATING, bundles);
+
+        assertEquals(5, plan.ways().size());
+        // [w1, w2] shared by {r1, r2} -> bundle segment 0
+        assertEquals(plan.ways().get(0).color(), plan.ways().get(1).color());
+        // [w3] only r1 -> bundle segment 1 (alternates!)
+        assertNotEquals(plan.ways().get(1).color(), plan.ways().get(2).color());
+        // [w4, w5] shared by {r1, r2} again -> bundle segment 2 (alternates back!)
+        assertNotEquals(plan.ways().get(2).color(), plan.ways().get(3).color());
+        assertEquals(plan.ways().get(3).color(), plan.ways().get(4).color());
+        assertEquals(plan.ways().get(0).color(), plan.ways().get(3).color());
     }
 }

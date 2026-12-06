@@ -89,6 +89,15 @@ public final class RainbowRouteSegmenter {
      * Segments {@code relation} into rainbow-colored stops and way segments using {@code style}.
      */
     public static RainbowPlan segment(Relation relation, RainbowSegmentStyle style) {
+        return segment(relation, style, null);
+    }
+
+    /**
+     * Segments {@code relation} into rainbow-colored stops and way segments using {@code style}
+     * and optional multi-route {@code wayBundles} for bundle-segment alternation.
+     */
+    public static RainbowPlan segment(
+            Relation relation, RainbowSegmentStyle style, Map<Way, List<Relation>> wayBundles) {
         RainbowSegmentStyle resolvedStyle = style == null ? RainbowSegmentStyle.OPPOSITE_TO_STOPS : style;
         if (relation == null) {
             return new RainbowPlan(List.of(), List.of());
@@ -170,6 +179,8 @@ public final class RainbowRouteSegmenter {
             }
         }
 
+        int[] bundleSegments = computeBundleSegmentIndices(routeWays, wayBundles);
+
         int[] seenPerInterval = new int[totalStops - 1];
         List<WayColor> wayColors = new ArrayList<>(routeWays.size());
         for (int wIdx = 0; wIdx < routeWays.size(); wIdx++) {
@@ -177,9 +188,13 @@ public final class RainbowRouteSegmenter {
             int interval = wayInterval[wIdx];
             Color c;
             if (resolvedStyle == RainbowSegmentStyle.ALTERNATING) {
-                c = rw.sourceSegment() != null
-                        ? alternatingSegmentColor(segmentIndices.get(rw.sourceSegment()))
-                        : alternatingSegmentColor(interval);
+                if (rw.sourceSegment() != null) {
+                    c = alternatingSegmentColor(segmentIndices.get(rw.sourceSegment()));
+                } else if (bundleSegments != null) {
+                    c = alternatingSegmentColor(bundleSegments[wIdx]);
+                } else {
+                    c = alternatingSegmentColor(interval);
+                }
             } else if (rw.sourceSegment() != null) {
                 c = segmentColors.get(rw.sourceSegment());
             } else {
@@ -193,6 +208,27 @@ public final class RainbowRouteSegmenter {
         }
 
         return new RainbowPlan(List.copyOf(stops), List.copyOf(wayColors));
+    }
+
+    private static int[] computeBundleSegmentIndices(
+            List<RouteWay> routeWays, Map<Way, List<Relation>> wayBundles) {
+        if (wayBundles == null || wayBundles.isEmpty() || routeWays.isEmpty()) {
+            return null;
+        }
+        int[] indices = new int[routeWays.size()];
+        int seg = 0;
+        List<Relation> prevBundle = null;
+        boolean sawMultipleBundles = false;
+        for (int i = 0; i < routeWays.size(); i++) {
+            List<Relation> bundle = wayBundles.getOrDefault(routeWays.get(i).way(), List.of());
+            if (i > 0 && !bundle.equals(prevBundle)) {
+                seg++;
+                sawMultipleBundles = true;
+            }
+            indices[i] = seg;
+            prevBundle = bundle;
+        }
+        return sawMultipleBundles ? indices : null;
     }
 
     private static void expandSegmentWays(
