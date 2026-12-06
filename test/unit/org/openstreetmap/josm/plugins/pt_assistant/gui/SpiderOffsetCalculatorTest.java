@@ -207,17 +207,24 @@ class SpiderOffsetCalculatorTest {
     }
 
     @Test
-    void testShouldShowWayForMaxOffsetThreshold() {
-        assertEquals(2, PTProperties.SPIDER_MAX_OFFSET_METERS.getDefaultValue());
+    void testShouldShowWayForMinLengthThreshold() {
+        assertEquals(2, PTProperties.SPIDER_MIN_WAY_LENGTH_METERS.getDefaultValue());
 
-        // Single lane always fits (offset = 0)
-        assertTrue(SpiderOffsetCalculator.shouldShowWayForMaxOffset(1, 6.0, 5.0, 2.0));
+        // ~1.1m stub way (0.00001 deg lat)
+        Way shortStub = new Way();
+        shortStub.setNodes(List.of(
+                new Node(new LatLon(50.0, 4.0)),
+                new Node(new LatLon(50.00001, 4.0))));
 
-        // 2 lanes with 6px spacing => maxOffsetPx = 3px. At 0.5 m/px => 1.5m <= 2m (shown)
-        assertTrue(SpiderOffsetCalculator.shouldShowWayForMaxOffset(2, 6.0, 0.5, 2.0));
-        // At 1.0 m/px => 3.0m > 2m (hidden)
-        assertFalse(SpiderOffsetCalculator.shouldShowWayForMaxOffset(2, 6.0, 1.0, 2.0));
-        // Raising threshold to 4m shows it again
-        assertTrue(SpiderOffsetCalculator.shouldShowWayForMaxOffset(2, 6.0, 1.0, 4.0));
+        // ~111m street way (0.001 deg lat)
+        Way street = new Way();
+        street.setNodes(List.of(
+                new Node(new LatLon(50.0, 4.0)),
+                new Node(new LatLon(50.001, 4.0))));
+
+        assertFalse(SpiderOffsetCalculator.shouldShowWayForMinLength(shortStub, 2.0));
+        assertTrue(SpiderOffsetCalculator.shouldShowWayForMinLength(shortStub, 0.0));
+        assertTrue(SpiderOffsetCalculator.shouldShowWayForMinLength(street, 2.0));
+        assertFalse(SpiderOffsetCalculator.shouldShowWayForMinLength(street, 200.0));
     }
 }

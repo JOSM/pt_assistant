@@ -23,8 +23,8 @@ public final class PTProperties {
         new StringProperty("pt_assistant.paint-view-mode", PTViewMode.DEFAULT.getKey());
     public static final StringProperty RAINBOW_SEGMENT_STYLE =
         new StringProperty("pt_assistant.rainbow-segment-style", RainbowSegmentStyle.OPPOSITE_TO_STOPS.getKey());
-    public static final IntegerProperty SPIDER_MAX_OFFSET_METERS =
-        new IntegerProperty("pt_assistant.spider-max-offset-meters", 2);
+    public static final IntegerProperty SPIDER_MIN_WAY_LENGTH_METERS =
+        new IntegerProperty("pt_assistant.spider-min-way-length-meters", 2);
 
     public static void addViewChangeListener(Runnable listener) {
         if (listener != null) {
@@ -96,7 +96,7 @@ public final class PTProperties {
         Preferences.main().putBoolean("pt_assistant.view." + resolved.getKey() + ".show-labels", show);
     }
     public static final BooleanProperty HIDE_LABELS_ABOVE_SCALE =
-        new BooleanProperty("pt_assistant.hide-labels-above-scale", true);
+        new BooleanProperty("pt_assistant.hide-labels-above-scale", false);
     public static final DoubleProperty LABEL_MAX_SCALE =
         new DoubleProperty("pt_assistant.label-max-scale", 0.7);
     public static final BooleanProperty DOWNLOAD_INCOMPLETE =
