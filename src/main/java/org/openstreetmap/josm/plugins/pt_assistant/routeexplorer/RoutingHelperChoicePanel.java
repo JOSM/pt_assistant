@@ -36,9 +36,10 @@ public class RoutingHelperChoicePanel extends JPanel {
 
     public RoutingHelperChoicePanel(String infoText, List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions) {
         setBackground(ColorPalette.ROUTING_HELPER_BACKGROUND);
-        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
 
         if (infoText != null && !infoText.isBlank()) {
+            setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+
             JPanel infoRow = new JPanel(new WrapFlowLayout(FlowLayout.LEFT, 6, 2));
             infoRow.setOpaque(false);
             infoRow.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -49,23 +50,29 @@ public class RoutingHelperChoicePanel extends JPanel {
             info.setText(infoText);
             infoRow.add(info);
             add(infoRow);
-        }
 
-        JPanel buttonRow = new JPanel(new WrapFlowLayout(FlowLayout.LEFT, 6, 4));
-        buttonRow.setOpaque(false);
-        buttonRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-        if (infoText == null || infoText.isBlank()) {
+            JPanel buttonRow = new JPanel(new WrapFlowLayout(FlowLayout.LEFT, 6, 4));
+            buttonRow.setOpaque(false);
+            buttonRow.setAlignmentX(Component.LEFT_ALIGNMENT);
+            for (ChoiceOption option : variantOptions) {
+                buttonRow.add(createChoiceButton(option));
+            }
+            for (ChoiceOption option : actionOptions) {
+                buttonRow.add(createChoiceButton(option));
+            }
+            add(buttonRow);
+        } else {
+            setLayout(new WrapFlowLayout(FlowLayout.LEFT, 6, 4));
             JLabel title = GuiUtils.createJLabel(true);
             title.setText(I18n.tr("Routing helper:"));
-            buttonRow.add(title);
+            add(title);
+            for (ChoiceOption option : variantOptions) {
+                add(createChoiceButton(option));
+            }
+            for (ChoiceOption option : actionOptions) {
+                add(createChoiceButton(option));
+            }
         }
-        for (ChoiceOption option : variantOptions) {
-            buttonRow.add(createChoiceButton(option));
-        }
-        for (ChoiceOption option : actionOptions) {
-            buttonRow.add(createChoiceButton(option));
-        }
-        add(buttonRow);
     }
 
     private static final class WrapFlowLayout extends FlowLayout {
