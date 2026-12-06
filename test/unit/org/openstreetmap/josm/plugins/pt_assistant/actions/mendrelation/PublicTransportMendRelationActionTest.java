@@ -461,4 +461,64 @@ class PublicTransportMendRelationActionTest {
         assertTrue(PublicTransportMendRelationAction.isCandidateBlockedByOnewayOrSplitRoundabout(
                 bus, approach, seam, splitRoundabout));
     }
+
+    @Test
+    void formatsRelevantOnewayTagsForRemovalPanel() {
+        Way way = new Way();
+        way.put("highway", "residential");
+        way.put("name", "Bismarckstraße");
+        way.put("lit", "yes");
+        way.put("oneway", "yes");
+        way.put("oneway:bicycle", "yes");
+
+        String formatted = PublicTransportMendRelationAction.formatRelevantOnewayTags(List.of(way));
+        assertEquals("highway=residential, oneway=yes, oneway:bicycle=yes", formatted);
+
+        String info = PublicTransportMendRelationAction.buildRemovalPromptInfo(
+                "vehicle travels against oneway restriction", List.of(way));
+        assertTrue(info.contains("vehicle travels against oneway restriction"));
+        assertTrue(info.contains("oneway=yes"));
+        assertTrue(info.contains("oneway:bicycle=yes"));
+        assertFalse(info.contains("Bismarckstraße"));
+    }
+
+    @Test
+    void addsModeSpecificOnewayExceptionForNonBusRoutes() {
+        DataSet ds = new DataSet();
+        Way w = new Way();
+        w.put("highway", "residential");
+        w.put("oneway", "yes");
+        ds.addPrimitive(w);
+
+        Relation trolleybus = new Relation();
+        trolleybus.put("type", "route");
+        trolleybus.put("route", "trolleybus");
+        ds.addPrimitive(trolleybus);
+
+        assertEquals("oneway:trolleybus", PublicTransportMendRelationAction.onewayExceptionKey(trolleybus));
+        assertTrue(PublicTransportMendRelationAction.canAddBusOnewayException(
+                trolleybus, "vehicle travels against oneway restriction"));
+
+        Command cmd = PublicTransportMendRelationAction.createOnewayExceptionCommand(trolleybus, List.of(w));
+        assertTrue(cmd.executeCommand());
+        assertEquals("no", w.get("oneway:trolleybus"));
+    }
+
+    @Test
+    void platformWaysAreNotTreatedAsRouteItineraryWays() {
+        Way highwayPlatform = new Way();
+        highwayPlatform.put("highway", "platform");
+        highwayPlatform.put("oneway", "yes");
+
+        Way ptPlatform = new Way();
+        ptPlatform.put("public_transport", "platform");
+
+        Way street = new Way();
+        street.put("highway", "residential");
+
+        assertFalse(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("", highwayPlatform)));
+        assertFalse(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("platform", ptPlatform)));
+        assertFalse(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("platform", street)));
+        assertTrue(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("", street)));
+    }
 }
