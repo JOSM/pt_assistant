@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.actions;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.GridBagLayout;
 import java.awt.event.ActionEvent;
@@ -129,7 +130,7 @@ public class SuggestStopsAction extends AbstractRelationEditorAction {
         UndoRedoHandler.getInstance().add(new ChangeCommand(rel, newRel));
         editor.reloadDataFromRelation();
 
-        new Notification(tr("Added {0} suggested stop member(s)", suggested.size()))
+        new Notification(trn("Added {0} suggested stop member", "Added {0} suggested stop members", suggested.size(), suggested.size()))
             .setIcon(JOptionPane.INFORMATION_MESSAGE)
             .show();
     }
