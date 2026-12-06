@@ -252,8 +252,8 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         final PTRouteDataManager route_manager = new PTRouteDataManager(rel);
 
         final String from = route_manager.get("from");
-        /* final Optional<String> firstStopName = */ Optional.ofNullable(route_manager.getFirstStop()).map(PTStop::getName)
-                .filter(name -> !name.isEmpty()).map(name -> {
+        Optional.ofNullable(route_manager.getFirstStop()).map(PTStop::getName)
+                .filter(name -> !name.isEmpty()).ifPresent(name -> {
                     if (
                         (from.isEmpty() && DialogUtils.showYesNoQuestion(
                             MainApplication.getMainFrame(),
@@ -268,11 +268,10 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                     ) {
                         route_manager.set("from", name);
                     }
-                    return name;
                 });
 
-        /* final Optional<String> lastStopName = */ Optional.ofNullable(route_manager.getLastStop()).map(PTStop::getName)
-                .filter(name -> !name.isEmpty()).map(name -> {
+        Optional.ofNullable(route_manager.getLastStop()).map(PTStop::getName)
+                .filter(name -> !name.isEmpty()).ifPresent(name -> {
                     final String to = route_manager.get("to");
                     if (
                         (to.isEmpty() && DialogUtils.showYesNoQuestion(
@@ -288,7 +287,6 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                     ) {
                         route_manager.set("to", name);
                     }
-                    return name;
                 });
 
         String proposedRelationName = route_manager.getComposedName();
