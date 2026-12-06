@@ -98,5 +98,12 @@ class PTAssistantPaintVisitorTest {
         int[][] reverse = PTAssistantPaintVisitor.buildOnewayTriangle(p1, p2, -1);
         assertArrayEquals(new int[] { 56, 56, 44 }, reverse[0]);
         assertArrayEquals(new int[] { -6, 6, 0 }, reverse[1]);
+
+        int[][] diamondForward = PTAssistantPaintVisitor.buildOnewayTriangle(p1, p2, 1, true);
+        int[][] diamondBackward = PTAssistantPaintVisitor.buildOnewayTriangle(p1, p2, -1, true);
+        assertArrayEquals(new int[] { 50, 50, 56 }, diamondForward[0]);
+        assertArrayEquals(new int[] { 6, -6, 0 }, diamondForward[1]);
+        assertArrayEquals(new int[] { 50, 50, 44 }, diamondBackward[0]);
+        assertArrayEquals(new int[] { -6, 6, 0 }, diamondBackward[1]);
     }
 }

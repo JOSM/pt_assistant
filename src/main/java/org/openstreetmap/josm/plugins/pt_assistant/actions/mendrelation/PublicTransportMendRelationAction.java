@@ -2013,35 +2013,24 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationRemoveLayer();
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
-        // // add the key listener:
-        MainApplication.getMap().mapView.requestFocus();
-        MainApplication.getMap().mapView.addKeyListener(new KeyListener() {
-
+        final KeyListener[] keyListenerHolder = new KeyListener[1];
+        KeyListener keyListener = new KeyListener() {
             @Override
             public void keyTyped(KeyEvent e) {
-                // TODO Auto-generated method stub
+                // Unused
             }
 
             @Override
             public void keyPressed(KeyEvent e) {
                 downloadCounter = 0;
                 if (abort) {
-                    MainApplication.getMap().mapView.removeKeyListener(this);
-                    MainApplication.getMap().mapView.removeTemporaryLayer(temporaryLayer);
+                    removeKeyListenerAndTemporaryLayer(this);
                     return;
                 }
-                Character typedKey = e.getKeyChar();
-                Character typedKeyUpperCase = typedKey.toString().toUpperCase().toCharArray()[0];
+                char typedKeyUpperCase = Character.toUpperCase(e.getKeyChar());
                 if (allowedCharacters.contains(typedKeyUpperCase)) {
                     e.consume();
-                    nextIndex = true;
-                    MainApplication.getMap().mapView.removeKeyListener(this);
-                    MainApplication.getMap().mapView.removeTemporaryLayer(temporaryLayer);
-                    Logging.debug(String.valueOf(typedKeyUpperCase));
-                    if (typedKeyUpperCase == 'R' || typedKeyUpperCase == '3') {
-                        wayIndices.add(0, currentIndex);
-                    }
-                    RemoveWayAfterSelection(wayIndices, typedKeyUpperCase);
+                    acceptRemovalChoice(wayIndices, typedKeyUpperCase, this);
                 }
                 if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
                     e.consume();
@@ -2051,9 +2040,101 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
             @Override
             public void keyReleased(KeyEvent e) {
-                // TODO Auto-generated method stub
+                // Unused
             }
-        });
+        };
+        keyListenerHolder[0] = keyListener;
+
+        final List<RouteFixVariant> fixVariants = new ArrayList<>();
+        fixVariants.add(RouteFixVariant.REMOVE_WAYS);
+        fixVariants.add(RouteFixVariant.NOT_REMOVE_WAYS);
+        fixVariants.add(RouteFixVariant.REMOVE_WAYS_WITH_PREVIOUS_WAY);
+        if (canAddBusOnewayException(relation, notice)) {
+            fixVariants.add(RouteFixVariant.ADD_ONEWAY_VEHICLE_NO_TO_WAY);
+        }
+
+        List<ChoiceOption> actionOptions = new ArrayList<>(fixVariants.size() + 1);
+        for (RouteFixVariant variant : fixVariants) {
+            char key = numeric ? variant.getNumericCharacter() : variant.getAlphabeticCharacter();
+            actionOptions.add(new ChoiceOption(
+                key,
+                variant.getDescription(this),
+                variant.getColor(this),
+                () -> acceptRemovalChoice(wayIndices, key, keyListenerHolder[0])
+            ));
+        }
+        actionOptions.add(new ChoiceOption('\u238B', tr("Cancel"), null, () -> onEscapeKeyPressed(keyListenerHolder[0])));
+
+        List<Way> editedWays = wayIndices.stream().map(i -> members.get(i).getWay()).collect(Collectors.toList());
+        String infoText = buildRemovalPromptInfo(notice, editedWays);
+        RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(infoText, Collections.emptyList(), actionOptions));
+        MainApplication.getMap().mapView.requestFocus();
+        MainApplication.getMap().mapView.addKeyListener(keyListener);
+    }
+
+    private void acceptRemovalChoice(List<Integer> wayIndices, char choiceKey, KeyListener listener) {
+        downloadCounter = 0;
+        nextIndex = true;
+        removeKeyListenerAndTemporaryLayer(listener);
+        Logging.debug(String.valueOf(choiceKey));
+        if (choiceKey == 'R' || choiceKey == '3') {
+            wayIndices.add(0, currentIndex);
+        }
+        RemoveWayAfterSelection(wayIndices, choiceKey);
+    }
+
+    static String buildRemovalPromptInfo(String notice, Collection<Way> ways) {
+        StringBuilder sb = new StringBuilder();
+        if (notice != null && !notice.isBlank()) {
+            sb.append(tr("Error: {0}", notice));
+        }
+        String tags = formatRelevantOnewayTags(ways);
+        if (!tags.isEmpty()) {
+            if (sb.length() > 0) {
+                sb.append(" | ");
+            }
+            sb.append(tr("Oneway tags: {0}", tags));
+        }
+        return sb.toString();
+    }
+
+    static String formatRelevantOnewayTags(Collection<Way> ways) {
+        if (ways == null || ways.isEmpty()) {
+            return "";
+        }
+        Map<String, Set<String>> tagValues = new LinkedHashMap<>();
+        for (Way way : ways) {
+            if (way == null) {
+                continue;
+            }
+            way.getKeys().entrySet().stream()
+                .filter(entry -> isRelevantOnewayTagKey(entry.getKey()))
+                .sorted(Map.Entry.comparingByKey())
+                .forEach(entry -> tagValues.computeIfAbsent(entry.getKey(), k -> new LinkedHashSet<>()).add(entry.getValue()));
+        }
+        if (tagValues.isEmpty()) {
+            return tr("none");
+        }
+        return tagValues.entrySet().stream()
+            .map(e -> e.getKey() + "=" + String.join("/", e.getValue()))
+            .collect(Collectors.joining(", "));
+    }
+
+    private static boolean isRelevantOnewayTagKey(String key) {
+        if (key == null) {
+            return false;
+        }
+        return "oneway".equals(key)
+            || key.startsWith("oneway:")
+            || "busway".equals(key)
+            || key.startsWith("busway:")
+            || "junction".equals(key)
+            || "highway".equals(key)
+            || "trolley_wire".equals(key)
+            || "psv".equals(key)
+            || "bus".equals(key)
+            || "trolleybus".equals(key)
+            || "tram".equals(key);
     }
 
     void RemoveWayAfterSelection(List<Integer> wayIndices, Character chr) {
@@ -2478,27 +2559,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         void drawOptionsToRemoveWays() {
             drawFixVariantsWithParallelLines(false);
-
-            double letterX = MainApplication.getMap().mapView.getBounds().getMinX() + 20;
-            double letterY = MainApplication.getMap().mapView.getBounds().getMinY() + 100;
-
-            if (notice != null) {
-                drawKeyboardHint("Error:  " + notice, Color.WHITE, letterX, letterY, 25);
-                letterY += 60;
-            }
-
-            final List<RouteFixVariant> fixVariants = Stream.of(
-              RouteFixVariant.REMOVE_WAYS,
-              RouteFixVariant.NOT_REMOVE_WAYS,
-              RouteFixVariant.REMOVE_WAYS_WITH_PREVIOUS_WAY,
-              canAddBusOnewayException(relation, notice) ? RouteFixVariant.ADD_ONEWAY_VEHICLE_NO_TO_WAY : null
-            ).filter(Objects::nonNull).collect(Collectors.toList());
-
-            for (final RouteFixVariant fixVariant : fixVariants) {
-                drawFixVariant(PublicTransportMendRelationAction.this, fixVariant, letterX, letterY);
-                letterY += 60;
-            }
-            drawEscapeKeyboardHint(letterX, letterY);
         }
 
         void drawMultipleVariants(Map<Character, List<Way>> fixVariants) {
@@ -2623,26 +2683,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     }
                 }
             }
-        }
-
-        private void drawFixVariant(final AbstractMendRelation action, final RouteFixVariant fixVariant, final double x, final double y) {
-            drawKeyboardHint(
-                (
-                    PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get()
-                        ? fixVariant.getNumericCharacter()
-                        : fixVariant.getAlphabeticCharacter()
-                ) + " : " + fixVariant.getDescription(action),
-                fixVariant.getColor(action),
-                x, y, 25
-            );
-        }
-        private void drawEscapeKeyboardHint(final double x, final double y) {
-            drawKeyboardHint(I18n.tr("Esc") + " : " + I18n.tr("Close the options"), Color.WHITE, x, y, 25);
-        }
-        private void drawKeyboardHint(final String hint, final Color color, final double x, final double y, final float size) {
-            g.setColor(color);
-            g.setFont(g.getFont().deriveFont(Font.PLAIN).deriveFont(size));
-            g.drawString(hint, (float) x, (float) y);
         }
     }
 

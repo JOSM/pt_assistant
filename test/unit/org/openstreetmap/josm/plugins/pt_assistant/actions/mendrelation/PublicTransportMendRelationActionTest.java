@@ -461,4 +461,24 @@ class PublicTransportMendRelationActionTest {
         assertTrue(PublicTransportMendRelationAction.isCandidateBlockedByOnewayOrSplitRoundabout(
                 bus, approach, seam, splitRoundabout));
     }
+
+    @Test
+    void formatsRelevantOnewayTagsForRemovalPanel() {
+        Way way = new Way();
+        way.put("highway", "residential");
+        way.put("name", "Bismarckstraße");
+        way.put("lit", "yes");
+        way.put("oneway", "yes");
+        way.put("oneway:bicycle", "yes");
+
+        String formatted = PublicTransportMendRelationAction.formatRelevantOnewayTags(List.of(way));
+        assertEquals("highway=residential, oneway=yes, oneway:bicycle=yes", formatted);
+
+        String info = PublicTransportMendRelationAction.buildRemovalPromptInfo(
+                "vehicle travels against oneway restriction", List.of(way));
+        assertTrue(info.contains("vehicle travels against oneway restriction"));
+        assertTrue(info.contains("oneway=yes"));
+        assertTrue(info.contains("oneway:bicycle=yes"));
+        assertFalse(info.contains("Bismarckstraße"));
+    }
 }

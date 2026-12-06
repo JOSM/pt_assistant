@@ -27,12 +27,22 @@ public class RoutingHelperChoicePanel extends JPanel {
     public record ChoiceOption(char key, String label, Color badgeColor, Runnable onSelect) {}
 
     public RoutingHelperChoicePanel(List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions) {
+        this(null, variantOptions, actionOptions);
+    }
+
+    public RoutingHelperChoicePanel(String infoText, List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions) {
         setBackground(ColorPalette.ROUTING_HELPER_BACKGROUND);
         setLayout(new FlowLayout(FlowLayout.LEFT, 6, 4));
 
         JLabel title = GuiUtils.createJLabel(true);
         title.setText(I18n.tr("Routing helper:"));
         add(title);
+
+        if (infoText != null && !infoText.isBlank()) {
+            JLabel info = GuiUtils.createJLabel(false);
+            info.setText(infoText);
+            add(info);
+        }
 
         for (ChoiceOption option : variantOptions) {
             add(createChoiceButton(option));

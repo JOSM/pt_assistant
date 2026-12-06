@@ -469,11 +469,12 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         if (oneway != 0 && segLen >= 6.0) {
             g.setColor(Color.WHITE);
             int dir = oneway > 0 ? 1 : -1;
-            int[][] fill = buildOnewayTriangle(p1, p2, dir);
+            boolean hasExemption = Math.abs(oneway) == 2;
+            int[][] fill = buildOnewayTriangle(p1, p2, dir, hasExemption);
             g.fillPolygon(fill[0], fill[1], 3);
 
-            if (Math.abs(oneway) == 2) {
-                int[][] outline = buildOnewayTriangle(p1, p2, -dir);
+            if (hasExemption) {
+                int[][] outline = buildOnewayTriangle(p1, p2, -dir, true);
                 if (g instanceof Graphics2D g2d) {
                     Stroke prevStroke = g2d.getStroke();
                     g2d.setStroke(new BasicStroke(1.2f));
@@ -487,15 +488,22 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
 
     }
 
+    static int[][] buildOnewayTriangle(Point p1, Point p2, int direction) {
+        return buildOnewayTriangle(p1, p2, direction, false);
+    }
+
     /**
-     * Builds a centered 12px-long, 12px-wide direction triangle along segment {@code p1 -> p2}.
+     * Builds a direction triangle along segment {@code p1 -> p2}.
+     * When {@code baseAtMiddle} is {@code true}, the 12px base sits on the segment midpoint
+     * so paired opposite triangles touch base-to-base in a diamond shape.
      *
      * @param p1 segment start point
      * @param p2 segment end point
      * @param direction {@code +1} for {@code p1 -> p2}, {@code -1} for {@code p2 -> p1}
+     * @param baseAtMiddle {@code true} to place the base at the midpoint, {@code false} to center the triangle
      * @return {@code {xCoords, yCoords}} of the 3 vertices
      */
-    static int[][] buildOnewayTriangle(Point p1, Point p2, int direction) {
+    static int[][] buildOnewayTriangle(Point p1, Point p2, int direction, boolean baseAtMiddle) {
         double dx = (double) p2.x - p1.x;
         double dy = (double) p2.y - p1.y;
         double len = Math.hypot(dx, dy);
@@ -505,17 +513,19 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         double py = ux;
         double middleX = (p1.x + p2.x) / 2.0;
         double middleY = (p1.y + p2.y) / 2.0;
-        double halfSize = 6.0;
+        double halfWidth = 6.0;
+        double baseOffset = baseAtMiddle ? 0.0 : -6.0;
+        double tipOffset = 6.0;
 
         int[] xs = {
-                (int) Math.round(middleX - halfSize * ux + halfSize * px),
-                (int) Math.round(middleX - halfSize * ux - halfSize * px),
-                (int) Math.round(middleX + halfSize * ux)
+                (int) Math.round(middleX + baseOffset * ux + halfWidth * px),
+                (int) Math.round(middleX + baseOffset * ux - halfWidth * px),
+                (int) Math.round(middleX + tipOffset * ux)
         };
         int[] ys = {
-                (int) Math.round(middleY - halfSize * uy + halfSize * py),
-                (int) Math.round(middleY - halfSize * uy - halfSize * py),
-                (int) Math.round(middleY + halfSize * uy)
+                (int) Math.round(middleY + baseOffset * uy + halfWidth * py),
+                (int) Math.round(middleY + baseOffset * uy - halfWidth * py),
+                (int) Math.round(middleY + tipOffset * uy)
         };
         return new int[][] { xs, ys };
     }
