@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.utils;
 
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 import org.openstreetmap.josm.data.Preferences;
 import org.openstreetmap.josm.data.preferences.BooleanProperty;
@@ -10,13 +11,32 @@ import org.openstreetmap.josm.data.preferences.IntegerProperty;
 import org.openstreetmap.josm.data.preferences.StringProperty;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformNodeAction;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTViewMode;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.RainbowSegmentStyle;
 
 /**
  * PT assistant plugin properties.
  */
 public final class PTProperties {
+    private static final List<Runnable> VIEW_LISTENERS = new CopyOnWriteArrayList<>();
+
     public static final StringProperty PAINT_VIEW_MODE =
         new StringProperty("pt_assistant.paint-view-mode", PTViewMode.DEFAULT.getKey());
+    public static final StringProperty RAINBOW_SEGMENT_STYLE =
+        new StringProperty("pt_assistant.rainbow-segment-style", RainbowSegmentStyle.OPPOSITE_TO_STOPS.getKey());
+
+    public static void addViewChangeListener(Runnable listener) {
+        if (listener != null) {
+            VIEW_LISTENERS.add(listener);
+        }
+    }
+
+    public static void removeViewChangeListener(Runnable listener) {
+        VIEW_LISTENERS.remove(listener);
+    }
+
+    private static void notifyViewListeners() {
+        VIEW_LISTENERS.forEach(Runnable::run);
+    }
 
     public static PTViewMode getPaintViewMode() {
         return PTViewMode.fromKey(PAINT_VIEW_MODE.get());
@@ -24,6 +44,54 @@ public final class PTProperties {
 
     public static void setPaintViewMode(PTViewMode mode) {
         PAINT_VIEW_MODE.put(mode == null ? PTViewMode.DEFAULT.getKey() : mode.getKey());
+        notifyViewListeners();
+    }
+
+    public static RainbowSegmentStyle getRainbowSegmentStyle() {
+        return RainbowSegmentStyle.fromKey(RAINBOW_SEGMENT_STYLE.get());
+    }
+
+    public static void setRainbowSegmentStyle(RainbowSegmentStyle style) {
+        RAINBOW_SEGMENT_STYLE.put(
+            style == null ? RainbowSegmentStyle.OPPOSITE_TO_STOPS.getKey() : style.getKey());
+        notifyViewListeners();
+    }
+
+    public static int defaultOpacity(PTViewMode mode) {
+        return mode == PTViewMode.DEFAULT ? 40 : 85;
+    }
+
+    public static int getModeOpacity(PTViewMode mode) {
+        PTViewMode resolved = mode == null ? PTViewMode.DEFAULT : mode;
+        int val = Preferences.main().getInt(
+            "pt_assistant.view." + resolved.getKey() + ".opacity", defaultOpacity(resolved));
+        return Math.max(0, Math.min(100, val));
+    }
+
+    public static void setModeOpacity(PTViewMode mode, int opacityPercent) {
+        PTViewMode resolved = mode == null ? PTViewMode.DEFAULT : mode;
+        int clamped = Math.max(0, Math.min(100, opacityPercent));
+        Preferences.main().putInt("pt_assistant.view." + resolved.getKey() + ".opacity", clamped);
+    }
+
+    public static boolean isShowStops(PTViewMode mode) {
+        PTViewMode resolved = mode == null ? PTViewMode.DEFAULT : mode;
+        return Preferences.main().getBoolean("pt_assistant.view." + resolved.getKey() + ".show-stops", true);
+    }
+
+    public static void setShowStops(PTViewMode mode, boolean show) {
+        PTViewMode resolved = mode == null ? PTViewMode.DEFAULT : mode;
+        Preferences.main().putBoolean("pt_assistant.view." + resolved.getKey() + ".show-stops", show);
+    }
+
+    public static boolean isShowStopLabels(PTViewMode mode) {
+        PTViewMode resolved = mode == null ? PTViewMode.DEFAULT : mode;
+        return Preferences.main().getBoolean("pt_assistant.view." + resolved.getKey() + ".show-labels", true);
+    }
+
+    public static void setShowStopLabels(PTViewMode mode, boolean show) {
+        PTViewMode resolved = mode == null ? PTViewMode.DEFAULT : mode;
+        Preferences.main().putBoolean("pt_assistant.view." + resolved.getKey() + ".show-labels", show);
     }
     public static final BooleanProperty HIDE_LABELS_ABOVE_SCALE =
         new BooleanProperty("pt_assistant.hide-labels-above-scale", true);
