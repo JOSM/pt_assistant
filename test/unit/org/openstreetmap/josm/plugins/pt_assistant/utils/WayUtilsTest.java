@@ -107,4 +107,27 @@ class WayUtilsTest {
         residentialAccessNo.put("access", "no");
         assertFalse(WayUtils.isSuitableForBuses(residentialAccessNo));
     }
+
+    @Test
+    void testIsSuitableForBusesHandlesDirectionalAndNonNoBusOrPsvValues() {
+        Way busBackwardPermissive = new Way();
+        busBackwardPermissive.put("highway", "pedestrian");
+        busBackwardPermissive.put("bus:backward", "permissive");
+        assertTrue(WayUtils.isSuitableForBuses(busBackwardPermissive));
+
+        Way busForwardDestination = new Way();
+        busForwardDestination.put("highway", "footway");
+        busForwardDestination.put("bus:forward", "destination");
+        assertTrue(WayUtils.isSuitableForBuses(busForwardDestination));
+
+        Way psvBackwardYes = new Way();
+        psvBackwardYes.put("highway", "track");
+        psvBackwardYes.put("psv:backward", "yes");
+        assertTrue(WayUtils.isSuitableForBuses(psvBackwardYes));
+
+        Way busNoOnly = new Way();
+        busNoOnly.put("highway", "pedestrian");
+        busNoOnly.put("bus:backward", "no");
+        assertFalse(WayUtils.isSuitableForBuses(busNoOnly));
+    }
 }
