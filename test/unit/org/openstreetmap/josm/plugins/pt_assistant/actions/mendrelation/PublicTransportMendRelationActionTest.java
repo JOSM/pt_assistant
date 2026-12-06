@@ -282,9 +282,11 @@ class PublicTransportMendRelationActionTest {
     }
 
     @Test
-    void offersBusExceptionOnlyForBusRoutesWithOnewayConflict() {
+    void offersModeOnewayExceptionForRoutesWithOnewayConflict() {
         Relation route = new Relation();
         String conflict = "vehicle travels against oneway restriction";
+        assertFalse(PublicTransportMendRelationAction.canAddBusOnewayException(route, conflict));
+
         route.put("route", "bus");
         assertTrue(PublicTransportMendRelationAction.canAddBusOnewayException(route, conflict));
         assertFalse(PublicTransportMendRelationAction.canAddBusOnewayException(route, "unconnected ways"));
@@ -292,7 +294,7 @@ class PublicTransportMendRelationActionTest {
 
         for (String mode : List.of("tram", "trolleybus", "bicycle")) {
             route.put("route", mode);
-            assertFalse(PublicTransportMendRelationAction.canAddBusOnewayException(route, conflict));
+            assertTrue(PublicTransportMendRelationAction.canAddBusOnewayException(route, conflict));
         }
     }
 

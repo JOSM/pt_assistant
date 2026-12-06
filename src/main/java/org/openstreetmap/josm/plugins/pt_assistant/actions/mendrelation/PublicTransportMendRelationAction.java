@@ -273,7 +273,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     static boolean isRouteWayMember(RelationMember rm) {
-        return rm != null && rm.isWay() && !PTStop.isPTStop(rm) && RouteUtils.isPTWay(rm);
+        if (rm == null || !rm.isWay()) {
+            return false;
+        }
+        if (rm.hasRole("platform", "platform_entry_only", "platform_exit_only",
+                "stop", "stop_entry_only", "stop_exit_only")) {
+            return false;
+        }
+        return !PTStop.isPTStop(rm) && RouteUtils.isPTWay(rm);
     }
 
     private boolean hasRouteWays() {
