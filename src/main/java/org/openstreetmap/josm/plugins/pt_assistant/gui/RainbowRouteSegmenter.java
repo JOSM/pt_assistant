@@ -31,6 +31,8 @@ public final class RainbowRouteSegmenter {
     private record RouteWay(Way way, Relation sourceSegment) {}
 
     private static final Color UNATTACHED_COLOR = new Color(160, 160, 160, 200);
+    private static final Color ALTERNATING_EVEN = new Color(0x00897B);
+    private static final Color ALTERNATING_ODD = new Color(0xD81B60);
     private static final float GOLDEN_CONJUGATE = 0.38196602f;
 
     private RainbowRouteSegmenter() {
@@ -60,9 +62,43 @@ public final class RainbowRouteSegmenter {
     }
 
     /**
-     * Segments {@code relation} into rainbow-colored stops and interpolated way segments between stops.
+     * Returns a contrasting color in the opposite hue (+180 degrees on the color wheel) to {@code color}.
+     */
+    public static Color oppositeContrastColor(Color color) {
+        float[] hsb = Color.RGBtoHSB(color.getRed(), color.getGreen(), color.getBlue(), null);
+        float oppositeHue = (hsb[0] + 0.5f) % 1.0f;
+        Color rgb = Color.getHSBColor(oppositeHue, Math.max(0.8f, hsb[1]), Math.max(0.85f, hsb[2]));
+        return new Color(rgb.getRed(), rgb.getGreen(), rgb.getBlue(), color.getAlpha());
+    }
+
+    /**
+     * Returns alternating high-contrast colors for consecutive segments.
+     */
+    public static Color alternatingSegmentColor(int index) {
+        return (index % 2 == 0) ? ALTERNATING_EVEN : ALTERNATING_ODD;
+    }
+
+    /**
+     * Segments {@code relation} into rainbow-colored stops and way segments using the opposite-hue strategy.
      */
     public static RainbowPlan segment(Relation relation) {
+        return segment(relation, RainbowSegmentStyle.OPPOSITE_TO_STOPS);
+    }
+
+    /**
+     * Segments {@code relation} into rainbow-colored stops and way segments using {@code style}.
+     */
+    public static RainbowPlan segment(Relation relation, RainbowSegmentStyle style) {
+        return segment(relation, style, null);
+    }
+
+    /**
+     * Segments {@code relation} into rainbow-colored stops and way segments using {@code style}
+     * and optional multi-route {@code wayBundles} for bundle-segment alternation.
+     */
+    public static RainbowPlan segment(
+            Relation relation, RainbowSegmentStyle style, Map<Way, List<Relation>> wayBundles) {
+        RainbowSegmentStyle resolvedStyle = style == null ? RainbowSegmentStyle.OPPOSITE_TO_STOPS : style;
         if (relation == null) {
             return new RainbowPlan(List.of(), List.of());
         }
@@ -93,25 +129,34 @@ public final class RainbowRouteSegmenter {
         }
 
         Map<Relation, Color> segmentColors = new LinkedHashMap<>();
+        Map<Relation, Integer> segmentIndices = new LinkedHashMap<>();
         int segmentOrder = 0;
         for (RouteWay rw : routeWays) {
             if (rw.sourceSegment() != null && !segmentColors.containsKey(rw.sourceSegment())) {
                 float hue = (segmentOrder * GOLDEN_CONJUGATE) % 1.0f;
                 segmentColors.put(rw.sourceSegment(), Color.getHSBColor(hue, 0.9f, 0.9f));
+                segmentIndices.put(rw.sourceSegment(), segmentOrder);
                 segmentOrder++;
             }
         }
 
         if (totalStops < 2) {
-            Color single = totalStops == 1 ? stops.get(0).color() : UNATTACHED_COLOR;
-            List<WayColor> wayColors = routeWays.stream()
-                .map(rw -> new WayColor(
-                    rw.way(),
-                    0,
-                    rw.sourceSegment() != null ? segmentColors.get(rw.sourceSegment()) : single
-                ))
-                .toList();
-            return new RainbowPlan(List.copyOf(stops), wayColors);
+            Color single = totalStops == 1
+                    ? oppositeContrastColor(stops.get(0).color())
+                    : UNATTACHED_COLOR;
+            List<WayColor> wayColors = new ArrayList<>(routeWays.size());
+            for (RouteWay rw : routeWays) {
+                Color c;
+                if (resolvedStyle == RainbowSegmentStyle.ALTERNATING) {
+                    c = rw.sourceSegment() != null
+                            ? alternatingSegmentColor(segmentIndices.get(rw.sourceSegment()))
+                            : alternatingSegmentColor(0);
+                } else {
+                    c = rw.sourceSegment() != null ? segmentColors.get(rw.sourceSegment()) : single;
+                }
+                wayColors.add(new WayColor(rw.way(), 0, c));
+            }
+            return new RainbowPlan(List.copyOf(stops), List.copyOf(wayColors));
         }
 
         int[] wayInterval = new int[routeWays.size()];
@@ -134,24 +179,56 @@ public final class RainbowRouteSegmenter {
             }
         }
 
+        int[] bundleSegments = computeBundleSegmentIndices(routeWays, wayBundles);
+
         int[] seenPerInterval = new int[totalStops - 1];
         List<WayColor> wayColors = new ArrayList<>(routeWays.size());
         for (int wIdx = 0; wIdx < routeWays.size(); wIdx++) {
             RouteWay rw = routeWays.get(wIdx);
             int interval = wayInterval[wIdx];
             Color c;
-            if (rw.sourceSegment() != null) {
+            if (resolvedStyle == RainbowSegmentStyle.ALTERNATING) {
+                if (rw.sourceSegment() != null) {
+                    c = alternatingSegmentColor(segmentIndices.get(rw.sourceSegment()));
+                } else if (bundleSegments != null) {
+                    c = alternatingSegmentColor(bundleSegments[wIdx]);
+                } else {
+                    c = alternatingSegmentColor(interval);
+                }
+            } else if (rw.sourceSegment() != null) {
                 c = segmentColors.get(rw.sourceSegment());
             } else {
                 int count = countsPerInterval[interval];
                 int pos = seenPerInterval[interval]++;
                 double t = count <= 1 ? 0.5 : (pos + 0.5) / count;
-                c = interpolateColor(stops.get(interval).color(), stops.get(interval + 1).color(), t);
+                c = oppositeContrastColor(
+                        interpolateColor(stops.get(interval).color(), stops.get(interval + 1).color(), t));
             }
             wayColors.add(new WayColor(rw.way(), interval, c));
         }
 
         return new RainbowPlan(List.copyOf(stops), List.copyOf(wayColors));
+    }
+
+    private static int[] computeBundleSegmentIndices(
+            List<RouteWay> routeWays, Map<Way, List<Relation>> wayBundles) {
+        if (wayBundles == null || wayBundles.isEmpty() || routeWays.isEmpty()) {
+            return null;
+        }
+        int[] indices = new int[routeWays.size()];
+        int seg = 0;
+        List<Relation> prevBundle = null;
+        boolean sawMultipleBundles = false;
+        for (int i = 0; i < routeWays.size(); i++) {
+            List<Relation> bundle = wayBundles.getOrDefault(routeWays.get(i).way(), List.of());
+            if (i > 0 && !bundle.equals(prevBundle)) {
+                seg++;
+                sawMultipleBundles = true;
+            }
+            indices[i] = seg;
+            prevBundle = bundle;
+        }
+        return sawMultipleBundles ? indices : null;
     }
 
     private static void expandSegmentWays(

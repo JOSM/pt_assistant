@@ -111,7 +111,16 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
     }
 
+    private static Color withOpacity(Color base, int opacityPercent) {
+        int alpha = Math.round((Math.max(0, Math.min(100, opacityPercent)) / 100.0f) * 255);
+        return new Color(base.getRed(), base.getGreen(), base.getBlue(), alpha);
+    }
+
     private void visitDefault(Relation r) {
+        boolean showStops = PTProperties.isShowStops(PTViewMode.DEFAULT);
+        boolean showLabels = PTProperties.isShowStopLabels(PTViewMode.DEFAULT);
+        int opacity = PTProperties.getModeOpacity(PTViewMode.DEFAULT);
+
         List<RelationMember> rmList = new ArrayList<>();
         List<RelationMember> revisitedWayList = new ArrayList<>();
         List<Way> visitedWays = new ArrayList<>();
@@ -119,18 +128,22 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         for (RelationMember rm : r.getMembers()) {
 
             if (PTStop.isPTStopPosition(rm)) {
-                drawStop(rm.getMember(), true);
+                if (showStops) {
+                    drawStop(rm.getMember(), true);
+                }
             } else if (PTStop.isPTPlatform(rm)) {
-                drawStop(rm.getMember(), false);
+                if (showStops) {
+                    drawStop(rm.getMember(), false);
+                }
             } else if (RouteUtils.isPTWay(rm)) {
                 if (rm.isWay()) {
                     if (rmList.contains(rm)) {
                         if (!revisitedWayList.contains(rm)) {
-                            visit(rm.getWay().getNodes(), 0, true);
+                            visit(rm.getWay().getNodes(), 0, true, opacity);
                             revisitedWayList.add(rm);
                         }
                     } else {
-                        visit(rm.getWay().getNodes(), 0, false);
+                        visit(rm.getWay().getNodes(), 0, false, opacity);
                         visitedWays.add(rm.getWay());
                     }
                 } else if (rm.isRelation()) {
@@ -146,15 +159,27 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
 
         // show refs for all the relations in the layer
-        showRefs(r);
+        if (showLabels) {
+            showRefs(r);
+        }
     }
 
     private void visitSpiderBundles(List<Relation> relations) {
+        boolean showStops = PTProperties.isShowStops(PTViewMode.SPIDER_BUNDLES);
+        boolean showLabels = PTProperties.isShowStopLabels(PTViewMode.SPIDER_BUNDLES);
+        int opacity = PTProperties.getModeOpacity(PTViewMode.SPIDER_BUNDLES);
+        double metersPerPixel = mv != null ? mv.getScale() : 0.0;
+        int maxOffsetMeters = PTProperties.SPIDER_MAX_OFFSET_METERS.get();
+
         Map<Way, List<Color>> wayColors = SpiderOffsetCalculator.collectWayColors(relations);
 
         for (Entry<Way, List<Color>> entry : wayColors.entrySet()) {
             Way way = entry.getKey();
             List<Color> colors = entry.getValue();
+            if (!SpiderOffsetCalculator.shouldShowWayForMaxOffset(
+                    colors.size(), 6.0, metersPerPixel, maxOffsetMeters)) {
+                continue;
+            }
             List<SpiderOffsetCalculator.OffsetPoint> screenPts = new ArrayList<>(way.getNodesCount());
             for (Node node : way.getNodes()) {
                 if (node.isDrawable()) {
@@ -168,31 +193,50 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             for (int lane = 0; lane < colors.size(); lane++) {
                 double offset = SpiderOffsetCalculator.laneOffset(lane, colors.size(), 6.0);
                 List<SpiderOffsetCalculator.OffsetPoint> offsetPts = SpiderOffsetCalculator.offsetPolyline(screenPts, offset);
-                drawPolyline(offsetPts, colors.get(lane));
+                drawPolyline(offsetPts, withOpacity(colors.get(lane), opacity));
             }
         }
 
-        for (Relation r : relations) {
-            for (RelationMember rm : r.getMembers()) {
-                if (PTStop.isPTStopPosition(rm)) {
-                    drawStop(rm.getMember(), true);
-                } else if (PTStop.isPTPlatform(rm)) {
-                    drawStop(rm.getMember(), false);
+        if (showStops || showLabels) {
+            for (Relation r : relations) {
+                if (showStops) {
+                    for (RelationMember rm : r.getMembers()) {
+                        if (PTStop.isPTStopPosition(rm)) {
+                            drawStop(rm.getMember(), true);
+                        } else if (PTStop.isPTPlatform(rm)) {
+                            drawStop(rm.getMember(), false);
+                        }
+                    }
+                }
+                if (showLabels) {
+                    showRefs(r);
                 }
             }
-            showRefs(r);
         }
     }
 
     private void visitRainbowStops(Relation r) {
-        RainbowRouteSegmenter.RainbowPlan plan = RainbowRouteSegmenter.segment(r);
+        boolean showStops = PTProperties.isShowStops(PTViewMode.RAINBOW_STOPS);
+        boolean showLabels = PTProperties.isShowStopLabels(PTViewMode.RAINBOW_STOPS);
+        int opacity = PTProperties.getModeOpacity(PTViewMode.RAINBOW_STOPS);
+
+        Collection<Relation> bundleRoutes = r != null && r.getDataSet() != null
+                ? r.getDataSet().getRelations().stream().filter(RouteUtils::isPTRoute).toList()
+                : (r != null ? List.of(r) : List.of());
+        Map<Way, List<Relation>> wayBundles = SpiderOffsetCalculator.collectWayBundles(bundleRoutes);
+        RainbowRouteSegmenter.RainbowPlan plan =
+            RainbowRouteSegmenter.segment(r, PTProperties.getRainbowSegmentStyle(), wayBundles);
         for (RainbowRouteSegmenter.WayColor wc : plan.ways()) {
-            drawWay(wc.way(), wc.color());
+            drawWay(wc.way(), withOpacity(wc.color(), opacity));
         }
-        for (RainbowRouteSegmenter.StopColor sc : plan.stops()) {
-            drawStop(sc.primitive(), sc.isStopPosition(), sc.color());
+        if (showStops) {
+            for (RainbowRouteSegmenter.StopColor sc : plan.stops()) {
+                drawStop(sc.primitive(), sc.isStopPosition(), withOpacity(sc.color(), Math.max(opacity, 60)));
+            }
         }
-        showRefs(r);
+        if (showLabels) {
+            showRefs(r);
+        }
     }
 
     private void drawPolyline(List<SpiderOffsetCalculator.OffsetPoint> points, Color color) {
@@ -373,16 +417,22 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
      * @param revisit if true, draw 3 separate lines
      */
     public void visit(List<Node> nodes, int oneway, boolean revisit) {
+        visit(nodes, oneway, revisit, PTProperties.getModeOpacity(PTViewMode.DEFAULT));
+    }
+
+    private void visit(List<Node> nodes, int oneway, boolean revisit, int opacityPercent) {
         Node lastN = null;
+        Color primary = withOpacity(new Color(128, 0, 128), opacityPercent);
+        Color revisitedColor = withOpacity(new Color(0, 0, 0), Math.min(100, opacityPercent + 30));
         for (Node n : nodes) {
             if (lastN == null) {
                 lastN = n;
                 continue;
             }
             if (!revisit)
-                drawSegment(lastN, n, new Color(128, 0, 128, 100), 0, revisit);
+                drawSegment(lastN, n, primary, 0, revisit);
             else
-                drawSegment(lastN, n, new Color(0, 0, 0, 180), 0, revisit);
+                drawSegment(lastN, n, revisitedColor, 0, revisit);
             lastN = n;
         }
         if (oneway != 0) {

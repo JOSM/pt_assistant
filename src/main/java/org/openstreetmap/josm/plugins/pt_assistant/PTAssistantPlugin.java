@@ -48,6 +48,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RouteExplorer;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTViewMode;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.PTVisualizationDialog;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.BicycleFootRouteValidatorTest;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.OnewayValidationReevaluator;
@@ -103,6 +104,7 @@ public class PTAssistantPlugin extends Plugin {
     @Override
     public void mapFrameInitialized(MapFrame oldFrame, MapFrame newFrame) {
         if (oldFrame == null && newFrame != null) {
+            newFrame.addToggleDialog(new PTVisualizationDialog());
             MainApplication.getMap().addMapMode(new IconToggleButton(new AddStopPositionAction()));
             MainApplication.getMap().addMapMode(new IconToggleButton(new EdgeSelectionAction()));
             MainApplication.getMap().addMapMode(new IconToggleButton(new DoubleSplitAction()));
@@ -171,6 +173,7 @@ public class PTAssistantPlugin extends Plugin {
     private static JMenu createViewModeMenu() {
         JMenu viewModeMenu = new JMenu(org.openstreetmap.josm.tools.I18n.tr("Visualization Mode"));
         ButtonGroup group = new ButtonGroup();
+        java.util.Map<PTViewMode, JRadioButtonMenuItem> menuItems = new java.util.EnumMap<>(PTViewMode.class);
         PTViewMode current = PTProperties.getPaintViewMode();
         for (PTViewMode mode : PTViewMode.values()) {
             JRadioButtonMenuItem item = new JRadioButtonMenuItem(
@@ -185,7 +188,14 @@ public class PTAssistantPlugin extends Plugin {
             });
             group.add(item);
             viewModeMenu.add(item);
+            menuItems.put(mode, item);
         }
+        PTProperties.addViewChangeListener(() -> {
+            JRadioButtonMenuItem active = menuItems.get(PTProperties.getPaintViewMode());
+            if (active != null) {
+                active.setSelected(true);
+            }
+        });
         return viewModeMenu;
     }
 
