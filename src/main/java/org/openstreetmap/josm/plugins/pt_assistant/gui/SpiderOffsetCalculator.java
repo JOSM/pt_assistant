@@ -59,6 +59,20 @@ public final class SpiderOffsetCalculator {
     }
 
     /**
+     * Returns whether a spider-bundled way with {@code laneCount} lanes fits within {@code maxOffsetMeters}
+     * at the given map scale ({@code metersPerPixel}).
+     */
+    public static boolean shouldShowWayForMaxOffset(
+            int laneCount, double laneSpacingPx, double metersPerPixel, double maxOffsetMeters) {
+        if (laneCount <= 1) {
+            return true;
+        }
+        double maxOffsetPx = ((laneCount - 1) / 2.0) * laneSpacingPx;
+        double maxOffsetM = maxOffsetPx * Math.max(0.0, metersPerPixel);
+        return maxOffsetM <= maxOffsetMeters;
+    }
+
+    /**
      * Offsets a polyline perpendicularly by {@code offsetPx} in screen space.
      */
     public static List<OffsetPoint> offsetPolyline(List<OffsetPoint> points, double offsetPx) {

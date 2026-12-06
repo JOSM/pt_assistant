@@ -39,6 +39,9 @@ public class PTVisualizationDialog extends ToggleDialog {
     private final JCheckBox showLabelsCheck;
     private final JLabel rainbowStyleLabel;
     private final JComboBox<RainbowSegmentStyle> rainbowStyleCombo;
+    private final JLabel spiderOffsetLabel;
+    private final JSlider spiderOffsetSlider;
+    private final JLabel spiderOffsetValueLabel;
     private final Runnable viewListener = this::syncFromProperties;
     private boolean syncing;
 
@@ -154,6 +157,37 @@ public class PTVisualizationDialog extends ToggleDialog {
         gbc.fill = GridBagConstraints.HORIZONTAL;
         controlsPanel.add(rainbowStyleCombo, gbc);
 
+        spiderOffsetLabel = new JLabel(tr("Max offset:"));
+        spiderOffsetSlider = new JSlider(0, 25, PTProperties.SPIDER_MAX_OFFSET_METERS.get());
+        spiderOffsetSlider.setMajorTickSpacing(5);
+        spiderOffsetSlider.setPaintTicks(true);
+        spiderOffsetValueLabel = new JLabel(spiderOffsetSlider.getValue() + " m");
+        spiderOffsetSlider.addChangeListener(e -> {
+            int val = spiderOffsetSlider.getValue();
+            spiderOffsetValueLabel.setText(val + " m");
+            if (!syncing) {
+                PTProperties.SPIDER_MAX_OFFSET_METERS.put(val);
+                repaintMap();
+            }
+        });
+
+        gbc.gridx = 0;
+        gbc.gridy = 3;
+        gbc.gridwidth = 1;
+        gbc.fill = GridBagConstraints.NONE;
+        gbc.weightx = 0.0;
+        controlsPanel.add(spiderOffsetLabel, gbc);
+
+        gbc.gridx = 1;
+        gbc.fill = GridBagConstraints.HORIZONTAL;
+        gbc.weightx = 1.0;
+        controlsPanel.add(spiderOffsetSlider, gbc);
+
+        gbc.gridx = 2;
+        gbc.fill = GridBagConstraints.NONE;
+        gbc.weightx = 0.0;
+        controlsPanel.add(spiderOffsetValueLabel, gbc);
+
         root.add(controlsPanel);
 
         JPanel wrapper = new JPanel(new BorderLayout());
@@ -182,6 +216,14 @@ public class PTVisualizationDialog extends ToggleDialog {
             rainbowStyleLabel.setEnabled(isRainbow);
             rainbowStyleCombo.setEnabled(isRainbow);
             rainbowStyleCombo.setSelectedItem(PTProperties.getRainbowSegmentStyle());
+
+            boolean isSpider = mode == PTViewMode.SPIDER_BUNDLES;
+            int maxOffset = Math.max(0, Math.min(25, PTProperties.SPIDER_MAX_OFFSET_METERS.get()));
+            spiderOffsetLabel.setEnabled(isSpider);
+            spiderOffsetSlider.setEnabled(isSpider);
+            spiderOffsetValueLabel.setEnabled(isSpider);
+            spiderOffsetSlider.setValue(maxOffset);
+            spiderOffsetValueLabel.setText(maxOffset + " m");
         } finally {
             syncing = false;
         }

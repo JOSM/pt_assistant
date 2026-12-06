@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -17,6 +18,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.SpiderOffsetCalculator.OffsetPoint;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 
 class SpiderOffsetCalculatorTest {
 
@@ -202,5 +204,20 @@ class SpiderOffsetCalculatorTest {
         Map<Way, List<Color>> wayColors = SpiderOffsetCalculator.collectWayColors(List.of(out11, in11, childGreen));
         // out11 and in11 share one fallback color, childGreen inherits green from masterGreen -> 2 distinct colors
         assertEquals(2, wayColors.get(shared).size());
+    }
+
+    @Test
+    void testShouldShowWayForMaxOffsetThreshold() {
+        assertEquals(2, PTProperties.SPIDER_MAX_OFFSET_METERS.getDefaultValue());
+
+        // Single lane always fits (offset = 0)
+        assertTrue(SpiderOffsetCalculator.shouldShowWayForMaxOffset(1, 6.0, 5.0, 2.0));
+
+        // 2 lanes with 6px spacing => maxOffsetPx = 3px. At 0.5 m/px => 1.5m <= 2m (shown)
+        assertTrue(SpiderOffsetCalculator.shouldShowWayForMaxOffset(2, 6.0, 0.5, 2.0));
+        // At 1.0 m/px => 3.0m > 2m (hidden)
+        assertFalse(SpiderOffsetCalculator.shouldShowWayForMaxOffset(2, 6.0, 1.0, 2.0));
+        // Raising threshold to 4m shows it again
+        assertTrue(SpiderOffsetCalculator.shouldShowWayForMaxOffset(2, 6.0, 1.0, 4.0));
     }
 }

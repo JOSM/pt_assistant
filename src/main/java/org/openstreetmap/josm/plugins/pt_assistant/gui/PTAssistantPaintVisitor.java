@@ -168,12 +168,18 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         boolean showStops = PTProperties.isShowStops(PTViewMode.SPIDER_BUNDLES);
         boolean showLabels = PTProperties.isShowStopLabels(PTViewMode.SPIDER_BUNDLES);
         int opacity = PTProperties.getModeOpacity(PTViewMode.SPIDER_BUNDLES);
+        double metersPerPixel = mv != null ? mv.getScale() : 0.0;
+        int maxOffsetMeters = PTProperties.SPIDER_MAX_OFFSET_METERS.get();
 
         Map<Way, List<Color>> wayColors = SpiderOffsetCalculator.collectWayColors(relations);
 
         for (Entry<Way, List<Color>> entry : wayColors.entrySet()) {
             Way way = entry.getKey();
             List<Color> colors = entry.getValue();
+            if (!SpiderOffsetCalculator.shouldShowWayForMaxOffset(
+                    colors.size(), 6.0, metersPerPixel, maxOffsetMeters)) {
+                continue;
+            }
             List<SpiderOffsetCalculator.OffsetPoint> screenPts = new ArrayList<>(way.getNodesCount());
             for (Node node : way.getNodes()) {
                 if (node.isDrawable()) {
