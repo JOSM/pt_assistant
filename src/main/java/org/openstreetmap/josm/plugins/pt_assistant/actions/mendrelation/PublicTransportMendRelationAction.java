@@ -175,7 +175,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     List<Node> getBrokenNodes() {
         List<Node> lst = new ArrayList<>();
         for (int i = 0; i < members.size(); i++) {
-            if (members.get(i).isWay()) {
+            if (isRouteWayMember(members.get(i))) {
                 int j = getNextWayIndex(i);
                 if (j < members.size()) {
                     Way w = members.get(i).getWay();
@@ -272,8 +272,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
+    static boolean isRouteWayMember(RelationMember rm) {
+        return rm != null && rm.isWay() && !PTStop.isPTStop(rm) && RouteUtils.isPTWay(rm);
+    }
+
     private boolean hasRouteWays() {
-        return members.stream().anyMatch(m -> m.isWay() && !PTStop.isPTStop(m));
+        return members.stream().anyMatch(PublicTransportMendRelationAction::isRouteWayMember);
     }
 
     private Optional<Bounds> stopDownloadBounds() {
@@ -494,7 +498,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 MainApplication.worker.submit(() -> {
                     try {
                         NotificationUtils.downloadWithNotifications(future, tr("Entire area"));
-                        callNextWay(currentIndex);
+                        SwingUtilities.invokeLater(() -> {
+                            if (!abort) {
+                                callNextWay(currentIndex);
+                            }
+                        });
                     } catch (InterruptedException | ExecutionException e1) {
                         Logging.error(e1);
                     }
@@ -512,7 +520,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         for (int prevIdx = index - 1; prevIdx >= 0; prevIdx--) {
             RelationMember prevMember = members.get(prevIdx);
-            if (!prevMember.isWay() || PTStop.isPTStop(prevMember)) {
+            if (!isRouteWayMember(prevMember)) {
                 continue;
             }
             Way prev = prevMember.getWay();
@@ -531,7 +539,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     void callNextWay(int i) {
         Logging.debug("callNextWay(" + i + ")");
         downloadCounter++;
-        if (i < members.size() && members.get(i).isWay()) {
+        if (i < members.size() && isRouteWayMember(members.get(i))) {
             Way way = members.get(i).getWay();
             if (currentNode == null) {
                 Node inferred = inferExitNodeFromPrevious(members, i, way);
@@ -740,7 +748,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     int getNextWayIndex(int idx) {
         int j = idx + 1;
         while (j < members.size()) {
-            if (members.get(j).isWay())
+            if (isRouteWayMember(members.get(j)))
                 break;
             j++;
         }
@@ -750,7 +758,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     int getPreviousWayIndex(int idx) {
         int j = idx - 1;
         while (j >= 0) {
-            if (members.get(j).isWay())
+            if (isRouteWayMember(members.get(j)))
                 return j;
             j--;
         }
@@ -778,7 +786,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         MainApplication.worker.submit(() -> {
             try {
                 NotificationUtils.downloadWithNotifications(future, tr("Incomplete relations"));
-                initialise();
+                SwingUtilities.invokeLater(() -> {
+                    if (!abort) {
+                        initialise();
+                    }
+                });
             } catch (InterruptedException | ExecutionException e1) {
                 Logging.error(e1);
             }
@@ -817,13 +829,13 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     void deleteWayAfterIndex(Way way, int index) {
         for (int i = index + 1; i < members.size(); i++) {
-            if (members.get(i).isWay() && members.get(i).getWay().equals(way)) {
+            if (isRouteWayMember(members.get(i)) && members.get(i).getWay().equals(way)) {
                 Way prev = null;
                 Way next = null;
                 boolean del = true;
-                if (i > 0 && members.get(i - 1).isWay())
+                if (i > 0 && isRouteWayMember(members.get(i - 1)))
                     prev = members.get(i - 1).getWay();
-                if (i < members.size() - 1 && members.get(i + 1).isWay())
+                if (i < members.size() - 1 && isRouteWayMember(members.get(i + 1)))
                     next = members.get(i + 1).getWay();
                 // if the next index where the same way comes is well connected with its prev
                 // and next way then don't delete it in that index
@@ -885,19 +897,29 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 return;
         }
 
+        List<Way> blockedWays = findOnewayBlockedContinuations(way, node1, node2);
+
         if (parentWays.size() == 1) {
             goToNextWays(parentWays.get(0), way, new ArrayList<>());
         } else if (parentWays.size() > 1) {
             nextIndex = false;
-            displayFixVariants(parentWays);
+            if (!blockedWays.isEmpty()) {
+                displayFixVariantsWithBlockedOneways(parentWays, blockedWays, way, node1, node2);
+            } else {
+                displayFixVariants(parentWays);
+            }
         } else {
             if (downloadAtFrontier(node1, () -> findNextWayAfterDownload(way, node1, node2))
                     || downloadAtFrontier(node2, () -> findNextWayAfterDownload(way, node1, node2))) {
                 return;
             }
             if (onFly) {
+                String infoText = !blockedWays.isEmpty()
+                    ? buildRemovalPromptInfo(ONEWAY_CONFLICT, blockedWays)
+                    : buildRemovalPromptInfo(tr("No usable continuation was found from the selected way."),
+                            Collections.singletonList(way));
                 new Notification(tr("No usable continuation was found from the selected way.")).show();
-                displayFixVariants(Collections.emptyList());
+                displayNoContinuationPrompt(infoText, blockedWays, way, node1, node2);
                 return;
             }
             nextIndex = true;
@@ -1324,11 +1346,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 MainApplication.worker.submit(() -> {
                     try {
                         NotificationUtils.downloadWithNotifications(future, tr("Area around way") + " (2)");
-                        if (currentIndex >= members.size() - 1) {
-                            deleteExtraWays();
-                        } else {
-                            callNextWay(++currentIndex);
-                        }
+                        SwingUtilities.invokeLater(() -> {
+                            if (abort) {
+                                return;
+                            }
+                            if (currentIndex >= members.size() - 1) {
+                                deleteExtraWays();
+                            } else {
+                                callNextWay(++currentIndex);
+                            }
+                        });
                     } catch (InterruptedException | ExecutionException e1) {
                         Logging.error(e1);
                     }
@@ -1389,7 +1416,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             MainApplication.worker.submit(() -> {
                 try {
                     NotificationUtils.downloadWithNotifications(future, tr("Area before removal"));
-                    displayWaysToRemove(Int);
+                    SwingUtilities.invokeLater(() -> {
+                        if (!abort) {
+                            displayWaysToRemove(Int);
+                        }
+                    });
                 } catch (InterruptedException | ExecutionException e1) {
                     Logging.error(e1);
                 }
@@ -1580,6 +1611,17 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void displayFixVariants(List<Way> fixVariants) {
+        displayFixVariants(fixVariants, null, Collections.emptyList(), null, null, null);
+    }
+
+    private void displayFixVariantsWithBlockedOneways(
+            List<Way> fixVariants, List<Way> blockedWays, Way way, Node node1, Node node2) {
+        String infoText = buildRemovalPromptInfo(ONEWAY_CONFLICT, blockedWays);
+        displayFixVariants(fixVariants, infoText, blockedWays, way, node1, node2);
+    }
+
+    private void displayFixVariants(
+            List<Way> fixVariants, String infoText, List<Way> blockedWays, Way way, Node node1, Node node2) {
         // find the letters of the fix variants:
         char alphabet = 'A';
         boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
@@ -1606,6 +1648,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             alphabet++;
         }
 
+        final KeyListener[] holder = new KeyListener[1];
+        List<ChoiceOption> extraOptions = buildOnewayExceptionOptions(
+                numeric, allowedCharacters, blockedWays, way, node1, node2, holder);
+
         // remove any existing temporary layer
         removeTemporarylayers();
 
@@ -1623,10 +1669,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             .limit(5)
             .map(Collections::singletonList)
             .toList();
-        installChoicePrompt(
+        holder[0] = installChoicePrompt(
             numeric,
             allowedCharacters,
             candidates,
+            infoText,
+            extraOptions,
             idx -> getNextWayAfterSelection(Collections.singletonList(fixVariants.get(idx))),
             this::backtrackCurrentEdge
         );
@@ -1798,10 +1846,107 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         RoutingHelperChoicePanel.hideFromMap();
     }
 
-    private void installChoicePrompt(
+    private List<Way> findOnewayBlockedContinuations(Way way, Node node1, Node node2) {
+        Set<Way> blocked = new LinkedHashSet<>();
+        for (Node node : Arrays.asList(node1, node2)) {
+            if (node == null) {
+                continue;
+            }
+            for (Way candidate : node.getParentWays()) {
+                if (candidate == null || candidate.equals(way) || candidate.equals(previousWay)) {
+                    continue;
+                }
+                if (isWaySuitableForMode(relation, candidate)
+                        && (!checkOneWaySatisfiability(relation, candidate, node)
+                                || isCandidateBlockedByOnewayOrSplitRoundabout(relation, way, node, candidate))) {
+                    blocked.add(candidate);
+                }
+            }
+        }
+        return new ArrayList<>(blocked);
+    }
+
+    private List<ChoiceOption> buildOnewayExceptionOptions(
+            boolean numeric,
+            List<Character> allowedCharacters,
+            List<Way> blockedWays,
+            Way way,
+            Node node1,
+            Node node2,
+            KeyListener[] holder) {
+        List<ChoiceOption> extraOptions = new ArrayList<>();
+        if (way != null && !blockedWays.isEmpty() && relation != null && relation.hasKey("route")) {
+            char exceptionKey = numeric
+                    ? (allowedCharacters.contains('4') ? '6' : '4')
+                    : (allowedCharacters.contains('C') ? 'O' : 'C');
+            allowedCharacters.add(exceptionKey);
+            extraOptions.add(new ChoiceOption(
+                exceptionKey,
+                tr("Add {0}=no to way", onewayExceptionKey(relation)),
+                ColorPalette.YELLOW,
+                () -> {
+                    downloadCounter = 0;
+                    nextIndex = true;
+                    removeKeyListenerAndTemporaryLayer(holder[0]);
+                    shorterRoutes = false;
+                    UndoRedoHandler.getInstance().add(createOnewayExceptionCommand(relation, blockedWays));
+                    findNextWayAfterDownload(way, node1, node2);
+                }
+            ));
+        }
+        return extraOptions;
+    }
+
+    private void displayNoContinuationPrompt(
+            String infoText, List<Way> blockedWays, Way way, Node node1, Node node2) {
+        boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
+        wayColoring = new HashMap<>();
+        List<Character> allowedCharacters = new ArrayList<>(numeric
+                ? Arrays.asList('7', '8', '9')
+                : Arrays.asList('S', 'V', 'Q'));
+        if (showOption0) {
+            allowedCharacters.add(numeric ? '0' : 'W');
+        }
+        final KeyListener[] holder = new KeyListener[1];
+        List<ChoiceOption> extraOptions = buildOnewayExceptionOptions(
+                numeric, allowedCharacters, blockedWays, way, node1, node2, holder);
+
+        removeTemporarylayers();
+        if (abort) {
+            return;
+        }
+        zoomToDecisionArea(currentNode, blockedWays.isEmpty() ? Collections.singletonList(way) : blockedWays);
+        temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
+        MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
+
+        holder[0] = installChoicePrompt(
+            numeric,
+            allowedCharacters,
+            Collections.emptyList(),
+            infoText,
+            extraOptions,
+            idx -> {},
+            this::backtrackCurrentEdge
+        );
+    }
+
+    private KeyListener installChoicePrompt(
         boolean numeric,
         List<Character> allowedCharacters,
         List<List<Way>> candidates,
+        IntConsumer onCandidateSelected,
+        Runnable onBacktrack
+    ) {
+        return installChoicePrompt(numeric, allowedCharacters, candidates, null, Collections.emptyList(),
+                onCandidateSelected, onBacktrack);
+    }
+
+    private KeyListener installChoicePrompt(
+        boolean numeric,
+        List<Character> allowedCharacters,
+        List<List<Way>> candidates,
+        String infoText,
+        List<ChoiceOption> extraActions,
         IntConsumer onCandidateSelected,
         Runnable onBacktrack
     ) {
@@ -1842,9 +1987,17 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                         shorterRoutes = false;
                         onBacktrack.run();
                     } else {
-                        removeKeyListenerAndTemporaryLayer(this);
-                        shorterRoutes = false;
-                        onCandidateSelected.accept(idx);
+                        ChoiceOption matchedExtra = extraActions.stream()
+                            .filter(opt -> Character.toUpperCase(opt.key()) == typedKeyUpperCase)
+                            .findFirst()
+                            .orElse(null);
+                        if (matchedExtra != null) {
+                            matchedExtra.onSelect().run();
+                        } else {
+                            removeKeyListenerAndTemporaryLayer(this);
+                            shorterRoutes = false;
+                            onCandidateSelected.accept(idx);
+                        }
                     }
                 }
                 if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
@@ -1904,11 +2057,13 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 callNextWay(currentIndex);
             }));
         }
+        actionOptions.addAll(extraActions);
         actionOptions.add(new ChoiceOption('\u238B', tr("Cancel"), null, () -> onEscapeKeyPressed(keyListener)));
 
-        RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(variantOptions, actionOptions));
+        RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(infoText, variantOptions, actionOptions));
         MainApplication.getMap().mapView.requestFocus();
         MainApplication.getMap().mapView.addKeyListener(keyListener);
+        return keyListener;
     }
 
     void displayFixVariantsWithOverlappingWays(List<List<Way>> fixVariants) {
@@ -2013,35 +2168,24 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationRemoveLayer();
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
-        // // add the key listener:
-        MainApplication.getMap().mapView.requestFocus();
-        MainApplication.getMap().mapView.addKeyListener(new KeyListener() {
-
+        final KeyListener[] keyListenerHolder = new KeyListener[1];
+        KeyListener keyListener = new KeyListener() {
             @Override
             public void keyTyped(KeyEvent e) {
-                // TODO Auto-generated method stub
+                // Unused
             }
 
             @Override
             public void keyPressed(KeyEvent e) {
                 downloadCounter = 0;
                 if (abort) {
-                    MainApplication.getMap().mapView.removeKeyListener(this);
-                    MainApplication.getMap().mapView.removeTemporaryLayer(temporaryLayer);
+                    removeKeyListenerAndTemporaryLayer(this);
                     return;
                 }
-                Character typedKey = e.getKeyChar();
-                Character typedKeyUpperCase = typedKey.toString().toUpperCase().toCharArray()[0];
+                char typedKeyUpperCase = Character.toUpperCase(e.getKeyChar());
                 if (allowedCharacters.contains(typedKeyUpperCase)) {
                     e.consume();
-                    nextIndex = true;
-                    MainApplication.getMap().mapView.removeKeyListener(this);
-                    MainApplication.getMap().mapView.removeTemporaryLayer(temporaryLayer);
-                    Logging.debug(String.valueOf(typedKeyUpperCase));
-                    if (typedKeyUpperCase == 'R' || typedKeyUpperCase == '3') {
-                        wayIndices.add(0, currentIndex);
-                    }
-                    RemoveWayAfterSelection(wayIndices, typedKeyUpperCase);
+                    acceptRemovalChoice(wayIndices, typedKeyUpperCase, this);
                 }
                 if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
                     e.consume();
@@ -2051,9 +2195,101 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
             @Override
             public void keyReleased(KeyEvent e) {
-                // TODO Auto-generated method stub
+                // Unused
             }
-        });
+        };
+        keyListenerHolder[0] = keyListener;
+
+        final List<RouteFixVariant> fixVariants = new ArrayList<>();
+        fixVariants.add(RouteFixVariant.REMOVE_WAYS);
+        fixVariants.add(RouteFixVariant.NOT_REMOVE_WAYS);
+        fixVariants.add(RouteFixVariant.REMOVE_WAYS_WITH_PREVIOUS_WAY);
+        if (canAddBusOnewayException(relation, notice)) {
+            fixVariants.add(RouteFixVariant.ADD_ONEWAY_VEHICLE_NO_TO_WAY);
+        }
+
+        List<ChoiceOption> actionOptions = new ArrayList<>(fixVariants.size() + 1);
+        for (RouteFixVariant variant : fixVariants) {
+            char key = numeric ? variant.getNumericCharacter() : variant.getAlphabeticCharacter();
+            actionOptions.add(new ChoiceOption(
+                key,
+                variant.getDescription(this),
+                variant.getColor(this),
+                () -> acceptRemovalChoice(wayIndices, key, keyListenerHolder[0])
+            ));
+        }
+        actionOptions.add(new ChoiceOption('\u238B', tr("Cancel"), null, () -> onEscapeKeyPressed(keyListenerHolder[0])));
+
+        List<Way> editedWays = wayIndices.stream().map(i -> members.get(i).getWay()).collect(Collectors.toList());
+        String infoText = buildRemovalPromptInfo(notice, editedWays);
+        RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(infoText, Collections.emptyList(), actionOptions));
+        MainApplication.getMap().mapView.requestFocus();
+        MainApplication.getMap().mapView.addKeyListener(keyListener);
+    }
+
+    private void acceptRemovalChoice(List<Integer> wayIndices, char choiceKey, KeyListener listener) {
+        downloadCounter = 0;
+        nextIndex = true;
+        removeKeyListenerAndTemporaryLayer(listener);
+        Logging.debug(String.valueOf(choiceKey));
+        if (choiceKey == 'R' || choiceKey == '3') {
+            wayIndices.add(0, currentIndex);
+        }
+        RemoveWayAfterSelection(wayIndices, choiceKey);
+    }
+
+    static String buildRemovalPromptInfo(String notice, Collection<Way> ways) {
+        StringBuilder sb = new StringBuilder();
+        if (notice != null && !notice.isBlank()) {
+            sb.append(tr("Error: {0}", notice));
+        }
+        String tags = formatRelevantOnewayTags(ways);
+        if (!tags.isEmpty()) {
+            if (sb.length() > 0) {
+                sb.append(" | ");
+            }
+            sb.append(tr("Oneway tags: {0}", tags));
+        }
+        return sb.toString();
+    }
+
+    static String formatRelevantOnewayTags(Collection<Way> ways) {
+        if (ways == null || ways.isEmpty()) {
+            return "";
+        }
+        Map<String, Set<String>> tagValues = new LinkedHashMap<>();
+        for (Way way : ways) {
+            if (way == null) {
+                continue;
+            }
+            way.getKeys().entrySet().stream()
+                .filter(entry -> isRelevantOnewayTagKey(entry.getKey()))
+                .sorted(Map.Entry.comparingByKey())
+                .forEach(entry -> tagValues.computeIfAbsent(entry.getKey(), k -> new LinkedHashSet<>()).add(entry.getValue()));
+        }
+        if (tagValues.isEmpty()) {
+            return tr("none");
+        }
+        return tagValues.entrySet().stream()
+            .map(e -> e.getKey() + "=" + String.join("/", e.getValue()))
+            .collect(Collectors.joining(", "));
+    }
+
+    private static boolean isRelevantOnewayTagKey(String key) {
+        if (key == null) {
+            return false;
+        }
+        return "oneway".equals(key)
+            || key.startsWith("oneway:")
+            || "busway".equals(key)
+            || key.startsWith("busway:")
+            || "junction".equals(key)
+            || "highway".equals(key)
+            || "trolley_wire".equals(key)
+            || "psv".equals(key)
+            || "bus".equals(key)
+            || "trolleybus".equals(key)
+            || "tram".equals(key);
     }
 
     void RemoveWayAfterSelection(List<Integer> wayIndices, Character chr) {
@@ -2084,7 +2320,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
         } else if ((chr == 'C' || chr == '4') && canAddBusOnewayException(relation, notice)) {
             List<Way> ways = wayIndices.stream().map(index -> members.get(index).getWay()).collect(Collectors.toList());
-            UndoRedoHandler.getInstance().add(createBusOnewayExceptionCommand(ways));
+            UndoRedoHandler.getInstance().add(createOnewayExceptionCommand(relation, ways));
             if (currentIndex < members.size() - 1) {
                 notice = null;
                 callNextWay(currentIndex);
@@ -2097,7 +2333,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             // calculate the previous index
             int prevIndex = -1;
             for (int i = currentIndex - 1; i >= 0; i--) {
-                if (members.get(i).isWay()) {
+                if (isRouteWayMember(members.get(i))) {
                     prevIndex = i;
                     break;
                 }
@@ -2415,8 +2651,22 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         removeTemporarylayers();
     }
 
+    static String onewayExceptionKey(Relation relation) {
+        if (relation != null) {
+            String mode = relation.get("route");
+            if (mode != null && !mode.isBlank()) {
+                return "oneway:" + mode;
+            }
+        }
+        return "oneway:bus";
+    }
+
     static boolean canAddBusOnewayException(Relation relation, String notice) {
-        return ONEWAY_CONFLICT.equals(notice) && relation.hasTag("route", "bus");
+        return ONEWAY_CONFLICT.equals(notice) && relation != null && relation.hasKey("route");
+    }
+
+    static Command createOnewayExceptionCommand(Relation relation, Collection<Way> ways) {
+        return new ChangePropertyCommand(ways, onewayExceptionKey(relation), "no");
     }
 
     static Command createBusOnewayExceptionCommand(Collection<Way> ways) {
@@ -2478,27 +2728,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         void drawOptionsToRemoveWays() {
             drawFixVariantsWithParallelLines(false);
-
-            double letterX = MainApplication.getMap().mapView.getBounds().getMinX() + 20;
-            double letterY = MainApplication.getMap().mapView.getBounds().getMinY() + 100;
-
-            if (notice != null) {
-                drawKeyboardHint("Error:  " + notice, Color.WHITE, letterX, letterY, 25);
-                letterY += 60;
-            }
-
-            final List<RouteFixVariant> fixVariants = Stream.of(
-              RouteFixVariant.REMOVE_WAYS,
-              RouteFixVariant.NOT_REMOVE_WAYS,
-              RouteFixVariant.REMOVE_WAYS_WITH_PREVIOUS_WAY,
-              canAddBusOnewayException(relation, notice) ? RouteFixVariant.ADD_ONEWAY_VEHICLE_NO_TO_WAY : null
-            ).filter(Objects::nonNull).collect(Collectors.toList());
-
-            for (final RouteFixVariant fixVariant : fixVariants) {
-                drawFixVariant(PublicTransportMendRelationAction.this, fixVariant, letterX, letterY);
-                letterY += 60;
-            }
-            drawEscapeKeyboardHint(letterX, letterY);
         }
 
         void drawMultipleVariants(Map<Character, List<Way>> fixVariants) {
@@ -2623,26 +2852,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     }
                 }
             }
-        }
-
-        private void drawFixVariant(final AbstractMendRelation action, final RouteFixVariant fixVariant, final double x, final double y) {
-            drawKeyboardHint(
-                (
-                    PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get()
-                        ? fixVariant.getNumericCharacter()
-                        : fixVariant.getAlphabeticCharacter()
-                ) + " : " + fixVariant.getDescription(action),
-                fixVariant.getColor(action),
-                x, y, 25
-            );
-        }
-        private void drawEscapeKeyboardHint(final double x, final double y) {
-            drawKeyboardHint(I18n.tr("Esc") + " : " + I18n.tr("Close the options"), Color.WHITE, x, y, 25);
-        }
-        private void drawKeyboardHint(final String hint, final Color color, final double x, final double y, final float size) {
-            g.setColor(color);
-            g.setFont(g.getFont().deriveFont(Font.PLAIN).deriveFont(size));
-            g.drawString(hint, (float) x, (float) y);
         }
     }
 
