@@ -149,9 +149,32 @@ public final class SpiderOffsetCalculator {
         }
 
         Map<Relation, Color> routeColors = new LinkedHashMap<>(orderedRoutes.size());
-        for (int i = 0; i < orderedRoutes.size(); i++) {
-            Relation rel = orderedRoutes.get(i);
-            routeColors.put(rel, resolveRouteColor(rel, i, orderedRoutes.size()));
+        Set<Color> usedColors = new LinkedHashSet<>();
+        Map<String, Color> refFallbackColors = new LinkedHashMap<>();
+        int fallbackIdx = 0;
+
+        for (Relation rel : orderedRoutes) {
+            Color explicit = resolveExplicitColor(rel);
+            if (explicit != null) {
+                routeColors.put(rel, explicit);
+                usedColors.add(explicit);
+            }
+        }
+        for (Relation rel : orderedRoutes) {
+            if (routeColors.containsKey(rel)) {
+                continue;
+            }
+            String ref = rel.hasKey("ref") ? rel.get("ref") : null;
+            if (ref != null && !ref.isBlank() && refFallbackColors.containsKey(ref)) {
+                routeColors.put(rel, refFallbackColors.get(ref));
+                continue;
+            }
+            Color fallback = nextDistinctFallbackColor(fallbackIdx++, usedColors);
+            usedColors.add(fallback);
+            routeColors.put(rel, fallback);
+            if (ref != null && !ref.isBlank()) {
+                refFallbackColors.put(ref, fallback);
+            }
         }
 
         Map<Way, List<Color>> wayColors = new LinkedHashMap<>(bundles.size());
@@ -166,6 +189,53 @@ public final class SpiderOffsetCalculator {
             wayColors.put(entry.getKey(), List.copyOf(distinct));
         }
         return wayColors;
+    }
+
+    private static Color resolveExplicitColor(Relation relation) {
+        if (relation == null) {
+            return null;
+        }
+        if (relation.hasKey("colour")) {
+            Color parsed = parseColor(relation.get("colour"));
+            if (parsed != null) {
+                return parsed;
+            }
+        }
+        for (var ref : relation.getReferrers()) {
+            if (ref instanceof Relation master && !master.isDeleted()
+                    && master.hasTag("type", "route_master") && master.hasKey("colour")) {
+                Color parsed = parseColor(master.get("colour"));
+                if (parsed != null) {
+                    return parsed;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Color nextDistinctFallbackColor(int startIndex, Set<Color> usedColors) {
+        int attempt = startIndex;
+        for (int tries = 0; tries < 32; tries++) {
+            float hue = (attempt * 0.38196602f) % 1.0f;
+            Color candidate = Color.getHSBColor(hue, 0.85f, 0.85f);
+            if (!isVisuallyCloseToAny(candidate, usedColors)) {
+                return candidate;
+            }
+            attempt++;
+        }
+        return Color.getHSBColor((startIndex * 0.38196602f) % 1.0f, 0.85f, 0.85f);
+    }
+
+    private static boolean isVisuallyCloseToAny(Color candidate, Set<Color> usedColors) {
+        for (Color existing : usedColors) {
+            int dr = candidate.getRed() - existing.getRed();
+            int dg = candidate.getGreen() - existing.getGreen();
+            int db = candidate.getBlue() - existing.getBlue();
+            if (dr * dr + dg * dg + db * db < 3600) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void collectRouteWays(Relation relation, Set<Relation> visited, List<Way> out) {

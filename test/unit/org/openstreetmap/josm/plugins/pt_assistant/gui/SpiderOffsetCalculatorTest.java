@@ -159,4 +159,48 @@ class SpiderOffsetCalculatorTest {
         assertEquals(List.of(red, blue), wayColors.get(shared));
         assertEquals(List.of(blue), wayColors.get(blueOnly));
     }
+
+    @Test
+    void testSameRefWithoutColourAndRouteMasterColourDeduplicateOnSharedWay() {
+        DataSet ds = new DataSet();
+        Node n1 = new Node(new LatLon(50.0, 4.0));
+        Node n2 = new Node(new LatLon(50.001, 4.0));
+        Way shared = new Way();
+        shared.setNodes(List.of(n1, n2));
+        ds.addPrimitive(n1);
+        ds.addPrimitive(n2);
+        ds.addPrimitive(shared);
+
+        Relation out11 = new Relation();
+        out11.put("type", "route");
+        out11.put("route", "bus");
+        out11.put("ref", "11");
+        out11.addMember(new RelationMember("", shared));
+
+        Relation in11 = new Relation();
+        in11.put("type", "route");
+        in11.put("route", "bus");
+        in11.put("ref", "11");
+        in11.addMember(new RelationMember("", shared));
+
+        Relation childGreen = new Relation();
+        childGreen.put("type", "route");
+        childGreen.put("route", "bus");
+        childGreen.put("ref", "12");
+        childGreen.addMember(new RelationMember("", shared));
+
+        Relation masterGreen = new Relation();
+        masterGreen.put("type", "route_master");
+        masterGreen.put("colour", "green");
+        masterGreen.addMember(new RelationMember("", childGreen));
+
+        ds.addPrimitive(out11);
+        ds.addPrimitive(in11);
+        ds.addPrimitive(childGreen);
+        ds.addPrimitive(masterGreen);
+
+        Map<Way, List<Color>> wayColors = SpiderOffsetCalculator.collectWayColors(List.of(out11, in11, childGreen));
+        // out11 and in11 share one fallback color, childGreen inherits green from masterGreen -> 2 distinct colors
+        assertEquals(2, wayColors.get(shared).size());
+    }
 }
