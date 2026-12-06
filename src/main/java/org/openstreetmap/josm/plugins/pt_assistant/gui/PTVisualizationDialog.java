@@ -157,16 +157,17 @@ public class PTVisualizationDialog extends ToggleDialog {
         gbc.fill = GridBagConstraints.HORIZONTAL;
         controlsPanel.add(rainbowStyleCombo, gbc);
 
-        spiderOffsetLabel = new JLabel(tr("Max offset:"));
-        spiderOffsetSlider = new JSlider(0, 25, PTProperties.SPIDER_MAX_OFFSET_METERS.get());
-        spiderOffsetSlider.setMajorTickSpacing(5);
+        spiderOffsetLabel = new JLabel(tr("Min way length:"));
+        spiderOffsetSlider = new JSlider(0, 50, PTProperties.SPIDER_MIN_WAY_LENGTH_METERS.get());
+        spiderOffsetSlider.setMajorTickSpacing(10);
         spiderOffsetSlider.setPaintTicks(true);
+        spiderOffsetSlider.setToolTipText(tr("Minimum way length in meters to show colored in spider diagram"));
         spiderOffsetValueLabel = new JLabel(spiderOffsetSlider.getValue() + " m");
         spiderOffsetSlider.addChangeListener(e -> {
             int val = spiderOffsetSlider.getValue();
             spiderOffsetValueLabel.setText(val + " m");
             if (!syncing) {
-                PTProperties.SPIDER_MAX_OFFSET_METERS.put(val);
+                PTProperties.SPIDER_MIN_WAY_LENGTH_METERS.put(val);
                 repaintMap();
             }
         });
@@ -218,12 +219,12 @@ public class PTVisualizationDialog extends ToggleDialog {
             rainbowStyleCombo.setSelectedItem(PTProperties.getRainbowSegmentStyle());
 
             boolean isSpider = mode == PTViewMode.SPIDER_BUNDLES;
-            int maxOffset = Math.max(0, Math.min(25, PTProperties.SPIDER_MAX_OFFSET_METERS.get()));
+            int minLength = Math.max(0, Math.min(50, PTProperties.SPIDER_MIN_WAY_LENGTH_METERS.get()));
             spiderOffsetLabel.setEnabled(isSpider);
             spiderOffsetSlider.setEnabled(isSpider);
             spiderOffsetValueLabel.setEnabled(isSpider);
-            spiderOffsetSlider.setValue(maxOffset);
-            spiderOffsetValueLabel.setText(maxOffset + " m");
+            spiderOffsetSlider.setValue(minLength);
+            spiderOffsetValueLabel.setText(minLength + " m");
         } finally {
             syncing = false;
         }
