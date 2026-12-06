@@ -44,7 +44,7 @@ class PTAssistantPaintVisitorTest {
 
     @Test
     void testShouldShowLabelsRespectsConfiguredZoomScale() {
-        assertTrue(PTProperties.HIDE_LABELS_ABOVE_SCALE.getDefaultValue());
+        assertFalse(PTProperties.HIDE_LABELS_ABOVE_SCALE.getDefaultValue());
         assertEquals(0.7, PTProperties.LABEL_MAX_SCALE.getDefaultValue(), 1e-6);
 
         assertTrue(PTAssistantPaintVisitor.shouldShowLabels(0.5, true, 0.7));

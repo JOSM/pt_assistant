@@ -96,7 +96,7 @@ public final class PTProperties {
         Preferences.main().putBoolean("pt_assistant.view." + resolved.getKey() + ".show-labels", show);
     }
     public static final BooleanProperty HIDE_LABELS_ABOVE_SCALE =
-        new BooleanProperty("pt_assistant.hide-labels-above-scale", true);
+        new BooleanProperty("pt_assistant.hide-labels-above-scale", false);
     public static final DoubleProperty LABEL_MAX_SCALE =
         new DoubleProperty("pt_assistant.label-max-scale", 0.7);
     public static final BooleanProperty DOWNLOAD_INCOMPLETE =
