@@ -16,6 +16,8 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
+import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 class PublicTransportMendRelationActionTest {
@@ -520,5 +522,45 @@ class PublicTransportMendRelationActionTest {
         assertFalse(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("platform", ptPlatform)));
         assertFalse(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("platform", street)));
         assertTrue(PublicTransportMendRelationAction.isRouteWayMember(new RelationMember("", street)));
+    }
+
+    @Test
+    void inferExitNodeFromPreviousSkipsPlatformWaysBetweenRouteWays() {
+        Node a = new Node(new LatLon(50.8500, 4.3500));
+        Node b = new Node(new LatLon(50.8500, 4.3510));
+        Node c = new Node(new LatLon(50.8500, 4.3520));
+
+        Way first = new Way();
+        first.setNodes(List.of(a, b));
+        first.put("highway", "residential");
+
+        Way platform = new Way();
+        platform.setNodes(List.of(new Node(new LatLon(50.8501, 4.3510)), new Node(new LatLon(50.8501, 4.3515))));
+        platform.put("highway", "platform");
+        platform.put("oneway", "yes");
+
+        Way second = new Way();
+        second.setNodes(List.of(b, c));
+        second.put("highway", "residential");
+
+        List<RelationMember> members = List.of(
+                new RelationMember("", first),
+                new RelationMember("", platform),
+                new RelationMember("", second));
+        assertEquals(c, PublicTransportMendRelationAction.inferExitNodeFromPrevious(members, 2, second));
+    }
+
+    @Test
+    void routingHelperChoicePanelDisplaysInfoAndWrapsActionButtons() {
+        RoutingHelperChoicePanel panel = new RoutingHelperChoicePanel(
+                "Error: vehicle travels against oneway restriction | Oneway tags: oneway=yes",
+                List.of(),
+                List.of(
+                        new ChoiceOption('A', "Remove ways", null, () -> {}),
+                        new ChoiceOption('C', "Add oneway:bus=no to way", null, () -> {})
+                ));
+        assertEquals(2, panel.getComponentCount());
+        assertTrue(panel.getPreferredSize().height > 0);
+        assertTrue(panel.getPreferredSize().width > 0);
     }
 }
