@@ -106,6 +106,52 @@ class GpxRouteComparisonTest {
         assertTrue(results.get(0).divergingWays().isEmpty());
     }
 
+    @Test
+    void prioritizesTagMatchedRoutesAndSkipsRoutesOutsideGpxBBox() {
+        DataSet data = new DataSet();
+
+        // Route 1: explicitly tagged with gtfs:shape_id pointing to track B.
+        Node a1 = node(data, 51.2100, 4.4000);
+        Node b1 = node(data, 51.2100, 4.4100);
+        Way w1 = way(data, a1, b1);
+        Relation taggedRoute = new Relation();
+        taggedRoute.put("type", "route");
+        taggedRoute.put("route", "bus");
+        taggedRoute.put("gtfs:shape_id", "gw:delijn:1001177");
+        taggedRoute.addMember(new RelationMember("", w1));
+        data.addPrimitive(taggedRoute);
+
+        // Route 2: ~50 km away (Brussels), outside the Antwerp GPX BBOX.
+        Node a2 = node(data, 50.8500, 4.3500);
+        Node b2 = node(data, 50.8500, 4.3600);
+        Way w2 = way(data, a2, b2);
+        Relation farRoute = new Relation();
+        farRoute.put("type", "route");
+        farRoute.put("route", "bus");
+        farRoute.addMember(new RelationMember("", w2));
+        data.addPrimitive(farRoute);
+
+        TrackEntry trackA = new TrackEntry("GTFS Bus 1 (gw:delijn:9999999)", List.of(
+                new LatLon(51.2100, 4.4000),
+                new LatLon(51.2100, 4.4100)));
+        TrackEntry trackB = new TrackEntry("GTFS Bus 1 (gw:delijn:1001177)", List.of(
+                new LatLon(51.2105, 4.4000),
+                new LatLon(51.2105, 4.4100)));
+
+        List<Relation> candidates = GpxRouteComparison.filterCandidateRelations(
+                data, List.of(trackA, trackB), GpxRouteComparison.DEFAULT_BBOX_BUFFER_METRES);
+        assertEquals(List.of(taggedRoute), candidates);
+
+        List<ComparisonResult> results = GpxRouteComparison.compare(
+                ComposedBusRoutes.build(List.of(taggedRoute, farRoute)),
+                List.of(trackA, trackB),
+                25.0,
+                50.0);
+        assertEquals(1, results.size());
+        assertEquals(taggedRoute, results.get(0).relation());
+        assertEquals(trackB, results.get(0).track());
+    }
+
     private static Node node(DataSet data, double lat, double lon) {
         Node node = new Node(new LatLon(lat, lon));
         node.put("public_transport", "stop_position");
