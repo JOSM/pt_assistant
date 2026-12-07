@@ -74,7 +74,7 @@ public class GtfsBrowserDialog extends JDialog {
     private final JCheckBox dropShorterBox = new JCheckBox(tr("Drop shorter sub-variants"), true);
     private final JCheckBox excludeUncommonBox = new JCheckBox(tr("Exclude uncommon / event routes"), false);
     private final JCheckBox createMissingStopsBox = new JCheckBox(tr("Create placeholder nodes for missing stops"), true);
-    private final List<GtfsOperatorProfile> availableProfiles = GtfsOperatorProfile.loadAllProfiles();
+    private List<GtfsOperatorProfile> availableProfiles = GtfsOperatorProfile.loadAllProfiles();
     private final JComboBox<GtfsOperatorProfile> profileCombo =
         new JComboBox<>(availableProfiles.toArray(new GtfsOperatorProfile[0]));
     private final JLabel statusLabel = new JLabel(tr("Select a GTFS Parquet folder, CSV folder, or .zip archive to begin."));
@@ -123,6 +123,9 @@ public class GtfsBrowserDialog extends JDialog {
         JPanel optsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         optsRow.add(new JLabel(tr("Operator profile:")));
         optsRow.add(profileCombo);
+        JButton editProfileBtn = new JButton(tr("Edit Profile..."));
+        editProfileBtn.addActionListener(e -> openProfileEditor());
+        optsRow.add(editProfileBtn);
         optsRow.add(dropShorterBox);
         optsRow.add(excludeUncommonBox);
         optsRow.add(createMissingStopsBox);
@@ -207,6 +210,33 @@ public class GtfsBrowserDialog extends JDialog {
     private GtfsOperatorProfile selectedProfile() {
         GtfsOperatorProfile p = (GtfsOperatorProfile) profileCombo.getSelectedItem();
         return p != null ? p : GtfsOperatorProfile.GENERIC;
+    }
+
+    private void openProfileEditor() {
+        List<String> samples = currentStops.values().stream()
+            .map(GtfsStop::getStopName)
+            .filter(s -> !s.isBlank())
+            .distinct()
+            .sorted()
+            .collect(Collectors.toList());
+        GtfsProfileEditorDialog editor = new GtfsProfileEditorDialog(this, selectedProfile(), samples);
+        editor.setVisible(true);
+        if (editor.isSavedOrReset()) {
+            availableProfiles = GtfsOperatorProfile.loadAllProfiles();
+            profileCombo.removeAllItems();
+            GtfsOperatorProfile toSelect = null;
+            for (GtfsOperatorProfile p : availableProfiles) {
+                profileCombo.addItem(p);
+                if (p.getId().equals(editor.getSelectedProfileId())) {
+                    toSelect = p;
+                }
+            }
+            if (toSelect != null) {
+                profileCombo.setSelectedItem(toSelect);
+            }
+            applyTableFilter();
+            statusLabel.setText(tr("Reloaded operator profile ''{0}''.", selectedProfile().getName()));
+        }
     }
 
     private void chooseDirectory() {

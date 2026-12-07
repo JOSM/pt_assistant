@@ -144,7 +144,7 @@ class GtfsEngineTest {
     }
 
     @Test
-    void loadsBuiltinDelijnProfileAndNormalizesNames() {
+    void loadsBuiltinDelijnProfileAndNormalizesNames() throws Exception {
         List<GtfsOperatorProfile> profiles = GtfsOperatorProfile.loadAllProfiles();
         GtfsRoute delijnRoute = new GtfsRoute("gr:delijn:10010", "1", "Zuid - Luchtbal", 0, "");
         GtfsOperatorProfile detected = GtfsOperatorProfile.autoDetect(profiles, List.of(delijnRoute));
@@ -160,6 +160,22 @@ class GtfsEngineTest {
         assertEquals("Brussel Noordstation", detected.normalizeStopName("Brussel Noord"));
         assertEquals("Onze-Lieve-Vrouwcollege", detected.normalizeStopName("O.L.V. College"));
         assertEquals("Ernest Claesstraat", detected.normalizeStopName("Antwerpen E. Claesstr."));
+        assertEquals(4, detected.getNameConverter().getCacheSize());
+
+        GtfsNameConverter.ConversionTrace trace =
+            detected.getNameConverter().convertWithTrace("Antwerpen E. Claesstr.", "");
+        assertEquals("Ernest Claesstraat", trace.getResult());
+        assertFalse(trace.getMatchedSteps().isEmpty());
+
+        // Round-trip JSON serialization preserves all rules, city omissions, and metadata.
+        String json = detected.toJsonString();
+        GtfsOperatorProfile reloaded = GtfsOperatorProfile.fromJson(
+            new java.io.ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
+        assertEquals(detected.getId(), reloaded.getId());
+        assertEquals(detected.getNameConverter().getRuleCount(), reloaded.getNameConverter().getRuleCount());
+        assertEquals(detected.getNameConverter().getCityOmissions().size(),
+            reloaded.getNameConverter().getCityOmissions().size());
+        assertEquals("Ernest Claesstraat", reloaded.normalizeStopName("Antwerpen E. Claesstr."));
     }
 
     @Test

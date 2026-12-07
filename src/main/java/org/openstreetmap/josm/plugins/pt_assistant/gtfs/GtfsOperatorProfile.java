@@ -3,6 +3,8 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringWriter;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -18,10 +20,15 @@ import java.util.stream.Stream;
 
 import jakarta.json.Json;
 import jakarta.json.JsonArray;
+import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonObject;
+import jakarta.json.JsonObjectBuilder;
 import jakarta.json.JsonReader;
 import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
+import jakarta.json.JsonWriter;
+import jakarta.json.JsonWriterFactory;
+import jakarta.json.stream.JsonGenerator;
 
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.CityOmission;
@@ -96,6 +103,10 @@ public final class GtfsOperatorProfile {
         return name;
     }
 
+    public String getAutoDetectRouteIdPrefix() {
+        return autoDetectRouteIdPrefix;
+    }
+
     public String getOperatorTag() {
         return operatorTag;
     }
@@ -106,6 +117,14 @@ public final class GtfsOperatorProfile {
 
     public List<String> getStopRefKeys() {
         return stopRefKeys;
+    }
+
+    public String getLineIdRegex() {
+        return lineIdPattern == null ? "" : lineIdPattern.pattern();
+    }
+
+    public Map<String, String> getNetworkByLinePrefix() {
+        return networkByLinePrefix;
     }
 
     public GtfsNameConverter getNameConverter() {
@@ -155,6 +174,98 @@ public final class GtfsOperatorProfile {
     @Override
     public String toString() {
         return name;
+    }
+
+    public String toJsonString() {
+        JsonArrayBuilder stopRefs = Json.createArrayBuilder();
+        for (String key : stopRefKeys) {
+            stopRefs.add(key);
+        }
+
+        JsonObjectBuilder netMap = Json.createObjectBuilder();
+        for (Map.Entry<String, String> e : networkByLinePrefix.entrySet()) {
+            netMap.add(e.getKey(), e.getValue());
+        }
+
+        JsonArrayBuilder keepZones = Json.createArrayBuilder();
+        for (String z : nameConverter.getKeepCityZones().stream().sorted().toList()) {
+            keepZones.add(z);
+        }
+
+        JsonArrayBuilder keepSubs = Json.createArrayBuilder();
+        for (String s : nameConverter.getKeepCitySubstrings()) {
+            keepSubs.add(s);
+        }
+
+        JsonArrayBuilder omissions = Json.createArrayBuilder();
+        for (CityOmission o : nameConverter.getCityOmissions()) {
+            omissions.add(Json.createObjectBuilder()
+                .add("city", o.getCity())
+                .add("replacement", o.getReplacement()));
+        }
+
+        JsonArrayBuilder rulesArr = Json.createArrayBuilder();
+        for (Rule r : nameConverter.getRules()) {
+            rulesArr.add(Json.createObjectBuilder()
+                .add("priority", r.getPriority())
+                .add("final", r.isFinal())
+                .add("regex", r.isRegex())
+                .add("caseInsensitive", r.isCaseInsensitive())
+                .add("pattern", r.getPattern())
+                .add("replacement", r.getReplacement()));
+        }
+
+        JsonObject root = Json.createObjectBuilder()
+            .add("id", id)
+            .add("name", name)
+            .add("autoDetectRouteIdPrefix", autoDetectRouteIdPrefix)
+            .add("operatorTag", operatorTag)
+            .add("operatorRefKey", operatorRefKey)
+            .add("stopRefKeys", stopRefs)
+            .add("lineIdRegex", getLineIdRegex())
+            .add("networkByLinePrefix", netMap)
+            .add("leaveCityNameRegex", nameConverter.getLeaveCityNameRegex())
+            .add("keepCityZones", keepZones)
+            .add("keepCitySubstrings", keepSubs)
+            .add("cityNamesToOmit", omissions)
+            .add("nameRules", rulesArr)
+            .build();
+
+        StringWriter sw = new StringWriter();
+        JsonWriterFactory factory = Json.createWriterFactory(Map.of(JsonGenerator.PRETTY_PRINTING, Boolean.TRUE));
+        try (JsonWriter writer = factory.createWriter(sw)) {
+            writer.writeObject(root);
+        }
+        return sw.toString();
+    }
+
+    public static Path userProfilesDirectory() {
+        return Config.getDirs().getUserDataDirectory(true).toPath()
+            .resolve("plugins").resolve("pt_assistant").resolve("gtfs-profiles");
+    }
+
+    public static Path userOverrideFile(String profileId) {
+        String safe = (profileId == null ? "custom" : profileId).replaceAll("[^A-Za-z0-9._-]+", "_");
+        return userProfilesDirectory().resolve(safe + ".json");
+    }
+
+    public static boolean hasUserOverride(String profileId) {
+        try {
+            return Files.isRegularFile(userOverrideFile(profileId));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
+    public static Path saveToUserDirectory(GtfsOperatorProfile profile) throws IOException {
+        Path file = userOverrideFile(profile.getId());
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, profile.toJsonString() + "\n", StandardCharsets.UTF_8);
+        return file;
+    }
+
+    public static boolean deleteUserOverride(String profileId) throws IOException {
+        return Files.deleteIfExists(userOverrideFile(profileId));
     }
 
     public static List<GtfsOperatorProfile> loadAllProfiles() {

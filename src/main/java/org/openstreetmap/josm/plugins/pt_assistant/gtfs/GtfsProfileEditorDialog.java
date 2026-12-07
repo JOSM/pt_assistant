@@ -1,0 +1,686 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
+
+import static org.openstreetmap.josm.tools.I18n.tr;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.GridBagLayout;
+import java.awt.Window;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.regex.PatternSyntaxException;
+import java.util.stream.Collectors;
+
+import javax.swing.BorderFactory;
+import javax.swing.JButton;
+import javax.swing.JComboBox;
+import javax.swing.JDialog;
+import javax.swing.JFileChooser;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTable;
+import javax.swing.JTextField;
+import javax.swing.ListSelectionModel;
+import javax.swing.RowFilter;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.filechooser.FileNameExtensionFilter;
+import javax.swing.table.AbstractTableModel;
+import javax.swing.table.TableRowSorter;
+import javax.swing.text.JTextComponent;
+
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.CityOmission;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.ConversionTrace;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.Rule;
+import org.openstreetmap.josm.tools.GBC;
+
+/**
+ * Interactive editor for {@link GtfsOperatorProfile} name conversion rules, city omissions,
+ * and operator metadata, with a live tester bar and instant save to JOSM's user profile directory.
+ */
+public class GtfsProfileEditorDialog extends JDialog {
+
+    private final GtfsOperatorProfile initialProfile;
+    private final RuleTableModel ruleTableModel;
+    private final CityTableModel cityTableModel;
+
+    private final JComboBox<String> testerInput;
+    private final JLabel testerResultLabel = new JLabel(" ");
+    private final JLabel testerTraceLabel = new JLabel(" ");
+
+    private final JTextField ruleFilterField = new JTextField(24);
+    private JTable ruleTable;
+    private TableRowSorter<RuleTableModel> ruleSorter;
+
+    private JTable cityTable;
+    private final JTextField leaveCityRegexField;
+    private final JTextField keepZonesField;
+    private final JTextField keepSubstringsField;
+
+    private final JTextField idField;
+    private final JTextField nameField;
+    private final JTextField autoPrefixField;
+    private final JTextField operatorTagField;
+    private final JTextField operatorRefKeyField;
+    private final JTextField stopRefKeysField;
+    private final JTextField lineIdRegexField;
+    private final JTextField networkMapField;
+
+    private boolean savedOrReset;
+    private String selectedProfileId;
+
+    public GtfsProfileEditorDialog(Window owner, GtfsOperatorProfile profile, List<String> sampleStopNames) {
+        super(owner, tr("Edit GTFS Operator Profile: {0}", profile.getName()), ModalityType.APPLICATION_MODAL);
+        this.initialProfile = profile;
+        this.selectedProfileId = profile.getId();
+
+        this.ruleTableModel = new RuleTableModel(profile.getNameConverter().getRules());
+        this.cityTableModel = new CityTableModel(profile.getNameConverter().getCityOmissions());
+
+        List<String> samples = new ArrayList<>();
+        if (sampleStopNames != null) {
+            sampleStopNames.stream().filter(s -> s != null && !s.isBlank()).distinct().limit(100).forEach(samples::add);
+        }
+        if (samples.isEmpty()) {
+            samples.add("Antwerpen E. Claesstr.");
+        }
+        this.testerInput = new JComboBox<>(samples.toArray(new String[0]));
+        this.testerInput.setEditable(true);
+
+        this.leaveCityRegexField = new JTextField(profile.getNameConverter().getLeaveCityNameRegex(), 40);
+        this.keepZonesField = new JTextField(
+            profile.getNameConverter().getKeepCityZones().stream().sorted().collect(Collectors.joining(", ")), 30);
+        this.keepSubstringsField = new JTextField(
+            String.join(", ", profile.getNameConverter().getKeepCitySubstrings()), 30);
+
+        this.idField = new JTextField(profile.getId(), 25);
+        this.nameField = new JTextField(profile.getName(), 30);
+        this.autoPrefixField = new JTextField(profile.getAutoDetectRouteIdPrefix(), 25);
+        this.operatorTagField = new JTextField(profile.getOperatorTag(), 25);
+        this.operatorRefKeyField = new JTextField(profile.getOperatorRefKey(), 25);
+        this.stopRefKeysField = new JTextField(String.join(", ", profile.getStopRefKeys()), 40);
+        this.lineIdRegexField = new JTextField(profile.getLineIdRegex(), 35);
+        this.networkMapField = new JTextField(
+            profile.getNetworkByLinePrefix().entrySet().stream()
+                .map(e -> e.getKey() + "=" + e.getValue())
+                .collect(Collectors.joining(", ")),
+            40
+        );
+
+        setLayout(new BorderLayout(8, 8));
+        setPreferredSize(new Dimension(960, 620));
+
+        add(buildTesterPanel(), BorderLayout.NORTH);
+        add(buildTabs(), BorderLayout.CENTER);
+        add(buildBottomBar(), BorderLayout.SOUTH);
+
+        ruleTableModel.addTableModelListener(e -> updateLiveTest());
+        cityTableModel.addTableModelListener(e -> updateLiveTest());
+        addDocListener(leaveCityRegexField, this::updateLiveTest);
+        addDocListener(keepZonesField, this::updateLiveTest);
+        addDocListener(keepSubstringsField, this::updateLiveTest);
+
+        updateLiveTest();
+        pack();
+        setLocationRelativeTo(owner);
+    }
+
+    public boolean isSavedOrReset() {
+        return savedOrReset;
+    }
+
+    public String getSelectedProfileId() {
+        return selectedProfileId;
+    }
+
+    private JPanel buildTesterPanel() {
+        JPanel panel = new JPanel(new GridBagLayout());
+        panel.setBorder(BorderFactory.createCompoundBorder(
+            BorderFactory.createEmptyBorder(8, 8, 0, 8),
+            BorderFactory.createTitledBorder(tr("Live Stop Name Tester"))
+        ));
+
+        panel.add(new JLabel(tr("Raw GTFS stop name:")), GBC.std().insets(4, 4, 6, 4));
+        panel.add(testerInput, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
+        panel.add(new JLabel(tr("Converted OSM name:")), GBC.std().insets(4, 2, 6, 2));
+        panel.add(testerResultLabel, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 2, 4, 2));
+
+        panel.add(new JLabel(tr("Matched rules:")), GBC.std().insets(4, 2, 6, 4));
+        testerTraceLabel.setForeground(Color.DARK_GRAY);
+        panel.add(testerTraceLabel, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 2, 4, 4));
+
+        testerInput.addActionListener(e -> updateLiveTest());
+        if (testerInput.getEditor().getEditorComponent() instanceof JTextComponent tc) {
+            addDocListener(tc, this::updateLiveTest);
+        }
+        return panel;
+    }
+
+    private JTabbedPane buildTabs() {
+        JTabbedPane tabs = new JTabbedPane();
+        tabs.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
+        tabs.addTab(tr("Name Rules ({0})", ruleTableModel.getRowCount()), buildRulesTab());
+        tabs.addTab(tr("City Omissions"), buildCitiesTab());
+        tabs.addTab(tr("Operator Metadata"), buildMetadataTab());
+        return tabs;
+    }
+
+    private JPanel buildRulesTab() {
+        JPanel panel = new JPanel(new BorderLayout(6, 6));
+        panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+
+        JPanel topBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        topBar.add(new JLabel(tr("Filter rules:")));
+        topBar.add(ruleFilterField);
+        panel.add(topBar, BorderLayout.NORTH);
+
+        ruleTable = new JTable(ruleTableModel);
+        ruleTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        ruleSorter = new TableRowSorter<>(ruleTableModel);
+        ruleTable.setRowSorter(ruleSorter);
+        ruleTable.getColumnModel().getColumn(0).setMaxWidth(65);
+        ruleTable.getColumnModel().getColumn(1).setMaxWidth(55);
+        ruleTable.getColumnModel().getColumn(2).setMaxWidth(55);
+        ruleTable.getColumnModel().getColumn(3).setMaxWidth(85);
+        panel.add(new JScrollPane(ruleTable), BorderLayout.CENTER);
+
+        addDocListener(ruleFilterField, () -> {
+            String q = ruleFilterField.getText().trim();
+            if (q.isEmpty()) {
+                ruleSorter.setRowFilter(null);
+            } else {
+                ruleSorter.setRowFilter(RowFilter.regexFilter("(?i)" + Pattern.quote(q), 4, 5));
+            }
+        });
+
+        JPanel btnBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JButton addBtn = new JButton(tr("Add Rule"));
+        addBtn.addActionListener(e -> {
+            int row = ruleTableModel.addRule(new EditableRule(500, false, false, false, "", ""));
+            int viewRow = ruleTable.convertRowIndexToView(row);
+            if (viewRow >= 0) {
+                ruleTable.setRowSelectionInterval(viewRow, viewRow);
+                ruleTable.scrollRectToVisible(ruleTable.getCellRect(viewRow, 4, true));
+            }
+        });
+        JButton deleteBtn = new JButton(tr("Delete"));
+        deleteBtn.addActionListener(e -> {
+            int viewRow = ruleTable.getSelectedRow();
+            if (viewRow >= 0) {
+                ruleTableModel.removeRule(ruleTable.convertRowIndexToModel(viewRow));
+            }
+        });
+        JButton upBtn = new JButton(tr("Move Up"));
+        upBtn.addActionListener(e -> moveSelectedRule(-1));
+        JButton downBtn = new JButton(tr("Move Down"));
+        downBtn.addActionListener(e -> moveSelectedRule(1));
+
+        btnBar.add(addBtn);
+        btnBar.add(deleteBtn);
+        btnBar.add(upBtn);
+        btnBar.add(downBtn);
+        panel.add(btnBar, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private void moveSelectedRule(int delta) {
+        int viewRow = ruleTable.getSelectedRow();
+        if (viewRow < 0) {
+            return;
+        }
+        int modelRow = ruleTable.convertRowIndexToModel(viewRow);
+        int target = modelRow + delta;
+        if (target < 0 || target >= ruleTableModel.getRowCount()) {
+            return;
+        }
+        ruleTableModel.swap(modelRow, target);
+        int newView = ruleTable.convertRowIndexToView(target);
+        if (newView >= 0) {
+            ruleTable.setRowSelectionInterval(newView, newView);
+        }
+    }
+
+    private JPanel buildCitiesTab() {
+        JPanel panel = new JPanel(new BorderLayout(6, 6));
+        panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+
+        JPanel fields = new JPanel(new GridBagLayout());
+        fields.add(new JLabel(tr("Leave city name regex:")), GBC.std().insets(4, 4, 6, 4));
+        fields.add(leaveCityRegexField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+        fields.add(new JLabel(tr("Keep city zones (comma-separated):")), GBC.std().insets(4, 4, 6, 4));
+        fields.add(keepZonesField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+        fields.add(new JLabel(tr("Keep city substrings (comma-separated):")), GBC.std().insets(4, 4, 6, 4));
+        fields.add(keepSubstringsField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+        panel.add(fields, BorderLayout.NORTH);
+
+        cityTable = new JTable(cityTableModel);
+        cityTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        panel.add(new JScrollPane(cityTable), BorderLayout.CENTER);
+
+        JPanel btnBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JButton addBtn = new JButton(tr("Add City"));
+        addBtn.addActionListener(e -> {
+            int row = cityTableModel.addCity("", "");
+            cityTable.setRowSelectionInterval(row, row);
+            cityTable.scrollRectToVisible(cityTable.getCellRect(row, 0, true));
+        });
+        JButton delBtn = new JButton(tr("Delete"));
+        delBtn.addActionListener(e -> {
+            int row = cityTable.getSelectedRow();
+            if (row >= 0) {
+                cityTableModel.removeCity(row);
+            }
+        });
+        btnBar.add(addBtn);
+        btnBar.add(delBtn);
+        panel.add(btnBar, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private JPanel buildMetadataTab() {
+        JPanel panel = new JPanel(new GridBagLayout());
+        panel.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
+
+        panel.add(new JLabel(tr("Profile ID:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(idField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
+        panel.add(new JLabel(tr("Display name:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(nameField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
+        panel.add(new JLabel(tr("Auto-detect route_id prefix:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(autoPrefixField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
+        panel.add(new JLabel(tr("OSM operator tag:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(operatorTagField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
+        panel.add(new JLabel(tr("OSM operator ref key (e.g. ref:De_Lijn):")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(operatorRefKeyField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
+        panel.add(new JLabel(tr("Stop ref keys (comma-separated):")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(stopRefKeysField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
+        panel.add(new JLabel(tr("Line ID regex:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(lineIdRegexField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
+        panel.add(new JLabel(tr("Network by line prefix (e.g. 1=DLAn, 2=DLOV):")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(networkMapField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
+        panel.add(new JPanel(), GBC.eol().fill(GBC.BOTH));
+        return panel;
+    }
+
+    private JPanel buildBottomBar() {
+        JPanel bottom = new JPanel(new BorderLayout(6, 6));
+        bottom.setBorder(BorderFactory.createEmptyBorder(0, 8, 8, 8));
+
+        JPanel leftBtns = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JButton resetBtn = new JButton(tr("Reset to Built-in Default"));
+        resetBtn.setEnabled(GtfsOperatorProfile.hasUserOverride(initialProfile.getId()));
+        resetBtn.addActionListener(e -> resetProfile());
+        JButton exportBtn = new JButton(tr("Export JSON..."));
+        exportBtn.addActionListener(e -> exportJson());
+        leftBtns.add(resetBtn);
+        leftBtns.add(exportBtn);
+
+        JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
+        JButton saveBtn = new JButton(tr("Save"));
+        saveBtn.addActionListener(e -> saveProfile());
+        JButton cancelBtn = new JButton(tr("Cancel"));
+        cancelBtn.addActionListener(e -> dispose());
+        rightBtns.add(saveBtn);
+        rightBtns.add(cancelBtn);
+
+        bottom.add(leftBtns, BorderLayout.WEST);
+        bottom.add(rightBtns, BorderLayout.EAST);
+        return bottom;
+    }
+
+    private void updateLiveTest() {
+        Object item = testerInput.getEditor().getItem();
+        String raw = item == null ? "" : item.toString();
+        try {
+            GtfsNameConverter converter = buildConverter();
+            ConversionTrace trace = converter.convertWithTrace(raw, "");
+            testerResultLabel.setForeground(new Color(22, 101, 52));
+            testerResultLabel.setText(trace.getResult());
+            testerTraceLabel.setForeground(Color.DARK_GRAY);
+            testerTraceLabel.setText(trace.getMatchedSteps().isEmpty()
+                ? tr("(no rules modified this name)")
+                : String.join(" | ", trace.getMatchedSteps()));
+        } catch (PatternSyntaxException ex) {
+            testerResultLabel.setForeground(Color.RED);
+            testerResultLabel.setText(tr("Invalid regex: {0}", ex.getDescription()));
+            testerTraceLabel.setText(ex.getPattern());
+        }
+    }
+
+    private GtfsNameConverter buildConverter() {
+        List<Rule> rules = new ArrayList<>();
+        for (EditableRule er : ruleTableModel.rows) {
+            rules.add(new Rule(er.priority, er.isFinal, er.regex, er.caseInsensitive, er.pattern, er.replacement));
+        }
+        String leaveRegex = leaveCityRegexField.getText().trim();
+        Pattern leavePattern = leaveRegex.isEmpty() ? null
+            : Pattern.compile(leaveRegex, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+        Set<String> keepZones = new HashSet<>(splitCsv(keepZonesField.getText()));
+        List<String> keepSubs = splitCsv(keepSubstringsField.getText());
+        List<CityOmission> omissions = new ArrayList<>();
+        for (EditableCity ec : cityTableModel.rows) {
+            if (!ec.city.isEmpty()) {
+                omissions.add(new CityOmission(ec.city, ec.replacement));
+            }
+        }
+        return new GtfsNameConverter(rules, leavePattern, keepZones, keepSubs, omissions);
+    }
+
+    private GtfsOperatorProfile buildProfile() {
+        stopEditing();
+        GtfsNameConverter converter = buildConverter();
+        String lineRegex = lineIdRegexField.getText().trim();
+        Pattern linePattern = lineRegex.isEmpty() ? null : Pattern.compile(lineRegex);
+
+        Map<String, String> networkMap = new LinkedHashMap<>();
+        for (String entry : splitCsv(networkMapField.getText())) {
+            int eq = entry.indexOf('=');
+            if (eq > 0 && eq < entry.length() - 1) {
+                networkMap.put(entry.substring(0, eq).trim(), entry.substring(eq + 1).trim());
+            }
+        }
+
+        return new GtfsOperatorProfile(
+            idField.getText().trim(),
+            nameField.getText().trim(),
+            autoPrefixField.getText().trim(),
+            operatorTagField.getText().trim(),
+            operatorRefKeyField.getText().trim(),
+            splitCsv(stopRefKeysField.getText()),
+            linePattern,
+            networkMap,
+            converter
+        );
+    }
+
+    private void saveProfile() {
+        try {
+            GtfsOperatorProfile built = buildProfile();
+            GtfsOperatorProfile.saveToUserDirectory(built);
+            selectedProfileId = built.getId();
+            savedOrReset = true;
+            dispose();
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this,
+                tr("Could not save profile:\n{0}", ex.getMessage()),
+                tr("Profile Save Error"), JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void exportJson() {
+        try {
+            GtfsOperatorProfile built = buildProfile();
+            JFileChooser chooser = new JFileChooser();
+            chooser.setSelectedFile(new File(built.getId() + ".json"));
+            chooser.setFileFilter(new FileNameExtensionFilter(tr("JSON files (*.json)"), "json"));
+            if (chooser.showSaveDialog(this) == JFileChooser.APPROVE_OPTION) {
+                Files.writeString(chooser.getSelectedFile().toPath(), built.toJsonString() + "\n", StandardCharsets.UTF_8);
+            }
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this,
+                tr("Could not export profile:\n{0}", ex.getMessage()),
+                tr("Export Error"), JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void resetProfile() {
+        int confirm = JOptionPane.showConfirmDialog(this,
+            tr("Delete your local edits for ''{0}'' and restore the built-in default?", initialProfile.getName()),
+            tr("Reset Profile"), JOptionPane.YES_NO_OPTION);
+        if (confirm != JOptionPane.YES_OPTION) {
+            return;
+        }
+        try {
+            GtfsOperatorProfile.deleteUserOverride(initialProfile.getId());
+            selectedProfileId = initialProfile.getId();
+            savedOrReset = true;
+            dispose();
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this,
+                tr("Could not reset profile:\n{0}", ex.getMessage()),
+                tr("Reset Error"), JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void stopEditing() {
+        if (ruleTable != null && ruleTable.isEditing()) {
+            ruleTable.getCellEditor().stopCellEditing();
+        }
+        if (cityTable != null && cityTable.isEditing()) {
+            cityTable.getCellEditor().stopCellEditing();
+        }
+    }
+
+    private static List<String> splitCsv(String text) {
+        if (text == null || text.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(text.split(","))
+            .map(String::trim)
+            .filter(s -> !s.isEmpty())
+            .collect(Collectors.toList());
+    }
+
+    private static void addDocListener(JTextComponent comp, Runnable action) {
+        comp.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                action.run();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                action.run();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                action.run();
+            }
+        });
+    }
+
+    private static final class EditableRule {
+        int priority;
+        boolean isFinal;
+        boolean regex;
+        boolean caseInsensitive;
+        String pattern;
+        String replacement;
+
+        EditableRule(int priority, boolean isFinal, boolean regex, boolean caseInsensitive,
+                     String pattern, String replacement) {
+            this.priority = priority;
+            this.isFinal = isFinal;
+            this.regex = regex;
+            this.caseInsensitive = caseInsensitive;
+            this.pattern = pattern;
+            this.replacement = replacement;
+        }
+    }
+
+    private static final class RuleTableModel extends AbstractTableModel {
+        private static final String[] COLS = {"Priority", "Final", "Regex", "Ignore Case", "Pattern", "Replacement"};
+        final List<EditableRule> rows = new ArrayList<>();
+
+        RuleTableModel(List<Rule> initial) {
+            for (Rule r : initial) {
+                rows.add(new EditableRule(
+                    r.getPriority(), r.isFinal(), r.isRegex(), r.isCaseInsensitive(),
+                    r.getPattern(), r.getReplacement()));
+            }
+        }
+
+        int addRule(EditableRule rule) {
+            rows.add(rule);
+            int idx = rows.size() - 1;
+            fireTableRowsInserted(idx, idx);
+            return idx;
+        }
+
+        void removeRule(int idx) {
+            rows.remove(idx);
+            fireTableRowsDeleted(idx, idx);
+        }
+
+        void swap(int a, int b) {
+            EditableRule tmp = rows.get(a);
+            rows.set(a, rows.get(b));
+            rows.set(b, tmp);
+            fireTableDataChanged();
+        }
+
+        @Override
+        public int getRowCount() {
+            return rows.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return COLS.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return COLS[column];
+        }
+
+        @Override
+        public Class<?> getColumnClass(int columnIndex) {
+            return switch (columnIndex) {
+                case 0 -> Integer.class;
+                case 1, 2, 3 -> Boolean.class;
+                default -> String.class;
+            };
+        }
+
+        @Override
+        public boolean isCellEditable(int rowIndex, int columnIndex) {
+            return true;
+        }
+
+        @Override
+        public Object getValueAt(int rowIndex, int columnIndex) {
+            EditableRule r = rows.get(rowIndex);
+            return switch (columnIndex) {
+                case 0 -> r.priority;
+                case 1 -> r.isFinal;
+                case 2 -> r.regex;
+                case 3 -> r.caseInsensitive;
+                case 4 -> r.pattern;
+                case 5 -> r.replacement;
+                default -> "";
+            };
+        }
+
+        @Override
+        public void setValueAt(Object aValue, int rowIndex, int columnIndex) {
+            EditableRule r = rows.get(rowIndex);
+            switch (columnIndex) {
+                case 0 -> r.priority = aValue instanceof Number n ? n.intValue() : 500;
+                case 1 -> r.isFinal = Boolean.TRUE.equals(aValue);
+                case 2 -> r.regex = Boolean.TRUE.equals(aValue);
+                case 3 -> r.caseInsensitive = Boolean.TRUE.equals(aValue);
+                case 4 -> r.pattern = aValue == null ? "" : aValue.toString();
+                case 5 -> r.replacement = aValue == null ? "" : aValue.toString();
+                default -> {
+                }
+            }
+            fireTableCellUpdated(rowIndex, columnIndex);
+        }
+    }
+
+    private static final class EditableCity {
+        String city;
+        String replacement;
+
+        EditableCity(String city, String replacement) {
+            this.city = city;
+            this.replacement = replacement;
+        }
+    }
+
+    private static final class CityTableModel extends AbstractTableModel {
+        private static final String[] COLS = {"City Prefix", "Replacement"};
+        final List<EditableCity> rows = new ArrayList<>();
+
+        CityTableModel(List<CityOmission> initial) {
+            for (CityOmission o : initial) {
+                rows.add(new EditableCity(o.getCity(), o.getReplacement()));
+            }
+        }
+
+        int addCity(String city, String replacement) {
+            rows.add(new EditableCity(city, replacement));
+            int idx = rows.size() - 1;
+            fireTableRowsInserted(idx, idx);
+            return idx;
+        }
+
+        void removeCity(int idx) {
+            rows.remove(idx);
+            fireTableRowsDeleted(idx, idx);
+        }
+
+        @Override
+        public int getRowCount() {
+            return rows.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return COLS.length;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return COLS[column];
+        }
+
+        @Override
+        public boolean isCellEditable(int rowIndex, int columnIndex) {
+            return true;
+        }
+
+        @Override
+        public Object getValueAt(int rowIndex, int columnIndex) {
+            EditableCity c = rows.get(rowIndex);
+            return columnIndex == 0 ? c.city : c.replacement;
+        }
+
+        @Override
+        public void setValueAt(Object aValue, int rowIndex, int columnIndex) {
+            EditableCity c = rows.get(rowIndex);
+            String val = aValue == null ? "" : aValue.toString();
+            if (columnIndex == 0) {
+                c.city = val;
+            } else {
+                c.replacement = val;
+            }
+            fireTableCellUpdated(rowIndex, columnIndex);
+        }
+    }
+}
