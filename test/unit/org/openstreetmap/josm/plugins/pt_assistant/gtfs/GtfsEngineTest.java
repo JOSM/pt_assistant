@@ -250,8 +250,9 @@ class GtfsEngineTest {
         assertEquals("#0099CC", master.get("colour"));
         assertEquals(2, master.getMembersCount());
 
-        // Add a custom tag on master and apply an update: master is reused, tags copied to new route, old sibling preserved.
+        // Add a custom tag & old colour on master and apply an update: GTFS colour overrides and reports a note.
         master.put("network:wikidata", "Q12345");
+        master.put("colour", "#FF0000");
         Relation sibling = new Relation();
         sibling.put("type", "route");
         sibling.put("route", "bus");
@@ -259,9 +260,13 @@ class GtfsEngineTest {
         master.addMember(new RelationMember("", sibling));
 
         GtfsVariant v2 = new GtfsVariant("gr:delijn:30160", List.of("s1", "s2"), 5, "sh2", "Extra");
-        Command updateCmd = GtfsOsmIntegrator.buildApplyLineCommand(
+        GtfsOsmIntegrator.LineApplyResult updateRes = GtfsOsmIntegrator.buildApplyLine(
             ds, line, List.of(new GtfsOsmIntegrator.VariantApplySpec(dir0, v2, null, null)), stops, false, delijn);
-        assertTrue(updateCmd.executeCommand());
+        assertTrue(updateRes.getCommand().executeCommand());
+        assertEquals("#0099CC", master.get("colour"));
+        assertEquals(1, updateRes.getColourChangeNotes().size());
+        assertTrue(updateRes.getColourChangeNotes().get(0).contains("#FF0000"));
+        assertTrue(updateRes.getColourChangeNotes().get(0).contains("#0099CC"));
 
         // Still only 1 route_master, now containing 4 members (new v2 + 2 original + sibling).
         assertEquals(1, ds.getRelations().stream().filter(r -> "route_master".equals(r.get("type"))).count());

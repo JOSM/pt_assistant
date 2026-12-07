@@ -78,6 +78,24 @@ public final class GtfsOsmIntegrator {
         }
     }
 
+    public static final class LineApplyResult {
+        private final Command command;
+        private final List<String> colourChangeNotes;
+
+        public LineApplyResult(Command command, List<String> colourChangeNotes) {
+            this.command = command;
+            this.colourChangeNotes = List.copyOf(colourChangeNotes);
+        }
+
+        public Command getCommand() {
+            return command;
+        }
+
+        public List<String> getColourChangeNotes() {
+            return colourChangeNotes;
+        }
+    }
+
     private GtfsOsmIntegrator() {
     }
 
@@ -434,10 +452,22 @@ public final class GtfsOsmIntegrator {
         boolean createMissingStopNodes,
         GtfsOperatorProfile profile
     ) {
+        return buildApplyLine(dataSet, line, specs, stops, createMissingStopNodes, profile).getCommand();
+    }
+
+    public static LineApplyResult buildApplyLine(
+        DataSet dataSet,
+        GtfsLine line,
+        List<VariantApplySpec> specs,
+        Map<String, GtfsStop> stops,
+        boolean createMissingStopNodes,
+        GtfsOperatorProfile profile
+    ) {
         GtfsOperatorProfile activeProfile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
         Map<String, List<OsmPrimitive>> platformsByRef = indexPlatformsByRef(dataSet, activeProfile);
         Map<String, Node> sharedPlaceholders = new LinkedHashMap<>();
         List<Command> commands = new ArrayList<>();
+        List<String> colourChangeNotes = new ArrayList<>();
 
         Set<Relation> existingMatchedRoutes = new HashSet<>();
         for (VariantApplySpec spec : specs) {
@@ -555,7 +585,14 @@ public final class GtfsOsmIntegrator {
             }
             if (!route.getColor().isEmpty()) {
                 String c = route.getColor();
-                target.put("colour", c.startsWith("#") ? c : "#" + c);
+                String gtfsColour = c.startsWith("#") ? c : "#" + c;
+                String oldColour = existingMatch != null ? existingMatch.get("colour") : null;
+                if (oldColour != null && !oldColour.isBlank() && !oldColour.equalsIgnoreCase(gtfsColour)) {
+                    colourChangeNotes.add(tr("route {0}: colour {1} -> {2}",
+                        existingMatch.getUniqueId() > 0 ? existingMatch.getUniqueId() : variant.getShapeId(),
+                        oldColour, gtfsColour));
+                }
+                target.put("colour", gtfsColour);
             }
             if (spec.getSchedule() != null && !spec.getSchedule().getOpeningHours().isEmpty()) {
                 target.put("opening_hours", spec.getSchedule().getOpeningHours());
@@ -617,6 +654,23 @@ public final class GtfsOsmIntegrator {
                 masterTarget.put("name", masterName);
             }
 
+            String masterGtfsColour = specs.stream()
+                .map(s -> s.getRoute().getColor())
+                .filter(c -> c != null && !c.isBlank())
+                .map(c -> c.startsWith("#") ? c : "#" + c)
+                .findFirst()
+                .orElse("");
+            if (!masterGtfsColour.isEmpty()) {
+                String oldMasterColour = existingMaster != null ? existingMaster.get("colour") : null;
+                if (oldMasterColour != null && !oldMasterColour.isBlank()
+                    && !oldMasterColour.equalsIgnoreCase(masterGtfsColour)) {
+                    colourChangeNotes.add(tr("route_master {0}: colour {1} -> {2}",
+                        line.getShortName().isEmpty() ? line.getLineId() : line.getShortName(),
+                        oldMasterColour, masterGtfsColour));
+                }
+                masterTarget.put("colour", masterGtfsColour);
+            }
+
             Set<Relation> addedSet = new LinkedHashSet<>(appliedRouteRelations);
             List<RelationMember> masterMembers = new ArrayList<>();
             for (Relation r : appliedRouteRelations) {
@@ -641,7 +695,7 @@ public final class GtfsOsmIntegrator {
         String desc = existingMaster != null
             ? tr("Update line {0} (route_master + {1} route(s)) from GTFS", line.getShortName(), specs.size())
             : tr("Create line {0} (route_master + {1} route(s)) from GTFS", line.getShortName(), specs.size());
-        return new SequenceCommand(desc, commands);
+        return new LineApplyResult(new SequenceCommand(desc, commands), colourChangeNotes);
     }
 
     private static void copySharedTags(Relation source, Map<String, String> dest) {

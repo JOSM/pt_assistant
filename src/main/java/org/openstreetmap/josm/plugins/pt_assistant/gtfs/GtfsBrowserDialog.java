@@ -47,6 +47,7 @@ import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.layer.GpxLayer;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsLine;
@@ -496,10 +497,17 @@ public class GtfsBrowserDialog extends JDialog {
                 .add(new GtfsOsmIntegrator.VariantApplySpec(row.route, row.variant, row.schedule, row.matchedRelation));
         }
 
+        List<String> colourChanges = new ArrayList<>();
         for (Map.Entry<GtfsLine, List<GtfsOsmIntegrator.VariantApplySpec>> entry : specsByLine.entrySet()) {
-            Command cmd = GtfsOsmIntegrator.buildApplyLineCommand(
+            GtfsOsmIntegrator.LineApplyResult res = GtfsOsmIntegrator.buildApplyLine(
                 ds, entry.getKey(), entry.getValue(), currentStops, createMissing, profile);
-            UndoRedoHandler.getInstance().add(cmd);
+            UndoRedoHandler.getInstance().add(res.getCommand());
+            colourChanges.addAll(res.getColourChangeNotes());
+        }
+        if (!colourChanges.isEmpty()) {
+            new Notification(tr("GTFS colour overrode existing OSM colour:\n{0}", String.join("\n", colourChanges)))
+                .setIcon(JOptionPane.WARNING_MESSAGE)
+                .show();
         }
         statusLabel.setText(tr("Applied {0} line(s) / {1} route variant(s) to active OSM layer (undoable).",
             specsByLine.size(), selected.size()));
