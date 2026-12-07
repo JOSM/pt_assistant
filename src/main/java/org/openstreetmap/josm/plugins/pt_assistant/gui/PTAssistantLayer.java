@@ -30,6 +30,7 @@ import org.openstreetmap.josm.gui.layer.LayerPositionStrategy;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper;
 import org.openstreetmap.josm.tools.I18n;
 import org.openstreetmap.josm.tools.ImageProvider;
 
@@ -118,6 +119,7 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
 
     @Override
     public void paint(final Graphics2D g, final MapView mv, Bounds bounds) {
+        GtfsGpxLayerHelper.paintHighlightedGpx(g, mv, primitives);
 
         paintVisitor = new PTAssistantPaintVisitor(g, mv);
 

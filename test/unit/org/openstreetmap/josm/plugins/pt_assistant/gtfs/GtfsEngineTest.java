@@ -307,6 +307,20 @@ class GtfsEngineTest {
         assertEquals("node/4", aligned.getGrid()[3][1].getKey());
     }
 
+    @Test
+    void matchesLinkedGpxLayerByShapeIdAndConvertedBy() {
+        Relation byShape = new Relation();
+        byShape.put("gtfs:shape_id", "gw:delijn:301601");
+        assertTrue(GtfsGpxLayerHelper.matchesLayer(byShape, "GTFS Bus 16 (gw:delijn:301601)", List.of()));
+        assertTrue(GtfsGpxLayerHelper.matchesLayer(byShape, "tracks", List.of("Bus 16 (gw:delijn:301601)")));
+        assertFalse(GtfsGpxLayerHelper.matchesLayer(byShape, "GTFS Bus 16 (gw:delijn:999999)", List.of()));
+
+        Relation byConverted = new Relation();
+        byConverted.put("converted_by", "De_Lijn_3016_01_Leuven_to_Lubbeek.gpx");
+        assertTrue(GtfsGpxLayerHelper.matchesLayer(byConverted, "De_Lijn_3016_01_Leuven_to_Lubbeek.gpx", List.of()));
+        assertTrue(GtfsGpxLayerHelper.matchesLayer(byConverted, "De_Lijn_3016_01_Leuven_to_Lubbeek", List.of()));
+    }
+
     private static void writeZipEntry(ZipOutputStream zos, String name, String content) throws Exception {
         zos.putNextEntry(new ZipEntry(name));
         zos.write(content.getBytes(StandardCharsets.UTF_8));

@@ -44,6 +44,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersAct
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersMenuBar;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SplitRoundaboutAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SuggestStopsAction;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GpxLayerContextActions;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsBrowserAction;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RouteExplorer;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
@@ -106,6 +107,7 @@ public class PTAssistantPlugin extends Plugin {
     public void mapFrameInitialized(MapFrame oldFrame, MapFrame newFrame) {
         if (oldFrame == null && newFrame != null) {
             newFrame.addToggleDialog(new PTVisualizationDialog());
+            GpxLayerContextActions.installOnPropertiesDialog(newFrame.propertiesDialog);
             MainApplication.getMap().addMapMode(new IconToggleButton(new AddStopPositionAction()));
             MainApplication.getMap().addMapMode(new IconToggleButton(new EdgeSelectionAction()));
             MainApplication.getMap().addMapMode(new IconToggleButton(new DoubleSplitAction()));
@@ -242,5 +244,8 @@ public class PTAssistantPlugin extends Plugin {
         };
         RelationEditorHooks.addActionsToMembers(group1);
         RelationEditorHooks.addActionsToMembers(group2);
+        IRelationEditorActionGroup gpxGroup = GpxLayerContextActions.createRelationEditorActionGroup();
+        RelationEditorHooks.addActionsToMembers(gpxGroup);
+        RelationEditorHooks.addActionsToSelection(gpxGroup);
     }
 }

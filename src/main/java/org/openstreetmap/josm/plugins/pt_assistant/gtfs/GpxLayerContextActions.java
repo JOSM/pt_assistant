@@ -1,0 +1,161 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
+
+import static org.openstreetmap.josm.tools.I18n.tr;
+
+import java.awt.event.ActionEvent;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.List;
+import java.util.function.Supplier;
+
+import javax.swing.AbstractAction;
+import javax.swing.JOptionPane;
+
+import org.openstreetmap.josm.data.osm.IRelation;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.Notification;
+import org.openstreetmap.josm.gui.dialogs.properties.PropertiesDialog;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEditorAction;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionGroup;
+import org.openstreetmap.josm.gui.layer.GpxLayer;
+import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+
+/**
+ * Right-click context menu actions for the Tags/Membership pane ({@link PropertiesDialog})
+ * and Relation Editor to select or isolate the GPX layer linked to a route relation.
+ */
+public final class GpxLayerContextActions {
+
+    private GpxLayerContextActions() {
+    }
+
+    public static void installOnPropertiesDialog(PropertiesDialog dialog) {
+        if (dialog == null) {
+            return;
+        }
+        Supplier<Relation> tagSelectionSupplier = GpxLayerContextActions::selectedRelationInEditLayer;
+        dialog.getPropertyPopupMenuHandler().addSeparator();
+        dialog.getPropertyPopupMenuHandler().addAction(new SelectLinkedGpxAction(tagSelectionSupplier));
+        dialog.getPropertyPopupMenuHandler().addAction(new ShowOnlyLinkedGpxAction(tagSelectionSupplier));
+
+        Supplier<Relation> membershipSupplier = () -> {
+            IRelation<?> rel = dialog.getSelectedMembershipRelation();
+            return rel instanceof Relation r ? r : selectedRelationInEditLayer();
+        };
+        dialog.getMembershipPopupMenuHandler().addSeparator();
+        dialog.getMembershipPopupMenuHandler().addAction(new SelectLinkedGpxAction(membershipSupplier));
+        dialog.getMembershipPopupMenuHandler().addAction(new ShowOnlyLinkedGpxAction(membershipSupplier));
+    }
+
+    public static IRelationEditorActionGroup createRelationEditorActionGroup() {
+        return new IRelationEditorActionGroup() {
+            @Override
+            public int order() {
+                return 40;
+            }
+
+            @Override
+            public List<AbstractRelationEditorAction> getActions(IRelationEditorActionAccess editorAccess) {
+                return Arrays.asList(
+                    new RelationEditorSelectGpxAction(editorAccess),
+                    new RelationEditorShowOnlyGpxAction(editorAccess)
+                );
+            }
+        };
+    }
+
+    private static Relation selectedRelationInEditLayer() {
+        OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
+        if (layer == null) {
+            return null;
+        }
+        Collection<Relation> selected = layer.getDataSet().getSelectedRelations();
+        return selected.isEmpty() ? null : selected.iterator().next();
+    }
+
+    private static void performAction(Relation relation, boolean showOnly) {
+        if (relation == null) {
+            new Notification(tr("No route relation selected."))
+                .setIcon(JOptionPane.INFORMATION_MESSAGE).show();
+            return;
+        }
+        GpxLayer gpx = GtfsGpxLayerHelper.findLinkedGpxLayer(relation);
+        if (gpx == null) {
+            new Notification(tr("No open GPX layer matches this relation''s gtfs:shape_id or converted_by tag."))
+                .setIcon(JOptionPane.INFORMATION_MESSAGE).show();
+            return;
+        }
+        if (showOnly) {
+            GtfsGpxLayerHelper.showOnlyGpxLayer(gpx);
+        } else {
+            GtfsGpxLayerHelper.selectGpxLayer(gpx);
+        }
+    }
+
+    private static final class SelectLinkedGpxAction extends AbstractAction {
+        private final Supplier<Relation> relationSupplier;
+
+        SelectLinkedGpxAction(Supplier<Relation> relationSupplier) {
+            super(tr("Select linked GPX layer"));
+            this.relationSupplier = relationSupplier;
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            performAction(relationSupplier.get(), false);
+        }
+    }
+
+    private static final class ShowOnlyLinkedGpxAction extends AbstractAction {
+        private final Supplier<Relation> relationSupplier;
+
+        ShowOnlyLinkedGpxAction(Supplier<Relation> relationSupplier) {
+            super(tr("Show only linked GPX layer"));
+            this.relationSupplier = relationSupplier;
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            performAction(relationSupplier.get(), true);
+        }
+    }
+
+    private static final class RelationEditorSelectGpxAction extends AbstractRelationEditorAction {
+        RelationEditorSelectGpxAction(IRelationEditorActionAccess editorAccess) {
+            super(editorAccess);
+            putValue(NAME, tr("Select linked GPX layer"));
+            putValue(SHORT_DESCRIPTION, tr("Select the GPX layer linked to this relation in the Layer List"));
+        }
+
+        @Override
+        protected void updateEnabledState() {
+            setEnabled(GtfsGpxLayerHelper.findLinkedGpxLayer(editorAccess.getEditor().getRelation()) != null);
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            performAction(editorAccess.getEditor().getRelation(), false);
+        }
+    }
+
+    private static final class RelationEditorShowOnlyGpxAction extends AbstractRelationEditorAction {
+        RelationEditorShowOnlyGpxAction(IRelationEditorActionAccess editorAccess) {
+            super(editorAccess);
+            putValue(NAME, tr("Show only linked GPX layer"));
+            putValue(SHORT_DESCRIPTION, tr("Show only the GPX layer linked to this relation and hide all other GPX layers"));
+        }
+
+        @Override
+        protected void updateEnabledState() {
+            setEnabled(GtfsGpxLayerHelper.findLinkedGpxLayer(editorAccess.getEditor().getRelation()) != null);
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            performAction(editorAccess.getEditor().getRelation(), true);
+        }
+    }
+}
