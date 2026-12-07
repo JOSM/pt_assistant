@@ -4,8 +4,11 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -24,14 +27,15 @@ import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
-import javax.swing.JDialog;
 import javax.swing.JFileChooser;
+import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.ListSelectionModel;
@@ -40,6 +44,8 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.table.TableCellRenderer;
+import javax.swing.table.TableColumn;
 
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.data.UndoRedoHandler;
@@ -58,6 +64,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSchedule;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.ScheduleCategory;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsScheduleHeatmapPanel.ScheduleCardData;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopAligner.AlignedGroup;
 import org.openstreetmap.josm.spi.preferences.Config;
 import org.openstreetmap.josm.tools.Logging;
 
@@ -66,7 +74,7 @@ import org.openstreetmap.josm.tools.Logging;
  * Lets mappers browse routes, inspect variants &amp; {@code opening_hours}, load GTFS shapes
  * as JOSM GPX layers, and create/update OSM PTv2 route relations in the active edit layer.
  */
-public class GtfsBrowserDialog extends JDialog {
+public class GtfsBrowserDialog extends JFrame {
 
     private static final String PREF_LAST_DIR = "pt_assistant.gtfs.last_dir";
 
@@ -84,6 +92,8 @@ public class GtfsBrowserDialog extends JDialog {
 
     private final VariantTableModel tableModel = new VariantTableModel();
     private final JTable variantTable = new JTable(tableModel);
+    private final GtfsStopDiffPanel stopDiffPanel = new GtfsStopDiffPanel();
+    private final GtfsScheduleHeatmapPanel scheduleHeatmapPanel = new GtfsScheduleHeatmapPanel();
 
     private DuckDbGtfsFeed currentFeed;
     private List<GtfsRoute> allRoutes = List.of();
@@ -93,9 +103,14 @@ public class GtfsBrowserDialog extends JDialog {
     private Map<String, GtfsStop> currentStops = Map.of();
 
     public GtfsBrowserDialog() {
-        super(MainApplication.getMainFrame(), tr("GTFS Browser (DuckDB)"), false);
+        super(tr("GTFS Browser (DuckDB)"));
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setLayout(new BorderLayout(8, 8));
-        setPreferredSize(new Dimension(1050, 620));
+
+        Rectangle screen = GraphicsEnvironment.getLocalGraphicsEnvironment().getMaximumWindowBounds();
+        int w = Math.max(1200, (int) (screen.width * 0.92));
+        int h = Math.max(750, (int) (screen.height * 0.90));
+        setPreferredSize(new Dimension(w, h));
 
         add(buildTopPanel(), BorderLayout.NORTH);
         add(buildCenterPanel(), BorderLayout.CENTER);
@@ -176,14 +191,20 @@ public class GtfsBrowserDialog extends JDialog {
         left.add(new JScrollPane(lineList), BorderLayout.CENTER);
         left.add(inspectBtn, BorderLayout.SOUTH);
 
-        JPanel right = new JPanel(new BorderLayout(4, 4));
-        right.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8));
+        JPanel variantsTab = new JPanel(new BorderLayout(4, 4));
         variantTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        variantTable.setAutoResizeMode(JTable.AUTO_RESIZE_LAST_COLUMN);
-        right.add(new JScrollPane(variantTable), BorderLayout.CENTER);
+        variantTable.setAutoResizeMode(JTable.AUTO_RESIZE_SUBSEQUENT_COLUMNS);
+        variantTable.setRowHeight(24);
+        variantsTab.add(new JScrollPane(variantTable), BorderLayout.CENTER);
 
-        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right);
-        split.setDividerLocation(300);
+        JTabbedPane rightTabs = new JTabbedPane();
+        rightTabs.setBorder(BorderFactory.createEmptyBorder(0, 0, 0, 8));
+        rightTabs.addTab(tr("Variants"), variantsTab);
+        rightTabs.addTab(tr("Stop Sequences (Diff)"), stopDiffPanel);
+        rightTabs.addTab(tr("Schedules (7x24 Heatmap)"), scheduleHeatmapPanel);
+
+        JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, rightTabs);
+        split.setDividerLocation(340);
         return split;
     }
 
@@ -383,10 +404,63 @@ public class GtfsBrowserDialog extends JDialog {
 
     private void applyTableFilter() {
         boolean excludeUncommon = excludeUncommonBox.isSelected();
+        GtfsOperatorProfile profile = selectedProfile();
         List<VariantRow> visible = currentRows.stream()
             .filter(r -> !excludeUncommon || r.schedule == null || r.schedule.getCategory() != ScheduleCategory.UNCOMMON)
             .collect(Collectors.toList());
-        tableModel.setRows(visible, currentStops, selectedProfile());
+        tableModel.setRows(visible, currentStops, profile);
+        autoSizeVariantTableColumns();
+
+        // Update 7x24 Schedule Heatmap tab.
+        List<ScheduleCardData> cards = new ArrayList<>(visible.size());
+        for (VariantRow r : visible) {
+            cards.add(new ScheduleCardData(r.number, tableModel.formatFromTo(r), r.schedule));
+        }
+        scheduleHeatmapPanel.setSchedules(cards);
+
+        // Update Side-by-Side Stop Sequence Diff tab.
+        OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
+        DataSet activeDs = activeLayer != null ? activeLayer.getDataSet() : null;
+        Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(activeDs, profile);
+        List<GtfsVariant> visVariants = visible.stream().map(r -> r.variant).collect(Collectors.toList());
+        List<Relation> visMatches = visible.stream().map(r -> r.matchedRelation).collect(Collectors.toList());
+        List<AlignedGroup> groups = GtfsStopAligner.buildDirectionGroups(
+            visVariants, routeById, currentStops, visMatches, platformsByRef, activeDs, profile);
+        stopDiffPanel.setGroups(groups);
+    }
+
+    private void autoSizeVariantTableColumns() {
+        int colCount = variantTable.getColumnCount();
+        if (colCount == 0) {
+            return;
+        }
+        // Columns 0 (#), 2 (Stops), 3 (Trips), 4 (Dates) are narrow numeric columns.
+        Set<Integer> narrowCols = Set.of(0, 2, 3, 4);
+        TableCellRenderer headerRenderer = variantTable.getTableHeader().getDefaultRenderer();
+        for (int c = 0; c < colCount; c++) {
+            TableColumn col = variantTable.getColumnModel().getColumn(c);
+            Component hc = headerRenderer.getTableCellRendererComponent(
+                variantTable, col.getHeaderValue(), false, false, -1, c);
+            int width = hc.getPreferredSize().width + 16;
+
+            int rowLimit = Math.min(variantTable.getRowCount(), 100);
+            for (int r = 0; r < rowLimit; r++) {
+                TableCellRenderer cr = variantTable.getCellRenderer(r, c);
+                Component cc = variantTable.prepareRenderer(cr, r, c);
+                width = Math.max(width, cc.getPreferredSize().width + 16);
+            }
+
+            if (narrowCols.contains(c)) {
+                int clamped = Math.min(Math.max(width, 40), 75);
+                col.setMinWidth(36);
+                col.setPreferredWidth(clamped);
+                col.setMaxWidth(85);
+            } else {
+                col.setMinWidth(100);
+                col.setPreferredWidth(Math.min(Math.max(width, 140), 480));
+                col.setMaxWidth(Integer.MAX_VALUE);
+            }
+        }
     }
 
     private List<VariantRow> getSelectedVariantRows() {

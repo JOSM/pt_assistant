@@ -279,6 +279,31 @@ class GtfsEngineTest {
         assertEquals("De Lijn", createdV2.get("operator"));
     }
 
+    @Test
+    void alignsGtfsAndOsmStopColumnsSideBySideByDirection() {
+        GtfsStopAligner.StopColumn colA = new GtfsStopAligner.StopColumn(
+            GtfsStopAligner.ColumnKind.GTFS, "GTFS #01", "A -> D", "10 trips", null,
+            List.of(
+                new GtfsStopAligner.StopCell("node/1", "A", "1", null, false),
+                new GtfsStopAligner.StopCell("node/2", "B", "2", null, false),
+                new GtfsStopAligner.StopCell("node/4", "D", "4", null, false)
+            ), null);
+        GtfsStopAligner.StopColumn colB = new GtfsStopAligner.StopColumn(
+            GtfsStopAligner.ColumnKind.OSM, "OSM 99", "A -> D", "<-> GTFS #01", null,
+            List.of(
+                new GtfsStopAligner.StopCell("node/1", "A", "1", null, false),
+                new GtfsStopAligner.StopCell("node/3", "C", "3", null, false),
+                new GtfsStopAligner.StopCell("node/4", "D", "4", null, false)
+            ), null);
+
+        GtfsStopAligner.AlignedGroup aligned = GtfsStopAligner.alignColumns("Direction 1", List.of(colA, colB));
+        assertEquals(4, aligned.getRowKeys().size());
+        assertEquals("node/1", aligned.getGrid()[0][0].getKey());
+        assertEquals("node/1", aligned.getGrid()[0][1].getKey());
+        assertEquals("node/4", aligned.getGrid()[3][0].getKey());
+        assertEquals("node/4", aligned.getGrid()[3][1].getKey());
+    }
+
     private static void writeZipEntry(ZipOutputStream zos, String name, String content) throws Exception {
         zos.putNextEntry(new ZipEntry(name));
         zos.write(content.getBytes(StandardCharsets.UTF_8));
