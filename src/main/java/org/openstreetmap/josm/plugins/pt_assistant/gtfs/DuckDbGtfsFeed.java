@@ -1,0 +1,586 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsShapePoint;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSchedule;
+
+/**
+ * DuckDB-backed GTFS feed reader supporting both GTFS Parquet ({@code *.parquet})
+ * and standard GTFS CSV ({@code *.txt}) directories.
+ */
+public class DuckDbGtfsFeed {
+
+    private static final String UNIT_SEP = "\u001F";
+    private final Path directory;
+
+    public DuckDbGtfsFeed(Path directory) {
+        this.directory = Objects.requireNonNull(directory, "directory");
+    }
+
+    public Path getDirectory() {
+        return directory;
+    }
+
+    public boolean hasTable(String tableName) {
+        return resolveTablePath(tableName) != null;
+    }
+
+    private Path resolveTablePath(String tableName) {
+        Path parquet = directory.resolve(tableName + ".parquet");
+        if (Files.isRegularFile(parquet)) {
+            return parquet;
+        }
+        Path txt = directory.resolve(tableName + ".txt");
+        if (Files.isRegularFile(txt)) {
+            return txt;
+        }
+        return null;
+    }
+
+    private String tableExpr(String tableName) throws SQLException {
+        Path path = resolveTablePath(tableName);
+        if (path == null) {
+            throw new SQLException("Missing GTFS table '" + tableName + "' (.parquet or .txt) in " + directory);
+        }
+        String escaped = DuckDbBridge.escapeSqlString(path.toAbsolutePath().toString());
+        if (path.getFileName().toString().endsWith(".parquet")) {
+            return "read_parquet('" + escaped + "')";
+        }
+        return "read_csv_auto('" + escaped + "', ALL_VARCHAR=true, HEADER=true)";
+    }
+
+    private Set<String> tableColumns(Connection conn, String tableName) throws SQLException {
+        Set<String> cols = new HashSet<>();
+        try (Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("DESCRIBE SELECT * FROM " + tableExpr(tableName))) {
+            while (rs.next()) {
+                cols.add(rs.getString("column_name").toLowerCase(Locale.ROOT));
+            }
+        }
+        return cols;
+    }
+
+    public List<GtfsRoute> loadRoutes() throws SQLException {
+        List<GtfsRoute> routes = new ArrayList<>();
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            Set<String> cols = tableColumns(conn, "routes");
+            String shortCol = cols.contains("route_short_name") ? "CAST(route_short_name AS VARCHAR)" : "''";
+            String longCol = cols.contains("route_long_name") ? "CAST(route_long_name AS VARCHAR)" : "''";
+            String typeCol = cols.contains("route_type") ? "COALESCE(TRY_CAST(route_type AS INTEGER), 3)" : "3";
+            String colorCol = cols.contains("route_color") ? "CAST(route_color AS VARCHAR)" : "''";
+
+            String sql = "SELECT CAST(route_id AS VARCHAR) AS rid, " + shortCol + " AS sname, "
+                + longCol + " AS lname, " + typeCol + " AS rtype, " + colorCol + " AS rcolor "
+                + "FROM " + tableExpr("routes")
+                + " ORDER BY sname, rid";
+            try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                while (rs.next()) {
+                    routes.add(new GtfsRoute(
+                        rs.getString("rid"),
+                        rs.getString("sname"),
+                        rs.getString("lname"),
+                        rs.getInt("rtype"),
+                        rs.getString("rcolor")
+                    ));
+                }
+            }
+        }
+        return routes;
+    }
+
+    public List<GtfsVariant> loadStopPatterns(Collection<String> routeIds, boolean dropShorter, int minTrips)
+        throws SQLException {
+        if (routeIds == null || routeIds.isEmpty()) {
+            return List.of();
+        }
+        String inClause = sqlStringInClause(routeIds);
+
+        Map<VariantKey, VariantAccumulator> accumulators = new LinkedHashMap<>();
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            Set<String> tripCols = tableColumns(conn, "trips");
+            String shapeExpr = tripCols.contains("shape_id") ? "COALESCE(CAST(t.shape_id AS VARCHAR), '')" : "''";
+            String headsignExpr = tripCols.contains("trip_headsign")
+                ? "COALESCE(CAST(t.trip_headsign AS VARCHAR), '')" : "''";
+
+            String sql = "WITH sel_trips AS ("
+                + "  SELECT CAST(trip_id AS VARCHAR) AS trip_id, CAST(route_id AS VARCHAR) AS route_id, "
+                + "         " + shapeExpr + " AS shape_id, " + headsignExpr + " AS headsign "
+                + "  FROM " + tableExpr("trips") + " t "
+                + "  WHERE CAST(t.route_id AS VARCHAR) IN (" + inClause + ")"
+                + "), seqs AS ("
+                + "  SELECT CAST(st.trip_id AS VARCHAR) AS trip_id, "
+                + "         STRING_AGG(CAST(st.stop_id AS VARCHAR), chr(31) "
+                + "                    ORDER BY TRY_CAST(st.stop_sequence AS BIGINT)) AS stop_seq "
+                + "  FROM " + tableExpr("stop_times") + " st "
+                + "  INNER JOIN sel_trips t ON CAST(st.trip_id AS VARCHAR) = t.trip_id "
+                + "  GROUP BY CAST(st.trip_id AS VARCHAR)"
+                + ") "
+                + "SELECT t.route_id, s.stop_seq, t.shape_id, t.headsign "
+                + "FROM sel_trips t INNER JOIN seqs s ON t.trip_id = s.trip_id";
+
+            try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                while (rs.next()) {
+                    String routeId = GtfsModels.safe(rs.getString(1));
+                    String stopSeqRaw = rs.getString(2);
+                    if (stopSeqRaw == null || stopSeqRaw.isEmpty()) {
+                        continue;
+                    }
+                    List<String> stops = Arrays.asList(stopSeqRaw.split(UNIT_SEP, -1));
+                    String shapeId = GtfsModels.safe(rs.getString(3));
+                    String headsign = GtfsModels.safe(rs.getString(4));
+
+                    VariantKey key = new VariantKey(routeId, stops);
+                    VariantAccumulator acc = accumulators.computeIfAbsent(key, k -> new VariantAccumulator());
+                    acc.tripCount++;
+                    if (!shapeId.isEmpty()) {
+                        acc.shapeCounts.merge(shapeId, 1, Integer::sum);
+                    }
+                    if (!headsign.isEmpty()) {
+                        acc.headsignCounts.merge(headsign, 1, Integer::sum);
+                    }
+                }
+            }
+        }
+
+        List<GtfsVariant> patterns = new ArrayList<>();
+        for (Map.Entry<VariantKey, VariantAccumulator> entry : accumulators.entrySet()) {
+            VariantAccumulator acc = entry.getValue();
+            if (acc.tripCount < minTrips) {
+                continue;
+            }
+            patterns.add(new GtfsVariant(
+                entry.getKey().routeId,
+                entry.getKey().stops,
+                acc.tripCount,
+                representative(acc.shapeCounts),
+                representative(acc.headsignCounts)
+            ));
+        }
+
+        patterns.sort(Comparator
+            .comparing(GtfsVariant::getRouteId)
+            .thenComparing(Comparator.comparingInt(GtfsVariant::getTripCount).reversed())
+            .thenComparing(GtfsVariant::getShapeId));
+
+        if (dropShorter) {
+            List<GtfsVariant> filtered = new ArrayList<>();
+            for (GtfsVariant row : patterns) {
+                boolean subOfOther = false;
+                for (GtfsVariant other : patterns) {
+                    if (other != row && other.getRouteId().equals(row.getRouteId())
+                        && isContiguousPart(row.getStopIds(), other.getStopIds())) {
+                        subOfOther = true;
+                        break;
+                    }
+                }
+                if (!subOfOther) {
+                    filtered.add(row);
+                }
+            }
+            return filtered;
+        }
+        return patterns;
+    }
+
+    public Map<String, GtfsStop> loadStops(Collection<String> stopIds) throws SQLException {
+        Map<String, GtfsStop> result = new LinkedHashMap<>();
+        if (stopIds == null || stopIds.isEmpty()) {
+            return result;
+        }
+        String inClause = sqlStringInClause(stopIds);
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            Set<String> cols = tableColumns(conn, "stops");
+            String codeExpr = cols.contains("stop_code") ? "COALESCE(CAST(stop_code AS VARCHAR), '')" : "''";
+            String nameExpr = cols.contains("stop_name") ? "COALESCE(CAST(stop_name AS VARCHAR), '')" : "''";
+            String sql = "SELECT CAST(stop_id AS VARCHAR) AS sid, " + codeExpr + " AS scode, "
+                + nameExpr + " AS sname, TRY_CAST(stop_lat AS DOUBLE) AS slat, TRY_CAST(stop_lon AS DOUBLE) AS slon "
+                + "FROM " + tableExpr("stops")
+                + " WHERE CAST(stop_id AS VARCHAR) IN (" + inClause + ")";
+            try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                while (rs.next()) {
+                    String sid = GtfsModels.safe(rs.getString("sid"));
+                    double lat = rs.getDouble("slat");
+                    boolean latNull = rs.wasNull();
+                    double lon = rs.getDouble("slon");
+                    boolean lonNull = rs.wasNull();
+                    result.put(sid, new GtfsStop(
+                        sid,
+                        rs.getString("scode"),
+                        rs.getString("sname"),
+                        latNull ? Double.NaN : lat,
+                        lonNull ? Double.NaN : lon
+                    ));
+                }
+            }
+        }
+        return result;
+    }
+
+    public Map<String, List<GtfsShapePoint>> loadShapes(Collection<String> shapeIds) throws SQLException {
+        Map<String, List<GtfsShapePoint>> result = new LinkedHashMap<>();
+        List<String> nonEmpty = shapeIds == null ? List.of()
+            : shapeIds.stream().filter(s -> s != null && !s.isBlank()).distinct().collect(Collectors.toList());
+        if (nonEmpty.isEmpty() || !hasTable("shapes")) {
+            return result;
+        }
+        String inClause = sqlStringInClause(nonEmpty);
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            String sql = "SELECT CAST(shape_id AS VARCHAR) AS sid, "
+                + "TRY_CAST(shape_pt_lat AS DOUBLE) AS lat, "
+                + "TRY_CAST(shape_pt_lon AS DOUBLE) AS lon, "
+                + "COALESCE(TRY_CAST(shape_pt_sequence AS INTEGER), 0) AS seq "
+                + "FROM " + tableExpr("shapes")
+                + " WHERE CAST(shape_id AS VARCHAR) IN (" + inClause + ") "
+                + "ORDER BY sid, seq";
+            try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                while (rs.next()) {
+                    String sid = GtfsModels.safe(rs.getString("sid"));
+                    double lat = rs.getDouble("lat");
+                    if (rs.wasNull()) {
+                        continue;
+                    }
+                    double lon = rs.getDouble("lon");
+                    if (rs.wasNull()) {
+                        continue;
+                    }
+                    int seq = rs.getInt("seq");
+                    result.computeIfAbsent(sid, k -> new ArrayList<>()).add(new GtfsShapePoint(lat, lon, seq));
+                }
+            }
+        }
+        return result;
+    }
+
+    public List<GtfsVariantSchedule> loadSchedules(Collection<String> routeIds, List<GtfsVariant> variants)
+        throws SQLException {
+        if (routeIds == null || routeIds.isEmpty() || variants == null || variants.isEmpty()) {
+            return List.of();
+        }
+        Map<VariantKey, Integer> patternIndex = new HashMap<>();
+        for (int i = 0; i < variants.size(); i++) {
+            GtfsVariant v = variants.get(i);
+            patternIndex.put(new VariantKey(v.getRouteId(), v.getStopIds()), i);
+        }
+
+        int n = variants.size();
+        @SuppressWarnings("unchecked")
+        Map<LocalDate, Integer>[][][] hourDateCounts = new Map[n][7][24];
+        List<List<Set<Integer>>> minutesByDay = new ArrayList<>(n);
+        List<Set<Integer>> rawMinutes = new ArrayList<>(n);
+        List<Set<LocalDate>> variantDates = new ArrayList<>(n);
+        int[] variantTrips = new int[n];
+
+        for (int i = 0; i < n; i++) {
+            List<Set<Integer>> byDay = new ArrayList<>(7);
+            for (int d = 0; d < 7; d++) {
+                byDay.add(new HashSet<>());
+                for (int h = 0; h < 24; h++) {
+                    hourDateCounts[i][d][h] = new HashMap<>();
+                }
+            }
+            minutesByDay.add(byDay);
+            rawMinutes.add(new HashSet<>());
+            variantDates.add(new HashSet<>());
+        }
+
+        String inClause = sqlStringInClause(routeIds);
+        int[] feedWeekdayCounts = new int[7];
+
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            Set<String> tripCols = tableColumns(conn, "trips");
+            Set<String> stCols = tableColumns(conn, "stop_times");
+            boolean hasServiceId = tripCols.contains("service_id");
+            String timeCol = stCols.contains("departure_time") ? "departure_time"
+                : (stCols.contains("arrival_time") ? "arrival_time" : null);
+            if (timeCol == null) {
+                return List.of();
+            }
+
+            String serviceExpr = hasServiceId ? "COALESCE(CAST(t.service_id AS VARCHAR), '')" : "''";
+            String sql = "WITH sel_trips AS ("
+                + "  SELECT CAST(trip_id AS VARCHAR) AS trip_id, CAST(route_id AS VARCHAR) AS route_id, "
+                + "         " + serviceExpr + " AS service_id "
+                + "  FROM " + tableExpr("trips") + " t "
+                + "  WHERE CAST(t.route_id AS VARCHAR) IN (" + inClause + ")"
+                + "), seqs AS ("
+                + "  SELECT CAST(st.trip_id AS VARCHAR) AS trip_id, "
+                + "         STRING_AGG(CAST(st.stop_id AS VARCHAR), chr(31) "
+                + "                    ORDER BY TRY_CAST(st.stop_sequence AS BIGINT)) AS stop_seq, "
+                + "         FIRST(CAST(st." + timeCol + " AS VARCHAR) "
+                + "               ORDER BY TRY_CAST(st.stop_sequence AS BIGINT)) FILTER (WHERE st." + timeCol + " IS NOT NULL) AS first_dep "
+                + "  FROM " + tableExpr("stop_times") + " st "
+                + "  INNER JOIN sel_trips t ON CAST(st.trip_id AS VARCHAR) = t.trip_id "
+                + "  GROUP BY CAST(st.trip_id AS VARCHAR)"
+                + ") "
+                + "SELECT t.route_id, t.service_id, s.stop_seq, s.first_dep "
+                + "FROM sel_trips t INNER JOIN seqs s ON t.trip_id = s.trip_id";
+
+            List<TripScheduleRow> rows = new ArrayList<>();
+            Set<String> serviceIds = new HashSet<>();
+            try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                while (rs.next()) {
+                    String rid = GtfsModels.safe(rs.getString(1));
+                    String sid = GtfsModels.safe(rs.getString(2));
+                    String stopSeqRaw = rs.getString(3);
+                    String firstDep = rs.getString(4);
+                    if (stopSeqRaw == null || stopSeqRaw.isEmpty()) {
+                        continue;
+                    }
+                    Integer idx = patternIndex.get(new VariantKey(rid, Arrays.asList(stopSeqRaw.split(UNIT_SEP, -1))));
+                    if (idx == null) {
+                        continue;
+                    }
+                    rows.add(new TripScheduleRow(idx, sid, GtfsScheduleAnalyzer.parseGtfsMinutes(firstDep)));
+                    if (hasServiceId && !sid.isEmpty()) {
+                        serviceIds.add(sid);
+                    }
+                }
+            }
+
+            Map<String, Set<LocalDate>> datesByService = hasServiceId && !serviceIds.isEmpty()
+                ? loadServiceDates(conn, serviceIds) : Map.of();
+
+            Set<LocalDate> allFeedDates = new HashSet<>();
+            for (Set<LocalDate> dates : datesByService.values()) {
+                allFeedDates.addAll(dates);
+            }
+            for (LocalDate d : allFeedDates) {
+                feedWeekdayCounts[d.getDayOfWeek().getValue() - 1]++;
+            }
+
+            for (TripScheduleRow r : rows) {
+                int idx = r.variantIdx;
+                variantTrips[idx]++;
+                if (r.depMin == null) {
+                    continue;
+                }
+                int dayOffset = Math.floorDiv(r.depMin, 1440);
+                int modMin = Math.floorMod(r.depMin, 1440);
+                rawMinutes.get(idx).add(modMin);
+
+                Set<LocalDate> dates = datesByService.get(r.serviceId);
+                if (dates == null || dates.isEmpty()) {
+                    continue;
+                }
+                int hour = modMin / 60;
+                for (LocalDate d : dates) {
+                    LocalDate actual = d.plusDays(dayOffset);
+                    int wd = actual.getDayOfWeek().getValue(); // 1..7
+                    variantDates.get(idx).add(actual);
+                    minutesByDay.get(idx).get(wd - 1).add(modMin);
+                    hourDateCounts[idx][wd - 1][hour].merge(actual, 1, Integer::sum);
+                }
+            }
+        }
+
+        List<GtfsVariantSchedule> schedules = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            double[][] gridAvg = new double[7][24];
+            int[][] gridDays = new int[7][24];
+            Set<Integer> activeWeekdays = new HashSet<>();
+            for (int wd = 0; wd < 7; wd++) {
+                for (int h = 0; h < 24; h++) {
+                    Map<LocalDate, Integer> counts = hourDateCounts[i][wd][h];
+                    if (!counts.isEmpty()) {
+                        activeWeekdays.add(wd + 1);
+                        gridDays[wd][h] = counts.size();
+                        int sum = counts.values().stream().mapToInt(Integer::intValue).sum();
+                        gridAvg[wd][h] = (double) sum / counts.size();
+                    }
+                }
+            }
+            String oh = GtfsScheduleAnalyzer.formatOpeningHours(minutesByDay.get(i));
+            GtfsScheduleAnalyzer.Classification cls =
+                GtfsScheduleAnalyzer.classify(activeWeekdays, variantDates.get(i), feedWeekdayCounts);
+            List<String> notes = GtfsScheduleAnalyzer.buildNotes(
+                activeWeekdays, minutesByDay.get(i), rawMinutes.get(i), cls);
+            schedules.add(new GtfsVariantSchedule(
+                i, variantTrips[i], variantDates.get(i).size(), cls.getCategory(),
+                cls.getExactDates(), oh, notes, gridAvg, gridDays
+            ));
+        }
+        return schedules;
+    }
+
+    private Map<String, Set<LocalDate>> loadServiceDates(Connection conn, Set<String> wantedServices)
+        throws SQLException {
+        Map<String, Set<LocalDate>> map = new HashMap<>();
+        String inClause = sqlStringInClause(wantedServices);
+
+        if (hasTable("calendar")) {
+            Set<String> cols = tableColumns(conn, "calendar");
+            if (cols.containsAll(List.of("service_id", "monday", "tuesday", "wednesday",
+                "thursday", "friday", "saturday", "sunday", "start_date", "end_date"))) {
+                String sql = "SELECT CAST(service_id AS VARCHAR), "
+                    + "CAST(monday AS VARCHAR), CAST(tuesday AS VARCHAR), CAST(wednesday AS VARCHAR), "
+                    + "CAST(thursday AS VARCHAR), CAST(friday AS VARCHAR), CAST(saturday AS VARCHAR), "
+                    + "CAST(sunday AS VARCHAR), CAST(start_date AS VARCHAR), CAST(end_date AS VARCHAR) "
+                    + "FROM " + tableExpr("calendar")
+                    + " WHERE CAST(service_id AS VARCHAR) IN (" + inClause + ")";
+                try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                    while (rs.next()) {
+                        String sid = GtfsModels.safe(rs.getString(1));
+                        LocalDate start = GtfsScheduleAnalyzer.parseGtfsDate(rs.getString(9));
+                        LocalDate end = GtfsScheduleAnalyzer.parseGtfsDate(rs.getString(10));
+                        if (start == null || end == null || end.isBefore(start)) {
+                            continue;
+                        }
+                        boolean[] flags = new boolean[7];
+                        boolean any = false;
+                        for (int d = 0; d < 7; d++) {
+                            flags[d] = isTruthy(rs.getString(2 + d));
+                            any |= flags[d];
+                        }
+                        if (!any) {
+                            continue;
+                        }
+                        Set<LocalDate> dates = map.computeIfAbsent(sid, k -> new HashSet<>());
+                        for (LocalDate cur = start; !cur.isAfter(end); cur = cur.plusDays(1)) {
+                            if (flags[cur.getDayOfWeek().getValue() - 1]) {
+                                dates.add(cur);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (hasTable("calendar_dates")) {
+            Set<String> cols = tableColumns(conn, "calendar_dates");
+            if (cols.containsAll(List.of("service_id", "date", "exception_type"))) {
+                String sql = "SELECT CAST(service_id AS VARCHAR), CAST(date AS VARCHAR), "
+                    + "TRY_CAST(exception_type AS INTEGER) "
+                    + "FROM " + tableExpr("calendar_dates")
+                    + " WHERE CAST(service_id AS VARCHAR) IN (" + inClause + ")";
+                try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                    while (rs.next()) {
+                        String sid = GtfsModels.safe(rs.getString(1));
+                        LocalDate d = GtfsScheduleAnalyzer.parseGtfsDate(rs.getString(2));
+                        int exc = rs.getInt(3);
+                        if (d == null || rs.wasNull()) {
+                            continue;
+                        }
+                        if (exc == 1) {
+                            map.computeIfAbsent(sid, k -> new HashSet<>()).add(d);
+                        } else if (exc == 2) {
+                            Set<LocalDate> dates = map.get(sid);
+                            if (dates != null) {
+                                dates.remove(d);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return map;
+    }
+
+    private static boolean isTruthy(String val) {
+        if (val == null) {
+            return false;
+        }
+        String s = val.trim().toLowerCase(Locale.ROOT);
+        return "1".equals(s) || "true".equals(s);
+    }
+
+    private static String sqlStringInClause(Collection<String> values) {
+        return values.stream()
+            .filter(Objects::nonNull)
+            .distinct()
+            .map(v -> "'" + DuckDbBridge.escapeSqlString(v) + "'")
+            .collect(Collectors.joining(", "));
+    }
+
+    static boolean isContiguousPart(List<String> shortSeq, List<String> longSeq) {
+        int n = shortSeq.size();
+        if (n >= longSeq.size()) {
+            return false;
+        }
+        for (int i = 0; i <= longSeq.size() - n; i++) {
+            if (longSeq.subList(i, i + n).equals(shortSeq)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String representative(Map<String, Integer> counts) {
+        if (counts.isEmpty()) {
+            return "";
+        }
+        return counts.entrySet().stream()
+            .sorted(Comparator.<Map.Entry<String, Integer>>comparingInt(e -> -e.getValue())
+                .thenComparing(Map.Entry::getKey))
+            .map(Map.Entry::getKey)
+            .findFirst()
+            .orElse("");
+    }
+
+    private static final class VariantKey {
+        final String routeId;
+        final List<String> stops;
+
+        VariantKey(String routeId, List<String> stops) {
+            this.routeId = routeId;
+            this.stops = stops;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (this == o) {
+                return true;
+            }
+            if (!(o instanceof VariantKey other)) {
+                return false;
+            }
+            return routeId.equals(other.routeId) && stops.equals(other.stops);
+        }
+
+        @Override
+        public int hashCode() {
+            return Objects.hash(routeId, stops);
+        }
+    }
+
+    private static final class VariantAccumulator {
+        int tripCount;
+        final Map<String, Integer> shapeCounts = new HashMap<>();
+        final Map<String, Integer> headsignCounts = new HashMap<>();
+    }
+
+    private static final class TripScheduleRow {
+        final int variantIdx;
+        final String serviceId;
+        final Integer depMin;
+
+        TripScheduleRow(int variantIdx, String serviceId, Integer depMin) {
+            this.variantIdx = variantIdx;
+            this.serviceId = serviceId;
+            this.depMin = depMin;
+        }
+    }
+}

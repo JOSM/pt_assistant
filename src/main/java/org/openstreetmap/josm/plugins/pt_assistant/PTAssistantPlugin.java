@@ -44,6 +44,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersAct
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersMenuBar;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SplitRoundaboutAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SuggestStopsAction;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsBrowserAction;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RouteExplorer;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
@@ -165,6 +166,7 @@ public class PTAssistantPlugin extends Plugin {
         MainMenu.add(menu, new PublicTransportLayer.AddLayerAction());
         MainMenu.add(menu, new DistanceBetweenStops());
         MainMenu.add(menu, new CompareRoutesWithGpxAction());
+        MainMenu.add(menu, new GtfsBrowserAction());
         menu.add(createViewModeMenu());
         menu.addSeparator();
         MainMenu.add(menu, CustomizeStopAction.createCustomizeStopAction());

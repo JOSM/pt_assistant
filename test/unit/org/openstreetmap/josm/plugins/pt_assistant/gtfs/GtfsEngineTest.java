@@ -1,0 +1,176 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.openstreetmap.josm.command.Command;
+import org.openstreetmap.josm.data.Preferences;
+import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.gpx.GpxData;
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.projection.ProjectionRegistry;
+import org.openstreetmap.josm.data.projection.Projections;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsShapePoint;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSchedule;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
+import org.openstreetmap.josm.spi.preferences.Config;
+
+class GtfsEngineTest {
+
+    @TempDir
+    Path tempDir;
+
+    @BeforeAll
+    static void initJosm() {
+        Config.setPreferencesInstance(new Preferences());
+        ProjectionRegistry.setProjection(Projections.getProjectionByCode("EPSG:3857"));
+    }
+
+    @Test
+    void loadsRoutesPatternsStopsShapesAndSchedulesFromParquet() throws Exception {
+        createSampleParquetFeed(tempDir);
+
+        DuckDbGtfsFeed feed = new DuckDbGtfsFeed(tempDir);
+        List<GtfsRoute> routes = feed.loadRoutes();
+        assertEquals(1, routes.size());
+        assertEquals("3", routes.get(0).getShortName());
+        assertEquals("tram", routes.get(0).getOsmRouteType());
+
+        List<GtfsVariant> allPatterns = feed.loadStopPatterns(List.of("r1"), false, 1);
+        assertEquals(2, allPatterns.size());
+
+        // Shorter sub-variant (s1, s2) is contiguous part of (s1, s2, s3) so dropShorter=true keeps only the full variant.
+        List<GtfsVariant> fullOnly = feed.loadStopPatterns(List.of("r1"), true, 1);
+        assertEquals(1, fullOnly.size());
+        assertEquals(List.of("s1", "s2", "s3"), fullOnly.get(0).getStopIds());
+        assertEquals(2, fullOnly.get(0).getTripCount());
+        assertEquals("sh1", fullOnly.get(0).getShapeId());
+
+        Map<String, GtfsStop> stops = feed.loadStops(fullOnly.get(0).getStopIds());
+        assertEquals(3, stops.size());
+        assertEquals("101", stops.get("s1").getEffectiveRef());
+
+        Map<String, List<GtfsShapePoint>> shapes = feed.loadShapes(List.of("sh1"));
+        assertEquals(3, shapes.get("sh1").size());
+
+        List<GtfsVariantSchedule> schedules = feed.loadSchedules(List.of("r1"), fullOnly);
+        assertEquals(1, schedules.size());
+        assertEquals("Mo-Fr 08:00-09:00", schedules.get(0).getOpeningHours());
+        assertEquals(5, schedules.get(0).getActiveDates());
+
+        GpxData gpx = GtfsGpxBuilder.buildGpxData(
+            routes.get(0), fullOnly.get(0), shapes.get("sh1"), stops, "test");
+        assertEquals(1, gpx.getTracks().size());
+        assertEquals(2, gpx.getWaypoints().size());
+    }
+
+    @Test
+    void matchesRelationsByShapeIdAndLcsAndAppliesUpdatePreservingWays() {
+        DataSet ds = new DataSet();
+        Node p1 = new Node(new LatLon(51.21, 4.40));
+        p1.setOsmId(1001, 1);
+        p1.put("public_transport", "platform");
+        p1.put("ref:De_Lijn", "101");
+        Node p2 = new Node(new LatLon(51.22, 4.41));
+        p2.setOsmId(1002, 1);
+        p2.put("public_transport", "platform");
+        p2.put("ref:De_Lijn", "102");
+        ds.addPrimitive(p1);
+        ds.addPrimitive(p2);
+
+        Way road = new Way();
+        road.addNode(p1);
+        road.addNode(p2);
+        ds.addPrimitive(road);
+
+        Relation existing = new Relation();
+        existing.setOsmId(5001, 1);
+        existing.put("type", "route");
+        existing.put("route", "tram");
+        existing.addMember(new RelationMember("platform", p1));
+        existing.addMember(new RelationMember("platform", p2));
+        existing.addMember(new RelationMember("", road));
+        ds.addPrimitive(existing);
+
+        GtfsRoute route = new GtfsRoute("r1", "3", "Zwijndrecht - Merksem", 0, "00AAFF");
+        GtfsVariant variant = new GtfsVariant("r1", List.of("s1", "s2", "s3"), 10, "sh1", "Merksem");
+        Map<String, GtfsStop> stops = Map.of(
+            "s1", new GtfsStop("s1", "101", "Stop 1", 51.21, 4.40),
+            "s2", new GtfsStop("s2", "102", "Stop 2", 51.22, 4.41),
+            "s3", new GtfsStop("s3", "103", "Stop 3", 51.23, 4.42)
+        );
+
+        List<PlatformKey> keys = List.of(
+            new PlatformKey(OsmPrimitiveType.NODE, 1001),
+            new PlatformKey(OsmPrimitiveType.NODE, 1002)
+        );
+        int[] matches = GtfsRouteMatcher.matchRoutes(List.of(variant), List.of(keys), List.of(existing));
+        assertEquals(0, matches[0]);
+
+        Command cmd = GtfsOsmIntegrator.buildApplyVariantCommand(ds, route, variant, null, stops, existing, true);
+        assertNotNull(cmd);
+        assertTrue(cmd.executeCommand());
+
+        assertEquals("sh1", existing.get("gtfs:shape_id"));
+        assertEquals("#00AAFF", existing.get("colour"));
+        // 3 platform members (2 existing + 1 newly created placeholder) + 1 preserved road way = 4 members
+        assertEquals(4, existing.getMembersCount());
+        assertEquals(road, existing.getMember(3).getWay());
+        assertFalse(existing.getMember(2).getNode().isIncomplete());
+    }
+
+    private static void createSampleParquetFeed(Path dir) throws Exception {
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement()) {
+            stmt.execute("COPY (SELECT 'r1' AS route_id, '3' AS route_short_name, 'Line 3' AS route_long_name, 0 AS route_type, 'FFCC00' AS route_color) "
+                + "TO '" + DuckDbBridge.escapeSqlString(dir.resolve("routes.parquet").toString()) + "' (FORMAT PARQUET)");
+            stmt.execute("COPY ("
+                + "SELECT 't1' AS trip_id, 'r1' AS route_id, 'svc1' AS service_id, 'sh1' AS shape_id, 'End' AS trip_headsign "
+                + "UNION ALL SELECT 't2', 'r1', 'svc1', 'sh1', 'End' "
+                + "UNION ALL SELECT 't3', 'r1', 'svc1', 'sh2', 'Mid'"
+                + ") TO '" + DuckDbBridge.escapeSqlString(dir.resolve("trips.parquet").toString()) + "' (FORMAT PARQUET)");
+            stmt.execute("COPY ("
+                + "SELECT 't1' AS trip_id, 's1' AS stop_id, 1 AS stop_sequence, '08:00:00' AS departure_time "
+                + "UNION ALL SELECT 't1', 's2', 2, '08:10:00' "
+                + "UNION ALL SELECT 't1', 's3', 3, '08:20:00' "
+                + "UNION ALL SELECT 't2', 's1', 1, '09:00:00' "
+                + "UNION ALL SELECT 't2', 's2', 2, '09:10:00' "
+                + "UNION ALL SELECT 't2', 's3', 3, '09:20:00' "
+                + "UNION ALL SELECT 't3', 's1', 1, '10:00:00' "
+                + "UNION ALL SELECT 't3', 's2', 2, '10:10:00'"
+                + ") TO '" + DuckDbBridge.escapeSqlString(dir.resolve("stop_times.parquet").toString()) + "' (FORMAT PARQUET)");
+            stmt.execute("COPY ("
+                + "SELECT 's1' AS stop_id, '101' AS stop_code, 'Stop 1' AS stop_name, 51.21 AS stop_lat, 4.40 AS stop_lon "
+                + "UNION ALL SELECT 's2', '102', 'Stop 2', 51.22, 4.41 "
+                + "UNION ALL SELECT 's3', '103', 'Stop 3', 51.23, 4.42"
+                + ") TO '" + DuckDbBridge.escapeSqlString(dir.resolve("stops.parquet").toString()) + "' (FORMAT PARQUET)");
+            stmt.execute("COPY ("
+                + "SELECT 'sh1' AS shape_id, 1 AS shape_pt_sequence, 51.21 AS shape_pt_lat, 4.40 AS shape_pt_lon "
+                + "UNION ALL SELECT 'sh1', 2, 51.22, 4.41 "
+                + "UNION ALL SELECT 'sh1', 3, 51.23, 4.42"
+                + ") TO '" + DuckDbBridge.escapeSqlString(dir.resolve("shapes.parquet").toString()) + "' (FORMAT PARQUET)");
+            stmt.execute("COPY ("
+                + "SELECT 'svc1' AS service_id, 1 AS monday, 1 AS tuesday, 1 AS wednesday, 1 AS thursday, 1 AS friday, 0 AS saturday, 0 AS sunday, '20261207' AS start_date, '20261211' AS end_date"
+                + ") TO '" + DuckDbBridge.escapeSqlString(dir.resolve("calendar.parquet").toString()) + "' (FORMAT PARQUET)");
+        }
+    }
+}
