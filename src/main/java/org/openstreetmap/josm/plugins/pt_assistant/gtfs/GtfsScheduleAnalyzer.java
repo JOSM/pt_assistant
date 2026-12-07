@@ -23,7 +23,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.ScheduleCateg
 public final class GtfsScheduleAnalyzer {
 
     public static final String[] DAY_NAMES = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
-    private static final Pattern HHMM_PATTERN = Pattern.compile("^(\\d+):(\\d{2})(?::\\d{2}(?:\\.\\d+)?)?$");
+    private static final Pattern HHMMSS_PATTERN = Pattern.compile("^(\\d+):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?$");
     private static final DateTimeFormatter ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE;
 
     private GtfsScheduleAnalyzer() {
@@ -51,9 +51,9 @@ public final class GtfsScheduleAnalyzer {
     }
 
     /**
-     * Parses a GTFS time string (including {@code >= 24:00:00} overnight times) into minutes since midnight.
+     * Parses a GTFS time string (including {@code >= 24:00:00} overnight times) into seconds since midnight.
      */
-    public static Integer parseGtfsMinutes(String raw) {
+    public static Integer parseGtfsSeconds(String raw) {
         if (raw == null) {
             return null;
         }
@@ -61,25 +61,122 @@ public final class GtfsScheduleAnalyzer {
         if (s.isEmpty()) {
             return null;
         }
-        Matcher m = HHMM_PATTERN.matcher(s);
+        Matcher m = HHMMSS_PATTERN.matcher(s);
         if (m.matches()) {
-            return Integer.parseInt(m.group(1)) * 60 + Integer.parseInt(m.group(2));
+            int h = Integer.parseInt(m.group(1));
+            int min = Integer.parseInt(m.group(2));
+            int sec = m.group(3) != null ? Integer.parseInt(m.group(3)) : 0;
+            return h * 3600 + min * 60 + sec;
         }
         try {
             long val = Long.parseLong(s);
             if (val > 200_000_000_000L) {
-                return (int) (val / 60_000_000_000L);
+                return (int) (val / 1_000_000_000L);
             }
             if (val > 200_000_000L) {
-                return (int) (val / 60_000_000L);
+                return (int) (val / 1_000_000L);
             }
             if (val > 200_000L) {
-                return (int) (val / 60_000L);
+                return (int) (val / 1_000L);
             }
-            return (int) (val / 60L);
+            return (int) val;
         } catch (NumberFormatException ignored) {
             return null;
         }
+    }
+
+    /**
+     * Parses a GTFS time string (including {@code >= 24:00:00} overnight times) into minutes since midnight.
+     */
+    public static Integer parseGtfsMinutes(String raw) {
+        Integer secs = parseGtfsSeconds(raw);
+        return secs == null ? null : secs / 60;
+    }
+
+    /**
+     * Formats an OSM duration/interval value in {@code HH:MM} (when whole minutes) or {@code HH:MM:SS}.
+     */
+    public static String formatOsmDuration(int totalSeconds) {
+        if (totalSeconds <= 0) {
+            return "";
+        }
+        int h = totalSeconds / 3600;
+        int m = (totalSeconds % 3600) / 60;
+        int s = totalSeconds % 60;
+        if (s == 0) {
+            return String.format("%02d:%02d", h, m);
+        }
+        return String.format("%02d:%02d:%02d", h, m, s);
+    }
+
+    public static String computeMedianDuration(List<Integer> tripDurationSeconds) {
+        if (tripDurationSeconds == null || tripDurationSeconds.isEmpty()) {
+            return "";
+        }
+        List<Integer> positive = new ArrayList<>();
+        for (Integer d : tripDurationSeconds) {
+            if (d != null && d > 0) {
+                positive.add(d);
+            }
+        }
+        if (positive.isEmpty()) {
+            return "";
+        }
+        Collections.sort(positive);
+        int mid = positive.size() / 2;
+        int medianSec = positive.size() % 2 == 1
+            ? positive.get(mid)
+            : (positive.get(mid - 1) + positive.get(mid)) / 2;
+        // Round to nearest minute for clean OSM duration=HH:MM.
+        int roundedSec = ((medianSec + 30) / 60) * 60;
+        return formatOsmDuration(Math.max(60, roundedSec));
+    }
+
+    /**
+     * Computes typical headway ({@code interval}) from per-date departure times (in seconds since midnight),
+     * averaging consecutive gaps within operating windows ({@code <= 180 min}) and rounding to 30 seconds.
+     */
+    public static String computeAverageInterval(Map<LocalDate, List<Integer>> departuresByDateSeconds) {
+        if (departuresByDateSeconds == null || departuresByDateSeconds.isEmpty()) {
+            return "";
+        }
+        long gapSum = 0;
+        long gapCount = 0;
+        for (List<Integer> deps : departuresByDateSeconds.values()) {
+            if (deps == null || deps.size() < 2) {
+                continue;
+            }
+            List<Integer> sorted = new ArrayList<>(deps);
+            Collections.sort(sorted);
+            for (int i = 1; i < sorted.size(); i++) {
+                int gap = sorted.get(i) - sorted.get(i - 1);
+                if (gap > 0 && gap <= 180 * 60) {
+                    gapSum += gap;
+                    gapCount++;
+                }
+            }
+        }
+        if (gapCount == 0) {
+            return "";
+        }
+        int avgSec = (int) Math.round((double) gapSum / gapCount);
+        // Round to nearest 30 seconds (supports e.g. 00:12:30 or 00:15).
+        int rounded = ((avgSec + 15) / 30) * 30;
+        return formatOsmDuration(Math.max(30, rounded));
+    }
+
+    public static double shapeDistanceKm(List<GtfsModels.GtfsShapePoint> shapePoints) {
+        if (shapePoints == null || shapePoints.size() < 2) {
+            return 0.0;
+        }
+        double metres = 0.0;
+        for (int i = 1; i < shapePoints.size(); i++) {
+            GtfsModels.GtfsShapePoint a = shapePoints.get(i - 1);
+            GtfsModels.GtfsShapePoint b = shapePoints.get(i);
+            metres += new org.openstreetmap.josm.data.coor.LatLon(a.getLat(), a.getLon())
+                .greatCircleDistance(new org.openstreetmap.josm.data.coor.LatLon(b.getLat(), b.getLon()));
+        }
+        return metres / 1000.0;
     }
 
     public static String formatHhMm(int minute) {

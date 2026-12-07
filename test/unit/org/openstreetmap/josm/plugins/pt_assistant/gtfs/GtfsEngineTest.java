@@ -80,6 +80,9 @@ class GtfsEngineTest {
         List<GtfsVariantSchedule> schedules = feed.loadSchedules(List.of("r1"), fullOnly);
         assertEquals(1, schedules.size());
         assertEquals("Mo-Fr 08:00-09:00", schedules.get(0).getOpeningHours());
+        assertEquals("01:00", schedules.get(0).getInterval());
+        assertEquals("00:20", schedules.get(0).getDuration());
+        assertTrue(schedules.get(0).getDistanceKm() > 2.0);
         assertEquals(5, schedules.get(0).getActiveDates());
 
         GpxData gpx = GtfsGpxBuilder.buildGpxData(

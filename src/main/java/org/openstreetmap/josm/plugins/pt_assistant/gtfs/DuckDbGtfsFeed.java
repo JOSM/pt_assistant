@@ -308,6 +308,8 @@ public class DuckDbGtfsFeed {
         List<List<Set<Integer>>> minutesByDay = new ArrayList<>(n);
         List<Set<Integer>> rawMinutes = new ArrayList<>(n);
         List<Set<LocalDate>> variantDates = new ArrayList<>(n);
+        List<List<Integer>> variantDurationsSec = new ArrayList<>(n);
+        List<Map<LocalDate, List<Integer>>> variantDepsByDateSec = new ArrayList<>(n);
         int[] variantTrips = new int[n];
 
         for (int i = 0; i < n; i++) {
@@ -321,6 +323,8 @@ public class DuckDbGtfsFeed {
             minutesByDay.add(byDay);
             rawMinutes.add(new HashSet<>());
             variantDates.add(new HashSet<>());
+            variantDurationsSec.add(new ArrayList<>());
+            variantDepsByDateSec.add(new HashMap<>());
         }
 
         String inClause = sqlStringInClause(routeIds);
@@ -330,9 +334,10 @@ public class DuckDbGtfsFeed {
             Set<String> tripCols = tableColumns(conn, "trips");
             Set<String> stCols = tableColumns(conn, "stop_times");
             boolean hasServiceId = tripCols.contains("service_id");
-            String timeCol = stCols.contains("departure_time") ? "departure_time"
+            String depCol = stCols.contains("departure_time") ? "departure_time"
                 : (stCols.contains("arrival_time") ? "arrival_time" : null);
-            if (timeCol == null) {
+            String arrCol = stCols.contains("arrival_time") ? "arrival_time" : depCol;
+            if (depCol == null) {
                 return List.of();
             }
 
@@ -346,13 +351,15 @@ public class DuckDbGtfsFeed {
                 + "  SELECT CAST(st.trip_id AS VARCHAR) AS trip_id, "
                 + "         STRING_AGG(CAST(st.stop_id AS VARCHAR), chr(31) "
                 + "                    ORDER BY TRY_CAST(st.stop_sequence AS BIGINT)) AS stop_seq, "
-                + "         FIRST(CAST(st." + timeCol + " AS VARCHAR) "
-                + "               ORDER BY TRY_CAST(st.stop_sequence AS BIGINT)) FILTER (WHERE st." + timeCol + " IS NOT NULL) AS first_dep "
+                + "         FIRST(CAST(st." + depCol + " AS VARCHAR) "
+                + "               ORDER BY TRY_CAST(st.stop_sequence AS BIGINT)) FILTER (WHERE st." + depCol + " IS NOT NULL) AS first_dep, "
+                + "         LAST(CAST(st." + arrCol + " AS VARCHAR) "
+                + "              ORDER BY TRY_CAST(st.stop_sequence AS BIGINT)) FILTER (WHERE st." + arrCol + " IS NOT NULL) AS last_arr "
                 + "  FROM " + tableExpr("stop_times") + " st "
                 + "  INNER JOIN sel_trips t ON CAST(st.trip_id AS VARCHAR) = t.trip_id "
                 + "  GROUP BY CAST(st.trip_id AS VARCHAR)"
                 + ") "
-                + "SELECT t.route_id, t.service_id, s.stop_seq, s.first_dep "
+                + "SELECT t.route_id, t.service_id, s.stop_seq, s.first_dep, s.last_arr "
                 + "FROM sel_trips t INNER JOIN seqs s ON t.trip_id = s.trip_id";
 
             List<TripScheduleRow> rows = new ArrayList<>();
@@ -363,6 +370,7 @@ public class DuckDbGtfsFeed {
                     String sid = GtfsModels.safe(rs.getString(2));
                     String stopSeqRaw = rs.getString(3);
                     String firstDep = rs.getString(4);
+                    String lastArr = rs.getString(5);
                     if (stopSeqRaw == null || stopSeqRaw.isEmpty()) {
                         continue;
                     }
@@ -370,7 +378,9 @@ public class DuckDbGtfsFeed {
                     if (idx == null) {
                         continue;
                     }
-                    rows.add(new TripScheduleRow(idx, sid, GtfsScheduleAnalyzer.parseGtfsMinutes(firstDep)));
+                    Integer depSec = GtfsScheduleAnalyzer.parseGtfsSeconds(firstDep);
+                    Integer arrSec = GtfsScheduleAnalyzer.parseGtfsSeconds(lastArr);
+                    rows.add(new TripScheduleRow(idx, sid, depSec, arrSec));
                     if (hasServiceId && !sid.isEmpty()) {
                         serviceIds.add(sid);
                     }
@@ -391,11 +401,15 @@ public class DuckDbGtfsFeed {
             for (TripScheduleRow r : rows) {
                 int idx = r.variantIdx;
                 variantTrips[idx]++;
-                if (r.depMin == null) {
+                if (r.depSec != null && r.arrSec != null && r.arrSec > r.depSec) {
+                    variantDurationsSec.get(idx).add(r.arrSec - r.depSec);
+                }
+                if (r.depSec == null) {
                     continue;
                 }
-                int dayOffset = Math.floorDiv(r.depMin, 1440);
-                int modMin = Math.floorMod(r.depMin, 1440);
+                int depMin = r.depSec / 60;
+                int dayOffset = Math.floorDiv(depMin, 1440);
+                int modMin = Math.floorMod(depMin, 1440);
                 rawMinutes.get(idx).add(modMin);
 
                 Set<LocalDate> dates = datesByService.get(r.serviceId);
@@ -409,9 +423,17 @@ public class DuckDbGtfsFeed {
                     variantDates.get(idx).add(actual);
                     minutesByDay.get(idx).get(wd - 1).add(modMin);
                     hourDateCounts[idx][wd - 1][hour].merge(actual, 1, Integer::sum);
+                    variantDepsByDateSec.get(idx).computeIfAbsent(d, k -> new ArrayList<>()).add(r.depSec);
                 }
             }
         }
+
+        // Compute shape distances (km) for variants that have shapes.
+        Set<String> shapeIds = variants.stream()
+            .map(GtfsVariant::getShapeId)
+            .filter(s -> !s.isEmpty())
+            .collect(Collectors.toSet());
+        Map<String, List<GtfsShapePoint>> shapesById = shapeIds.isEmpty() ? Map.of() : loadShapes(shapeIds);
 
         List<GtfsVariantSchedule> schedules = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
@@ -430,13 +452,16 @@ public class DuckDbGtfsFeed {
                 }
             }
             String oh = GtfsScheduleAnalyzer.formatOpeningHours(minutesByDay.get(i));
+            String interval = GtfsScheduleAnalyzer.computeAverageInterval(variantDepsByDateSec.get(i));
+            String duration = GtfsScheduleAnalyzer.computeMedianDuration(variantDurationsSec.get(i));
+            double distanceKm = GtfsScheduleAnalyzer.shapeDistanceKm(shapesById.get(variants.get(i).getShapeId()));
             GtfsScheduleAnalyzer.Classification cls =
                 GtfsScheduleAnalyzer.classify(activeWeekdays, variantDates.get(i), feedWeekdayCounts);
             List<String> notes = GtfsScheduleAnalyzer.buildNotes(
                 activeWeekdays, minutesByDay.get(i), rawMinutes.get(i), cls);
             schedules.add(new GtfsVariantSchedule(
                 i, variantTrips[i], variantDates.get(i).size(), cls.getCategory(),
-                cls.getExactDates(), oh, notes, gridAvg, gridDays
+                cls.getExactDates(), oh, interval, duration, distanceKm, notes, gridAvg, gridDays
             ));
         }
         return schedules;
@@ -591,12 +616,14 @@ public class DuckDbGtfsFeed {
     private static final class TripScheduleRow {
         final int variantIdx;
         final String serviceId;
-        final Integer depMin;
+        final Integer depSec;
+        final Integer arrSec;
 
-        TripScheduleRow(int variantIdx, String serviceId, Integer depMin) {
+        TripScheduleRow(int variantIdx, String serviceId, Integer depSec, Integer arrSec) {
             this.variantIdx = variantIdx;
             this.serviceId = serviceId;
-            this.depMin = depMin;
+            this.depSec = depSec;
+            this.arrSec = arrSec;
         }
     }
 }

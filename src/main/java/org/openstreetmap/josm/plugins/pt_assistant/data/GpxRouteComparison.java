@@ -355,7 +355,7 @@ public final class GpxRouteComparison {
         return results;
     }
 
-    static TrackEntry findTagMatchedTrack(Relation relation, List<TrackEntry> tracks) {
+    public static TrackEntry findTagMatchedTrack(Relation relation, List<TrackEntry> tracks) {
         if (relation == null || tracks == null || tracks.isEmpty()) {
             return null;
         }

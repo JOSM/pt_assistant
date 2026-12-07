@@ -150,6 +150,22 @@ class GpxRouteComparisonTest {
         assertEquals(1, results.size());
         assertEquals(taggedRoute, results.get(0).relation());
         assertEquals(trackB, results.get(0).track());
+
+        // Validator check flags divergence on tagged route and ignores untagged route.
+        org.openstreetmap.josm.plugins.pt_assistant.validation.PTAssistantValidatorTest validator =
+                new org.openstreetmap.josm.plugins.pt_assistant.validation.PTAssistantValidatorTest();
+        List<org.openstreetmap.josm.data.validation.TestError> taggedErrors =
+                org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker.checkRelation(
+                        validator, taggedRoute, List.of(trackA, trackB));
+        assertFalse(taggedErrors.isEmpty());
+        assertEquals(
+                org.openstreetmap.josm.plugins.pt_assistant.validation.PTAssistantValidatorTest.ERROR_CODE_GPX_ITINERARY_DIVERGENCE,
+                taggedErrors.get(0).getCode());
+
+        List<org.openstreetmap.josm.data.validation.TestError> untaggedErrors =
+                org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker.checkRelation(
+                        validator, farRoute, List.of(trackA, trackB));
+        assertTrue(untaggedErrors.isEmpty());
     }
 
     private static Node node(DataSet data, double lat, double lon) {

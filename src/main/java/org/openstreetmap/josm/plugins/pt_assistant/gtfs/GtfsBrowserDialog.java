@@ -434,8 +434,8 @@ public class GtfsBrowserDialog extends JFrame {
         if (colCount == 0) {
             return;
         }
-        // Columns 0 (#), 2 (Stops), 3 (Trips), 4 (Dates) are narrow numeric columns.
-        Set<Integer> narrowCols = Set.of(0, 2, 3, 4);
+        // Narrow numeric/short columns: #, Stops, Trips, Dates, Interval, Duration, Distance (km).
+        Set<Integer> narrowCols = Set.of(0, 2, 3, 4, 5, 6, 7);
         TableCellRenderer headerRenderer = variantTable.getTableHeader().getDefaultRenderer();
         for (int c = 0; c < colCount; c++) {
             TableColumn col = variantTable.getColumnModel().getColumn(c);
@@ -616,7 +616,8 @@ public class GtfsBrowserDialog extends JFrame {
 
     private static final class VariantTableModel extends AbstractTableModel {
         private static final String[] COLS = {
-            "#", "From -> To", "Stops", "Trips", "Dates", "opening_hours", "Notes", "Matched OSM"
+            "#", "From -> To", "Stops", "Trips", "Dates", "Interval", "Duration", "Dist (km)",
+            "opening_hours", "Notes", "Matched OSM"
         };
         private List<VariantRow> rows = Collections.emptyList();
         private Map<String, GtfsStop> stops = Collections.emptyMap();
@@ -657,9 +658,12 @@ public class GtfsBrowserDialog extends JFrame {
                 case 2 -> r.variant.getStopIds().size();
                 case 3 -> r.variant.getTripCount();
                 case 4 -> r.schedule != null ? r.schedule.getActiveDates() : 0;
-                case 5 -> r.schedule != null ? r.schedule.getOpeningHours() : "";
-                case 6 -> r.schedule != null ? String.join("; ", r.schedule.getNotes()) : "";
-                case 7 -> formatMatch(r.matchedRelation);
+                case 5 -> r.schedule != null ? r.schedule.getInterval() : "";
+                case 6 -> r.schedule != null ? r.schedule.getDuration() : "";
+                case 7 -> r.schedule != null ? r.schedule.getFormattedDistanceKm() : "";
+                case 8 -> r.schedule != null ? r.schedule.getOpeningHours() : "";
+                case 9 -> r.schedule != null ? String.join("; ", r.schedule.getNotes()) : "";
+                case 10 -> formatMatch(r.matchedRelation);
                 default -> "";
             };
         }

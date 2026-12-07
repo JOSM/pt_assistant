@@ -355,8 +355,19 @@ public final class GtfsOsmIntegrator {
             String tc = route.getTextColor();
             target.put("colour:text", tc.startsWith("#") ? tc : "#" + tc);
         }
-        if (schedule != null && !schedule.getOpeningHours().isEmpty()) {
-            target.put("opening_hours", schedule.getOpeningHours());
+        if (schedule != null) {
+            if (!schedule.getOpeningHours().isEmpty()) {
+                target.put("opening_hours", schedule.getOpeningHours());
+            }
+            if (!schedule.getInterval().isEmpty()) {
+                target.put("interval", schedule.getInterval());
+            }
+            if (!schedule.getDuration().isEmpty()) {
+                target.put("duration", schedule.getDuration());
+            }
+            if (!schedule.getFormattedDistanceKm().isEmpty()) {
+                target.put("distance", schedule.getFormattedDistanceKm());
+            }
         }
 
         List<RelationMember> newMembers = new ArrayList<>(platformMembers);
@@ -611,8 +622,19 @@ public final class GtfsOsmIntegrator {
                 }
                 target.put("colour:text", gtfsTextColour);
             }
-            if (spec.getSchedule() != null && !spec.getSchedule().getOpeningHours().isEmpty()) {
-                target.put("opening_hours", spec.getSchedule().getOpeningHours());
+            if (spec.getSchedule() != null) {
+                if (!spec.getSchedule().getOpeningHours().isEmpty()) {
+                    target.put("opening_hours", spec.getSchedule().getOpeningHours());
+                }
+                if (!spec.getSchedule().getInterval().isEmpty()) {
+                    target.put("interval", spec.getSchedule().getInterval());
+                }
+                if (!spec.getSchedule().getDuration().isEmpty()) {
+                    target.put("duration", spec.getSchedule().getDuration());
+                }
+                if (!spec.getSchedule().getFormattedDistanceKm().isEmpty()) {
+                    target.put("distance", spec.getSchedule().getFormattedDistanceKm());
+                }
             }
 
             List<RelationMember> newMembers = new ArrayList<>(platformMembers);

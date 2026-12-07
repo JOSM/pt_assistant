@@ -355,6 +355,9 @@ public final class GtfsModels {
         private final ScheduleCategory category;
         private final List<LocalDate> exactDates;
         private final String openingHours;
+        private final String interval;
+        private final String duration;
+        private final double distanceKm;
         private final List<String> notes;
         private final double[][] gridAvg;
         private final int[][] gridDays;
@@ -370,12 +373,33 @@ public final class GtfsModels {
             double[][] gridAvg,
             int[][] gridDays
         ) {
+            this(variantIndex, tripCount, activeDates, category, exactDates,
+                openingHours, "", "", 0.0, notes, gridAvg, gridDays);
+        }
+
+        public GtfsVariantSchedule(
+            int variantIndex,
+            int tripCount,
+            int activeDates,
+            ScheduleCategory category,
+            List<LocalDate> exactDates,
+            String openingHours,
+            String interval,
+            String duration,
+            double distanceKm,
+            List<String> notes,
+            double[][] gridAvg,
+            int[][] gridDays
+        ) {
             this.variantIndex = variantIndex;
             this.tripCount = tripCount;
             this.activeDates = activeDates;
             this.category = category;
             this.exactDates = Collections.unmodifiableList(exactDates);
             this.openingHours = safe(openingHours);
+            this.interval = safe(interval);
+            this.duration = safe(duration);
+            this.distanceKm = Double.isFinite(distanceKm) && distanceKm > 0 ? distanceKm : 0.0;
             this.notes = Collections.unmodifiableList(notes);
             this.gridAvg = gridAvg;
             this.gridDays = gridDays;
@@ -403,6 +427,22 @@ public final class GtfsModels {
 
         public String getOpeningHours() {
             return openingHours;
+        }
+
+        public String getInterval() {
+            return interval;
+        }
+
+        public String getDuration() {
+            return duration;
+        }
+
+        public double getDistanceKm() {
+            return distanceKm;
+        }
+
+        public String getFormattedDistanceKm() {
+            return distanceKm > 0 ? String.format(Locale.ROOT, "%.1f", distanceKm) : "";
         }
 
         public List<String> getNotes() {
