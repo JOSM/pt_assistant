@@ -41,6 +41,19 @@ public class DuckDbGtfsFeed {
         this.directory = Objects.requireNonNull(directory, "directory");
     }
 
+    /**
+     * Opens a GTFS Parquet folder, CSV folder, or {@code .zip} archive, automatically converting
+     * CSV/{@code .zip} inputs to a cached Parquet directory for fast queries.
+     */
+    public static DuckDbGtfsFeed open(Path source, Path cacheRoot) throws java.io.IOException, SQLException {
+        Path parquetDir = GtfsParquetCache.prepareParquetDirectory(source, cacheRoot);
+        return new DuckDbGtfsFeed(parquetDir);
+    }
+
+    public static DuckDbGtfsFeed open(Path source) throws java.io.IOException, SQLException {
+        return open(source, GtfsParquetCache.defaultCacheRoot());
+    }
+
     public Path getDirectory() {
         return directory;
     }

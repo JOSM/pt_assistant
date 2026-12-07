@@ -1,0 +1,155 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
+
+import java.util.Collections;
+import java.util.List;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * Data-driven GTFS stop-name normalizer loaded from an operator profile JSON.
+ *
+ * <p>Applies ordered literal/regex replacement rules (supporting {@code final} early-stop)
+ * followed by optional city-prefix omission rules.
+ */
+public final class GtfsNameConverter {
+
+    public static final GtfsNameConverter IDENTITY = new GtfsNameConverter(
+        List.of(), null, Set.of(), List.of(), List.of()
+    );
+
+    public static final class Rule {
+        private final int priority;
+        private final boolean isFinal;
+        private final boolean regex;
+        private final String literalPattern;
+        private final Pattern compiledPattern;
+        private final String replacement;
+
+        public Rule(
+            int priority,
+            boolean isFinal,
+            boolean regex,
+            boolean caseInsensitive,
+            String pattern,
+            String replacement
+        ) {
+            this.priority = priority;
+            this.isFinal = isFinal;
+            this.regex = regex;
+            this.literalPattern = pattern == null ? "" : pattern;
+            this.replacement = replacement == null ? "" : replacement;
+            if (regex) {
+                int flags = Pattern.UNICODE_CHARACTER_CLASS;
+                if (caseInsensitive) {
+                    flags |= Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
+                }
+                this.compiledPattern = Pattern.compile(this.literalPattern, flags);
+            } else {
+                this.compiledPattern = null;
+            }
+        }
+
+        public int getPriority() {
+            return priority;
+        }
+
+        public boolean isFinal() {
+            return isFinal;
+        }
+
+        public String apply(String input) {
+            if (regex) {
+                return compiledPattern.matcher(input).replaceAll(replacement);
+            }
+            return input.replace(literalPattern, replacement);
+        }
+    }
+
+    public static final class CityOmission {
+        private final String city;
+        private final String replacement;
+
+        public CityOmission(String city, String replacement) {
+            this.city = city == null ? "" : city;
+            this.replacement = replacement == null ? "" : replacement;
+        }
+
+        public String getCity() {
+            return city;
+        }
+
+        public String getReplacement() {
+            return replacement;
+        }
+    }
+
+    private final List<Rule> rules;
+    private final Pattern leaveCityNamePattern;
+    private final Set<String> keepCityZones;
+    private final List<String> keepCitySubstrings;
+    private final List<CityOmission> cityOmissions;
+
+    public GtfsNameConverter(
+        List<Rule> rules,
+        Pattern leaveCityNamePattern,
+        Set<String> keepCityZones,
+        List<String> keepCitySubstrings,
+        List<CityOmission> cityOmissions
+    ) {
+        this.rules = Collections.unmodifiableList(rules);
+        this.leaveCityNamePattern = leaveCityNamePattern;
+        this.keepCityZones = Collections.unmodifiableSet(keepCityZones);
+        this.keepCitySubstrings = Collections.unmodifiableList(keepCitySubstrings);
+        this.cityOmissions = Collections.unmodifiableList(cityOmissions);
+    }
+
+    public String convert(String rawName) {
+        return convert(rawName, "");
+    }
+
+    public String convert(String rawName, String zone) {
+        if (rawName == null || rawName.isBlank()) {
+            return "";
+        }
+        String name = rawName;
+        for (Rule rule : rules) {
+            String updated = rule.apply(name);
+            boolean changed = !updated.equals(name);
+            name = updated;
+            if (rule.isFinal() && changed) {
+                break;
+            }
+        }
+        return omitLargerCityNames(name, zone);
+    }
+
+    public String omitLargerCityNames(String rawName, String zone) {
+        if (rawName == null || rawName.isBlank()) {
+            return "";
+        }
+        String name = rawName;
+        if (leaveCityNamePattern != null && leaveCityNamePattern.matcher(name).find()) {
+            return name.trim();
+        }
+        if (zone != null && !zone.isEmpty() && keepCityZones.contains(zone)) {
+            return name.trim();
+        }
+        for (String sub : keepCitySubstrings) {
+            if (!sub.isEmpty() && name.contains(sub)) {
+                return name.trim();
+            }
+        }
+        for (CityOmission omission : cityOmissions) {
+            String city = omission.getCity();
+            if (!city.isEmpty() && name.contains(city)) {
+                name = name.replace(city + " ", omission.getReplacement());
+            }
+        }
+        return name.trim();
+    }
+
+    public int getRuleCount() {
+        return rules.size();
+    }
+}

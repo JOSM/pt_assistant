@@ -1,0 +1,292 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+
+import jakarta.json.Json;
+import jakarta.json.JsonArray;
+import jakarta.json.JsonObject;
+import jakarta.json.JsonReader;
+import jakarta.json.JsonString;
+import jakarta.json.JsonValue;
+
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.CityOmission;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.Rule;
+import org.openstreetmap.josm.spi.preferences.Config;
+import org.openstreetmap.josm.tools.Logging;
+
+/**
+ * Operator-specific GTFS tagging and stop-name normalization profile loaded from JSON.
+ *
+ * <p>Built-in profiles live in {@code /data/gtfs/profiles/}; user-editable community profiles
+ * can be placed in {@code <josm-user-data>/plugins/pt_assistant/gtfs-profiles/*.json}.
+ */
+public final class GtfsOperatorProfile {
+
+    private static final List<String> BUILTIN_PROFILES = List.of(
+        "/data/gtfs/profiles/generic.json",
+        "/data/gtfs/profiles/delijn.json"
+    );
+
+    public static final GtfsOperatorProfile GENERIC = new GtfsOperatorProfile(
+        "generic",
+        "Generic GTFS",
+        "",
+        "",
+        "",
+        List.of("gtfs:stop_id", "ref:IFOPT", "local_ref", "ref"),
+        null,
+        Map.of(),
+        GtfsNameConverter.IDENTITY
+    );
+
+    private final String id;
+    private final String name;
+    private final String autoDetectRouteIdPrefix;
+    private final String operatorTag;
+    private final String operatorRefKey;
+    private final List<String> stopRefKeys;
+    private final Pattern lineIdPattern;
+    private final Map<String, String> networkByLinePrefix;
+    private final GtfsNameConverter nameConverter;
+
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter
+    ) {
+        this.id = id == null || id.isBlank() ? "custom" : id.trim();
+        this.name = name == null || name.isBlank() ? this.id : name.trim();
+        this.autoDetectRouteIdPrefix = autoDetectRouteIdPrefix == null ? "" : autoDetectRouteIdPrefix.trim();
+        this.operatorTag = operatorTag == null ? "" : operatorTag.trim();
+        this.operatorRefKey = operatorRefKey == null ? "" : operatorRefKey.trim();
+        this.stopRefKeys = stopRefKeys == null || stopRefKeys.isEmpty()
+            ? GENERIC.stopRefKeys : Collections.unmodifiableList(stopRefKeys);
+        this.lineIdPattern = lineIdPattern;
+        this.networkByLinePrefix = networkByLinePrefix == null
+            ? Map.of() : Collections.unmodifiableMap(networkByLinePrefix);
+        this.nameConverter = nameConverter == null ? GtfsNameConverter.IDENTITY : nameConverter;
+    }
+
+    public String getId() {
+        return id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public String getOperatorTag() {
+        return operatorTag;
+    }
+
+    public String getOperatorRefKey() {
+        return operatorRefKey;
+    }
+
+    public List<String> getStopRefKeys() {
+        return stopRefKeys;
+    }
+
+    public GtfsNameConverter getNameConverter() {
+        return nameConverter;
+    }
+
+    public String normalizeStopName(String rawName) {
+        return nameConverter.convert(rawName);
+    }
+
+    public boolean matchesRoutes(List<GtfsRoute> routes) {
+        if (autoDetectRouteIdPrefix.isEmpty() || routes == null || routes.isEmpty()) {
+            return false;
+        }
+        int checked = Math.min(routes.size(), 50);
+        for (int i = 0; i < checked; i++) {
+            if (routes.get(i).getRouteId().startsWith(autoDetectRouteIdPrefix)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public String resolveLineId(String routeId) {
+        if (lineIdPattern == null || routeId == null || routeId.isBlank()) {
+            return "";
+        }
+        Matcher m = lineIdPattern.matcher(routeId);
+        if (m.find()) {
+            return m.groupCount() >= 1 ? m.group(1) : m.group();
+        }
+        return "";
+    }
+
+    public String resolveNetwork(String lineId) {
+        if (lineId == null || lineId.isEmpty() || networkByLinePrefix.isEmpty()) {
+            return "";
+        }
+        for (Map.Entry<String, String> entry : networkByLinePrefix.entrySet()) {
+            if (lineId.startsWith(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return "";
+    }
+
+    @Override
+    public String toString() {
+        return name;
+    }
+
+    public static List<GtfsOperatorProfile> loadAllProfiles() {
+        Map<String, GtfsOperatorProfile> byId = new LinkedHashMap<>();
+        byId.put(GENERIC.getId(), GENERIC);
+
+        for (String resource : BUILTIN_PROFILES) {
+            try (InputStream in = GtfsOperatorProfile.class.getResourceAsStream(resource)) {
+                if (in != null) {
+                    GtfsOperatorProfile profile = fromJson(in);
+                    byId.put(profile.getId(), profile);
+                }
+            } catch (Exception e) {
+                Logging.warn("Failed to load built-in GTFS profile " + resource + ": " + e.getMessage());
+            }
+        }
+
+        try {
+            Path userDir = Config.getDirs().getUserDataDirectory(false).toPath()
+                .resolve("plugins").resolve("pt_assistant").resolve("gtfs-profiles");
+            if (Files.isDirectory(userDir)) {
+                try (Stream<Path> stream = Files.list(userDir)) {
+                    stream.filter(p -> p.getFileName().toString().endsWith(".json"))
+                        .sorted()
+                        .forEach(p -> {
+                            try (InputStream in = Files.newInputStream(p)) {
+                                GtfsOperatorProfile profile = fromJson(in);
+                                byId.put(profile.getId(), profile);
+                            } catch (Exception e) {
+                                Logging.warn("Failed to load user GTFS profile " + p + ": " + e.getMessage());
+                            }
+                        });
+                }
+            }
+        } catch (Exception ignored) {
+            // User data directory may not be initialized in unit tests.
+        }
+
+        return new ArrayList<>(byId.values());
+    }
+
+    public static GtfsOperatorProfile autoDetect(List<GtfsOperatorProfile> profiles, List<GtfsRoute> routes) {
+        for (GtfsOperatorProfile profile : profiles) {
+            if (profile.matchesRoutes(routes)) {
+                return profile;
+            }
+        }
+        return profiles.isEmpty() ? GENERIC : profiles.get(0);
+    }
+
+    public static GtfsOperatorProfile fromJson(InputStream in) throws IOException {
+        try (JsonReader reader = Json.createReader(in)) {
+            JsonObject obj = reader.readObject();
+            String id = obj.getString("id", "custom");
+            String name = obj.getString("name", id);
+            String autoPrefix = obj.getString("autoDetectRouteIdPrefix", "");
+            String operatorTag = obj.getString("operatorTag", "");
+            String operatorRefKey = obj.getString("operatorRefKey", "");
+
+            List<String> stopRefKeys = readStringList(obj.getJsonArray("stopRefKeys"));
+            String lineIdRegex = obj.getString("lineIdRegex", "");
+            Pattern lineIdPattern = lineIdRegex.isEmpty() ? null : Pattern.compile(lineIdRegex);
+
+            Map<String, String> networkMap = new LinkedHashMap<>();
+            if (obj.containsKey("networkByLinePrefix") && obj.get("networkByLinePrefix").getValueType() == JsonValue.ValueType.OBJECT) {
+                JsonObject netObj = obj.getJsonObject("networkByLinePrefix");
+                for (String key : netObj.keySet()) {
+                    networkMap.put(key, netObj.getString(key, ""));
+                }
+            }
+
+            GtfsNameConverter converter = parseNameConverter(obj);
+            return new GtfsOperatorProfile(
+                id, name, autoPrefix, operatorTag, operatorRefKey,
+                stopRefKeys, lineIdPattern, networkMap, converter
+            );
+        } catch (Exception e) {
+            throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);
+        }
+    }
+
+    private static GtfsNameConverter parseNameConverter(JsonObject obj) {
+        List<Rule> rules = new ArrayList<>();
+        if (obj.containsKey("nameRules") && obj.get("nameRules").getValueType() == JsonValue.ValueType.ARRAY) {
+            JsonArray arr = obj.getJsonArray("nameRules");
+            for (JsonValue val : arr) {
+                if (val.getValueType() != JsonValue.ValueType.OBJECT) {
+                    continue;
+                }
+                JsonObject r = val.asJsonObject();
+                rules.add(new Rule(
+                    r.getInt("priority", 500),
+                    r.getBoolean("final", false),
+                    r.getBoolean("regex", false),
+                    r.getBoolean("caseInsensitive", false),
+                    r.getString("pattern", ""),
+                    r.getString("replacement", "")
+                ));
+            }
+        }
+
+        String leaveRegex = obj.getString("leaveCityNameRegex", "");
+        Pattern leavePattern = leaveRegex.isEmpty() ? null
+            : Pattern.compile(leaveRegex, Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+        Set<String> keepZones = new HashSet<>(readStringList(obj.getJsonArray("keepCityZones")));
+        List<String> keepSubs = readStringList(obj.getJsonArray("keepCitySubstrings"));
+
+        List<CityOmission> omissions = new ArrayList<>();
+        if (obj.containsKey("cityNamesToOmit") && obj.get("cityNamesToOmit").getValueType() == JsonValue.ValueType.ARRAY) {
+            JsonArray arr = obj.getJsonArray("cityNamesToOmit");
+            for (JsonValue val : arr) {
+                if (val.getValueType() != JsonValue.ValueType.OBJECT) {
+                    continue;
+                }
+                JsonObject o = val.asJsonObject();
+                omissions.add(new CityOmission(o.getString("city", ""), o.getString("replacement", "")));
+            }
+        }
+        return new GtfsNameConverter(rules, leavePattern, keepZones, keepSubs, omissions);
+    }
+
+    private static List<String> readStringList(JsonArray arr) {
+        if (arr == null) {
+            return List.of();
+        }
+        List<String> result = new ArrayList<>(arr.size());
+        for (JsonValue v : arr) {
+            if (v.getValueType() == JsonValue.ValueType.STRING) {
+                result.add(((JsonString) v).getString());
+            }
+        }
+        return result;
+    }
+}

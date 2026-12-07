@@ -6,11 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -137,6 +141,56 @@ class GtfsEngineTest {
         assertEquals(4, existing.getMembersCount());
         assertEquals(road, existing.getMember(3).getWay());
         assertFalse(existing.getMember(2).getNode().isIncomplete());
+    }
+
+    @Test
+    void loadsBuiltinDelijnProfileAndNormalizesNames() {
+        List<GtfsOperatorProfile> profiles = GtfsOperatorProfile.loadAllProfiles();
+        GtfsRoute delijnRoute = new GtfsRoute("gr:delijn:10010", "1", "Zuid - Luchtbal", 0, "");
+        GtfsOperatorProfile detected = GtfsOperatorProfile.autoDetect(profiles, List.of(delijnRoute));
+
+        assertEquals("be-delijn", detected.getId());
+        assertEquals("De Lijn", detected.getOperatorTag());
+        assertEquals("ref:De_Lijn", detected.getOperatorRefKey());
+        assertEquals("1001", detected.resolveLineId("gr:delijn:10010"));
+        assertEquals("DLAn", detected.resolveNetwork("1001"));
+        assertTrue(detected.getNameConverter().getRuleCount() > 200);
+
+        assertEquals("Meir", detected.normalizeStopName("Antwerpen Meir"));
+        assertEquals("Brussel Noordstation", detected.normalizeStopName("Brussel Noord"));
+        assertEquals("Onze-Lieve-Vrouwcollege", detected.normalizeStopName("O.L.V. College"));
+        assertEquals("Ernest Claesstraat", detected.normalizeStopName("Antwerpen E. Claesstr."));
+    }
+
+    @Test
+    void convertsGtfsZipToCachedParquetAutomatically() throws Exception {
+        Path zipPath = tempDir.resolve("sample-gtfs.zip");
+        try (ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(zipPath))) {
+            writeZipEntry(zos, "routes.txt", "route_id,route_short_name,route_long_name,route_type\nr1,42,Station - Center,3\n");
+            writeZipEntry(zos, "stops.txt", "stop_id,stop_code,stop_name,stop_lat,stop_lon\ns1,10,Station,51.2,4.4\ns2,20,Center,51.21,4.41\n");
+            writeZipEntry(zos, "trips.txt", "route_id,service_id,trip_id,shape_id\nr1,svc1,t1,sh1\n");
+            writeZipEntry(zos, "stop_times.txt", "trip_id,stop_id,stop_sequence,departure_time\nt1,s1,1,08:00:00\nt1,s2,2,08:15:00\n");
+        }
+
+        Path cacheRoot = tempDir.resolve("cache");
+        DuckDbGtfsFeed feed = DuckDbGtfsFeed.open(zipPath, cacheRoot);
+        assertTrue(Files.isRegularFile(feed.getDirectory().resolve("routes.parquet")));
+        assertTrue(Files.isRegularFile(feed.getDirectory().resolve("stops.parquet")));
+        assertTrue(Files.isRegularFile(feed.getDirectory().resolve(".complete")));
+
+        List<GtfsRoute> routes = feed.loadRoutes();
+        assertEquals(1, routes.size());
+        assertEquals("42", routes.get(0).getShortName());
+
+        // Second open reuses the exact same cached Parquet directory.
+        DuckDbGtfsFeed cachedFeed = DuckDbGtfsFeed.open(zipPath, cacheRoot);
+        assertEquals(feed.getDirectory(), cachedFeed.getDirectory());
+    }
+
+    private static void writeZipEntry(ZipOutputStream zos, String name, String content) throws Exception {
+        zos.putNextEntry(new ZipEntry(name));
+        zos.write(content.getBytes(StandardCharsets.UTF_8));
+        zos.closeEntry();
     }
 
     private static void createSampleParquetFeed(Path dir) throws Exception {

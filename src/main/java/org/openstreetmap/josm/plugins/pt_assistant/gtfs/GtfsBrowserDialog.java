@@ -22,6 +22,7 @@ import javax.swing.BorderFactory;
 import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JFileChooser;
 import javax.swing.JLabel;
@@ -36,6 +37,7 @@ import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.AbstractTableModel;
 
 import org.openstreetmap.josm.command.Command;
@@ -72,7 +74,10 @@ public class GtfsBrowserDialog extends JDialog {
     private final JCheckBox dropShorterBox = new JCheckBox(tr("Drop shorter sub-variants"), true);
     private final JCheckBox excludeUncommonBox = new JCheckBox(tr("Exclude uncommon / event routes"), false);
     private final JCheckBox createMissingStopsBox = new JCheckBox(tr("Create placeholder nodes for missing stops"), true);
-    private final JLabel statusLabel = new JLabel(tr("Select a GTFS Parquet or CSV folder to begin."));
+    private final List<GtfsOperatorProfile> availableProfiles = GtfsOperatorProfile.loadAllProfiles();
+    private final JComboBox<GtfsOperatorProfile> profileCombo =
+        new JComboBox<>(availableProfiles.toArray(new GtfsOperatorProfile[0]));
+    private final JLabel statusLabel = new JLabel(tr("Select a GTFS Parquet folder, CSV folder, or .zip archive to begin."));
 
     private final VariantTableModel tableModel = new VariantTableModel();
     private final JTable variantTable = new JTable(tableModel);
@@ -106,7 +111,7 @@ public class GtfsBrowserDialog extends JDialog {
         top.setBorder(BorderFactory.createEmptyBorder(8, 8, 0, 8));
 
         JPanel dirRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        dirRow.add(new JLabel(tr("GTFS folder:")));
+        dirRow.add(new JLabel(tr("GTFS folder / .zip:")));
         dirRow.add(dirField);
         JButton browseBtn = new JButton(tr("Browse..."));
         browseBtn.addActionListener(e -> chooseDirectory());
@@ -116,9 +121,12 @@ public class GtfsBrowserDialog extends JDialog {
         dirRow.add(loadBtn);
 
         JPanel optsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
+        optsRow.add(new JLabel(tr("Operator profile:")));
+        optsRow.add(profileCombo);
         optsRow.add(dropShorterBox);
         optsRow.add(excludeUncommonBox);
         optsRow.add(createMissingStopsBox);
+        profileCombo.addActionListener(e -> applyTableFilter());
         dropShorterBox.addActionListener(e -> loadSelectedRoutesAsync());
         excludeUncommonBox.addActionListener(e -> applyTableFilter());
 
@@ -196,9 +204,15 @@ public class GtfsBrowserDialog extends JDialog {
         return bottom;
     }
 
+    private GtfsOperatorProfile selectedProfile() {
+        GtfsOperatorProfile p = (GtfsOperatorProfile) profileCombo.getSelectedItem();
+        return p != null ? p : GtfsOperatorProfile.GENERIC;
+    }
+
     private void chooseDirectory() {
         JFileChooser chooser = new JFileChooser(dirField.getText().isBlank() ? null : new File(dirField.getText()));
-        chooser.setFileSelectionMode(JFileChooser.DIRECTORIES_ONLY);
+        chooser.setFileSelectionMode(JFileChooser.FILES_AND_DIRECTORIES);
+        chooser.setFileFilter(new FileNameExtensionFilter(tr("GTFS ZIP archives or folders"), "zip"));
         if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
             dirField.setText(chooser.getSelectedFile().getAbsolutePath());
             loadFeedAsync();
@@ -210,14 +224,15 @@ public class GtfsBrowserDialog extends JDialog {
         if (text.isEmpty()) {
             return;
         }
-        Path dir = Path.of(text);
-        Config.getPref().put(PREF_LAST_DIR, dir.toAbsolutePath().toString());
-        statusLabel.setText(tr("Loading routes from {0}...", dir.getFileName()));
+        Path source = Path.of(text);
+        Config.getPref().put(PREF_LAST_DIR, source.toAbsolutePath().toString());
+        statusLabel.setText(tr("Loading GTFS feed from {0} (converting CSV/ZIP to Parquet cache if needed)...",
+            source.getFileName()));
 
         new SwingWorker<List<GtfsRoute>, Void>() {
             @Override
             protected List<GtfsRoute> doInBackground() throws Exception {
-                DuckDbGtfsFeed feed = new DuckDbGtfsFeed(dir);
+                DuckDbGtfsFeed feed = DuckDbGtfsFeed.open(source);
                 List<GtfsRoute> routes = feed.loadRoutes();
                 currentFeed = feed;
                 return routes;
@@ -232,8 +247,11 @@ public class GtfsBrowserDialog extends JDialog {
                         map.put(r.getRouteId(), r);
                     }
                     routeById = map;
+                    GtfsOperatorProfile detected = GtfsOperatorProfile.autoDetect(availableProfiles, allRoutes);
+                    profileCombo.setSelectedItem(detected);
                     refreshRouteList();
-                    statusLabel.setText(tr("Loaded {0} routes. Select one or more routes and click Inspect.", allRoutes.size()));
+                    statusLabel.setText(tr("Loaded {0} routes (profile: {1}). Select route(s) and click Inspect.",
+                        allRoutes.size(), detected.getName()));
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Failed to load GTFS feed."));
@@ -279,7 +297,8 @@ public class GtfsBrowserDialog extends JDialog {
                 List<GtfsVariantSchedule> schedules = currentFeed.loadSchedules(routeIds, variants);
 
                 List<Relation> osmRelations = GtfsOsmIntegrator.findCandidateRouteRelations(activeDs);
-                Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(activeDs);
+                Map<String, List<OsmPrimitive>> platformsByRef =
+                    GtfsOsmIntegrator.indexPlatformsByRef(activeDs, selectedProfile());
                 List<List<PlatformKey>> variantPlatforms = new ArrayList<>(variants.size());
                 for (GtfsVariant v : variants) {
                     variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, stops, platformsByRef, activeDs));
@@ -322,7 +341,7 @@ public class GtfsBrowserDialog extends JDialog {
         List<VariantRow> visible = currentRows.stream()
             .filter(r -> !excludeUncommon || r.schedule == null || r.schedule.getCategory() != ScheduleCategory.UNCOMMON)
             .collect(Collectors.toList());
-        tableModel.setRows(visible, currentStops);
+        tableModel.setRows(visible, currentStops, selectedProfile());
     }
 
     private List<VariantRow> getSelectedVariantRows() {
@@ -415,9 +434,10 @@ public class GtfsBrowserDialog extends JDialog {
         }
         DataSet ds = activeLayer.getDataSet();
         boolean createMissing = createMissingStopsBox.isSelected();
+        GtfsOperatorProfile profile = selectedProfile();
         for (VariantRow row : selected) {
             Command cmd = GtfsOsmIntegrator.buildApplyVariantCommand(
-                ds, row.route, row.variant, row.schedule, currentStops, row.matchedRelation, createMissing);
+                ds, row.route, row.variant, row.schedule, currentStops, row.matchedRelation, createMissing, profile);
             UndoRedoHandler.getInstance().add(cmd);
         }
         statusLabel.setText(tr("Applied {0} GTFS variant(s) to active OSM layer (undoable).", selected.size()));
@@ -456,10 +476,12 @@ public class GtfsBrowserDialog extends JDialog {
         };
         private List<VariantRow> rows = Collections.emptyList();
         private Map<String, GtfsStop> stops = Collections.emptyMap();
+        private GtfsOperatorProfile profile = GtfsOperatorProfile.GENERIC;
 
-        void setRows(List<VariantRow> rows, Map<String, GtfsStop> stops) {
+        void setRows(List<VariantRow> rows, Map<String, GtfsStop> stops, GtfsOperatorProfile profile) {
             this.rows = rows;
             this.stops = stops;
+            this.profile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
             fireTableDataChanged();
         }
 
@@ -505,8 +527,8 @@ public class GtfsBrowserDialog extends JDialog {
             }
             GtfsStop first = stops.get(ids.get(0));
             GtfsStop last = stops.get(ids.get(ids.size() - 1));
-            String from = first != null ? first.getStopName() : ids.get(0);
-            String to = last != null ? last.getStopName() : ids.get(ids.size() - 1);
+            String from = first != null ? profile.normalizeStopName(first.getStopName()) : ids.get(0);
+            String to = last != null ? profile.normalizeStopName(last.getStopName()) : ids.get(ids.size() - 1);
             return from + " -> " + to;
         }
 

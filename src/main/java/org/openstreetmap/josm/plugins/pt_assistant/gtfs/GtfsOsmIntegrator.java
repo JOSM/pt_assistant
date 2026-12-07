@@ -54,15 +54,20 @@ public final class GtfsOsmIntegrator {
     }
 
     public static Map<String, List<OsmPrimitive>> indexPlatformsByRef(DataSet dataSet) {
+        return indexPlatformsByRef(dataSet, GtfsOperatorProfile.GENERIC);
+    }
+
+    public static Map<String, List<OsmPrimitive>> indexPlatformsByRef(DataSet dataSet, GtfsOperatorProfile profile) {
         Map<String, List<OsmPrimitive>> index = new HashMap<>();
         if (dataSet == null) {
             return index;
         }
+        List<String> refKeys = profile != null ? profile.getStopRefKeys() : List.of(STOP_REF_KEYS);
         for (OsmPrimitive p : dataSet.allNonDeletedPrimitives()) {
             if (!isOsmPlatform(p)) {
                 continue;
             }
-            for (String key : STOP_REF_KEYS) {
+            for (String key : refKeys) {
                 String raw = p.get(key);
                 if (raw == null || raw.isBlank()) {
                     continue;
@@ -174,7 +179,24 @@ public final class GtfsOsmIntegrator {
         Relation existingMatch,
         boolean createMissingStopNodes
     ) {
-        Map<String, List<OsmPrimitive>> platformsByRef = indexPlatformsByRef(dataSet);
+        return buildApplyVariantCommand(
+            dataSet, route, variant, schedule, stops, existingMatch, createMissingStopNodes,
+            GtfsOperatorProfile.GENERIC
+        );
+    }
+
+    public static Command buildApplyVariantCommand(
+        DataSet dataSet,
+        GtfsRoute route,
+        GtfsVariant variant,
+        GtfsVariantSchedule schedule,
+        Map<String, GtfsStop> stops,
+        Relation existingMatch,
+        boolean createMissingStopNodes,
+        GtfsOperatorProfile profile
+    ) {
+        GtfsOperatorProfile activeProfile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
+        Map<String, List<OsmPrimitive>> platformsByRef = indexPlatformsByRef(dataSet, activeProfile);
         Map<String, Node> createdPlaceholders = new LinkedHashMap<>();
         List<Command> commands = new ArrayList<>();
         List<RelationMember> platformMembers = new ArrayList<>();
@@ -193,11 +215,16 @@ public final class GtfsOsmIntegrator {
                     Node n = new Node(new LatLon(stop.getLat(), stop.getLon()));
                     n.put("public_transport", "platform");
                     n.put(mode, "yes");
-                    if (!stop.getStopName().isEmpty()) {
-                        n.put("name", stop.getStopName());
+                    String normalizedName = activeProfile.normalizeStopName(stop.getStopName());
+                    if (!normalizedName.isEmpty()) {
+                        n.put("name", normalizedName);
                     }
                     if (!stop.getEffectiveRef().isEmpty()) {
-                        n.put("ref", stop.getEffectiveRef());
+                        if (!activeProfile.getOperatorRefKey().isEmpty()) {
+                            n.put(activeProfile.getOperatorRefKey(), stop.getEffectiveRef());
+                        } else {
+                            n.put("ref", stop.getEffectiveRef());
+                        }
                     }
                     n.put("gtfs:stop_id", stop.getStopId());
                     n.put("fixme", "Position from GTFS; verify in OpenStreetMap");
@@ -217,20 +244,31 @@ public final class GtfsOsmIntegrator {
             GtfsStop first = stops.get(variant.getStopIds().get(0));
             GtfsStop last = stops.get(variant.getStopIds().get(variant.getStopIds().size() - 1));
             if (first != null) {
-                fromName = first.getStopName();
+                fromName = activeProfile.normalizeStopName(first.getStopName());
             }
             if (last != null) {
-                toName = last.getStopName();
+                toName = activeProfile.normalizeStopName(last.getStopName());
             }
         }
         if (toName.isEmpty()) {
-            toName = variant.getHeadsign();
+            toName = activeProfile.normalizeStopName(variant.getHeadsign());
         }
 
         Relation target = existingMatch != null ? new Relation(existingMatch) : new Relation();
         target.put("type", "route");
         target.put("route", mode);
         target.put("public_transport:version", "2");
+        if (!activeProfile.getOperatorTag().isEmpty()) {
+            target.put("operator", activeProfile.getOperatorTag());
+        }
+        String lineId = activeProfile.resolveLineId(variant.getRouteId());
+        if (!lineId.isEmpty() && !activeProfile.getOperatorRefKey().isEmpty()) {
+            target.put(activeProfile.getOperatorRefKey(), lineId);
+        }
+        String network = activeProfile.resolveNetwork(lineId);
+        if (!network.isEmpty() && (target.get("network") == null || target.get("network").isBlank())) {
+            target.put("network", network);
+        }
         if (!route.getShortName().isEmpty()) {
             target.put("ref", route.getShortName());
         }
