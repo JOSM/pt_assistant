@@ -176,6 +176,15 @@ class GtfsEngineTest {
         assertEquals(detected.getNameConverter().getCityOmissions().size(),
             reloaded.getNameConverter().getCityOmissions().size());
         assertEquals("Ernest Claesstraat", reloaded.normalizeStopName("Antwerpen E. Claesstr."));
+
+        // Directional route_ids sharing a line_id collapse into a single logical GtfsLine.
+        GtfsRoute dir0 = new GtfsRoute("gr:delijn:30160", "16", "Leuven - Lubbeek", 3, "");
+        GtfsRoute dir1 = new GtfsRoute("gr:delijn:30161", "16", "Leuven - Lubbeek", 3, "");
+        List<GtfsModels.GtfsLine> grouped = GtfsModels.GtfsLine.groupRoutes(List.of(dir0, dir1), detected);
+        assertEquals(1, grouped.size());
+        assertEquals("3016", grouped.get(0).getLineId());
+        assertEquals("DLVB", grouped.get(0).getNetwork());
+        assertEquals(List.of("gr:delijn:30160", "gr:delijn:30161"), grouped.get(0).getRouteIds());
     }
 
     @Test

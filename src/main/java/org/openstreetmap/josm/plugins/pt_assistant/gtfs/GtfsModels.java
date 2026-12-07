@@ -2,9 +2,15 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -69,6 +75,143 @@ public final class GtfsModels {
         @Override
         public String toString() {
             return getDisplayLabel();
+        }
+    }
+
+    /**
+     * Groups one or more GTFS {@link GtfsRoute} entries into a single logical transit line
+     * (for operators like De Lijn that emit separate {@code route_id}s per direction).
+     */
+    public static final class GtfsLine {
+        private final String lineId;
+        private final String network;
+        private final String shortName;
+        private final String longName;
+        private final String osmRouteType;
+        private final List<GtfsRoute> routes;
+
+        public GtfsLine(
+            String lineId,
+            String network,
+            String shortName,
+            String longName,
+            String osmRouteType,
+            List<GtfsRoute> routes
+        ) {
+            this.lineId = safe(lineId);
+            this.network = safe(network);
+            this.shortName = safe(shortName);
+            this.longName = safe(longName);
+            this.osmRouteType = safe(osmRouteType);
+            this.routes = Collections.unmodifiableList(new ArrayList<>(routes));
+        }
+
+        public String getLineId() {
+            return lineId;
+        }
+
+        public String getNetwork() {
+            return network;
+        }
+
+        public String getShortName() {
+            return shortName;
+        }
+
+        public String getLongName() {
+            return longName;
+        }
+
+        public String getOsmRouteType() {
+            return osmRouteType;
+        }
+
+        public List<GtfsRoute> getRoutes() {
+            return routes;
+        }
+
+        public List<String> getRouteIds() {
+            List<String> ids = new ArrayList<>(routes.size());
+            for (GtfsRoute r : routes) {
+                ids.add(r.getRouteId());
+            }
+            return ids;
+        }
+
+        public String getDisplayLabel() {
+            String mode = capitalize(osmRouteType.isEmpty() ? "bus" : osmRouteType);
+            String ref = shortName.isEmpty() ? lineId : shortName;
+            String suffix = network.isEmpty() ? lineId : network + " · " + lineId;
+            if (longName.isEmpty()) {
+                return mode + " " + ref + " (" + suffix + ")";
+            }
+            return mode + " " + ref + " — " + longName + " (" + suffix + ")";
+        }
+
+        @Override
+        public String toString() {
+            return getDisplayLabel();
+        }
+
+        public static List<GtfsLine> groupRoutes(List<GtfsRoute> routes, GtfsOperatorProfile profile) {
+            if (routes == null || routes.isEmpty()) {
+                return List.of();
+            }
+            GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
+            Map<String, List<GtfsRoute>> grouped = new LinkedHashMap<>();
+            for (GtfsRoute r : routes) {
+                String lineKey = active.resolveLineId(r.getRouteId());
+                if (lineKey.isEmpty()) {
+                    lineKey = r.getRouteId();
+                }
+                grouped.computeIfAbsent(lineKey, k -> new ArrayList<>()).add(r);
+            }
+
+            List<GtfsLine> lines = new ArrayList<>(grouped.size());
+            for (Map.Entry<String, List<GtfsRoute>> entry : grouped.entrySet()) {
+                String lid = entry.getKey();
+                List<GtfsRoute> members = entry.getValue();
+                Set<String> shortNames = new LinkedHashSet<>();
+                Set<String> longNames = new LinkedHashSet<>();
+                for (GtfsRoute r : members) {
+                    if (!r.getShortName().isEmpty()) {
+                        shortNames.add(r.getShortName());
+                    }
+                    if (!r.getLongName().isEmpty()) {
+                        longNames.add(r.getLongName());
+                    }
+                }
+                String joinedShort = String.join(" / ", shortNames);
+                String joinedLong = String.join(" / ", longNames);
+                String mode = members.get(0).getOsmRouteType();
+                String net = active.resolveNetwork(lid);
+                lines.add(new GtfsLine(lid, net, joinedShort, joinedLong, mode, members));
+            }
+
+            lines.sort(Comparator
+                .comparing((GtfsLine l) -> numericSortKey(l.getShortName()))
+                .thenComparing(GtfsLine::getShortName, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(GtfsLine::getNetwork)
+                .thenComparing(GtfsLine::getLineId));
+            return lines;
+        }
+
+        private static int numericSortKey(String s) {
+            if (s == null || s.isEmpty()) {
+                return Integer.MAX_VALUE;
+            }
+            int end = 0;
+            while (end < s.length() && Character.isDigit(s.charAt(end))) {
+                end++;
+            }
+            if (end == 0) {
+                return Integer.MAX_VALUE;
+            }
+            try {
+                return Integer.parseInt(s.substring(0, end));
+            } catch (NumberFormatException ignored) {
+                return Integer.MAX_VALUE;
+            }
         }
     }
 

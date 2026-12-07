@@ -48,6 +48,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.layer.GpxLayer;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsLine;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsShapePoint;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
@@ -69,8 +70,8 @@ public class GtfsBrowserDialog extends JDialog {
 
     private final JTextField dirField = new JTextField(36);
     private final JTextField filterField = new JTextField(18);
-    private final DefaultListModel<GtfsRoute> routeListModel = new DefaultListModel<>();
-    private final JList<GtfsRoute> routeList = new JList<>(routeListModel);
+    private final DefaultListModel<GtfsLine> lineListModel = new DefaultListModel<>();
+    private final JList<GtfsLine> lineList = new JList<>(lineListModel);
     private final JCheckBox dropShorterBox = new JCheckBox(tr("Drop shorter sub-variants"), true);
     private final JCheckBox excludeUncommonBox = new JCheckBox(tr("Exclude uncommon / event routes"), false);
     private final JCheckBox createMissingStopsBox = new JCheckBox(tr("Create placeholder nodes for missing stops"), true);
@@ -84,6 +85,7 @@ public class GtfsBrowserDialog extends JDialog {
 
     private DuckDbGtfsFeed currentFeed;
     private List<GtfsRoute> allRoutes = List.of();
+    private List<GtfsLine> allLines = List.of();
     private Map<String, GtfsRoute> routeById = Map.of();
     private List<VariantRow> currentRows = List.of();
     private Map<String, GtfsStop> currentStops = Map.of();
@@ -129,7 +131,10 @@ public class GtfsBrowserDialog extends JDialog {
         optsRow.add(dropShorterBox);
         optsRow.add(excludeUncommonBox);
         optsRow.add(createMissingStopsBox);
-        profileCombo.addActionListener(e -> applyTableFilter());
+        profileCombo.addActionListener(e -> {
+            rebuildLines();
+            applyTableFilter();
+        });
         dropShorterBox.addActionListener(e -> loadSelectedRoutesAsync());
         excludeUncommonBox.addActionListener(e -> applyTableFilter());
 
@@ -163,10 +168,10 @@ public class GtfsBrowserDialog extends JDialog {
         });
         left.add(filterPanel, BorderLayout.NORTH);
 
-        routeList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
-        JButton inspectBtn = new JButton(tr("Inspect Selected Route(s)"));
+        lineList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        JButton inspectBtn = new JButton(tr("Inspect Selected Line(s)"));
         inspectBtn.addActionListener(e -> loadSelectedRoutesAsync());
-        left.add(new JScrollPane(routeList), BorderLayout.CENTER);
+        left.add(new JScrollPane(lineList), BorderLayout.CENTER);
         left.add(inspectBtn, BorderLayout.SOUTH);
 
         JPanel right = new JPanel(new BorderLayout(4, 4));
@@ -279,9 +284,9 @@ public class GtfsBrowserDialog extends JDialog {
                     routeById = map;
                     GtfsOperatorProfile detected = GtfsOperatorProfile.autoDetect(availableProfiles, allRoutes);
                     profileCombo.setSelectedItem(detected);
-                    refreshRouteList();
-                    statusLabel.setText(tr("Loaded {0} routes (profile: {1}). Select route(s) and click Inspect.",
-                        allRoutes.size(), detected.getName()));
+                    rebuildLines();
+                    statusLabel.setText(tr("Loaded {0} lines ({1} GTFS routes, profile: {2}). Select line(s) and click Inspect.",
+                        allLines.size(), allRoutes.size(), detected.getName()));
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Failed to load GTFS feed."));
@@ -293,22 +298,30 @@ public class GtfsBrowserDialog extends JDialog {
         }.execute();
     }
 
+    private void rebuildLines() {
+        allLines = GtfsLine.groupRoutes(allRoutes, selectedProfile());
+        refreshRouteList();
+    }
+
     private void refreshRouteList() {
         String q = filterField.getText().trim().toLowerCase(Locale.ROOT);
-        routeListModel.clear();
-        for (GtfsRoute r : allRoutes) {
-            if (q.isEmpty() || r.getDisplayLabel().toLowerCase(Locale.ROOT).contains(q)) {
-                routeListModel.addElement(r);
+        lineListModel.clear();
+        for (GtfsLine line : allLines) {
+            if (q.isEmpty() || line.getDisplayLabel().toLowerCase(Locale.ROOT).contains(q)) {
+                lineListModel.addElement(line);
             }
         }
     }
 
     private void loadSelectedRoutesAsync() {
-        List<GtfsRoute> selected = routeList.getSelectedValuesList();
+        List<GtfsLine> selected = lineList.getSelectedValuesList();
         if (currentFeed == null || selected.isEmpty()) {
             return;
         }
-        List<String> routeIds = selected.stream().map(GtfsRoute::getRouteId).collect(Collectors.toList());
+        List<String> routeIds = selected.stream()
+            .flatMap(l -> l.getRouteIds().stream())
+            .distinct()
+            .collect(Collectors.toList());
         boolean dropShorter = dropShorterBox.isSelected();
         OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
         DataSet activeDs = activeLayer != null ? activeLayer.getDataSet() : null;
