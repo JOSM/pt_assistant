@@ -212,6 +212,67 @@ class GtfsEngineTest {
         assertEquals(feed.getDirectory(), cachedFeed.getDirectory());
     }
 
+    @Test
+    void createsAndUpdatesRouteMasterCopyingSharedTags() {
+        List<GtfsOperatorProfile> profiles = GtfsOperatorProfile.loadAllProfiles();
+        GtfsRoute dir0 = new GtfsRoute("gr:delijn:30160", "16", "Leuven - Lubbeek", 3, "0099CC");
+        GtfsRoute dir1 = new GtfsRoute("gr:delijn:30161", "16", "Leuven - Lubbeek", 3, "0099CC");
+        GtfsOperatorProfile delijn = GtfsOperatorProfile.autoDetect(profiles, List.of(dir0, dir1));
+        GtfsModels.GtfsLine line = GtfsModels.GtfsLine.groupRoutes(List.of(dir0, dir1), delijn).get(0);
+
+        DataSet ds = new DataSet();
+        GtfsVariant v0 = new GtfsVariant("gr:delijn:30160", List.of("s1", "s2"), 20, "sh0", "Lubbeek");
+        GtfsVariant v1 = new GtfsVariant("gr:delijn:30161", List.of("s2", "s1"), 18, "sh1", "Leuven");
+        Map<String, GtfsStop> stops = Map.of(
+            "s1", new GtfsStop("s1", "301", "Leuven Station", 50.881, 4.715),
+            "s2", new GtfsStop("s2", "302", "Lubbeek Dorp", 50.882, 4.835)
+        );
+
+        List<GtfsOsmIntegrator.VariantApplySpec> specs = List.of(
+            new GtfsOsmIntegrator.VariantApplySpec(dir0, v0, null, null),
+            new GtfsOsmIntegrator.VariantApplySpec(dir1, v1, null, null)
+        );
+        Command createCmd = GtfsOsmIntegrator.buildApplyLineCommand(ds, line, specs, stops, true, delijn);
+        assertTrue(createCmd.executeCommand());
+
+        // Shared missing stops only create 2 placeholder nodes total (not 4).
+        assertEquals(2, ds.getNodes().size());
+        List<Relation> masters = ds.getRelations().stream()
+            .filter(r -> "route_master".equals(r.get("type")))
+            .toList();
+        assertEquals(1, masters.size());
+        Relation master = masters.get(0);
+        assertEquals("bus", master.get("route_master"));
+        assertEquals("De Lijn", master.get("operator"));
+        assertEquals("DLVB", master.get("network"));
+        assertEquals("16", master.get("ref"));
+        assertEquals("3016", master.get("ref:De_Lijn"));
+        assertEquals("#0099CC", master.get("colour"));
+        assertEquals(2, master.getMembersCount());
+
+        // Add a custom tag on master and apply an update: master is reused, tags copied to new route, old sibling preserved.
+        master.put("network:wikidata", "Q12345");
+        Relation sibling = new Relation();
+        sibling.put("type", "route");
+        sibling.put("route", "bus");
+        ds.addPrimitive(sibling);
+        master.addMember(new RelationMember("", sibling));
+
+        GtfsVariant v2 = new GtfsVariant("gr:delijn:30160", List.of("s1", "s2"), 5, "sh2", "Extra");
+        Command updateCmd = GtfsOsmIntegrator.buildApplyLineCommand(
+            ds, line, List.of(new GtfsOsmIntegrator.VariantApplySpec(dir0, v2, null, null)), stops, false, delijn);
+        assertTrue(updateCmd.executeCommand());
+
+        // Still only 1 route_master, now containing 4 members (new v2 + 2 original + sibling).
+        assertEquals(1, ds.getRelations().stream().filter(r -> "route_master".equals(r.get("type"))).count());
+        assertEquals(4, master.getMembersCount());
+        Relation createdV2 = master.getMember(0).getRelation();
+        assertEquals("sh2", createdV2.get("gtfs:shape_id"));
+        assertEquals("Q12345", createdV2.get("network:wikidata"));
+        assertEquals("DLVB", createdV2.get("network"));
+        assertEquals("De Lijn", createdV2.get("operator"));
+    }
+
     private static void writeZipEntry(ZipOutputStream zos, String name, String content) throws Exception {
         zos.putNextEntry(new ZipEntry(name));
         zos.write(content.getBytes(StandardCharsets.UTF_8));

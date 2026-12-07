@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -196,7 +197,7 @@ public class GtfsBrowserDialog extends JDialog {
         JButton selectOsmBtn = new JButton(tr("Select Matched OSM Relation"));
         selectOsmBtn.addActionListener(e -> selectMatchedOsmRelations());
 
-        JButton applyBtn = new JButton(tr("Create / Update OSM Relation(s)"));
+        JButton applyBtn = new JButton(tr("Create / Update OSM Line (route_master + routes)"));
         applyBtn.addActionListener(e -> applySelectedVariantsToOsm());
 
         JButton closeBtn = new JButton(tr("Close"));
@@ -478,12 +479,30 @@ public class GtfsBrowserDialog extends JDialog {
         DataSet ds = activeLayer.getDataSet();
         boolean createMissing = createMissingStopsBox.isSelected();
         GtfsOperatorProfile profile = selectedProfile();
+
+        Map<String, GtfsLine> lineByRouteId = new HashMap<>();
+        for (GtfsLine line : allLines) {
+            for (String rid : line.getRouteIds()) {
+                lineByRouteId.put(rid, line);
+            }
+        }
+        Map<GtfsLine, List<GtfsOsmIntegrator.VariantApplySpec>> specsByLine = new LinkedHashMap<>();
         for (VariantRow row : selected) {
-            Command cmd = GtfsOsmIntegrator.buildApplyVariantCommand(
-                ds, row.route, row.variant, row.schedule, currentStops, row.matchedRelation, createMissing, profile);
+            GtfsLine line = lineByRouteId.get(row.route.getRouteId());
+            if (line == null) {
+                line = GtfsLine.groupRoutes(List.of(row.route), profile).get(0);
+            }
+            specsByLine.computeIfAbsent(line, k -> new ArrayList<>())
+                .add(new GtfsOsmIntegrator.VariantApplySpec(row.route, row.variant, row.schedule, row.matchedRelation));
+        }
+
+        for (Map.Entry<GtfsLine, List<GtfsOsmIntegrator.VariantApplySpec>> entry : specsByLine.entrySet()) {
+            Command cmd = GtfsOsmIntegrator.buildApplyLineCommand(
+                ds, entry.getKey(), entry.getValue(), currentStops, createMissing, profile);
             UndoRedoHandler.getInstance().add(cmd);
         }
-        statusLabel.setText(tr("Applied {0} GTFS variant(s) to active OSM layer (undoable).", selected.size()));
+        statusLabel.setText(tr("Applied {0} line(s) / {1} route variant(s) to active OSM layer (undoable).",
+            specsByLine.size(), selected.size()));
         loadSelectedRoutesAsync();
     }
 
