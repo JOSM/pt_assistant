@@ -215,8 +215,8 @@ class GtfsEngineTest {
     @Test
     void createsAndUpdatesRouteMasterCopyingSharedTags() {
         List<GtfsOperatorProfile> profiles = GtfsOperatorProfile.loadAllProfiles();
-        GtfsRoute dir0 = new GtfsRoute("gr:delijn:30160", "16", "Leuven - Lubbeek", 3, "0099CC");
-        GtfsRoute dir1 = new GtfsRoute("gr:delijn:30161", "16", "Leuven - Lubbeek", 3, "0099CC");
+        GtfsRoute dir0 = new GtfsRoute("gr:delijn:30160", "16", "Leuven - Lubbeek", 3, "0099CC", "FFFFFF");
+        GtfsRoute dir1 = new GtfsRoute("gr:delijn:30161", "16", "Leuven - Lubbeek", 3, "0099CC", "FFFFFF");
         GtfsOperatorProfile delijn = GtfsOperatorProfile.autoDetect(profiles, List.of(dir0, dir1));
         GtfsModels.GtfsLine line = GtfsModels.GtfsLine.groupRoutes(List.of(dir0, dir1), delijn).get(0);
 
@@ -248,6 +248,7 @@ class GtfsEngineTest {
         assertEquals("16", master.get("ref"));
         assertEquals("3016", master.get("ref:De_Lijn"));
         assertEquals("#0099CC", master.get("colour"));
+        assertEquals("#FFFFFF", master.get("colour:text"));
         assertEquals(2, master.getMembersCount());
 
         // Add a custom tag & old colour on master and apply an update: GTFS colour overrides and reports a note.

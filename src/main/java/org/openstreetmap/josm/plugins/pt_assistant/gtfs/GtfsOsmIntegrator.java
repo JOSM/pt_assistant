@@ -39,7 +39,8 @@ public final class GtfsOsmIntegrator {
 
     private static final String[] STOP_REF_KEYS = {"gtfs:stop_id", "ref:De_Lijn", "ref:IFOPT", "local_ref", "ref"};
     private static final String[] SHARED_MASTER_TAG_KEYS = {
-        "operator", "network", "operator:wikidata", "network:wikidata", "network:short", "network:guid", "colour"
+        "operator", "network", "operator:wikidata", "network:wikidata", "network:short", "network:guid",
+        "colour", "colour:text"
     };
     private static final double MAX_SPATIAL_MATCH_METERS = 35.0;
 
@@ -350,6 +351,10 @@ public final class GtfsOsmIntegrator {
             String c = route.getColor();
             target.put("colour", c.startsWith("#") ? c : "#" + c);
         }
+        if (!route.getTextColor().isEmpty()) {
+            String tc = route.getTextColor();
+            target.put("colour:text", tc.startsWith("#") ? tc : "#" + tc);
+        }
         if (schedule != null && !schedule.getOpeningHours().isEmpty()) {
             target.put("opening_hours", schedule.getOpeningHours());
         }
@@ -594,6 +599,18 @@ public final class GtfsOsmIntegrator {
                 }
                 target.put("colour", gtfsColour);
             }
+            if (!route.getTextColor().isEmpty()) {
+                String tc = route.getTextColor();
+                String gtfsTextColour = tc.startsWith("#") ? tc : "#" + tc;
+                String oldTextColour = existingMatch != null ? existingMatch.get("colour:text") : null;
+                if (oldTextColour != null && !oldTextColour.isBlank()
+                    && !oldTextColour.equalsIgnoreCase(gtfsTextColour)) {
+                    colourChangeNotes.add(tr("route {0}: colour:text {1} -> {2}",
+                        existingMatch.getUniqueId() > 0 ? existingMatch.getUniqueId() : variant.getShapeId(),
+                        oldTextColour, gtfsTextColour));
+                }
+                target.put("colour:text", gtfsTextColour);
+            }
             if (spec.getSchedule() != null && !spec.getSchedule().getOpeningHours().isEmpty()) {
                 target.put("opening_hours", spec.getSchedule().getOpeningHours());
             }
@@ -669,6 +686,22 @@ public final class GtfsOsmIntegrator {
                         oldMasterColour, masterGtfsColour));
                 }
                 masterTarget.put("colour", masterGtfsColour);
+            }
+            String masterGtfsTextColour = specs.stream()
+                .map(s -> s.getRoute().getTextColor())
+                .filter(c -> c != null && !c.isBlank())
+                .map(c -> c.startsWith("#") ? c : "#" + c)
+                .findFirst()
+                .orElse("");
+            if (!masterGtfsTextColour.isEmpty()) {
+                String oldMasterTextColour = existingMaster != null ? existingMaster.get("colour:text") : null;
+                if (oldMasterTextColour != null && !oldMasterTextColour.isBlank()
+                    && !oldMasterTextColour.equalsIgnoreCase(masterGtfsTextColour)) {
+                    colourChangeNotes.add(tr("route_master {0}: colour:text {1} -> {2}",
+                        line.getShortName().isEmpty() ? line.getLineId() : line.getShortName(),
+                        oldMasterTextColour, masterGtfsTextColour));
+                }
+                masterTarget.put("colour:text", masterGtfsTextColour);
             }
 
             Set<Relation> addedSet = new LinkedHashSet<>(appliedRouteRelations);

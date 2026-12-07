@@ -30,13 +30,26 @@ public final class GtfsModels {
         private final String longName;
         private final int routeType;
         private final String color;
+        private final String textColor;
 
         public GtfsRoute(String routeId, String shortName, String longName, int routeType, String color) {
+            this(routeId, shortName, longName, routeType, color, "");
+        }
+
+        public GtfsRoute(
+            String routeId,
+            String shortName,
+            String longName,
+            int routeType,
+            String color,
+            String textColor
+        ) {
             this.routeId = safe(routeId);
             this.shortName = safe(shortName);
             this.longName = safe(longName);
             this.routeType = routeType;
             this.color = safe(color);
+            this.textColor = safe(textColor);
         }
 
         public String getRouteId() {
@@ -57,6 +70,10 @@ public final class GtfsModels {
 
         public String getColor() {
             return color;
+        }
+
+        public String getTextColor() {
+            return textColor;
         }
 
         public String getOsmRouteType() {

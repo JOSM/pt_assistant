@@ -105,9 +105,11 @@ public class DuckDbGtfsFeed {
             String longCol = cols.contains("route_long_name") ? "CAST(route_long_name AS VARCHAR)" : "''";
             String typeCol = cols.contains("route_type") ? "COALESCE(TRY_CAST(route_type AS INTEGER), 3)" : "3";
             String colorCol = cols.contains("route_color") ? "CAST(route_color AS VARCHAR)" : "''";
+            String textColorCol = cols.contains("route_text_color") ? "CAST(route_text_color AS VARCHAR)" : "''";
 
             String sql = "SELECT CAST(route_id AS VARCHAR) AS rid, " + shortCol + " AS sname, "
-                + longCol + " AS lname, " + typeCol + " AS rtype, " + colorCol + " AS rcolor "
+                + longCol + " AS lname, " + typeCol + " AS rtype, " + colorCol + " AS rcolor, "
+                + textColorCol + " AS rtcolor "
                 + "FROM " + tableExpr("routes")
                 + " ORDER BY sname, rid";
             try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
@@ -117,7 +119,8 @@ public class DuckDbGtfsFeed {
                         rs.getString("sname"),
                         rs.getString("lname"),
                         rs.getInt("rtype"),
-                        rs.getString("rcolor")
+                        rs.getString("rcolor"),
+                        rs.getString("rtcolor")
                     ));
                 }
             }
