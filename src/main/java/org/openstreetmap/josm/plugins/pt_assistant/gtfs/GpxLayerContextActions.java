@@ -22,6 +22,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorAction
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionGroup;
 import org.openstreetmap.josm.gui.layer.GpxLayer;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+import org.openstreetmap.josm.tools.ImageProvider;
 
 /**
  * Right-click context menu actions for the Tags/Membership pane ({@link PropertiesDialog})
@@ -100,6 +101,7 @@ public final class GpxLayerContextActions {
 
         SelectLinkedGpxAction(Supplier<Relation> relationSupplier) {
             super(tr("Select linked GPX layer"));
+            new ImageProvider("dialogs/relation", "gpx_select.svg").getResource().attachImageIcon(this, true);
             this.relationSupplier = relationSupplier;
         }
 
@@ -114,6 +116,7 @@ public final class GpxLayerContextActions {
 
         ShowOnlyLinkedGpxAction(Supplier<Relation> relationSupplier) {
             super(tr("Show only linked GPX layer"));
+            new ImageProvider("dialogs/relation", "gpx_show_only.svg").getResource().attachImageIcon(this, true);
             this.relationSupplier = relationSupplier;
         }
 
@@ -128,6 +131,7 @@ public final class GpxLayerContextActions {
             super(editorAccess);
             putValue(NAME, tr("Select linked GPX layer"));
             putValue(SHORT_DESCRIPTION, tr("Select the GPX layer linked to this relation in the Layer List"));
+            new ImageProvider("dialogs/relation", "gpx_select.svg").getResource().attachImageIcon(this, true);
         }
 
         @Override
@@ -146,6 +150,7 @@ public final class GpxLayerContextActions {
             super(editorAccess);
             putValue(NAME, tr("Show only linked GPX layer"));
             putValue(SHORT_DESCRIPTION, tr("Show only the GPX layer linked to this relation and hide all other GPX layers"));
+            new ImageProvider("dialogs/relation", "gpx_show_only.svg").getResource().attachImageIcon(this, true);
         }
 
         @Override

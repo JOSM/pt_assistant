@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" role="img" aria-label="Select GPX">
+  <rect x=".5" y="7.5" width="23" height="9" rx="2" fill="#2857BB"/>
+  <g stroke-linecap="round" stroke-linejoin="round" stroke-width="1.1">
+    <path d="M2 4.5q3.5-4 7 0-3.5 4-7 0Z M2 19.5q3.5-4 7 0-3.5 4-7 0Z" fill="#fff" stroke="#263449"/>
+    <path d="M2 12q3.5-4 7 0-3.5 4-7 0Z" fill="#fff" stroke="#fff"/>
+    <g fill="#305FC9">
+      <circle cx="5.5" cy="4.5" r="1.25"/>
+      <circle cx="5.5" cy="12" r="1.25"/>
+      <circle cx="5.5" cy="19.5" r="1.25"/>
+    </g>
+    <path d="M12 4.5h8m-8 15h8" stroke="#475569"/>
+    <path d="M14 9.5h-2.5v5H14v-2.25h-1.1m3.3 2.25v-5h1.2a1.2 1.2 0 0 1 0 2.4h-1.2m3.65-2.4 2.65 5m0-5-2.65 5"
+          fill="none" stroke="#fff" stroke-width="1.25"/>
+  </g>
+</svg>
