@@ -232,8 +232,10 @@ public class DuckDbGtfsFeed {
             Set<String> cols = tableColumns(conn, "stops");
             String codeExpr = cols.contains("stop_code") ? "COALESCE(CAST(stop_code AS VARCHAR), '')" : "''";
             String nameExpr = cols.contains("stop_name") ? "COALESCE(CAST(stop_name AS VARCHAR), '')" : "''";
+            String zoneExpr = cols.contains("zone_id") ? "COALESCE(CAST(zone_id AS VARCHAR), '')" : "''";
             String sql = "SELECT CAST(stop_id AS VARCHAR) AS sid, " + codeExpr + " AS scode, "
-                + nameExpr + " AS sname, TRY_CAST(stop_lat AS DOUBLE) AS slat, TRY_CAST(stop_lon AS DOUBLE) AS slon "
+                + nameExpr + " AS sname, TRY_CAST(stop_lat AS DOUBLE) AS slat, TRY_CAST(stop_lon AS DOUBLE) AS slon, "
+                + zoneExpr + " AS szone "
                 + "FROM " + tableExpr("stops")
                 + " WHERE CAST(stop_id AS VARCHAR) IN (" + inClause + ")";
             try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
@@ -248,7 +250,8 @@ public class DuckDbGtfsFeed {
                         rs.getString("scode"),
                         rs.getString("sname"),
                         latNull ? Double.NaN : lat,
-                        lonNull ? Double.NaN : lon
+                        lonNull ? Double.NaN : lon,
+                        rs.getString("szone")
                     ));
                 }
             }
@@ -303,13 +306,14 @@ public class DuckDbGtfsFeed {
         }
 
         int n = variants.size();
+        int[][][] hourTripTotals = new int[n][7][24];
         @SuppressWarnings("unchecked")
-        Map<LocalDate, Integer>[][][] hourDateCounts = new Map[n][7][24];
+        Set<String>[][][] hourCellServices = new Set[n][7][24];
         List<List<Set<Integer>>> minutesByDay = new ArrayList<>(n);
         List<Set<Integer>> rawMinutes = new ArrayList<>(n);
         List<Set<LocalDate>> variantDates = new ArrayList<>(n);
         List<List<Integer>> variantDurationsSec = new ArrayList<>(n);
-        List<Map<LocalDate, List<Integer>>> variantDepsByDateSec = new ArrayList<>(n);
+        List<Map<String, List<Integer>>> variantDepsByServiceSec = new ArrayList<>(n);
         int[] variantTrips = new int[n];
 
         for (int i = 0; i < n; i++) {
@@ -317,18 +321,19 @@ public class DuckDbGtfsFeed {
             for (int d = 0; d < 7; d++) {
                 byDay.add(new HashSet<>());
                 for (int h = 0; h < 24; h++) {
-                    hourDateCounts[i][d][h] = new HashMap<>();
+                    hourCellServices[i][d][h] = new HashSet<>();
                 }
             }
             minutesByDay.add(byDay);
             rawMinutes.add(new HashSet<>());
             variantDates.add(new HashSet<>());
             variantDurationsSec.add(new ArrayList<>());
-            variantDepsByDateSec.add(new HashMap<>());
+            variantDepsByServiceSec.add(new HashMap<>());
         }
 
         String inClause = sqlStringInClause(routeIds);
         int[] feedWeekdayCounts = new int[7];
+        Map<String, Set<LocalDate>> datesByService = Map.of();
 
         try (Connection conn = DuckDbBridge.openConnection()) {
             Set<String> tripCols = tableColumns(conn, "trips");
@@ -359,18 +364,20 @@ public class DuckDbGtfsFeed {
                 + "  INNER JOIN sel_trips t ON CAST(st.trip_id AS VARCHAR) = t.trip_id "
                 + "  GROUP BY CAST(st.trip_id AS VARCHAR)"
                 + ") "
-                + "SELECT t.route_id, t.service_id, s.stop_seq, s.first_dep, s.last_arr "
+                + "SELECT t.trip_id, t.route_id, t.service_id, s.stop_seq, s.first_dep, s.last_arr "
                 + "FROM sel_trips t INNER JOIN seqs s ON t.trip_id = s.trip_id";
 
-            List<TripScheduleRow> rows = new ArrayList<>();
+            List<TripScheduleRow> rawRows = new ArrayList<>();
+            Set<String> tripIds = new HashSet<>();
             Set<String> serviceIds = new HashSet<>();
             try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
                 while (rs.next()) {
-                    String rid = GtfsModels.safe(rs.getString(1));
-                    String sid = GtfsModels.safe(rs.getString(2));
-                    String stopSeqRaw = rs.getString(3);
-                    String firstDep = rs.getString(4);
-                    String lastArr = rs.getString(5);
+                    String tid = GtfsModels.safe(rs.getString(1));
+                    String rid = GtfsModels.safe(rs.getString(2));
+                    String sid = GtfsModels.safe(rs.getString(3));
+                    String stopSeqRaw = rs.getString(4);
+                    String firstDep = rs.getString(5);
+                    String lastArr = rs.getString(6);
                     if (stopSeqRaw == null || stopSeqRaw.isEmpty()) {
                         continue;
                     }
@@ -380,22 +387,59 @@ public class DuckDbGtfsFeed {
                     }
                     Integer depSec = GtfsScheduleAnalyzer.parseGtfsSeconds(firstDep);
                     Integer arrSec = GtfsScheduleAnalyzer.parseGtfsSeconds(lastArr);
-                    rows.add(new TripScheduleRow(idx, sid, depSec, arrSec));
+                    rawRows.add(new TripScheduleRow(tid, idx, sid, depSec, arrSec));
+                    if (!tid.isEmpty()) {
+                        tripIds.add(tid);
+                    }
                     if (hasServiceId && !sid.isEmpty()) {
                         serviceIds.add(sid);
                     }
                 }
             }
 
-            Map<String, Set<LocalDate>> datesByService = hasServiceId && !serviceIds.isEmpty()
+            // Expand GTFS frequencies.txt windows if present.
+            Map<String, List<FrequencyWindow>> freqByTrip = loadFrequencies(conn, tripIds);
+            List<TripScheduleRow> rows = new ArrayList<>(rawRows.size());
+            for (TripScheduleRow r : rawRows) {
+                List<FrequencyWindow> windows = freqByTrip.get(r.tripId);
+                if (windows == null || windows.isEmpty()) {
+                    rows.add(r);
+                } else {
+                    int durSec = (r.depSec != null && r.arrSec != null && r.arrSec > r.depSec)
+                        ? (r.arrSec - r.depSec) : 0;
+                    for (FrequencyWindow w : windows) {
+                        int emitted = 0;
+                        for (int dep = w.startSec; dep < w.endSec && emitted < 2000; dep += w.headwaySec, emitted++) {
+                            rows.add(new TripScheduleRow(
+                                r.tripId, r.variantIdx, r.serviceId, dep, durSec > 0 ? dep + durSec : null));
+                        }
+                    }
+                }
+            }
+
+            datesByService = hasServiceId && !serviceIds.isEmpty()
                 ? loadServiceDates(conn, serviceIds) : Map.of();
 
+            // Precompute per-service weekday date counts so we never materialize O(trips * dates) maps.
+            Map<String, int[]> serviceWeekdayCounts = new HashMap<>();
             Set<LocalDate> allFeedDates = new HashSet<>();
-            for (Set<LocalDate> dates : datesByService.values()) {
-                allFeedDates.addAll(dates);
+            for (Map.Entry<String, Set<LocalDate>> entry : datesByService.entrySet()) {
+                int[] counts = new int[7];
+                for (LocalDate d : entry.getValue()) {
+                    counts[d.getDayOfWeek().getValue() - 1]++;
+                    allFeedDates.add(d);
+                }
+                serviceWeekdayCounts.put(entry.getKey(), counts);
             }
             for (LocalDate d : allFeedDates) {
                 feedWeekdayCounts[d.getDayOfWeek().getValue() - 1]++;
+            }
+
+            // Track which (serviceId, dayOffset) pairs are active per variant so variantDates is computed once per service.
+            @SuppressWarnings("unchecked")
+            Set<String>[] seenServiceOffsets = new Set[n];
+            for (int i = 0; i < n; i++) {
+                seenServiceOffsets[i] = new HashSet<>();
             }
 
             for (TripScheduleRow r : rows) {
@@ -416,14 +460,25 @@ public class DuckDbGtfsFeed {
                 if (dates == null || dates.isEmpty()) {
                     continue;
                 }
+                variantDepsByServiceSec.get(idx).computeIfAbsent(r.serviceId, k -> new ArrayList<>()).add(r.depSec);
+
+                String offsetKey = r.serviceId + '\0' + dayOffset;
+                if (seenServiceOffsets[idx].add(offsetKey)) {
+                    for (LocalDate d : dates) {
+                        variantDates.get(idx).add(d.plusDays(dayOffset));
+                    }
+                }
+
                 int hour = modMin / 60;
-                for (LocalDate d : dates) {
-                    LocalDate actual = d.plusDays(dayOffset);
-                    int wd = actual.getDayOfWeek().getValue(); // 1..7
-                    variantDates.get(idx).add(actual);
-                    minutesByDay.get(idx).get(wd - 1).add(modMin);
-                    hourDateCounts[idx][wd - 1][hour].merge(actual, 1, Integer::sum);
-                    variantDepsByDateSec.get(idx).computeIfAbsent(d, k -> new ArrayList<>()).add(r.depSec);
+                int[] svcWd = serviceWeekdayCounts.get(r.serviceId);
+                for (int baseWd = 0; baseWd < 7; baseWd++) {
+                    if (svcWd[baseWd] <= 0) {
+                        continue;
+                    }
+                    int actualWd = Math.floorMod(baseWd + dayOffset, 7);
+                    minutesByDay.get(idx).get(actualWd).add(modMin);
+                    hourTripTotals[idx][actualWd][hour] += svcWd[baseWd];
+                    hourCellServices[idx][actualWd][hour].add(offsetKey);
                 }
             }
         }
@@ -437,22 +492,57 @@ public class DuckDbGtfsFeed {
 
         List<GtfsVariantSchedule> schedules = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
+            int[] variantWeekdayTotals = new int[7];
+            for (LocalDate d : variantDates.get(i)) {
+                variantWeekdayTotals[d.getDayOfWeek().getValue() - 1]++;
+            }
+
             double[][] gridAvg = new double[7][24];
             int[][] gridDays = new int[7][24];
             Set<Integer> activeWeekdays = new HashSet<>();
             for (int wd = 0; wd < 7; wd++) {
                 for (int h = 0; h < 24; h++) {
-                    Map<LocalDate, Integer> counts = hourDateCounts[i][wd][h];
-                    if (!counts.isEmpty()) {
+                    int totalTrips = hourTripTotals[i][wd][h];
+                    if (totalTrips > 0) {
                         activeWeekdays.add(wd + 1);
-                        gridDays[wd][h] = counts.size();
-                        int sum = counts.values().stream().mapToInt(Integer::intValue).sum();
-                        gridAvg[wd][h] = (double) sum / counts.size();
+                        Set<LocalDate> cellDates = new HashSet<>();
+                        for (String offsetKey : hourCellServices[i][wd][h]) {
+                            int sep = offsetKey.indexOf('\0');
+                            String svcId = offsetKey.substring(0, sep);
+                            int off = Integer.parseInt(offsetKey.substring(sep + 1));
+                            for (LocalDate d : datesByService.getOrDefault(svcId, Set.of())) {
+                                LocalDate actual = d.plusDays(off);
+                                if (actual.getDayOfWeek().getValue() - 1 == wd) {
+                                    cellDates.add(actual);
+                                }
+                            }
+                        }
+                        gridDays[wd][h] = cellDates.size();
+                        int denom = Math.max(1, variantWeekdayTotals[wd]);
+                        gridAvg[wd][h] = (double) totalTrips / denom;
                     }
                 }
             }
+
+            // Compute average interval across up to 14 representative active dates (bounded memory).
+            Map<LocalDate, List<Integer>> sampleDepsByDate = new LinkedHashMap<>();
+            List<LocalDate> sortedDates = variantDates.get(i).stream().sorted().limit(14).collect(Collectors.toList());
+            Map<String, List<Integer>> bySvc = variantDepsByServiceSec.get(i);
+            for (LocalDate d : sortedDates) {
+                List<Integer> dayDeps = new ArrayList<>();
+                for (Map.Entry<String, List<Integer>> e : bySvc.entrySet()) {
+                    Set<LocalDate> svcDates = datesByService.get(e.getKey());
+                    if (svcDates != null && svcDates.contains(d)) {
+                        dayDeps.addAll(e.getValue());
+                    }
+                }
+                if (!dayDeps.isEmpty()) {
+                    sampleDepsByDate.put(d, dayDeps);
+                }
+            }
+
             String oh = GtfsScheduleAnalyzer.formatOpeningHours(minutesByDay.get(i));
-            String interval = GtfsScheduleAnalyzer.computeAverageInterval(variantDepsByDateSec.get(i));
+            String interval = GtfsScheduleAnalyzer.computeAverageInterval(sampleDepsByDate);
             String duration = GtfsScheduleAnalyzer.computeMedianDuration(variantDurationsSec.get(i));
             double distanceKm = GtfsScheduleAnalyzer.shapeDistanceKm(shapesById.get(variants.get(i).getShapeId()));
             GtfsScheduleAnalyzer.Classification cls =
@@ -499,8 +589,10 @@ public class DuckDbGtfsFeed {
                         if (!any) {
                             continue;
                         }
+                        LocalDate cappedEnd = start.plusDays(730);
+                        LocalDate effectiveEnd = end.isAfter(cappedEnd) ? cappedEnd : end;
                         Set<LocalDate> dates = map.computeIfAbsent(sid, k -> new HashSet<>());
-                        for (LocalDate cur = start; !cur.isAfter(end); cur = cur.plusDays(1)) {
+                        for (LocalDate cur = start; !cur.isAfter(effectiveEnd); cur = cur.plusDays(1)) {
                             if (flags[cur.getDayOfWeek().getValue() - 1]) {
                                 dates.add(cur);
                             }
@@ -613,13 +705,57 @@ public class DuckDbGtfsFeed {
         final Map<String, Integer> headsignCounts = new HashMap<>();
     }
 
+    private Map<String, List<FrequencyWindow>> loadFrequencies(Connection conn, Set<String> tripIds)
+        throws SQLException {
+        Map<String, List<FrequencyWindow>> map = new HashMap<>();
+        if (tripIds.isEmpty() || !hasTable("frequencies")) {
+            return map;
+        }
+        Set<String> cols = tableColumns(conn, "frequencies");
+        if (!cols.containsAll(List.of("trip_id", "start_time", "end_time", "headway_secs"))) {
+            return map;
+        }
+        String inClause = sqlStringInClause(tripIds);
+        String sql = "SELECT CAST(trip_id AS VARCHAR), CAST(start_time AS VARCHAR), "
+            + "CAST(end_time AS VARCHAR), TRY_CAST(headway_secs AS INTEGER) "
+            + "FROM " + tableExpr("frequencies")
+            + " WHERE CAST(trip_id AS VARCHAR) IN (" + inClause + ")";
+        try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                String tid = GtfsModels.safe(rs.getString(1));
+                Integer startSec = GtfsScheduleAnalyzer.parseGtfsSeconds(rs.getString(2));
+                Integer endSec = GtfsScheduleAnalyzer.parseGtfsSeconds(rs.getString(3));
+                int headway = rs.getInt(4);
+                if (tid.isEmpty() || startSec == null || endSec == null || rs.wasNull() || headway <= 0 || endSec <= startSec) {
+                    continue;
+                }
+                map.computeIfAbsent(tid, k -> new ArrayList<>()).add(new FrequencyWindow(startSec, endSec, headway));
+            }
+        }
+        return map;
+    }
+
+    private static final class FrequencyWindow {
+        final int startSec;
+        final int endSec;
+        final int headwaySec;
+
+        FrequencyWindow(int startSec, int endSec, int headwaySec) {
+            this.startSec = startSec;
+            this.endSec = endSec;
+            this.headwaySec = headwaySec;
+        }
+    }
+
     private static final class TripScheduleRow {
+        final String tripId;
         final int variantIdx;
         final String serviceId;
         final Integer depSec;
         final Integer arrSec;
 
-        TripScheduleRow(int variantIdx, String serviceId, Integer depSec, Integer arrSec) {
+        TripScheduleRow(String tripId, int variantIdx, String serviceId, Integer depSec, Integer arrSec) {
+            this.tripId = tripId;
             this.variantIdx = variantIdx;
             this.serviceId = serviceId;
             this.depSec = depSec;

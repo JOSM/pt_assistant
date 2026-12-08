@@ -96,15 +96,12 @@ public final class GtfsGpxLayerHelper {
     }
 
     private static boolean containsToken(String text, String token) {
-        return text != null && !text.isEmpty() && text.contains(token);
+        return org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.matchesExactToken(text, token);
     }
 
     private static boolean matchesConvertedBy(String candidate, String fullLower, String baseLower) {
-        if (candidate == null || candidate.isBlank()) {
-            return false;
-        }
-        String lower = candidate.toLowerCase(Locale.ROOT);
-        return lower.equals(fullLower) || lower.contains(baseLower);
+        return org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison
+            .matchesConvertedByName(candidate, fullLower, baseLower);
     }
 
     /**

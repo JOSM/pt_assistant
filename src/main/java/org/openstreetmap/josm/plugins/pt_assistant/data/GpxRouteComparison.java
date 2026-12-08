@@ -362,8 +362,15 @@ public final class GpxRouteComparison {
         String shapeId = relation.get("gtfs:shape_id");
         if (shapeId != null && !shapeId.isBlank()) {
             String trimmed = shapeId.trim();
+            // Pass 1: exact shapeIdHint match takes priority.
             for (TrackEntry t : tracks) {
-                if (trimmed.equals(t.shapeIdHint()) || t.name().contains(trimmed)) {
+                if (trimmed.equals(t.shapeIdHint())) {
+                    return t;
+                }
+            }
+            // Pass 2: token-boundary match in track name (so "12" never matches "112").
+            for (TrackEntry t : tracks) {
+                if (matchesExactToken(t.name(), trimmed)) {
                     return t;
                 }
             }
@@ -373,13 +380,45 @@ public final class GpxRouteComparison {
             String trimmed = convertedBy.trim().toLowerCase(Locale.ROOT);
             String base = trimmed.endsWith(".gpx") ? trimmed.substring(0, trimmed.length() - 4) : trimmed;
             for (TrackEntry t : tracks) {
-                String tLower = t.name().toLowerCase(Locale.ROOT);
-                if (tLower.equals(trimmed) || tLower.contains(base)) {
+                if (matchesConvertedByName(t.name(), trimmed, base)) {
                     return t;
                 }
             }
         }
         return null;
+    }
+
+    public static boolean matchesExactToken(String text, String token) {
+        if (text == null || text.isEmpty() || token == null || token.isEmpty()) {
+            return false;
+        }
+        int from = 0;
+        while (true) {
+            int idx = text.indexOf(token, from);
+            if (idx < 0) {
+                return false;
+            }
+            boolean leftOk = idx == 0 || !isTokenChar(text.charAt(idx - 1));
+            int end = idx + token.length();
+            boolean rightOk = end == text.length() || !isTokenChar(text.charAt(end));
+            if (leftOk && rightOk) {
+                return true;
+            }
+            from = idx + 1;
+        }
+    }
+
+    public static boolean matchesConvertedByName(String candidate, String fullLower, String baseLower) {
+        if (candidate == null || candidate.isBlank()) {
+            return false;
+        }
+        String lower = candidate.trim().toLowerCase(Locale.ROOT);
+        String candBase = lower.endsWith(".gpx") ? lower.substring(0, lower.length() - 4) : lower;
+        return lower.equals(fullLower) || candBase.equals(baseLower) || matchesExactToken(lower, baseLower);
+    }
+
+    private static boolean isTokenChar(char ch) {
+        return Character.isLetterOrDigit(ch);
     }
 
     private static TrackEntry selectBestTrack(Relation relation, List<LatLon> osmPoints, List<TrackEntry> tracks) {
@@ -391,7 +430,6 @@ public final class GpxRouteComparison {
 
         TrackEntry best = null;
         double bestScore = Double.POSITIVE_INFINITY;
-        double bestMedian = Double.POSITIVE_INFINITY;
         for (TrackEntry track : tracks) {
             List<LatLon> gpx = track.points();
             LatLon gpxStart = gpx.get(0);
@@ -405,8 +443,11 @@ public final class GpxRouteComparison {
                 dists[i] = track.indexed().project(samples.get(i)).distance;
             }
             double medianDist = median(dists);
+            if (medianDist > MAX_SPATIAL_MATCH_MEDIAN_METRES) {
+                continue;
+            }
             double score = medianDist + 0.25 * endpointScore;
-            if (ref != null && !ref.isEmpty() && track.name().contains(ref)) {
+            if (ref != null && !ref.isEmpty() && matchesExactToken(track.name(), ref)) {
                 score -= 20.0;
             }
             if (to != null && !to.isEmpty() && track.name().toLowerCase(Locale.ROOT)
@@ -415,11 +456,10 @@ public final class GpxRouteComparison {
             }
             if (score < bestScore) {
                 bestScore = score;
-                bestMedian = medianDist;
                 best = track;
             }
         }
-        return bestMedian <= MAX_SPATIAL_MATCH_MEDIAN_METRES ? best : null;
+        return best;
     }
 
     private static ComparisonResult compareRoute(Route route, List<WayOccurrence> occurrences,

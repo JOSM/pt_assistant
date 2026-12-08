@@ -1,6 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
+import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -38,7 +39,11 @@ public final class GtfsScheduleAnalyzer {
             int y = Integer.parseInt(s.substring(0, 4));
             int m = Integer.parseInt(s.substring(4, 6));
             int d = Integer.parseInt(s.substring(6, 8));
-            return LocalDate.of(y, m, d);
+            try {
+                return LocalDate.of(y, m, d);
+            } catch (DateTimeException ignored) {
+                return null;
+            }
         }
         if (s.length() >= 10) {
             try {

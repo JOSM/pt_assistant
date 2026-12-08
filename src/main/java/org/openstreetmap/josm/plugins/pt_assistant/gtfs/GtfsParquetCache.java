@@ -3,23 +3,28 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.sql.Connection;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import org.openstreetmap.josm.spi.preferences.Config;
+import org.openstreetmap.josm.tools.Logging;
 
 /**
  * Automatically converts GTFS {@code .zip} archives or CSV ({@code *.txt}) folders
@@ -29,6 +34,9 @@ import org.openstreetmap.josm.spi.preferences.Config;
 public final class GtfsParquetCache {
 
     private static final String COMPLETE_MARKER = ".complete";
+    private static final int MAX_ZIP_ENTRIES = 128;
+    private static final long MAX_ZIP_UNCOMPRESSED_BYTES = 2L * 1024L * 1024L * 1024L; // 2 GiB
+    private static final ConcurrentHashMap<Path, Object> CACHE_LOCKS = new ConcurrentHashMap<>();
 
     private GtfsParquetCache() {
     }
@@ -70,61 +78,104 @@ public final class GtfsParquetCache {
             throw new IOException("No GTFS .parquet or .txt files found in " + csvDir);
         }
 
-        StringBuilder sig = new StringBuilder("csv-dir:").append(csvDir.toAbsolutePath());
-        for (Path f : txtFiles) {
-            sig.append('|').append(f.getFileName())
-                .append(':').append(Files.size(f))
-                .append(':').append(Files.getLastModifiedTime(f).toMillis());
-        }
-
-        Path targetDir = cacheRoot.resolve(slug(csvDir.getFileName().toString()) + "-" + shortHash(sig.toString()));
+        String contentHash = hashFiles(txtFiles);
+        Path targetDir = cacheRoot.resolve(slug(csvDir.getFileName().toString()) + "-" + contentHash)
+            .toAbsolutePath().normalize();
         if (Files.isRegularFile(targetDir.resolve(COMPLETE_MARKER))) {
             return targetDir;
         }
 
-        Files.createDirectories(targetDir);
-        convertTxtListToParquet(txtFiles, targetDir);
-        Files.writeString(targetDir.resolve(COMPLETE_MARKER), sig.toString(), StandardCharsets.UTF_8);
-        return targetDir;
+        Object lock = CACHE_LOCKS.computeIfAbsent(targetDir, k -> new Object());
+        synchronized (lock) {
+            if (Files.isRegularFile(targetDir.resolve(COMPLETE_MARKER))) {
+                return targetDir;
+            }
+            Files.createDirectories(cacheRoot);
+            Path stagingOut = Files.createTempDirectory(cacheRoot, ".staging-parquet-");
+            try {
+                convertTxtListToParquet(txtFiles, stagingOut);
+                Files.writeString(stagingOut.resolve(COMPLETE_MARKER), "csv:" + contentHash, StandardCharsets.UTF_8);
+                publishStagingDirectory(stagingOut, targetDir);
+                return targetDir;
+            } finally {
+                deleteRecursively(stagingOut);
+            }
+        }
     }
 
     private static Path convertZipToParquet(Path zipFile, Path cacheRoot) throws IOException, SQLException {
-        String sig = "zip:" + zipFile.toAbsolutePath()
-            + ":" + Files.size(zipFile)
-            + ":" + Files.getLastModifiedTime(zipFile).toMillis();
-        Path targetDir = cacheRoot.resolve(slug(zipFile.getFileName().toString()) + "-" + shortHash(sig));
+        String contentHash = hashFiles(List.of(zipFile));
+        Path targetDir = cacheRoot.resolve(slug(zipFile.getFileName().toString()) + "-" + contentHash)
+            .toAbsolutePath().normalize();
         if (Files.isRegularFile(targetDir.resolve(COMPLETE_MARKER))) {
             return targetDir;
         }
 
-        Path stagingDir = Files.createTempDirectory("pt-assistant-gtfs-unzip-");
-        try {
-            List<Path> extracted = new ArrayList<>();
-            try (InputStream fis = Files.newInputStream(zipFile); ZipInputStream zis = new ZipInputStream(fis)) {
-                ZipEntry entry;
-                while ((entry = zis.getNextEntry()) != null) {
-                    if (!entry.isDirectory()) {
-                        String name = Path.of(entry.getName()).getFileName().toString();
-                        if (name.toLowerCase(Locale.ROOT).endsWith(".txt")) {
-                            Path out = stagingDir.resolve(name).normalize();
-                            if (out.startsWith(stagingDir)) {
-                                Files.copy(zis, out, StandardCopyOption.REPLACE_EXISTING);
-                                extracted.add(out);
+        Object lock = CACHE_LOCKS.computeIfAbsent(targetDir, k -> new Object());
+        synchronized (lock) {
+            if (Files.isRegularFile(targetDir.resolve(COMPLETE_MARKER))) {
+                return targetDir;
+            }
+            Files.createDirectories(cacheRoot);
+            Path unzipDir = Files.createTempDirectory("pt-assistant-gtfs-unzip-");
+            Path stagingOut = Files.createTempDirectory(cacheRoot, ".staging-parquet-");
+            try {
+                List<Path> extracted = new ArrayList<>();
+                int entryCount = 0;
+                long totalBytes = 0;
+                byte[] buf = new byte[65536];
+                try (InputStream fis = Files.newInputStream(zipFile); ZipInputStream zis = new ZipInputStream(fis)) {
+                    ZipEntry entry;
+                    while ((entry = zis.getNextEntry()) != null) {
+                        entryCount++;
+                        if (entryCount > MAX_ZIP_ENTRIES) {
+                            throw new IOException("GTFS archive exceeds maximum entry limit (" + MAX_ZIP_ENTRIES + ").");
+                        }
+                        if (!entry.isDirectory()) {
+                            String name = Path.of(entry.getName()).getFileName().toString();
+                            if (name.toLowerCase(Locale.ROOT).endsWith(".txt")) {
+                                Path out = unzipDir.resolve(name).normalize();
+                                if (out.startsWith(unzipDir)) {
+                                    try (OutputStream os = Files.newOutputStream(out)) {
+                                        int read;
+                                        while ((read = zis.read(buf)) >= 0) {
+                                            totalBytes += read;
+                                            if (totalBytes > MAX_ZIP_UNCOMPRESSED_BYTES) {
+                                                throw new IOException("GTFS archive exceeds maximum uncompressed size limit (2 GiB).");
+                                            }
+                                            os.write(buf, 0, read);
+                                        }
+                                    }
+                                    extracted.add(out);
+                                }
                             }
                         }
+                        zis.closeEntry();
                     }
-                    zis.closeEntry();
                 }
+                if (extracted.isEmpty()) {
+                    throw new IOException("No GTFS .txt tables found inside " + zipFile.getFileName());
+                }
+                convertTxtListToParquet(extracted, stagingOut);
+                Files.writeString(stagingOut.resolve(COMPLETE_MARKER), "zip:" + contentHash, StandardCharsets.UTF_8);
+                publishStagingDirectory(stagingOut, targetDir);
+                return targetDir;
+            } finally {
+                deleteRecursively(unzipDir);
+                deleteRecursively(stagingOut);
             }
-            if (extracted.isEmpty()) {
-                throw new IOException("No GTFS .txt tables found inside " + zipFile.getFileName());
-            }
-            Files.createDirectories(targetDir);
-            convertTxtListToParquet(extracted, targetDir);
-            Files.writeString(targetDir.resolve(COMPLETE_MARKER), sig, StandardCharsets.UTF_8);
-            return targetDir;
-        } finally {
-            deleteRecursively(stagingDir);
+        }
+    }
+
+    private static void publishStagingDirectory(Path stagingOut, Path targetDir) throws IOException {
+        if (Files.isRegularFile(targetDir.resolve(COMPLETE_MARKER))) {
+            return;
+        }
+        deleteRecursively(targetDir);
+        try {
+            Files.move(stagingOut, targetDir, StandardCopyOption.ATOMIC_MOVE);
+        } catch (AtomicMoveNotSupportedException e) {
+            Files.move(stagingOut, targetDir, StandardCopyOption.REPLACE_EXISTING);
         }
     }
 
@@ -136,12 +187,54 @@ public final class GtfsParquetCache {
                 Path parquetOut = targetDir.resolve(tableName + ".parquet");
                 String escapedIn = DuckDbBridge.escapeSqlString(txt.toAbsolutePath().toString());
                 String escapedOut = DuckDbBridge.escapeSqlString(parquetOut.toAbsolutePath().toString());
+                stmt.execute("DROP TABLE IF EXISTS gtfs_rejects");
+                stmt.execute("DROP TABLE IF EXISTS gtfs_reject_scans");
                 stmt.execute(
                     "COPY (SELECT * FROM read_csv_auto('" + escapedIn
-                        + "', ALL_VARCHAR=true, HEADER=true, IGNORE_ERRORS=true)) "
+                        + "', ALL_VARCHAR=true, HEADER=true, store_rejects=true, "
+                        + "rejects_table='gtfs_rejects', rejects_scan='gtfs_reject_scans')) "
                         + "TO '" + escapedOut + "' (FORMAT PARQUET, COMPRESSION ZSTD)"
                 );
+                try (ResultSet rs = stmt.executeQuery("SELECT COUNT(*) FROM gtfs_rejects")) {
+                    if (rs.next()) {
+                        long rejected = rs.getLong(1);
+                        if (rejected > 0) {
+                            Logging.warn("PT Assistant GTFS cache: skipped {0} malformed row(s) while converting {1}",
+                                rejected, fileName);
+                        }
+                    }
+                } catch (SQLException ignored) {
+                    // Rejects table may not exist if 0 rows were rejected.
+                }
             }
+        }
+    }
+
+    private static String hashFiles(List<Path> files) throws IOException {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] buf = new byte[65536];
+            for (Path f : files) {
+                md.update(f.getFileName().toString().getBytes(StandardCharsets.UTF_8));
+                md.update((byte) 0);
+                try (InputStream is = Files.newInputStream(f)) {
+                    int n;
+                    while ((n = is.read(buf)) >= 0) {
+                        md.update(buf, 0, n);
+                    }
+                }
+                md.update((byte) 0);
+            }
+            byte[] digest = md.digest();
+            StringBuilder hex = new StringBuilder(16);
+            for (int i = 0; i < 8; i++) {
+                hex.append(String.format("%02x", digest[i]));
+            }
+            return hex.toString();
+        } catch (IOException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IOException("Failed to hash GTFS source files", e);
         }
     }
 
@@ -178,19 +271,5 @@ public final class GtfsParquetCache {
             return "gtfs";
         }
         return s.length() > 32 ? s.substring(0, 32) : s;
-    }
-
-    private static String shortHash(String text) {
-        try {
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] digest = md.digest(text.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hex = new StringBuilder(16);
-            for (int i = 0; i < 8; i++) {
-                hex.append(String.format("%02x", digest[i]));
-            }
-            return hex.toString();
-        } catch (Exception e) {
-            return Integer.toHexString(text.hashCode());
-        }
     }
 }

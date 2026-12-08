@@ -101,6 +101,10 @@ public class GtfsBrowserDialog extends JFrame {
     private Map<String, GtfsRoute> routeById = Map.of();
     private List<VariantRow> currentRows = List.of();
     private Map<String, GtfsStop> currentStops = Map.of();
+    private DataSet inspectedDataSet;
+    private long feedGeneration;
+    private long inspectionGeneration;
+    private boolean suppressProfileEvent;
 
     public GtfsBrowserDialog() {
         super(tr("GTFS Browser (DuckDB)"));
@@ -149,7 +153,11 @@ public class GtfsBrowserDialog extends JFrame {
         optsRow.add(excludeUncommonBox);
         optsRow.add(createMissingStopsBox);
         profileCombo.addActionListener(e -> {
+            if (suppressProfileEvent) {
+                return;
+            }
             rebuildLines();
+            rematchCurrentRowsWithActiveProfile();
             applyTableFilter();
         });
         dropShorterBox.addActionListener(e -> loadSelectedRoutesAsync());
@@ -251,17 +259,24 @@ public class GtfsBrowserDialog extends JFrame {
         editor.setVisible(true);
         if (editor.isSavedOrReset()) {
             availableProfiles = GtfsOperatorProfile.loadAllProfiles();
-            profileCombo.removeAllItems();
-            GtfsOperatorProfile toSelect = null;
-            for (GtfsOperatorProfile p : availableProfiles) {
-                profileCombo.addItem(p);
-                if (p.getId().equals(editor.getSelectedProfileId())) {
-                    toSelect = p;
+            suppressProfileEvent = true;
+            try {
+                profileCombo.removeAllItems();
+                GtfsOperatorProfile toSelect = null;
+                for (GtfsOperatorProfile p : availableProfiles) {
+                    profileCombo.addItem(p);
+                    if (p.getId().equals(editor.getSelectedProfileId())) {
+                        toSelect = p;
+                    }
                 }
+                if (toSelect != null) {
+                    profileCombo.setSelectedItem(toSelect);
+                }
+            } finally {
+                suppressProfileEvent = false;
             }
-            if (toSelect != null) {
-                profileCombo.setSelectedItem(toSelect);
-            }
+            rebuildLines();
+            rematchCurrentRowsWithActiveProfile();
             applyTableFilter();
             statusLabel.setText(tr("Reloaded operator profile ''{0}''.", selectedProfile().getName()));
         }
@@ -277,6 +292,40 @@ public class GtfsBrowserDialog extends JFrame {
         }
     }
 
+    private void clearInspectedState() {
+        currentRows = List.of();
+        currentStops = Map.of();
+        inspectedDataSet = null;
+        tableModel.setRows(List.of(), Map.of(), selectedProfile());
+        stopDiffPanel.setGroups(List.of());
+        scheduleHeatmapPanel.setSchedules(List.of());
+    }
+
+    private void rematchCurrentRowsWithActiveProfile() {
+        if (currentRows.isEmpty()) {
+            return;
+        }
+        OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
+        DataSet activeDs = activeLayer != null ? activeLayer.getDataSet() : null;
+        GtfsOperatorProfile profile = selectedProfile();
+        List<GtfsVariant> variants = currentRows.stream().map(r -> r.variant).collect(Collectors.toList());
+        List<Relation> osmRelations = GtfsOsmIntegrator.findCandidateRouteRelations(activeDs);
+        Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(activeDs, profile);
+        List<List<PlatformKey>> variantPlatforms = new ArrayList<>(variants.size());
+        for (GtfsVariant v : variants) {
+            variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, currentStops, platformsByRef, activeDs));
+        }
+        int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations);
+        List<VariantRow> rematched = new ArrayList<>(currentRows.size());
+        for (int i = 0; i < currentRows.size(); i++) {
+            VariantRow old = currentRows.get(i);
+            Relation matchedRel = matches[i] >= 0 ? osmRelations.get(matches[i]) : null;
+            rematched.add(new VariantRow(old.number, old.route, old.variant, old.schedule, matchedRel));
+        }
+        currentRows = rematched;
+        inspectedDataSet = activeDs;
+    }
+
     private void loadFeedAsync() {
         String text = dirField.getText().trim();
         if (text.isEmpty()) {
@@ -284,29 +333,46 @@ public class GtfsBrowserDialog extends JFrame {
         }
         Path source = Path.of(text);
         Config.getPref().put(PREF_LAST_DIR, source.toAbsolutePath().toString());
+        final long myFeedGen = ++feedGeneration;
+        inspectionGeneration++;
+        currentFeed = null;
+        allRoutes = List.of();
+        allLines = List.of();
+        routeById = Map.of();
+        lineListModel.clear();
+        clearInspectedState();
         statusLabel.setText(tr("Loading GTFS feed from {0} (converting CSV/ZIP to Parquet cache if needed)...",
             source.getFileName()));
 
-        new SwingWorker<List<GtfsRoute>, Void>() {
+        new SwingWorker<LoadedFeedData, Void>() {
             @Override
-            protected List<GtfsRoute> doInBackground() throws Exception {
+            protected LoadedFeedData doInBackground() throws Exception {
                 DuckDbGtfsFeed feed = DuckDbGtfsFeed.open(source);
                 List<GtfsRoute> routes = feed.loadRoutes();
-                currentFeed = feed;
-                return routes;
+                return new LoadedFeedData(feed, routes);
             }
 
             @Override
             protected void done() {
+                if (myFeedGen != feedGeneration) {
+                    return;
+                }
                 try {
-                    allRoutes = get();
+                    LoadedFeedData loaded = get();
+                    currentFeed = loaded.feed;
+                    allRoutes = loaded.routes;
                     Map<String, GtfsRoute> map = new HashMap<>();
                     for (GtfsRoute r : allRoutes) {
                         map.put(r.getRouteId(), r);
                     }
                     routeById = map;
                     GtfsOperatorProfile detected = GtfsOperatorProfile.autoDetect(availableProfiles, allRoutes);
-                    profileCombo.setSelectedItem(detected);
+                    suppressProfileEvent = true;
+                    try {
+                        profileCombo.setSelectedItem(detected);
+                    } finally {
+                        suppressProfileEvent = false;
+                    }
                     rebuildLines();
                     statusLabel.setText(tr("Loaded {0} lines ({1} GTFS routes, profile: {2}). Select line(s) and click Inspect.",
                         allLines.size(), allRoutes.size(), detected.getName()));
@@ -341,6 +407,11 @@ public class GtfsBrowserDialog extends JFrame {
         if (currentFeed == null || selected.isEmpty()) {
             return;
         }
+        final long myFeedGen = feedGeneration;
+        final long myInspectGen = ++inspectionGeneration;
+        final DuckDbGtfsFeed feedSnapshot = currentFeed;
+        final Map<String, GtfsRoute> routeByIdSnapshot = new HashMap<>(routeById);
+        final GtfsOperatorProfile profileSnapshot = selectedProfile();
         List<String> routeIds = selected.stream()
             .flatMap(l -> l.getRouteIds().stream())
             .distinct()
@@ -354,17 +425,17 @@ public class GtfsBrowserDialog extends JFrame {
         new SwingWorker<LoadedRouteData, Void>() {
             @Override
             protected LoadedRouteData doInBackground() throws Exception {
-                List<GtfsVariant> variants = currentFeed.loadStopPatterns(routeIds, dropShorter, 1);
+                List<GtfsVariant> variants = feedSnapshot.loadStopPatterns(routeIds, dropShorter, 1);
                 Set<String> neededStops = new HashSet<>();
                 for (GtfsVariant v : variants) {
                     neededStops.addAll(v.getStopIds());
                 }
-                Map<String, GtfsStop> stops = currentFeed.loadStops(neededStops);
-                List<GtfsVariantSchedule> schedules = currentFeed.loadSchedules(routeIds, variants);
+                Map<String, GtfsStop> stops = feedSnapshot.loadStops(neededStops);
+                List<GtfsVariantSchedule> schedules = feedSnapshot.loadSchedules(routeIds, variants);
 
                 List<Relation> osmRelations = GtfsOsmIntegrator.findCandidateRouteRelations(activeDs);
                 Map<String, List<OsmPrimitive>> platformsByRef =
-                    GtfsOsmIntegrator.indexPlatformsByRef(activeDs, selectedProfile());
+                    GtfsOsmIntegrator.indexPlatformsByRef(activeDs, profileSnapshot);
                 List<List<PlatformKey>> variantPlatforms = new ArrayList<>(variants.size());
                 for (GtfsVariant v : variants) {
                     variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, stops, platformsByRef, activeDs));
@@ -376,17 +447,21 @@ public class GtfsBrowserDialog extends JFrame {
                     GtfsVariant v = variants.get(i);
                     GtfsVariantSchedule sched = i < schedules.size() ? schedules.get(i) : null;
                     Relation matchedRel = matches[i] >= 0 ? osmRelations.get(matches[i]) : null;
-                    rows.add(new VariantRow(i + 1, routeById.get(v.getRouteId()), v, sched, matchedRel));
+                    rows.add(new VariantRow(i + 1, routeByIdSnapshot.get(v.getRouteId()), v, sched, matchedRel));
                 }
-                return new LoadedRouteData(rows, stops);
+                return new LoadedRouteData(rows, stops, activeDs);
             }
 
             @Override
             protected void done() {
+                if (myFeedGen != feedGeneration || myInspectGen != inspectionGeneration) {
+                    return;
+                }
                 try {
                     LoadedRouteData data = get();
                     currentRows = data.rows;
                     currentStops = data.stops;
+                    inspectedDataSet = data.dataSet;
                     applyTableFilter();
                     long matchedCount = currentRows.stream().filter(r -> r.matchedRelation != null).count();
                     statusLabel.setText(tr("Found {0} variant(s) ({1} matched to active OSM layer).",
@@ -486,12 +561,15 @@ public class GtfsBrowserDialog extends JFrame {
             JOptionPane.showMessageDialog(this, tr("Selected variant(s) do not have a GTFS shape_id."));
             return;
         }
+        final DuckDbGtfsFeed feedSnapshot = currentFeed;
+        final Map<String, GtfsStop> stopsSnapshot = new HashMap<>(currentStops);
+        final long myFeedGen = feedGeneration;
         statusLabel.setText(tr("Loading {0} GTFS shape(s) as GPX layer(s)...", shapeIds.size()));
 
         new SwingWorker<List<GpxLayer>, Void>() {
             @Override
             protected List<GpxLayer> doInBackground() throws Exception {
-                Map<String, List<GtfsShapePoint>> shapes = currentFeed.loadShapes(shapeIds);
+                Map<String, List<GtfsShapePoint>> shapes = feedSnapshot.loadShapes(shapeIds);
                 List<GpxLayer> layers = new ArrayList<>();
                 for (VariantRow r : selected) {
                     List<GtfsShapePoint> pts = shapes.get(r.variant.getShapeId());
@@ -500,13 +578,16 @@ public class GtfsBrowserDialog extends JFrame {
                     }
                     String cmt = r.schedule != null && !r.schedule.getOpeningHours().isEmpty()
                         ? "opening_hours: " + r.schedule.getOpeningHours() : "";
-                    layers.add(GtfsGpxBuilder.buildGpxLayer(r.route, r.variant, pts, currentStops, cmt));
+                    layers.add(GtfsGpxBuilder.buildGpxLayer(r.route, r.variant, pts, stopsSnapshot, cmt));
                 }
                 return layers;
             }
 
             @Override
             protected void done() {
+                if (myFeedGen != feedGeneration) {
+                    return;
+                }
                 try {
                     List<GpxLayer> layers = get();
                     for (GpxLayer layer : layers) {
@@ -529,9 +610,10 @@ public class GtfsBrowserDialog extends JFrame {
             JOptionPane.showMessageDialog(this, tr("No active OSM edit layer."));
             return;
         }
+        DataSet activeDs = activeLayer.getDataSet();
         List<Relation> toSelect = getSelectedVariantRows().stream()
             .map(r -> r.matchedRelation)
-            .filter(r -> r != null)
+            .filter(r -> r != null && r.getDataSet() == activeDs && !r.isDeleted())
             .collect(Collectors.toList());
         if (toSelect.isEmpty()) {
             JOptionPane.showMessageDialog(this, tr("None of the selected variants have a matched OSM relation."));
@@ -552,6 +634,15 @@ public class GtfsBrowserDialog extends JFrame {
             return;
         }
         DataSet ds = activeLayer.getDataSet();
+        if (inspectedDataSet != null && inspectedDataSet != ds) {
+            JOptionPane.showMessageDialog(this,
+                tr("The active OSM edit layer changed since these routes were inspected.\n"
+                    + "Re-matching against the active layer now; please review and click Apply again."),
+                tr("Active OSM Layer Changed"), JOptionPane.WARNING_MESSAGE);
+            rematchCurrentRowsWithActiveProfile();
+            applyTableFilter();
+            return;
+        }
         boolean createMissing = createMissingStopsBox.isSelected();
         GtfsOperatorProfile profile = selectedProfile();
 
@@ -567,8 +658,11 @@ public class GtfsBrowserDialog extends JFrame {
             if (line == null) {
                 line = GtfsLine.groupRoutes(List.of(row.route), profile).get(0);
             }
+            Relation validMatch = (row.matchedRelation != null
+                && row.matchedRelation.getDataSet() == ds
+                && !row.matchedRelation.isDeleted()) ? row.matchedRelation : null;
             specsByLine.computeIfAbsent(line, k -> new ArrayList<>())
-                .add(new GtfsOsmIntegrator.VariantApplySpec(row.route, row.variant, row.schedule, row.matchedRelation));
+                .add(new GtfsOsmIntegrator.VariantApplySpec(row.route, row.variant, row.schedule, validMatch));
         }
 
         List<String> colourChanges = new ArrayList<>();
@@ -588,13 +682,25 @@ public class GtfsBrowserDialog extends JFrame {
         loadSelectedRoutesAsync();
     }
 
+    private static final class LoadedFeedData {
+        final DuckDbGtfsFeed feed;
+        final List<GtfsRoute> routes;
+
+        LoadedFeedData(DuckDbGtfsFeed feed, List<GtfsRoute> routes) {
+            this.feed = feed;
+            this.routes = routes;
+        }
+    }
+
     private static final class LoadedRouteData {
         final List<VariantRow> rows;
         final Map<String, GtfsStop> stops;
+        final DataSet dataSet;
 
-        LoadedRouteData(List<VariantRow> rows, Map<String, GtfsStop> stops) {
+        LoadedRouteData(List<VariantRow> rows, Map<String, GtfsStop> stops, DataSet dataSet) {
             this.rows = rows;
             this.stops = stops;
+            this.dataSet = dataSet;
         }
     }
 
@@ -675,8 +781,8 @@ public class GtfsBrowserDialog extends JFrame {
             }
             GtfsStop first = stops.get(ids.get(0));
             GtfsStop last = stops.get(ids.get(ids.size() - 1));
-            String from = first != null ? profile.normalizeStopName(first.getStopName()) : ids.get(0);
-            String to = last != null ? profile.normalizeStopName(last.getStopName()) : ids.get(ids.size() - 1);
+            String from = first != null ? profile.normalizeStopName(first) : ids.get(0);
+            String to = last != null ? profile.normalizeStopName(last) : ids.get(ids.size() - 1);
             return from + " -> " + to;
         }
 

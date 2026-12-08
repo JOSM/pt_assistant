@@ -56,7 +56,7 @@ public final class GpxItineraryChecker {
         }
 
         List<ComparisonResult> results = GpxRouteComparison.compare(
-            ComposedBusRoutes.build(List.of(relation)),
+            ComposedBusRoutes.buildAllPtRoutes(List.of(relation)),
             List.of(matchedTrack),
             GpxRouteComparison.DEFAULT_WAY_THRESHOLD_METRES,
             GpxRouteComparison.DEFAULT_STOP_THRESHOLD_METRES

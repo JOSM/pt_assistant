@@ -3,9 +3,11 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -49,6 +51,11 @@ public final class GtfsNameConverter {
                     flags |= Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE;
                 }
                 this.compiledPattern = Pattern.compile(this.literalPattern, flags);
+            } else if (caseInsensitive && !this.literalPattern.isEmpty()) {
+                this.compiledPattern = Pattern.compile(
+                    Pattern.quote(this.literalPattern),
+                    Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+                );
             } else {
                 this.compiledPattern = null;
             }
@@ -81,6 +88,9 @@ public final class GtfsNameConverter {
         public String apply(String input) {
             if (regex) {
                 return compiledPattern.matcher(input).replaceAll(replacement);
+            }
+            if (compiledPattern != null) {
+                return compiledPattern.matcher(input).replaceAll(Matcher.quoteReplacement(replacement));
             }
             return input.replace(literalPattern, replacement);
         }
@@ -137,7 +147,9 @@ public final class GtfsNameConverter {
         List<String> keepCitySubstrings,
         List<CityOmission> cityOmissions
     ) {
-        this.rules = Collections.unmodifiableList(new ArrayList<>(rules));
+        List<Rule> sortedRules = new ArrayList<>(rules);
+        sortedRules.sort(Comparator.comparingInt(Rule::getPriority));
+        this.rules = Collections.unmodifiableList(sortedRules);
         this.leaveCityNamePattern = leaveCityNamePattern;
         this.leaveCityNameRegex = leaveCityNamePattern == null ? "" : leaveCityNamePattern.pattern();
         this.keepCityZones = Collections.unmodifiableSet(keepCityZones);

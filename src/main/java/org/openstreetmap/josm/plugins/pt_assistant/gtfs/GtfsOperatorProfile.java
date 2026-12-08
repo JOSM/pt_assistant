@@ -135,6 +135,17 @@ public final class GtfsOperatorProfile {
         return nameConverter.convert(rawName);
     }
 
+    public String normalizeStopName(String rawName, String zoneId) {
+        return nameConverter.convert(rawName, zoneId);
+    }
+
+    public String normalizeStopName(GtfsModels.GtfsStop stop) {
+        if (stop == null) {
+            return "";
+        }
+        return nameConverter.convert(stop.getStopName(), stop.getZoneId());
+    }
+
     public boolean matchesRoutes(List<GtfsRoute> routes) {
         if (autoDetectRouteIdPrefix.isEmpty() || routes == null || routes.isEmpty()) {
             return false;

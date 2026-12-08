@@ -238,13 +238,23 @@ public final class GtfsModels {
         private final String stopName;
         private final double lat;
         private final double lon;
+        private final String zoneId;
 
         public GtfsStop(String stopId, String stopCode, String stopName, double lat, double lon) {
+            this(stopId, stopCode, stopName, lat, lon, "");
+        }
+
+        public GtfsStop(String stopId, String stopCode, String stopName, double lat, double lon, String zoneId) {
             this.stopId = safe(stopId);
             this.stopCode = safe(stopCode);
             this.stopName = safe(stopName);
             this.lat = lat;
             this.lon = lon;
+            this.zoneId = safe(zoneId);
+        }
+
+        public String getZoneId() {
+            return zoneId;
         }
 
         public String getStopId() {

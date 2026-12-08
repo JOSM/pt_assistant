@@ -43,6 +43,7 @@ public final class GtfsOsmIntegrator {
         "colour", "colour:text"
     };
     private static final double MAX_SPATIAL_MATCH_METERS = 35.0;
+    private static final double MAX_REF_MATCH_METERS = 500.0;
 
     public static final class VariantApplySpec {
         private final GtfsRoute route;
@@ -168,7 +169,10 @@ public final class GtfsOsmIntegrator {
             }
         }
         if (!candidates.isEmpty()) {
-            return closestPrimitive(stop, candidates);
+            OsmPrimitive byRef = closestPrimitive(stop, candidates, MAX_REF_MATCH_METERS);
+            if (byRef != null) {
+                return byRef;
+            }
         }
 
         // Spatial fallback within 35 meters if no ref tag matched.
@@ -263,6 +267,7 @@ public final class GtfsOsmIntegrator {
         List<Command> commands = new ArrayList<>();
         List<RelationMember> platformMembers = new ArrayList<>();
 
+        boolean hasUnresolvedStops = false;
         String mode = route.getOsmRouteType();
         String prevStopId = null;
         for (String stopId : variant.getStopIds()) {
@@ -277,7 +282,7 @@ public final class GtfsOsmIntegrator {
                     Node n = new Node(new LatLon(stop.getLat(), stop.getLon()));
                     n.put("public_transport", "platform");
                     n.put(mode, "yes");
-                    String normalizedName = activeProfile.normalizeStopName(stop.getStopName());
+                    String normalizedName = activeProfile.normalizeStopName(stop);
                     if (!normalizedName.isEmpty()) {
                         n.put("name", normalizedName);
                     }
@@ -297,6 +302,8 @@ public final class GtfsOsmIntegrator {
             }
             if (platform != null) {
                 platformMembers.add(new RelationMember("platform", platform));
+            } else {
+                hasUnresolvedStops = true;
             }
         }
 
@@ -306,10 +313,10 @@ public final class GtfsOsmIntegrator {
             GtfsStop first = stops.get(variant.getStopIds().get(0));
             GtfsStop last = stops.get(variant.getStopIds().get(variant.getStopIds().size() - 1));
             if (first != null) {
-                fromName = activeProfile.normalizeStopName(first.getStopName());
+                fromName = activeProfile.normalizeStopName(first);
             }
             if (last != null) {
-                toName = activeProfile.normalizeStopName(last.getStopName());
+                toName = activeProfile.normalizeStopName(last);
             }
         }
         if (toName.isEmpty()) {
@@ -346,6 +353,8 @@ public final class GtfsOsmIntegrator {
         target.put("gtfs:route_id", variant.getRouteId());
         if (!variant.getShapeId().isEmpty()) {
             target.put("gtfs:shape_id", variant.getShapeId());
+        } else {
+            target.remove("gtfs:shape_id");
         }
         if (!route.getColor().isEmpty()) {
             String c = route.getColor();
@@ -370,15 +379,7 @@ public final class GtfsOsmIntegrator {
             }
         }
 
-        List<RelationMember> newMembers = new ArrayList<>(platformMembers);
-        if (existingMatch != null) {
-            for (RelationMember m : existingMatch.getMembers()) {
-                String role = m.getRole() == null ? "" : m.getRole();
-                if (m.isWay() && !role.startsWith("platform") && !role.startsWith("stop")) {
-                    newMembers.add(m);
-                }
-            }
-        }
+        List<RelationMember> newMembers = mergeRouteMembers(existingMatch, platformMembers, hasUnresolvedStops);
         target.setMembers(newMembers);
 
         if (existingMatch != null) {
@@ -510,6 +511,7 @@ public final class GtfsOsmIntegrator {
             String mode = route.getOsmRouteType();
 
             List<RelationMember> platformMembers = new ArrayList<>();
+            boolean hasUnresolvedLineStops = false;
             String prevStopId = null;
             for (String stopId : variant.getStopIds()) {
                 if (stopId.equals(prevStopId)) {
@@ -523,7 +525,7 @@ public final class GtfsOsmIntegrator {
                         Node n = new Node(new LatLon(stop.getLat(), stop.getLon()));
                         n.put("public_transport", "platform");
                         n.put(mode, "yes");
-                        String normalizedName = activeProfile.normalizeStopName(stop.getStopName());
+                        String normalizedName = activeProfile.normalizeStopName(stop);
                         if (!normalizedName.isEmpty()) {
                             n.put("name", normalizedName);
                         }
@@ -543,6 +545,8 @@ public final class GtfsOsmIntegrator {
                 }
                 if (platform != null) {
                     platformMembers.add(new RelationMember("platform", platform));
+                } else {
+                    hasUnresolvedLineStops = true;
                 }
             }
 
@@ -598,6 +602,8 @@ public final class GtfsOsmIntegrator {
             target.put("gtfs:route_id", variant.getRouteId());
             if (!variant.getShapeId().isEmpty()) {
                 target.put("gtfs:shape_id", variant.getShapeId());
+            } else {
+                target.remove("gtfs:shape_id");
             }
             if (!route.getColor().isEmpty()) {
                 String c = route.getColor();
@@ -637,15 +643,7 @@ public final class GtfsOsmIntegrator {
                 }
             }
 
-            List<RelationMember> newMembers = new ArrayList<>(platformMembers);
-            if (existingMatch != null) {
-                for (RelationMember m : existingMatch.getMembers()) {
-                    String role = m.getRole() == null ? "" : m.getRole();
-                    if (m.isWay() && !role.startsWith("platform") && !role.startsWith("stop")) {
-                        newMembers.add(m);
-                    }
-                }
-            }
+            List<RelationMember> newMembers = mergeRouteMembers(existingMatch, platformMembers, hasUnresolvedLineStops);
             target.setMembers(newMembers);
 
             // Capture any newly populated shared tags for the route_master.
@@ -762,20 +760,90 @@ public final class GtfsOsmIntegrator {
         }
     }
 
-    private static OsmPrimitive closestPrimitive(GtfsStop stop, List<OsmPrimitive> candidates) {
+    private static List<RelationMember> mergeRouteMembers(
+        Relation existingMatch,
+        List<RelationMember> incomingPlatforms,
+        boolean hasUnresolvedStops
+    ) {
+        if (existingMatch == null) {
+            return new ArrayList<>(incomingPlatforms);
+        }
+        List<RelationMember> existing = existingMatch.getMembers();
+        Map<OsmPrimitive, String> existingPlatformRole = new LinkedHashMap<>();
+        Map<OsmPrimitive, RelationMember> pairedStopBeforePlatform = new LinkedHashMap<>();
+        List<RelationMember> allExistingStops = new ArrayList<>();
+        List<RelationMember> allExistingPlatforms = new ArrayList<>();
+        List<RelationMember> nonStopMembers = new ArrayList<>();
+
+        RelationMember pendingStop = null;
+        for (RelationMember m : existing) {
+            String role = m.getRole() == null ? "" : m.getRole();
+            if (role.startsWith("stop")) {
+                allExistingStops.add(m);
+                pendingStop = m;
+            } else if (role.startsWith("platform")) {
+                allExistingPlatforms.add(m);
+                existingPlatformRole.putIfAbsent(m.getMember(), role);
+                if (pendingStop != null) {
+                    pairedStopBeforePlatform.putIfAbsent(m.getMember(), pendingStop);
+                    pendingStop = null;
+                }
+            } else {
+                pendingStop = null;
+                nonStopMembers.add(m);
+            }
+        }
+
+        List<RelationMember> merged = new ArrayList<>();
+        Set<OsmPrimitive> emittedStops = new LinkedHashSet<>();
+        Set<OsmPrimitive> emittedPlatforms = new LinkedHashSet<>();
+
+        for (RelationMember pm : incomingPlatforms) {
+            OsmPrimitive prim = pm.getMember();
+            RelationMember pairedStop = pairedStopBeforePlatform.get(prim);
+            if (pairedStop != null && emittedStops.add(pairedStop.getMember())) {
+                merged.add(pairedStop);
+            }
+            String preservedRole = existingPlatformRole.getOrDefault(prim, pm.getRole());
+            merged.add(new RelationMember(preservedRole, prim));
+            emittedPlatforms.add(prim);
+        }
+
+        // Preserve any existing stop positions that were not paired with a matched platform.
+        for (RelationMember sm : allExistingStops) {
+            if (emittedStops.add(sm.getMember())) {
+                merged.add(sm);
+            }
+        }
+
+        // If some GTFS stops could not be resolved to OSM platforms, preserve existing unreplaced platforms
+        // rather than silently dropping mapped stops from the relation.
+        if (hasUnresolvedStops) {
+            for (RelationMember pm : allExistingPlatforms) {
+                if (emittedPlatforms.add(pm.getMember())) {
+                    merged.add(pm);
+                }
+            }
+        }
+
+        merged.addAll(nonStopMembers);
+        return merged;
+    }
+
+    private static OsmPrimitive closestPrimitive(GtfsStop stop, List<OsmPrimitive> candidates, double maxMeters) {
         if (!stop.hasValidCoords()) {
             return candidates.get(0);
         }
         LatLon target = new LatLon(stop.getLat(), stop.getLon());
-        OsmPrimitive best = candidates.get(0);
-        double bestDist = Double.MAX_VALUE;
+        OsmPrimitive best = null;
+        double bestDist = maxMeters;
         for (OsmPrimitive p : candidates) {
             LatLon center = primitiveCenter(p);
             if (center == null) {
                 continue;
             }
             double dist = target.greatCircleDistance(center);
-            if (dist < bestDist) {
+            if (dist <= bestDist) {
                 bestDist = dist;
                 best = p;
             }

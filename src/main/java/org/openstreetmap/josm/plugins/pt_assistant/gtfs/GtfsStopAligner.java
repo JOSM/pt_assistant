@@ -291,9 +291,9 @@ public final class GtfsStopAligner {
             String mode = route != null ? GtfsModels.capitalize(route.getOsmRouteType()) : "Route";
             String ref = route != null && !route.getShortName().isEmpty() ? route.getShortName() : v.getRouteId();
             String fromName = !v.getStopIds().isEmpty() && stops.containsKey(v.getStopIds().get(0))
-                ? activeProfile.normalizeStopName(stops.get(v.getStopIds().get(0)).getStopName()) : "";
+                ? activeProfile.normalizeStopName(stops.get(v.getStopIds().get(0))) : "";
             String toName = !v.getStopIds().isEmpty() && stops.containsKey(v.getStopIds().get(v.getStopIds().size() - 1))
-                ? activeProfile.normalizeStopName(stops.get(v.getStopIds().get(v.getStopIds().size() - 1)).getStopName()) : "";
+                ? activeProfile.normalizeStopName(stops.get(v.getStopIds().get(v.getStopIds().size() - 1))) : "";
 
             List<StopCell> seq = new ArrayList<>();
             String prevId = null;
@@ -307,7 +307,7 @@ public final class GtfsStopAligner {
                     continue;
                 }
                 String sref = stop.getEffectiveRef();
-                String displayName = activeProfile.normalizeStopName(stop.getStopName());
+                String displayName = activeProfile.normalizeStopName(stop);
                 OsmPrimitive platform = hasOsm ? GtfsOsmIntegrator.findMatchingPlatform(stop, platformsByRef, dataSet) : null;
                 if (platform != null) {
                     String key = platform.getType().getAPIName() + "/" + platform.getUniqueId();
@@ -351,6 +351,45 @@ public final class GtfsStopAligner {
                 units.add(List.of(gcol.withPairKeys(oKeys), ocol.withPairKeys(gKeys)));
             } else {
                 units.add(List.of(gcol));
+            }
+        }
+
+        // Also include any unmatched OSM route relations belonging to the same line.
+        if (hasOsm && !routeById.isEmpty()) {
+            Set<String> lineIds = new HashSet<>();
+            Set<String> refs = new HashSet<>();
+            Set<String> modes = new HashSet<>();
+            for (GtfsRoute r : routeById.values()) {
+                String lid = activeProfile.resolveLineId(r.getRouteId());
+                if (!lid.isEmpty()) {
+                    lineIds.add(lid);
+                }
+                if (!r.getShortName().isEmpty()) {
+                    refs.add(r.getShortName());
+                }
+                if (!r.getOsmRouteType().isEmpty()) {
+                    modes.add(r.getOsmRouteType());
+                }
+            }
+            String opRefKey = activeProfile.getOperatorRefKey();
+            String opTag = activeProfile.getOperatorTag();
+            for (Relation rel : GtfsOsmIntegrator.findCandidateRouteRelations(dataSet)) {
+                if (matchedByOsm.containsKey(rel)) {
+                    continue;
+                }
+                String relGtfsRouteId = rel.get("gtfs:route_id");
+                String relOpRef = opRefKey.isEmpty() ? null : rel.get(opRefKey);
+                String relRef = rel.get("ref");
+                String relMode = rel.get("route");
+                String relOp = rel.get("operator");
+                boolean sameLine = (relGtfsRouteId != null && routeById.containsKey(relGtfsRouteId))
+                    || (relOpRef != null && lineIds.contains(relOpRef.trim()))
+                    || (relRef != null && refs.contains(relRef.trim())
+                        && (modes.isEmpty() || (relMode != null && modes.contains(relMode)))
+                        && (opTag.isEmpty() || relOp == null || relOp.isBlank() || opTag.equalsIgnoreCase(relOp.trim())));
+                if (sameLine) {
+                    units.add(List.of(buildOsmColumn(rel, -1, activeProfile)));
+                }
             }
         }
 

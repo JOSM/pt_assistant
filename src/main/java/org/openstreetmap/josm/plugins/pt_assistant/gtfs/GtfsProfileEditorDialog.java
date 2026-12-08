@@ -419,7 +419,29 @@ public class GtfsProfileEditorDialog extends JDialog {
     private void saveProfile() {
         try {
             GtfsOperatorProfile built = buildProfile();
+            if (built.getId().isEmpty()) {
+                JOptionPane.showMessageDialog(this,
+                    tr("Profile ID cannot be empty."),
+                    tr("Profile Save Error"), JOptionPane.WARNING_MESSAGE);
+                return;
+            }
+            String oldId = initialProfile.getId();
+            if (!built.getId().equals(oldId)) {
+                boolean exists = GtfsOperatorProfile.loadAllProfiles().stream()
+                    .anyMatch(p -> p.getId().equals(built.getId()));
+                if (exists) {
+                    int confirm = JOptionPane.showConfirmDialog(this,
+                        tr("A profile with ID ''{0}'' already exists. Overwrite it?", built.getId()),
+                        tr("Overwrite Profile?"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+                    if (confirm != JOptionPane.YES_OPTION) {
+                        return;
+                    }
+                }
+            }
             GtfsOperatorProfile.saveToUserDirectory(built);
+            if (!built.getId().equals(oldId) && !oldId.isEmpty()) {
+                GtfsOperatorProfile.deleteUserOverride(oldId);
+            }
             selectedProfileId = built.getId();
             savedOrReset = true;
             dispose();

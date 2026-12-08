@@ -319,6 +319,172 @@ class GtfsEngineTest {
         byConverted.put("converted_by", "De_Lijn_3016_01_Leuven_to_Lubbeek.gpx");
         assertTrue(GtfsGpxLayerHelper.matchesLayer(byConverted, "De_Lijn_3016_01_Leuven_to_Lubbeek.gpx", List.of()));
         assertTrue(GtfsGpxLayerHelper.matchesLayer(byConverted, "De_Lijn_3016_01_Leuven_to_Lubbeek", List.of()));
+
+        // Token-boundary matching: shape "12" must NOT match "112".
+        Relation shortShape = new Relation();
+        shortShape.put("gtfs:shape_id", "12");
+        assertFalse(GtfsGpxLayerHelper.matchesLayer(shortShape, "GTFS Bus 1 (112)", List.of()));
+        assertTrue(GtfsGpxLayerHelper.matchesLayer(shortShape, "GTFS Bus 1 (12)", List.of()));
+    }
+
+    @Test
+    void routeUpdatePreservesStopPositionsRolesAndClearsObsoleteShapeId() {
+        DataSet ds = new DataSet();
+        Node stopPos1 = new Node(new LatLon(51.21, 4.40));
+        stopPos1.setOsmId(2001, 1);
+        stopPos1.put("public_transport", "stop_position");
+        Node plat1 = new Node(new LatLon(51.21, 4.40));
+        plat1.setOsmId(2002, 1);
+        plat1.put("public_transport", "platform");
+        plat1.put("ref", "101");
+        Node plat2 = new Node(new LatLon(51.22, 4.41));
+        plat2.setOsmId(2003, 1);
+        plat2.put("public_transport", "platform");
+        plat2.put("ref", "102");
+        ds.addPrimitive(stopPos1);
+        ds.addPrimitive(plat1);
+        ds.addPrimitive(plat2);
+
+        Relation existing = new Relation();
+        existing.setOsmId(3001, 1);
+        existing.put("type", "route");
+        existing.put("route", "bus");
+        existing.put("gtfs:shape_id", "old_shape");
+        existing.addMember(new RelationMember("stop", stopPos1));
+        existing.addMember(new RelationMember("platform_entry_only", plat1));
+        existing.addMember(new RelationMember("platform_exit_only", plat2));
+        ds.addPrimitive(existing);
+
+        GtfsRoute route = new GtfsRoute("r1", "10", "Line 10", 3, "", "");
+        // New variant drops shape_id (empty string).
+        GtfsVariant variant = new GtfsVariant("r1", List.of("s1", "s2"), 5, "", "End");
+        Map<String, GtfsStop> stops = Map.of(
+            "s1", new GtfsStop("s1", "101", "A", 51.21, 4.40),
+            "s2", new GtfsStop("s2", "102", "B", 51.22, 4.41)
+        );
+
+        Command cmd = GtfsOsmIntegrator.buildApplyVariantCommand(ds, route, variant, null, stops, existing, false);
+        cmd.executeCommand();
+
+        assertEquals(null, existing.get("gtfs:shape_id"));
+        assertEquals(3, existing.getMembersCount());
+        assertEquals("stop", existing.getMember(0).getRole());
+        assertEquals(stopPos1, existing.getMember(0).getMember());
+        assertEquals("platform_entry_only", existing.getMember(1).getRole());
+        assertEquals("platform_exit_only", existing.getMember(2).getRole());
+    }
+
+    @Test
+    void routeMatcherNeverMatchesConflictingGtfsRouteIdAndRejectsDistantRefPlatform() {
+        DataSet ds = new DataSet();
+        Node p1 = new Node(new LatLon(51.21, 4.40));
+        p1.setOsmId(4001, 1);
+        p1.put("public_transport", "platform");
+        p1.put("ref", "101");
+        Node p2 = new Node(new LatLon(51.22, 4.41));
+        p2.setOsmId(4002, 1);
+        p2.put("public_transport", "platform");
+        p2.put("ref", "102");
+        // Distant platform 50 km away with same ref "999"
+        Node farPlat = new Node(new LatLon(51.70, 4.40));
+        farPlat.setOsmId(4003, 1);
+        farPlat.put("public_transport", "platform");
+        farPlat.put("ref", "999");
+        ds.addPrimitive(p1);
+        ds.addPrimitive(p2);
+        ds.addPrimitive(farPlat);
+
+        Relation otherLine = new Relation();
+        otherLine.setOsmId(4010, 1);
+        otherLine.put("type", "route");
+        otherLine.put("route", "bus");
+        otherLine.put("gtfs:route_id", "OTHER_LINE");
+        otherLine.addMember(new RelationMember("platform", p1));
+        otherLine.addMember(new RelationMember("platform", p2));
+        ds.addPrimitive(otherLine);
+
+        GtfsVariant variant = new GtfsVariant("THIS_LINE", List.of("s1", "s2"), 5, "", "End");
+        List<PlatformKey> keys = List.of(
+            new PlatformKey(OsmPrimitiveType.NODE, 4001),
+            new PlatformKey(OsmPrimitiveType.NODE, 4002)
+        );
+        int[] matches = GtfsRouteMatcher.matchRoutes(List.of(variant), List.of(keys), List.of(otherLine));
+        assertEquals(-1, matches[0]);
+
+        Map<String, List<org.openstreetmap.josm.data.osm.OsmPrimitive>> idx =
+            GtfsOsmIntegrator.indexPlatformsByRef(ds, GtfsOperatorProfile.GENERIC);
+        GtfsStop localStop = new GtfsStop("s999", "999", "Local Stop", 51.25, 4.45);
+        assertEquals(null, GtfsOsmIntegrator.findMatchingPlatform(localStop, idx, ds));
+    }
+
+    @Test
+    void nameConverterHonorsRulePriorityCaseInsensitiveLiteralAndProtectedZones() {
+        GtfsNameConverter.Rule lowPriority = new GtfsNameConverter.Rule(20, true, false, false, "Station", "LOW");
+        GtfsNameConverter.Rule highPriority = new GtfsNameConverter.Rule(10, true, false, true, "station", "HIGH");
+        GtfsNameConverter conv = new GtfsNameConverter(
+            List.of(lowPriority, highPriority),
+            null,
+            java.util.Set.of("KEEP_ZONE"),
+            List.of(),
+            List.of(new GtfsNameConverter.CityOmission("Leuven", ""))
+        );
+        // Priority 10 case-insensitive literal rule runs first and stops because it is final.
+        assertEquals("Leuven HIGH", conv.convert("Leuven STATION", "KEEP_ZONE"));
+        // Outside KEEP_ZONE, city omission strips "Leuven".
+        assertEquals("HIGH", conv.convert("Leuven STATION", "OTHER_ZONE"));
+    }
+
+    @Test
+    void parseGtfsDateHandlesImpossibleCompactDateWithoutThrowing() {
+        assertEquals(null, GtfsScheduleAnalyzer.parseGtfsDate("20260230"));
+        assertNotNull(GtfsScheduleAnalyzer.parseGtfsDate("20261207"));
+    }
+
+    @Test
+    void loadSchedulesExpandsFrequenciesAndAveragesIntermittentWeekdays() throws Exception {
+        Path freqDir = tempDir.resolve("freq_feed");
+        Files.createDirectories(freqDir);
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement()) {
+            stmt.execute("COPY (SELECT 'r1' AS route_id, '1' AS route_short_name, 'Freq Line' AS route_long_name, 0 AS route_type) "
+                + "TO '" + DuckDbBridge.escapeSqlString(freqDir.resolve("routes.parquet").toString()) + "' (FORMAT PARQUET)");
+            stmt.execute("COPY ("
+                + "SELECT 'tf' AS trip_id, 'r1' AS route_id, 'svc_mon1' AS service_id, '' AS shape_id, 'End' AS trip_headsign "
+                + "UNION ALL SELECT 't2', 'r1', 'svc_mon2', '', 'End'"
+                + ") TO '" + DuckDbBridge.escapeSqlString(freqDir.resolve("trips.parquet").toString()) + "' (FORMAT PARQUET)");
+            stmt.execute("COPY ("
+                + "SELECT 'tf' AS trip_id, 's1' AS stop_id, 1 AS stop_sequence, '00:00:00' AS departure_time "
+                + "UNION ALL SELECT 'tf', 's2', 2, '00:15:00' "
+                + "UNION ALL SELECT 't2', 's1', 1, '14:00:00' "
+                + "UNION ALL SELECT 't2', 's2', 2, '14:15:00'"
+                + ") TO '" + DuckDbBridge.escapeSqlString(freqDir.resolve("stop_times.parquet").toString()) + "' (FORMAT PARQUET)");
+            stmt.execute("COPY ("
+                + "SELECT 's1' AS stop_id, '1' AS stop_code, 'A' AS stop_name, 51.21 AS stop_lat, 4.40 AS stop_lon, 'Z1' AS zone_id "
+                + "UNION ALL SELECT 's2', '2', 'B', 51.22, 4.41, 'Z2'"
+                + ") TO '" + DuckDbBridge.escapeSqlString(freqDir.resolve("stops.parquet").toString()) + "' (FORMAT PARQUET)");
+            // tf runs every 20 minutes from 08:00 to 09:00 -> 3 departures (08:00, 08:20, 08:40) on Monday 2026-12-07.
+            stmt.execute("COPY (SELECT 'tf' AS trip_id, '08:00:00' AS start_time, '09:00:00' AS end_time, 1200 AS headway_secs) "
+                + "TO '" + DuckDbBridge.escapeSqlString(freqDir.resolve("frequencies.parquet").toString()) + "' (FORMAT PARQUET)");
+            // Two Mondays total: 2026-12-07 (svc_mon1) and 2026-12-14 (svc_mon2).
+            stmt.execute("COPY ("
+                + "SELECT 'svc_mon1' AS service_id, '20261207' AS date, 1 AS exception_type "
+                + "UNION ALL SELECT 'svc_mon2', '20261214', 1"
+                + ") TO '" + DuckDbBridge.escapeSqlString(freqDir.resolve("calendar_dates.parquet").toString()) + "' (FORMAT PARQUET)");
+        }
+
+        DuckDbGtfsFeed feed = new DuckDbGtfsFeed(freqDir);
+        Map<String, GtfsStop> stops = feed.loadStops(List.of("s1"));
+        assertEquals("Z1", stops.get("s1").getZoneId());
+
+        List<GtfsVariant> variants = feed.loadStopPatterns(List.of("r1"), true, 1);
+        List<GtfsVariantSchedule> scheds = feed.loadSchedules(List.of("r1"), variants);
+        assertEquals(1, scheds.size());
+        GtfsVariantSchedule sc = scheds.get(0);
+        // 3 expanded trips from frequencies.txt + 1 trip from t2 = 4 trips total.
+        assertEquals(4, sc.getTripCount());
+        // Hour 08 has 3 trips across 2 active Mondays -> average 1.5 trips/Monday (not 3.0).
+        assertEquals(1.5, sc.getGridAvg()[0][8], 0.01);
+        // Hour 14 has 1 trip across 2 active Mondays -> average 0.5 trips/Monday (not 1.0).
+        assertEquals(0.5, sc.getGridAvg()[0][14], 0.01);
     }
 
     private static void writeZipEntry(ZipOutputStream zos, String name, String content) throws Exception {

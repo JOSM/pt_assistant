@@ -170,6 +170,9 @@ public final class GtfsRouteMatcher {
                 if (!uniqueRel[j] || matchedRelations.contains(j)) {
                     continue;
                 }
+                if (!osmRouteIds[j].isEmpty() && !osmRouteIds[j].equals(variantRouteId)) {
+                    continue;
+                }
                 List<PlatformKey> right = osmRefs.get(j);
                 if (right.isEmpty()) {
                     continue;
