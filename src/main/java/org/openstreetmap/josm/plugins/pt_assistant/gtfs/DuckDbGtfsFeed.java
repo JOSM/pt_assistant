@@ -318,6 +318,10 @@ public class DuckDbGtfsFeed {
         List<List<Integer>> variantDurationsSec = new ArrayList<>(n);
         List<Map<String, List<Integer>>> variantDepsByServiceSec = new ArrayList<>(n);
         int[] variantTrips = new int[n];
+        Map<String, List<Integer>> variantIndicesByRoute = new HashMap<>();
+        for (int i = 0; i < n; i++) {
+            variantIndicesByRoute.computeIfAbsent(variants.get(i).getRouteId(), k -> new ArrayList<>()).add(i);
+        }
 
         for (int i = 0; i < n; i++) {
             List<Set<Integer>> byDay = new ArrayList<>(7);
@@ -355,19 +359,28 @@ public class DuckDbGtfsFeed {
                 + "         " + serviceExpr + " AS service_id "
                 + "  FROM " + tableExpr("trips") + " t "
                 + "  WHERE CAST(t.route_id AS VARCHAR) IN (" + inClause + ")"
-                + "), seqs AS ("
+                + "), numbered_st AS ("
                 + "  SELECT CAST(st.trip_id AS VARCHAR) AS trip_id, "
-                + "         STRING_AGG(CAST(st.stop_id AS VARCHAR), chr(31) "
-                + "                    ORDER BY TRY_CAST(st.stop_sequence AS BIGINT)) AS stop_seq, "
-                + "         FIRST(CAST(st." + depCol + " AS VARCHAR) "
-                + "               ORDER BY TRY_CAST(st.stop_sequence AS BIGINT)) FILTER (WHERE st." + depCol + " IS NOT NULL) AS first_dep, "
-                + "         LAST(CAST(st." + arrCol + " AS VARCHAR) "
-                + "              ORDER BY TRY_CAST(st.stop_sequence AS BIGINT)) FILTER (WHERE st." + arrCol + " IS NOT NULL) AS last_arr "
+                + "         CAST(st.stop_id AS VARCHAR) AS stop_id, "
+                + "         TRY_CAST(st.stop_sequence AS BIGINT) AS stop_seq_num, "
+                + "         CAST(st." + depCol + " AS VARCHAR) AS dep_val, "
+                + "         CAST(st." + arrCol + " AS VARCHAR) AS arr_val, "
+                + "         ROW_NUMBER() OVER (PARTITION BY CAST(st.trip_id AS VARCHAR) "
+                + "                            ORDER BY TRY_CAST(st.stop_sequence AS BIGINT)) AS pos "
                 + "  FROM " + tableExpr("stop_times") + " st "
-                + "  INNER JOIN sel_trips t ON CAST(st.trip_id AS VARCHAR) = t.trip_id "
-                + "  GROUP BY CAST(st.trip_id AS VARCHAR)"
+                + "  INNER JOIN sel_trips t ON CAST(st.trip_id AS VARCHAR) = t.trip_id"
+                + "), seqs AS ("
+                + "  SELECT trip_id, "
+                + "         STRING_AGG(stop_id, chr(31) ORDER BY stop_seq_num) AS stop_seq, "
+                + "         FIRST(dep_val ORDER BY stop_seq_num) FILTER (WHERE dep_val IS NOT NULL) AS first_dep, "
+                + "         LAST(arr_val ORDER BY stop_seq_num) FILTER (WHERE arr_val IS NOT NULL) AS last_arr, "
+                + "         MIN(pos) FILTER (WHERE dep_val IS NOT NULL) AS first_timed_pos, "
+                + "         MAX(pos) FILTER (WHERE arr_val IS NOT NULL) AS last_timed_pos "
+                + "  FROM numbered_st "
+                + "  GROUP BY trip_id"
                 + ") "
-                + "SELECT t.trip_id, t.route_id, t.service_id, s.stop_seq, s.first_dep, s.last_arr "
+                + "SELECT t.trip_id, t.route_id, t.service_id, s.stop_seq, s.first_dep, s.last_arr, "
+                + "       COALESCE(s.first_timed_pos, 0), COALESCE(s.last_timed_pos, 0) "
                 + "FROM sel_trips t INNER JOIN seqs s ON t.trip_id = s.trip_id";
 
             List<TripScheduleRow> rawRows = new ArrayList<>();
@@ -381,16 +394,33 @@ public class DuckDbGtfsFeed {
                     String stopSeqRaw = rs.getString(4);
                     String firstDep = rs.getString(5);
                     String lastArr = rs.getString(6);
+                    int firstTimedPos = rs.getInt(7);
+                    int lastTimedPos = rs.getInt(8);
                     if (stopSeqRaw == null || stopSeqRaw.isEmpty()) {
                         continue;
                     }
-                    Integer idx = patternIndex.get(new VariantKey(rid, Arrays.asList(stopSeqRaw.split(UNIT_SEP, -1))));
-                    if (idx == null) {
-                        continue;
-                    }
+                    List<String> tripStops = Arrays.asList(stopSeqRaw.split(UNIT_SEP, -1));
+                    int timedSpanStops = (firstTimedPos > 0 && lastTimedPos >= firstTimedPos)
+                        ? (lastTimedPos - firstTimedPos + 1) : 0;
                     Integer depSec = GtfsScheduleAnalyzer.parseGtfsSeconds(firstDep);
                     Integer arrSec = GtfsScheduleAnalyzer.parseGtfsSeconds(lastArr);
-                    rawRows.add(new TripScheduleRow(tid, idx, sid, depSec, arrSec));
+
+                    Integer idx = patternIndex.get(new VariantKey(rid, tripStops));
+                    if (idx == null) {
+                        // Also allow near-full runs (>= 90% of a full variant's stops in order, with >= 90% timed span)
+                        // to contribute to that variant's duration calculation, while excluding short turnbacks.
+                        if (depSec != null && arrSec != null && arrSec > depSec) {
+                            int nearIdx = findNearFullVariantForDuration(
+                                rid, tripStops, timedSpanStops, variants, variantIndicesByRoute);
+                            if (nearIdx >= 0) {
+                                variantDurationsSec.get(nearIdx).add(arrSec - depSec);
+                            }
+                        }
+                        continue;
+                    }
+                    int minTimedStops = (int) Math.ceil(0.90 * variants.get(idx).getStopIds().size());
+                    boolean fullOrNearFullTimed = timedSpanStops >= minTimedStops;
+                    rawRows.add(new TripScheduleRow(tid, idx, sid, depSec, arrSec, fullOrNearFullTimed));
                     if (!tid.isEmpty()) {
                         tripIds.add(tid);
                     }
@@ -414,7 +444,8 @@ public class DuckDbGtfsFeed {
                         int emitted = 0;
                         for (int dep = w.startSec; dep < w.endSec && emitted < 20_000; dep += w.headwaySec, emitted++) {
                             rows.add(new TripScheduleRow(
-                                r.tripId, r.variantIdx, r.serviceId, dep, durSec > 0 ? dep + durSec : null));
+                                r.tripId, r.variantIdx, r.serviceId, dep, durSec > 0 ? dep + durSec : null,
+                                r.fullOrNearFullTimed));
                         }
                     }
                 }
@@ -448,7 +479,7 @@ public class DuckDbGtfsFeed {
             for (TripScheduleRow r : rows) {
                 int idx = r.variantIdx;
                 variantTrips[idx]++;
-                if (r.depSec != null && r.arrSec != null && r.arrSec > r.depSec) {
+                if (r.fullOrNearFullTimed && r.depSec != null && r.arrSec != null && r.arrSec > r.depSec) {
                     variantDurationsSec.get(idx).add(r.arrSec - r.depSec);
                 }
                 if (r.depSec == null) {
@@ -755,19 +786,60 @@ public class DuckDbGtfsFeed {
         }
     }
 
+    private static int findNearFullVariantForDuration(
+        String routeId,
+        List<String> tripStops,
+        int timedSpanStops,
+        List<GtfsVariant> variants,
+        Map<String, List<Integer>> variantIndicesByRoute
+    ) {
+        List<Integer> candidates = variantIndicesByRoute.get(routeId);
+        if (candidates == null || candidates.isEmpty() || tripStops.isEmpty()) {
+            return -1;
+        }
+        int bestIdx = -1;
+        int bestOverlap = -1;
+        for (int idx : candidates) {
+            List<String> fullStops = variants.get(idx).getStopIds();
+            int fullLen = fullStops.size();
+            if (fullLen < 2) {
+                continue;
+            }
+            int minRequired = (int) Math.ceil(0.90 * fullLen);
+            if (tripStops.size() < minRequired || timedSpanStops < minRequired) {
+                continue;
+            }
+            int overlap = GtfsRouteMatcher.orderedOverlap(tripStops, fullStops);
+            if (overlap >= minRequired && overlap > bestOverlap) {
+                bestOverlap = overlap;
+                bestIdx = idx;
+            }
+        }
+        return bestIdx;
+    }
+
     private static final class TripScheduleRow {
         final String tripId;
         final int variantIdx;
         final String serviceId;
         final Integer depSec;
         final Integer arrSec;
+        final boolean fullOrNearFullTimed;
 
-        TripScheduleRow(String tripId, int variantIdx, String serviceId, Integer depSec, Integer arrSec) {
+        TripScheduleRow(
+            String tripId,
+            int variantIdx,
+            String serviceId,
+            Integer depSec,
+            Integer arrSec,
+            boolean fullOrNearFullTimed
+        ) {
             this.tripId = tripId;
             this.variantIdx = variantIdx;
             this.serviceId = serviceId;
             this.depSec = depSec;
             this.arrSec = arrSec;
+            this.fullOrNearFullTimed = fullOrNearFullTimed;
         }
     }
 }

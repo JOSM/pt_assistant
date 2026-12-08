@@ -574,6 +574,58 @@ class GtfsEngineTest {
         assertFalse(oh.contains("Fr 23:30-00:30"));
     }
 
+    @Test
+    void durationUsesOnlyFullAndNearFullRunsExcludingShortTurnbacksAndPartiallyTimedTrips() throws Exception {
+        Path durDir = tempDir.resolve("dur_feed");
+        Files.createDirectories(durDir);
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement()) {
+            stmt.execute("COPY (SELECT 'r1' AS route_id, '5' AS route_short_name, 'Line 5' AS route_long_name, 3 AS route_type) "
+                + "TO '" + DuckDbBridge.escapeSqlString(durDir.resolve("routes.parquet").toString()) + "' (FORMAT PARQUET)");
+            // t_full: 10/10 stops timed (08:00 -> 08:30 = 30m)
+            // t_near: 9/10 stops timed (09:00 -> 09:28 = 28m, 90% of full run -> included)
+            // t_short: 5/10 stops (10:00 -> 10:10 = 10m, 50% -> excluded)
+            // t_partial_time: 10/10 stops but only stops 5..10 timed (11:10 -> 11:20 = 10m, 60% timed span -> excluded)
+            stmt.execute("COPY ("
+                + "SELECT 't_full' AS trip_id, 'r1' AS route_id, 'svc1' AS service_id, '' AS shape_id, 'End' AS trip_headsign "
+                + "UNION ALL SELECT 't_near', 'r1', 'svc1', '', 'End' "
+                + "UNION ALL SELECT 't_short', 'r1', 'svc1', '', 'Mid' "
+                + "UNION ALL SELECT 't_partial', 'r1', 'svc1', '', 'End'"
+                + ") TO '" + DuckDbBridge.escapeSqlString(durDir.resolve("trips.parquet").toString()) + "' (FORMAT PARQUET)");
+            StringBuilder stSql = new StringBuilder("COPY (");
+            List<String> rows = new java.util.ArrayList<>();
+            for (int i = 1; i <= 10; i++) {
+                String dep = i == 1 ? "'08:00:00'" : (i == 10 ? "'08:30:00'" : "NULL");
+                rows.add("SELECT 't_full' AS trip_id, 's" + i + "' AS stop_id, " + i + " AS stop_sequence, " + dep + " AS departure_time");
+            }
+            for (int i = 1; i <= 9; i++) {
+                String dep = i == 1 ? "'09:00:00'" : (i == 9 ? "'09:28:00'" : "NULL");
+                rows.add("SELECT 't_near', 's" + i + "', " + i + ", " + dep);
+            }
+            for (int i = 1; i <= 5; i++) {
+                String dep = i == 1 ? "'10:00:00'" : (i == 5 ? "'10:10:00'" : "NULL");
+                rows.add("SELECT 't_short', 's" + i + "', " + i + ", " + dep);
+            }
+            for (int i = 1; i <= 10; i++) {
+                String dep = i == 5 ? "'11:10:00'" : (i == 10 ? "'11:20:00'" : "NULL");
+                rows.add("SELECT 't_partial', 's" + i + "', " + i + ", " + dep);
+            }
+            stSql.append(String.join(" UNION ALL ", rows))
+                .append(") TO '")
+                .append(DuckDbBridge.escapeSqlString(durDir.resolve("stop_times.parquet").toString()))
+                .append("' (FORMAT PARQUET)");
+            stmt.execute(stSql.toString());
+            stmt.execute("COPY (SELECT 'svc1' AS service_id, '20261207' AS date, 1 AS exception_type) "
+                + "TO '" + DuckDbBridge.escapeSqlString(durDir.resolve("calendar_dates.parquet").toString()) + "' (FORMAT PARQUET)");
+        }
+
+        DuckDbGtfsFeed feed = new DuckDbGtfsFeed(durDir);
+        List<GtfsVariant> variants = feed.loadStopPatterns(List.of("r1"), true, 1);
+        assertEquals(1, variants.size());
+        List<GtfsVariantSchedule> scheds = feed.loadSchedules(List.of("r1"), variants);
+        // Median of [30m (t_full), 28m (t_near)] = 29m -> "00:29" (t_short 10m & t_partial 10m excluded!).
+        assertEquals("00:29", scheds.get(0).getDuration());
+    }
+
     private static void writeZipEntry(ZipOutputStream zos, String name, String content) throws Exception {
         zos.putNextEntry(new ZipEntry(name));
         zos.write(content.getBytes(StandardCharsets.UTF_8));
