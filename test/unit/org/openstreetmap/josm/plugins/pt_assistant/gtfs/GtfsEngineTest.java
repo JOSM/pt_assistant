@@ -632,6 +632,15 @@ class GtfsEngineTest {
         List<GtfsVariantSchedule> scheds = feed.loadSchedules(List.of("r1"), variants);
         // Median of [30m (t_full), 28m (t_near)] = 29m -> "00:29" (t_short 10m & t_partial 10m excluded!).
         assertEquals("00:29", scheds.get(0).getDuration());
+        // Departure minutes for the timeline: 08:00 (480) from t_full.
+        assertTrue(scheds.get(0).getDepartureMinutes().contains(480));
+
+        // Raw table queries for the linked inspector.
+        assertTrue(feed.listAvailableTables().containsAll(List.of("routes", "trips", "stop_times")));
+        DuckDbGtfsFeed.RawTableResult tripsRes = feed.queryRawTable("trips", "route_id", "r1", "", 100);
+        assertEquals(4, tripsRes.getRows().size());
+        DuckDbGtfsFeed.RawTableResult searchRes = feed.queryRawTable("trips", null, null, "t_near", 100);
+        assertEquals(1, searchRes.getRows().size());
     }
 
     private static void writeZipEntry(ZipOutputStream zos, String name, String content) throws Exception {

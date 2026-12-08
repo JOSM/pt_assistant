@@ -70,6 +70,11 @@ public final class GtfsOperatorProfile {
     private final Pattern lineIdPattern;
     private final Map<String, String> networkByLinePrefix;
     private final GtfsNameConverter nameConverter;
+    private final double stopMatchDistanceMeters;
+    private final String stopRouteRefKey;
+    private final Map<String, String> stopDefaultTags;
+    private final String excludeRouteRefRegexes;
+    private final List<Pattern> excludeRouteRefPatterns;
 
     public GtfsOperatorProfile(
         String id,
@@ -82,6 +87,61 @@ public final class GtfsOperatorProfile {
         Map<String, String> networkByLinePrefix,
         GtfsNameConverter nameConverter
     ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, 50.0);
+    }
+
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters
+    ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters,
+            "route_ref", Map.of("highway", "bus_stop"), "");
+    }
+
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters,
+        String stopRouteRefKey,
+        Map<String, String> stopDefaultTags
+    ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters,
+            stopRouteRefKey, stopDefaultTags, "");
+    }
+
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters,
+        String stopRouteRefKey,
+        Map<String, String> stopDefaultTags,
+        String excludeRouteRefRegexes
+    ) {
         this.id = id == null || id.isBlank() ? "custom" : id.trim();
         this.name = name == null || name.isBlank() ? this.id : name.trim();
         this.autoDetectRouteIdPrefix = autoDetectRouteIdPrefix == null ? "" : autoDetectRouteIdPrefix.trim();
@@ -93,6 +153,56 @@ public final class GtfsOperatorProfile {
         this.networkByLinePrefix = networkByLinePrefix == null
             ? Map.of() : Collections.unmodifiableMap(networkByLinePrefix);
         this.nameConverter = nameConverter == null ? GtfsNameConverter.IDENTITY : nameConverter;
+        this.stopMatchDistanceMeters = Double.isFinite(stopMatchDistanceMeters) && stopMatchDistanceMeters > 0
+            ? stopMatchDistanceMeters : 50.0;
+        this.stopRouteRefKey = stopRouteRefKey == null || stopRouteRefKey.isBlank()
+            ? "route_ref" : stopRouteRefKey.trim();
+        this.stopDefaultTags = stopDefaultTags == null
+            ? Map.of("highway", "bus_stop") : Collections.unmodifiableMap(new LinkedHashMap<>(stopDefaultTags));
+        this.excludeRouteRefRegexes = excludeRouteRefRegexes == null ? "" : excludeRouteRefRegexes.trim();
+        List<Pattern> compiled = new ArrayList<>();
+        if (!this.excludeRouteRefRegexes.isEmpty()) {
+            for (String part : this.excludeRouteRefRegexes.split(";")) {
+                String p = part.trim();
+                if (!p.isEmpty()) {
+                    try {
+                        compiled.add(Pattern.compile(p));
+                    } catch (Exception ignored) {
+                        // Ignore invalid regex in user config.
+                    }
+                }
+            }
+        }
+        this.excludeRouteRefPatterns = Collections.unmodifiableList(compiled);
+    }
+
+    public String getExcludeRouteRefRegexes() {
+        return excludeRouteRefRegexes;
+    }
+
+    public boolean isRouteRefExcluded(String routeRef) {
+        if (routeRef == null || routeRef.isBlank() || excludeRouteRefPatterns.isEmpty()) {
+            return false;
+        }
+        String trimmed = routeRef.trim();
+        for (Pattern p : excludeRouteRefPatterns) {
+            if (p.matcher(trimmed).matches()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public double getStopMatchDistanceMeters() {
+        return stopMatchDistanceMeters;
+    }
+
+    public String getStopRouteRefKey() {
+        return stopRouteRefKey;
+    }
+
+    public Map<String, String> getStopDefaultTags() {
+        return stopDefaultTags;
     }
 
     public String getId() {
@@ -226,12 +336,21 @@ public final class GtfsOperatorProfile {
                 .add("replacement", r.getReplacement()));
         }
 
+        JsonObjectBuilder stopTagsObj = Json.createObjectBuilder();
+        for (Map.Entry<String, String> e : stopDefaultTags.entrySet()) {
+            stopTagsObj.add(e.getKey(), e.getValue());
+        }
+
         JsonObject root = Json.createObjectBuilder()
             .add("id", id)
             .add("name", name)
             .add("autoDetectRouteIdPrefix", autoDetectRouteIdPrefix)
             .add("operatorTag", operatorTag)
             .add("operatorRefKey", operatorRefKey)
+            .add("stopRouteRefKey", stopRouteRefKey)
+            .add("excludeRouteRefRegexes", excludeRouteRefRegexes)
+            .add("stopMatchDistanceMeters", stopMatchDistanceMeters)
+            .add("stopDefaultTags", stopTagsObj)
             .add("stopRefKeys", stopRefs)
             .add("lineIdRegex", getLineIdRegex())
             .add("networkByLinePrefix", netMap)
@@ -348,10 +467,27 @@ public final class GtfsOperatorProfile {
                 }
             }
 
+            double stopMatchDist = obj.containsKey("stopMatchDistanceMeters")
+                && obj.get("stopMatchDistanceMeters").getValueType() == JsonValue.ValueType.NUMBER
+                ? obj.getJsonNumber("stopMatchDistanceMeters").doubleValue() : 50.0;
+            String stopRouteRefKey = obj.getString("stopRouteRefKey", "route_ref");
+            String excludeRouteRefRegexes = obj.getString("excludeRouteRefRegexes", "");
+            Map<String, String> stopDefaultTags = new LinkedHashMap<>();
+            if (obj.containsKey("stopDefaultTags")
+                && obj.get("stopDefaultTags").getValueType() == JsonValue.ValueType.OBJECT) {
+                JsonObject tagsObj = obj.getJsonObject("stopDefaultTags");
+                for (String key : tagsObj.keySet()) {
+                    stopDefaultTags.put(key, tagsObj.getString(key, ""));
+                }
+            } else {
+                stopDefaultTags.put("highway", "bus_stop");
+            }
+
             GtfsNameConverter converter = parseNameConverter(obj);
             return new GtfsOperatorProfile(
                 id, name, autoPrefix, operatorTag, operatorRefKey,
-                stopRefKeys, lineIdPattern, networkMap, converter
+                stopRefKeys, lineIdPattern, networkMap, converter,
+                stopMatchDist, stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes
             );
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);

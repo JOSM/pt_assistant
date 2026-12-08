@@ -65,6 +65,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSc
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.ScheduleCategory;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsScheduleHeatmapPanel.ScheduleCardData;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsServiceTimelinePanel.TimelineRowData;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopAligner.AlignedGroup;
 import org.openstreetmap.josm.spi.preferences.Config;
 import org.openstreetmap.josm.tools.Logging;
@@ -95,6 +96,8 @@ public class GtfsBrowserDialog extends JFrame {
     private final JTable variantTable = new JTable(tableModel);
     private final GtfsStopDiffPanel stopDiffPanel = new GtfsStopDiffPanel();
     private final GtfsScheduleHeatmapPanel scheduleHeatmapPanel = new GtfsScheduleHeatmapPanel();
+    private final GtfsServiceTimelinePanel serviceTimelinePanel = new GtfsServiceTimelinePanel();
+    private final GtfsRawTablesPanel rawTablesPanel = new GtfsRawTablesPanel();
 
     private DuckDbGtfsFeed currentFeed;
     private List<GtfsRoute> allRoutes = List.of();
@@ -128,6 +131,10 @@ public class GtfsBrowserDialog extends JFrame {
 
         pack();
         setLocationRelativeTo(MainApplication.getMainFrame());
+
+        if (!lastDir.isBlank() && java.nio.file.Files.exists(Path.of(lastDir))) {
+            javax.swing.SwingUtilities.invokeLater(this::loadFeedAsync);
+        }
     }
 
     private JPanel buildTopPanel() {
@@ -211,6 +218,9 @@ public class GtfsBrowserDialog extends JFrame {
         rightTabs.addTab(tr("Variants"), variantsTab);
         rightTabs.addTab(tr("Stop Sequences (Diff)"), stopDiffPanel);
         rightTabs.addTab(tr("Schedules (7x24 Heatmap)"), scheduleHeatmapPanel);
+        rightTabs.addTab(tr("Service Timeline"), serviceTimelinePanel);
+        rawTablesPanel.setProfileSupplier(this::selectedProfile);
+        rightTabs.addTab(tr("Raw GTFS Tables"), rawTablesPanel);
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, rightTabs);
         split.setDividerLocation(340);
@@ -299,6 +309,7 @@ public class GtfsBrowserDialog extends JFrame {
         tableModel.setRows(List.of(), Map.of(), selectedProfile());
         stopDiffPanel.setGroups(List.of());
         scheduleHeatmapPanel.setSchedules(List.of());
+        serviceTimelinePanel.setTimelines(List.of());
     }
 
     private void rematchCurrentRowsWithActiveProfile() {
@@ -380,6 +391,7 @@ public class GtfsBrowserDialog extends JFrame {
                         suppressProfileEvent = false;
                     }
                     rebuildLines();
+                    rawTablesPanel.setFeed(currentFeed);
                     statusLabel.setText(tr("Loaded {0} lines ({1} GTFS routes, profile: {2}). Select line(s) and click Inspect.",
                         allLines.size(), allRoutes.size(), detected.getName()));
                 } catch (Exception e) {
@@ -501,12 +513,16 @@ public class GtfsBrowserDialog extends JFrame {
         tableModel.setRows(visible, currentStops, profile);
         autoSizeVariantTableColumns();
 
-        // Update 7x24 Schedule Heatmap tab.
+        // Update 7x24 Schedule Heatmap tab & 24h Service Timeline tab.
         List<ScheduleCardData> cards = new ArrayList<>(visible.size());
+        List<TimelineRowData> timelineRows = new ArrayList<>(visible.size());
         for (VariantRow r : visible) {
-            cards.add(new ScheduleCardData(r.number, tableModel.formatFromTo(r), r.schedule));
+            String ft = tableModel.formatFromTo(r);
+            cards.add(new ScheduleCardData(r.number, ft, r.schedule));
+            timelineRows.add(new TimelineRowData(r.number, ft, r.schedule));
         }
         scheduleHeatmapPanel.setSchedules(cards);
+        serviceTimelinePanel.setTimelines(timelineRows);
 
         // Update Side-by-Side Stop Sequence Diff tab.
         OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();

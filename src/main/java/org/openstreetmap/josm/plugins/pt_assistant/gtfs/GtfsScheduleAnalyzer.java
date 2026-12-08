@@ -71,6 +71,9 @@ public final class GtfsScheduleAnalyzer {
             int h = Integer.parseInt(m.group(1));
             int min = Integer.parseInt(m.group(2));
             int sec = m.group(3) != null ? Integer.parseInt(m.group(3)) : 0;
+            if (min >= 60 || sec >= 60) {
+                return null;
+            }
             return h * 3600 + min * 60 + sec;
         }
         try {

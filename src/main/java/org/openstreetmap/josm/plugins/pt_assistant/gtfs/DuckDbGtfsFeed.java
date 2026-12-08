@@ -11,6 +11,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -595,9 +596,10 @@ public class DuckDbGtfsFeed {
                 GtfsScheduleAnalyzer.classify(activeWeekdays, variantDates.get(i), feedWeekdayCounts);
             List<String> notes = GtfsScheduleAnalyzer.buildNotes(
                 activeWeekdays, minutesByDay.get(i), rawMinutes.get(i), cls);
+            List<Integer> sortedDepMins = rawMinutes.get(i).stream().sorted().collect(Collectors.toList());
             schedules.add(new GtfsVariantSchedule(
                 i, variantTrips[i], variantDates.get(i).size(), cls.getCategory(),
-                cls.getExactDates(), oh, interval, duration, distanceKm, notes, gridAvg, gridDays
+                cls.getExactDates(), oh, interval, duration, distanceKm, notes, gridAvg, gridDays, sortedDepMins
             ));
         }
         return schedules;
@@ -684,6 +686,199 @@ public class DuckDbGtfsFeed {
         }
         String s = val.trim().toLowerCase(Locale.ROOT);
         return "1".equals(s) || "true".equals(s);
+    }
+
+    public static final class RawTableResult {
+        private final List<String> columns;
+        private final List<List<String>> rows;
+
+        public RawTableResult(List<String> columns, List<List<String>> rows) {
+            this.columns = Collections.unmodifiableList(columns);
+            this.rows = Collections.unmodifiableList(rows);
+        }
+
+        public List<String> getColumns() {
+            return columns;
+        }
+
+        public List<List<String>> getRows() {
+            return rows;
+        }
+    }
+
+    public List<String> listAvailableTables() {
+        List<String> candidates = List.of(
+            "routes", "stops", "trips", "stop_times",
+            "calendar", "calendar_dates", "frequencies", "shapes"
+        );
+        List<String> available = new ArrayList<>();
+        for (String t : candidates) {
+            if (hasTable(t)) {
+                available.add(t);
+            }
+        }
+        return available;
+    }
+
+    /**
+     * Queries a raw GTFS table with an optional exact-column filter (e.g. {@code route_id}, {@code trip_id},
+     * {@code stop_id}) and an optional case-insensitive substring search across all columns.
+     */
+    public RawTableResult queryRawTable(
+        String tableName,
+        String filterColumn,
+        String filterValue,
+        String searchQuery,
+        int limit
+    ) throws SQLException {
+        return queryRawTable(tableName, filterColumn, filterValue, searchQuery, limit, null);
+    }
+
+    public RawTableResult queryRawTable(
+        String tableName,
+        String filterColumn,
+        String filterValue,
+        String searchQuery,
+        int limit,
+        GtfsOperatorProfile profile
+    ) throws SQLException {
+        if (tableName == null || !hasTable(tableName)) {
+            return new RawTableResult(List.of(), List.of());
+        }
+        int safeLimit = Math.max(1, Math.min(limit, 5000));
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            Set<String> cols = tableColumns(conn, tableName);
+            if (cols.isEmpty()) {
+                return new RawTableResult(List.of(), List.of());
+            }
+            List<String> whereParts = new ArrayList<>();
+            if (filterColumn != null && !filterColumn.isBlank()
+                && filterValue != null && !filterValue.isBlank()
+                && cols.contains(filterColumn)) {
+                whereParts.add("CAST(\"" + filterColumn.replace("\"", "\"\"") + "\" AS VARCHAR) = '"
+                    + DuckDbBridge.escapeSqlString(filterValue.trim()) + "'");
+            }
+            if (searchQuery != null && !searchQuery.isBlank()) {
+                String escapedQ = DuckDbBridge.escapeSqlString(searchQuery.trim().toLowerCase(Locale.ROOT));
+                List<String> orParts = new ArrayList<>(cols.size());
+                for (String c : cols) {
+                    orParts.add("LOWER(COALESCE(CAST(\"" + c.replace("\"", "\"\"") + "\" AS VARCHAR), '')) LIKE '%"
+                        + escapedQ + "%'");
+                }
+                whereParts.add("(" + String.join(" OR ", orParts) + ")");
+            }
+            String whereSql = whereParts.isEmpty() ? "" : " WHERE " + String.join(" AND ", whereParts);
+            String orderSql = "";
+            if ("stop_times".equals(tableName) && cols.contains("stop_sequence")) {
+                orderSql = " ORDER BY TRY_CAST(stop_sequence AS BIGINT)";
+            } else if ("shapes".equals(tableName) && cols.contains("shape_pt_sequence")) {
+                orderSql = " ORDER BY TRY_CAST(shape_pt_sequence AS BIGINT)";
+            }
+            String sql = "SELECT * FROM " + tableExpr(tableName) + whereSql + orderSql + " LIMIT " + safeLimit;
+            try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                java.sql.ResultSetMetaData meta = rs.getMetaData();
+                int colCount = meta.getColumnCount();
+                List<String> colNames = new ArrayList<>(colCount);
+                for (int c = 1; c <= colCount; c++) {
+                    colNames.add(meta.getColumnName(c));
+                }
+                List<List<String>> rows = new ArrayList<>();
+                int stopIdColIdx = -1;
+                if ("stops".equals(tableName)) {
+                    for (int c = 0; c < colNames.size(); c++) {
+                        if ("stop_id".equals(colNames.get(c))) {
+                            stopIdColIdx = c;
+                            break;
+                        }
+                    }
+                }
+                while (rs.next()) {
+                    List<String> row = new ArrayList<>(colCount + 1);
+                    for (int c = 1; c <= colCount; c++) {
+                        String val = rs.getString(c);
+                        row.add(val == null ? "" : val);
+                    }
+                    rows.add(row);
+                }
+                if ("stops".equals(tableName) && stopIdColIdx >= 0 && !rows.isEmpty()) {
+                    List<String> stopIds = new ArrayList<>(rows.size());
+                    for (List<String> row : rows) {
+                        String sid = row.get(stopIdColIdx);
+                        if (!sid.isEmpty()) {
+                            stopIds.add(sid);
+                        }
+                    }
+                    Map<String, String> routeRefs = loadStopRouteRefs(stopIds, profile);
+                    colNames.add("route_ref");
+                    for (List<String> row : rows) {
+                        row.add(routeRefs.getOrDefault(row.get(stopIdColIdx), ""));
+                    }
+                }
+                return new RawTableResult(colNames, rows);
+            }
+        }
+    }
+
+    public Map<String, String> loadStopRouteRefs(Collection<String> stopIds) throws SQLException {
+        return loadStopRouteRefs(stopIds, null);
+    }
+
+    /**
+     * Computes semicolon-separated {@code route_ref} values (from {@code routes.route_short_name})
+     * for each stop ID in {@code stopIds}, excluding any refs matched by {@code profile.isRouteRefExcluded}.
+     */
+    public Map<String, String> loadStopRouteRefs(Collection<String> stopIds, GtfsOperatorProfile profile)
+        throws SQLException {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (stopIds == null || stopIds.isEmpty()
+            || !hasTable("stop_times") || !hasTable("trips") || !hasTable("routes")) {
+            return result;
+        }
+        String inClause = sqlStringInClause(stopIds);
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            if (!tableColumns(conn, "routes").contains("route_short_name")) {
+                return result;
+            }
+            String sql = "SELECT DISTINCT CAST(st.stop_id AS VARCHAR) AS sid, "
+                + "COALESCE(CAST(r.route_short_name AS VARCHAR), '') AS rref "
+                + "FROM " + tableExpr("stop_times") + " st "
+                + "INNER JOIN " + tableExpr("trips") + " t ON CAST(st.trip_id AS VARCHAR) = CAST(t.trip_id AS VARCHAR) "
+                + "INNER JOIN " + tableExpr("routes") + " r ON CAST(t.route_id AS VARCHAR) = CAST(r.route_id AS VARCHAR) "
+                + "WHERE CAST(st.stop_id AS VARCHAR) IN (" + inClause + ") "
+                + "AND r.route_short_name IS NOT NULL AND TRIM(CAST(r.route_short_name AS VARCHAR)) <> ''";
+            Map<String, Set<String>> refsByStop = new HashMap<>();
+            try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                while (rs.next()) {
+                    String sid = GtfsModels.safe(rs.getString(1));
+                    String rref = GtfsModels.safe(rs.getString(2));
+                    if (!sid.isEmpty() && !rref.isEmpty()
+                        && (profile == null || !profile.isRouteRefExcluded(rref))) {
+                        refsByStop.computeIfAbsent(sid, k -> new HashSet<>()).add(rref);
+                    }
+                }
+            }
+            for (Map.Entry<String, Set<String>> e : refsByStop.entrySet()) {
+                List<String> sorted = new ArrayList<>(e.getValue());
+                sorted.sort(Comparator
+                    .comparingInt((String s) -> {
+                        int end = 0;
+                        while (end < s.length() && Character.isDigit(s.charAt(end))) {
+                            end++;
+                        }
+                        if (end == 0) {
+                            return Integer.MAX_VALUE;
+                        }
+                        try {
+                            return Integer.parseInt(s.substring(0, end));
+                        } catch (NumberFormatException ignored) {
+                            return Integer.MAX_VALUE;
+                        }
+                    })
+                    .thenComparing(String.CASE_INSENSITIVE_ORDER));
+                result.put(e.getKey(), String.join(";", sorted));
+            }
+        }
+        return result;
     }
 
     private static String sqlStringInClause(Collection<String> values) {
