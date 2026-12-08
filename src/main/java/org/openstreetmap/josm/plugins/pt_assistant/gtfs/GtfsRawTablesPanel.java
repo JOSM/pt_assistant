@@ -61,6 +61,7 @@ public class GtfsRawTablesPanel extends JPanel {
     private final JButton clearFilterBtn = new JButton(tr("Clear Link"));
     private final JCheckBox hideNoRouteRefBox = new JCheckBox(tr("Hide stops without route_ref"), true);
     private final JButton matchStopBtn = new JButton(tr("Match & Zoom Stop in OSM"));
+    private final JButton nameRulesBtn = new JButton(tr("Name Rules..."));
     private final JLabel statusLabel = new JLabel(tr("Load a GTFS feed to browse raw tables."));
     private final RawTableModel tableModel = new RawTableModel();
     private final TableRowSorter<RawTableModel> rowSorter = new TableRowSorter<>(tableModel);
@@ -107,6 +108,9 @@ public class GtfsRawTablesPanel extends JPanel {
             }
         });
         top.add(matchStopBtn);
+        nameRulesBtn.setVisible(false);
+        nameRulesBtn.addActionListener(e -> openNameRulesForSelectedStop());
+        top.add(nameRulesBtn);
 
         tableCombo.addActionListener(e -> {
             if (suppressComboEvent) {
@@ -268,6 +272,7 @@ public class GtfsRawTablesPanel extends JPanel {
                     boolean isStops = "stops".equals(tbl);
                     hideNoRouteRefBox.setVisible(isStops);
                     matchStopBtn.setVisible(isStops);
+                    nameRulesBtn.setVisible(isStops);
                     applyColumnFilters();
                     statusLabel.setText(tr("{0}: {1} row(s) shown (limit 500). Double-click routes/trips/stop_times to drill down, or stops to match in OSM.",
                         tbl, res.getRows().size()));
@@ -340,6 +345,19 @@ public class GtfsRawTablesPanel extends JPanel {
             }
         }
         rowSorter.setRowFilter(filters.isEmpty() ? null : RowFilter.andFilter(filters));
+    }
+
+    private void openNameRulesForSelectedStop() {
+        List<String> samples = new ArrayList<>();
+        if (table.getSelectedRow() >= 0) {
+            String raw = cellValue(table.convertRowIndexToModel(table.getSelectedRow()), "stop_name");
+            if (!raw.isEmpty()) {
+                samples.add(raw);
+            }
+        }
+        GtfsProfileEditorDialog editor = new GtfsProfileEditorDialog(
+            SwingUtilities.getWindowAncestor(this), profileSupplier.get(), samples);
+        editor.setVisible(true);
     }
 
     private void matchAndZoomStop(int modelRow) {

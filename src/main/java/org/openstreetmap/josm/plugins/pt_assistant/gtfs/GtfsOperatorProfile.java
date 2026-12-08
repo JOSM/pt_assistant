@@ -336,12 +336,21 @@ public final class GtfsOperatorProfile {
                 .add("replacement", r.getReplacement()));
         }
 
+        JsonObjectBuilder stopTagsObj = Json.createObjectBuilder();
+        for (Map.Entry<String, String> e : stopDefaultTags.entrySet()) {
+            stopTagsObj.add(e.getKey(), e.getValue());
+        }
+
         JsonObject root = Json.createObjectBuilder()
             .add("id", id)
             .add("name", name)
             .add("autoDetectRouteIdPrefix", autoDetectRouteIdPrefix)
             .add("operatorTag", operatorTag)
             .add("operatorRefKey", operatorRefKey)
+            .add("stopRouteRefKey", stopRouteRefKey)
+            .add("excludeRouteRefRegexes", excludeRouteRefRegexes)
+            .add("stopMatchDistanceMeters", stopMatchDistanceMeters)
+            .add("stopDefaultTags", stopTagsObj)
             .add("stopRefKeys", stopRefs)
             .add("lineIdRegex", getLineIdRegex())
             .add("networkByLinePrefix", netMap)
@@ -458,10 +467,27 @@ public final class GtfsOperatorProfile {
                 }
             }
 
+            double stopMatchDist = obj.containsKey("stopMatchDistanceMeters")
+                && obj.get("stopMatchDistanceMeters").getValueType() == JsonValue.ValueType.NUMBER
+                ? obj.getJsonNumber("stopMatchDistanceMeters").doubleValue() : 50.0;
+            String stopRouteRefKey = obj.getString("stopRouteRefKey", "route_ref");
+            String excludeRouteRefRegexes = obj.getString("excludeRouteRefRegexes", "");
+            Map<String, String> stopDefaultTags = new LinkedHashMap<>();
+            if (obj.containsKey("stopDefaultTags")
+                && obj.get("stopDefaultTags").getValueType() == JsonValue.ValueType.OBJECT) {
+                JsonObject tagsObj = obj.getJsonObject("stopDefaultTags");
+                for (String key : tagsObj.keySet()) {
+                    stopDefaultTags.put(key, tagsObj.getString(key, ""));
+                }
+            } else {
+                stopDefaultTags.put("highway", "bus_stop");
+            }
+
             GtfsNameConverter converter = parseNameConverter(obj);
             return new GtfsOperatorProfile(
                 id, name, autoPrefix, operatorTag, operatorRefKey,
-                stopRefKeys, lineIdPattern, networkMap, converter
+                stopRefKeys, lineIdPattern, networkMap, converter,
+                stopMatchDist, stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes
             );
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);
