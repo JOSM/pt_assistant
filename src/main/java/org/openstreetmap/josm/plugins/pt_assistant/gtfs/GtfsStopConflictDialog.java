@@ -20,6 +20,7 @@ import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 
 import org.openstreetmap.josm.command.ChangeCommand;
@@ -39,6 +40,7 @@ public class GtfsStopConflictDialog extends JDialog {
     private final JComboBox<String> positionChoice = new JComboBox<>();
     private final JComboBox<String> nameChoice = new JComboBox<>();
     private final JComboBox<String> routeRefChoice = new JComboBox<>();
+    private final GtfsOperatorProfile profile;
     private boolean applyClicked;
 
     public GtfsStopConflictDialog(
@@ -53,7 +55,25 @@ public class GtfsStopConflictDialog extends JDialog {
         String osmRouteRef,
         String gtfsRouteRef
     ) {
+        this(owner, stopId, osmStop, distanceMeters, maxDistMeters, gtfsCoor,
+            osmName, gtfsName, osmRouteRef, gtfsRouteRef, null);
+    }
+
+    public GtfsStopConflictDialog(
+        Window owner,
+        String stopId,
+        OsmPrimitive osmStop,
+        double distanceMeters,
+        double maxDistMeters,
+        LatLon gtfsCoor,
+        String osmName,
+        String gtfsName,
+        String osmRouteRef,
+        String gtfsRouteRef,
+        GtfsOperatorProfile profile
+    ) {
         super(owner, tr("Resolve Stop Conflicts — {0}", stopId), ModalityType.APPLICATION_MODAL);
+        this.profile = profile;
         setLayout(new BorderLayout(8, 8));
 
         JPanel grid = new JPanel(new GridBagLayout());
@@ -78,7 +98,15 @@ public class GtfsStopConflictDialog extends JDialog {
         if (!safeGtfsName.isEmpty() && !safeOsmName.equals(safeGtfsName)) {
             nameChoice.addItem(tr("Keep OSM: ''{0}''", safeOsmName));
             nameChoice.addItem(tr("Use GTFS: ''{0}''", safeGtfsName));
-            addRow(grid, gbc, row++, tr("name:"), nameChoice);
+            JPanel namePanel = new JPanel(new BorderLayout(4, 0));
+            namePanel.add(nameChoice, BorderLayout.CENTER);
+            if (profile != null && !safeOsmName.isEmpty()) {
+                JButton addRuleBtn = new JButton(tr("Add Rule..."));
+                addRuleBtn.setToolTipText(tr("Add a profile rule converting ''{0}'' -> ''{1}''", safeGtfsName, safeOsmName));
+                addRuleBtn.addActionListener(e -> addNameRuleFromOsm(owner, profile, safeGtfsName, safeOsmName));
+                namePanel.add(addRuleBtn, BorderLayout.EAST);
+            }
+            addRow(grid, gbc, row++, tr("name:"), namePanel);
         }
 
         String safeOsmRef = osmRouteRef == null ? "" : osmRouteRef.trim();
@@ -109,14 +137,58 @@ public class GtfsStopConflictDialog extends JDialog {
         setLocationRelativeTo(owner);
     }
 
-    private static void addRow(JPanel panel, GridBagConstraints gbc, int row, String label, JComboBox<String> combo) {
+    private static void addRow(JPanel panel, GridBagConstraints gbc, int row, String label, java.awt.Component comp) {
         gbc.gridx = 0;
         gbc.gridy = row;
         gbc.weightx = 0;
         panel.add(new JLabel(label), gbc);
         gbc.gridx = 1;
         gbc.weightx = 1.0;
-        panel.add(combo, gbc);
+        panel.add(comp, gbc);
+    }
+
+    private static void addNameRuleFromOsm(
+        Window owner,
+        GtfsOperatorProfile profile,
+        String gtfsName,
+        String osmName
+    ) {
+        String pattern = JOptionPane.showInputDialog(owner,
+            tr("Pattern to replace (from GTFS stop name):"), gtfsName);
+        if (pattern == null || pattern.trim().isEmpty()) {
+            return;
+        }
+        String replacement = JOptionPane.showInputDialog(owner,
+            tr("Replacement (from OSM name):"), osmName);
+        if (replacement == null) {
+            return;
+        }
+        List<GtfsNameConverter.Rule> updatedRules = new ArrayList<>(profile.getNameConverter().getRules());
+        updatedRules.add(0, new GtfsNameConverter.Rule(100, true, false, false, pattern.trim(), replacement.trim()));
+        GtfsNameConverter oldConv = profile.getNameConverter();
+        java.util.regex.Pattern leavePat = oldConv.getLeaveCityNameRegex().isEmpty() ? null
+            : java.util.regex.Pattern.compile(oldConv.getLeaveCityNameRegex(),
+                java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
+        GtfsNameConverter newConv = new GtfsNameConverter(
+            updatedRules, leavePat, oldConv.getKeepCityZones(),
+            oldConv.getKeepCitySubstrings(), oldConv.getCityOmissions());
+        GtfsOperatorProfile updatedProfile = new GtfsOperatorProfile(
+            profile.getId(), profile.getName(), profile.getAutoDetectRouteIdPrefix(),
+            profile.getOperatorTag(), profile.getOperatorRefKey(), profile.getStopRefKeys(),
+            profile.getLineIdRegex().isEmpty() ? null : java.util.regex.Pattern.compile(profile.getLineIdRegex()),
+            profile.getNetworkByLinePrefix(), newConv,
+            profile.getStopMatchDistanceMeters(), profile.getStopRouteRefKey(),
+            profile.getStopDefaultTags(), profile.getExcludeRouteRefRegexes());
+        try {
+            GtfsOperatorProfile.saveToUserDirectory(updatedProfile);
+            JOptionPane.showMessageDialog(owner,
+                tr("Saved rule ''{0}'' -> ''{1}'' to profile ''{2}''.",
+                    pattern.trim(), replacement.trim(), profile.getName()));
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(owner,
+                tr("Could not save rule:\n{0}", ex.getMessage()),
+                tr("Profile Save Error"), JOptionPane.ERROR_MESSAGE);
+        }
     }
 
     public boolean isApplyClicked() {

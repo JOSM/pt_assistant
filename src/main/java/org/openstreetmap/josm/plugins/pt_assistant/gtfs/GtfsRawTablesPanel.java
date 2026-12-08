@@ -449,7 +449,7 @@ public class GtfsRawTablesPanel extends JPanel {
             GtfsStopConflictDialog dlg = new GtfsStopConflictDialog(
                 SwingUtilities.getWindowAncestor(this),
                 stopId, matched, distMeters, maxDist, gtfsCoor,
-                osmName, gtfsName, osmRouteRef, gtfsRouteRef
+                osmName, gtfsName, osmRouteRef, gtfsRouteRef, profile
             );
             dlg.setVisible(true);
             Command cmd = dlg.buildCommand(matched, gtfsCoor, gtfsName, gtfsRouteRef);
