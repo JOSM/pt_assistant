@@ -12,24 +12,39 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.Supplier;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.RowFilter;
+import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableRowSorter;
 
+import org.openstreetmap.josm.command.AddCommand;
+import org.openstreetmap.josm.command.Command;
+import org.openstreetmap.josm.data.Bounds;
+import org.openstreetmap.josm.data.UndoRedoHandler;
+import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbGtfsFeed.RawTableResult;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.tools.Logging;
 
 /**
@@ -43,12 +58,14 @@ public class GtfsRawTablesPanel extends JPanel {
     private final JTextField searchField = new JTextField(20);
     private final JLabel filterBadge = new JLabel("");
     private final JButton clearFilterBtn = new JButton(tr("Clear Link"));
+    private final JButton matchStopBtn = new JButton(tr("Match & Zoom Stop in OSM"));
     private final JLabel statusLabel = new JLabel(tr("Load a GTFS feed to browse raw tables."));
     private final RawTableModel tableModel = new RawTableModel();
     private final TableRowSorter<RawTableModel> rowSorter = new TableRowSorter<>(tableModel);
     private final JTable table = new JTable(tableModel);
     private final JPanel filterRowPanel = new JPanel();
     private final List<JTextField> columnFilterFields = new ArrayList<>();
+    private Supplier<GtfsOperatorProfile> profileSupplier = () -> GtfsOperatorProfile.GENERIC;
 
     private DuckDbGtfsFeed feed;
     private String activeFilterCol;
@@ -78,6 +95,13 @@ public class GtfsRawTablesPanel extends JPanel {
         });
         top.add(filterBadge);
         top.add(clearFilterBtn);
+        matchStopBtn.setVisible(false);
+        matchStopBtn.addActionListener(e -> {
+            if (table.getSelectedRow() >= 0) {
+                matchAndZoomStop(table.convertRowIndexToModel(table.getSelectedRow()));
+            }
+        });
+        top.add(matchStopBtn);
 
         tableCombo.addActionListener(e -> {
             if (suppressComboEvent) {
@@ -114,6 +138,10 @@ public class GtfsRawTablesPanel extends JPanel {
         add(statusLabel, BorderLayout.SOUTH);
     }
 
+    public void setProfileSupplier(Supplier<GtfsOperatorProfile> profileSupplier) {
+        this.profileSupplier = profileSupplier != null ? profileSupplier : () -> GtfsOperatorProfile.GENERIC;
+    }
+
     public void setFeed(DuckDbGtfsFeed feed) {
         this.feed = feed;
         this.activeFilterCol = null;
@@ -144,6 +172,10 @@ public class GtfsRawTablesPanel extends JPanel {
     private void handleDoubleClick(int modelRow) {
         String currentTable = (String) tableCombo.getSelectedItem();
         if (currentTable == null) {
+            return;
+        }
+        if ("stops".equals(currentTable)) {
+            matchAndZoomStop(modelRow);
             return;
         }
         String targetTable = null;
@@ -228,7 +260,8 @@ public class GtfsRawTablesPanel extends JPanel {
                         table.getColumnModel().getColumn(c).setPreferredWidth(140);
                     }
                     rebuildColumnFilters(res.getColumns());
-                    statusLabel.setText(tr("{0}: {1} row(s) shown (limit 500). Double-click routes/trips/stop_times to drill down.",
+                    matchStopBtn.setVisible("stops".equals(tbl));
+                    statusLabel.setText(tr("{0}: {1} row(s) shown (limit 500). Double-click routes/trips/stop_times to drill down, or stops to match in OSM.",
                         tbl, res.getRows().size()));
                 } catch (Exception e) {
                     Logging.warn(e);
@@ -287,6 +320,115 @@ public class GtfsRawTablesPanel extends JPanel {
             }
         }
         rowSorter.setRowFilter(filters.isEmpty() ? null : RowFilter.andFilter(filters));
+    }
+
+    private void matchAndZoomStop(int modelRow) {
+        OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
+        if (activeLayer == null) {
+            JOptionPane.showMessageDialog(this, tr("Please open or create an OSM data layer first."));
+            return;
+        }
+        DataSet ds = activeLayer.getDataSet();
+        GtfsOperatorProfile profile = profileSupplier.get();
+
+        String stopId = cellValue(modelRow, "stop_id");
+        String stopCode = cellValue(modelRow, "stop_code");
+        String rawName = cellValue(modelRow, "stop_name");
+        String zoneId = cellValue(modelRow, "zone_id");
+        String gtfsRouteRef = cellValue(modelRow, "route_ref");
+        double lat = parseDoubleOrNaN(cellValue(modelRow, "stop_lat"));
+        double lon = parseDoubleOrNaN(cellValue(modelRow, "stop_lon"));
+
+        GtfsStop gtfsStop = new GtfsStop(stopId, stopCode, rawName, lat, lon, zoneId);
+        String gtfsName = profile.normalizeStopName(gtfsStop);
+        LatLon gtfsCoor = gtfsStop.hasValidCoords() ? new LatLon(lat, lon) : null;
+
+        Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(ds, profile);
+        OsmPrimitive matched = GtfsOsmIntegrator.findMatchingPlatform(gtfsStop, platformsByRef, ds);
+
+        if (matched == null) {
+            if (gtfsCoor != null && MainApplication.isDisplayingMapView()) {
+                double d = 0.0020; // ~200 m slightly zoomed out
+                MainApplication.getMap().mapView.zoomTo(new Bounds(
+                    gtfsCoor.lat() - d, gtfsCoor.lon() - d, gtfsCoor.lat() + d, gtfsCoor.lon() + d));
+            }
+            int create = JOptionPane.showConfirmDialog(this,
+                tr("No matching OSM stop found for ''{0}'' ({1}).\nCreate a new public_transport=platform node here?",
+                    gtfsName.isEmpty() ? stopId : gtfsName, stopId),
+                tr("Stop Not Found in OSM"), JOptionPane.YES_NO_OPTION);
+            if (create == JOptionPane.YES_OPTION && gtfsCoor != null) {
+                Node n = new Node(gtfsCoor);
+                n.put("public_transport", "platform");
+                if (!gtfsName.isEmpty()) {
+                    n.put("name", gtfsName);
+                }
+                if (!gtfsStop.getEffectiveRef().isEmpty()) {
+                    if (!profile.getOperatorRefKey().isEmpty()) {
+                        n.put(profile.getOperatorRefKey(), gtfsStop.getEffectiveRef());
+                    } else {
+                        n.put("ref", gtfsStop.getEffectiveRef());
+                    }
+                }
+                if (!gtfsRouteRef.isEmpty()) {
+                    n.put("route_ref", gtfsRouteRef);
+                }
+                n.put("gtfs:stop_id", stopId);
+                UndoRedoHandler.getInstance().add(new AddCommand(ds, n));
+                ds.setSelected(n);
+            }
+            return;
+        }
+
+        ds.setSelected(matched);
+        LatLon osmCoor = matched instanceof Node n ? n.getCoor() : matched.getBBox().getCenter();
+        if (osmCoor != null && osmCoor.isValid() && MainApplication.isDisplayingMapView()) {
+            double d = 0.0005; // ~50 m zoomed in
+            MainApplication.getMap().mapView.zoomTo(new Bounds(
+                osmCoor.lat() - d, osmCoor.lon() - d, osmCoor.lat() + d, osmCoor.lon() + d));
+        }
+
+        double distMeters = (gtfsCoor != null && osmCoor != null && osmCoor.isValid())
+            ? gtfsCoor.greatCircleDistance(osmCoor) : 0.0;
+        double maxDist = profile.getStopMatchDistanceMeters();
+        String osmName = matched.get("name") == null ? "" : matched.get("name").trim();
+        String osmRouteRef = matched.get("route_ref") == null ? "" : matched.get("route_ref").trim();
+
+        boolean posConflict = distMeters > maxDist;
+        boolean nameConflict = !gtfsName.isEmpty() && !osmName.equals(gtfsName);
+        boolean refConflict = !gtfsRouteRef.isEmpty() && !osmRouteRef.equals(gtfsRouteRef);
+
+        if (posConflict || nameConflict || refConflict) {
+            GtfsStopConflictDialog dlg = new GtfsStopConflictDialog(
+                SwingUtilities.getWindowAncestor(this),
+                stopId, matched, distMeters, maxDist, gtfsCoor,
+                osmName, gtfsName, osmRouteRef, gtfsRouteRef
+            );
+            dlg.setVisible(true);
+            Command cmd = dlg.buildCommand(matched, gtfsCoor, gtfsName, gtfsRouteRef);
+            if (cmd != null) {
+                UndoRedoHandler.getInstance().add(cmd);
+            }
+        }
+    }
+
+    private String cellValue(int modelRow, String colName) {
+        int idx = tableModel.findColumn(colName);
+        if (idx < 0) {
+            return "";
+        }
+        Object v = tableModel.getValueAt(modelRow, idx);
+        return v == null ? "" : v.toString().trim();
+    }
+
+    private static double parseDoubleOrNaN(String s) {
+        if (s == null || s.isEmpty()) {
+            return Double.NaN;
+        }
+        try {
+            return Double.parseDouble(s);
+        } catch (NumberFormatException ignored) {
+            return Double.NaN;
+        }
     }
 
     private static final class RawTableModel extends AbstractTableModel {

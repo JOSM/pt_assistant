@@ -70,6 +70,7 @@ public final class GtfsOperatorProfile {
     private final Pattern lineIdPattern;
     private final Map<String, String> networkByLinePrefix;
     private final GtfsNameConverter nameConverter;
+    private final double stopMatchDistanceMeters;
 
     public GtfsOperatorProfile(
         String id,
@@ -82,6 +83,22 @@ public final class GtfsOperatorProfile {
         Map<String, String> networkByLinePrefix,
         GtfsNameConverter nameConverter
     ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, 50.0);
+    }
+
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters
+    ) {
         this.id = id == null || id.isBlank() ? "custom" : id.trim();
         this.name = name == null || name.isBlank() ? this.id : name.trim();
         this.autoDetectRouteIdPrefix = autoDetectRouteIdPrefix == null ? "" : autoDetectRouteIdPrefix.trim();
@@ -93,6 +110,12 @@ public final class GtfsOperatorProfile {
         this.networkByLinePrefix = networkByLinePrefix == null
             ? Map.of() : Collections.unmodifiableMap(networkByLinePrefix);
         this.nameConverter = nameConverter == null ? GtfsNameConverter.IDENTITY : nameConverter;
+        this.stopMatchDistanceMeters = Double.isFinite(stopMatchDistanceMeters) && stopMatchDistanceMeters > 0
+            ? stopMatchDistanceMeters : 50.0;
+    }
+
+    public double getStopMatchDistanceMeters() {
+        return stopMatchDistanceMeters;
     }
 
     public String getId() {

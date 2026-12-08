@@ -219,6 +219,7 @@ public class GtfsBrowserDialog extends JFrame {
         rightTabs.addTab(tr("Stop Sequences (Diff)"), stopDiffPanel);
         rightTabs.addTab(tr("Schedules (7x24 Heatmap)"), scheduleHeatmapPanel);
         rightTabs.addTab(tr("Service Timeline"), serviceTimelinePanel);
+        rawTablesPanel.setProfileSupplier(this::selectedProfile);
         rightTabs.addTab(tr("Raw GTFS Tables"), rawTablesPanel);
 
         JSplitPane split = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, rightTabs);
