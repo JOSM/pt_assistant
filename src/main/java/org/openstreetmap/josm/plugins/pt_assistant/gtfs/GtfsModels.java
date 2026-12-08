@@ -371,6 +371,7 @@ public final class GtfsModels {
         private final List<String> notes;
         private final double[][] gridAvg;
         private final int[][] gridDays;
+        private final List<Integer> departureMinutes;
 
         public GtfsVariantSchedule(
             int variantIndex,
@@ -401,6 +402,25 @@ public final class GtfsModels {
             double[][] gridAvg,
             int[][] gridDays
         ) {
+            this(variantIndex, tripCount, activeDates, category, exactDates,
+                openingHours, interval, duration, distanceKm, notes, gridAvg, gridDays, List.of());
+        }
+
+        public GtfsVariantSchedule(
+            int variantIndex,
+            int tripCount,
+            int activeDates,
+            ScheduleCategory category,
+            List<LocalDate> exactDates,
+            String openingHours,
+            String interval,
+            String duration,
+            double distanceKm,
+            List<String> notes,
+            double[][] gridAvg,
+            int[][] gridDays,
+            List<Integer> departureMinutes
+        ) {
             this.variantIndex = variantIndex;
             this.tripCount = tripCount;
             this.activeDates = activeDates;
@@ -413,6 +433,7 @@ public final class GtfsModels {
             this.notes = Collections.unmodifiableList(notes);
             this.gridAvg = gridAvg;
             this.gridDays = gridDays;
+            this.departureMinutes = departureMinutes == null ? List.of() : Collections.unmodifiableList(departureMinutes);
         }
 
         public int getVariantIndex() {
@@ -465,6 +486,10 @@ public final class GtfsModels {
 
         public int[][] getGridDays() {
             return gridDays;
+        }
+
+        public List<Integer> getDepartureMinutes() {
+            return departureMinutes;
         }
     }
 
