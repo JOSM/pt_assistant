@@ -1,0 +1,2520 @@
+{
+  "id": "be-delijn",
+  "name": "De Lijn (Belgium)",
+  "autoDetectRouteIdPrefix": "gr:delijn:",
+  "operatorTag": "De Lijn",
+  "operatorRefKey": "ref:De_Lijn",
+  "stopRefKeys": [
+    "ref:De_Lijn",
+    "gtfs:stop_id",
+    "ref:IFOPT",
+    "local_ref",
+    "ref"
+  ],
+  "lineIdRegex": "(?:^|:)([1-5][0-9]{3})[0-9]*$",
+  "networkByLinePrefix": {
+    "1": "DLAn",
+    "2": "DLOV",
+    "3": "DLVB",
+    "4": "DLLi",
+    "5": "DLWV"
+  },
+  "leaveCityNameRegex": "((^|\\s)((Noord|Zuid)?station|dorp|markt|kerk|centrum|Veldekensstraat)(\\s|$))",
+  "keepCityZones": [
+    "79",
+    "80",
+    "61",
+    "68"
+  ],
+  "keepCitySubstrings": [
+    "Sas van Gent"
+  ],
+  "cityNamesToOmit": [
+    {
+      "city": "Gent",
+      "replacement": ""
+    },
+    {
+      "city": "Antwerpen",
+      "replacement": ""
+    },
+    {
+      "city": "Sint-Agatha-Berchem",
+      "replacement": ""
+    },
+    {
+      "city": "Berchem",
+      "replacement": ""
+    },
+    {
+      "city": "Burcht",
+      "replacement": ""
+    },
+    {
+      "city": "Borsbeek",
+      "replacement": ""
+    },
+    {
+      "city": "Borgerhout",
+      "replacement": ""
+    },
+    {
+      "city": "Deurne",
+      "replacement": ""
+    },
+    {
+      "city": "Hoboken",
+      "replacement": ""
+    },
+    {
+      "city": "Ekeren",
+      "replacement": ""
+    },
+    {
+      "city": "Merksem",
+      "replacement": ""
+    },
+    {
+      "city": "Mortsel",
+      "replacement": ""
+    },
+    {
+      "city": "Wilrijk",
+      "replacement": ""
+    },
+    {
+      "city": "Zwijndrecht",
+      "replacement": ""
+    },
+    {
+      "city": "Brussel",
+      "replacement": ""
+    },
+    {
+      "city": "Anderlecht",
+      "replacement": ""
+    },
+    {
+      "city": "Elsene",
+      "replacement": ""
+    },
+    {
+      "city": "Etterbeek",
+      "replacement": ""
+    },
+    {
+      "city": "Evere",
+      "replacement": ""
+    },
+    {
+      "city": "Ganshoren",
+      "replacement": ""
+    },
+    {
+      "city": "Jette",
+      "replacement": ""
+    },
+    {
+      "city": "Koekelberg",
+      "replacement": ""
+    },
+    {
+      "city": "Oudergem",
+      "replacement": ""
+    },
+    {
+      "city": "Schaarbeek",
+      "replacement": ""
+    },
+    {
+      "city": "Sint-Gillis",
+      "replacement": ""
+    },
+    {
+      "city": "Sint-Jans-Molenbeek",
+      "replacement": ""
+    },
+    {
+      "city": "Sint-Joost-ten-Node",
+      "replacement": ""
+    },
+    {
+      "city": "Sint-Lambrechts-Woluwe",
+      "replacement": ""
+    },
+    {
+      "city": "Sint-Pieters-Woluwe",
+      "replacement": ""
+    },
+    {
+      "city": "Ukkel",
+      "replacement": ""
+    },
+    {
+      "city": "Vorst",
+      "replacement": ""
+    },
+    {
+      "city": "Watermaal-Bosvoorde",
+      "replacement": ""
+    },
+    {
+      "city": "Sint-Job-in-'t Goor",
+      "replacement": "Sint-Job-in-'t-Goor "
+    },
+    {
+      "city": "Petegem A/D Leie",
+      "replacement": "Petegem-aan-de-Leie "
+    },
+    {
+      "city": "Liège",
+      "replacement": ""
+    },
+    {
+      "city": "Ronse/Renaix",
+      "replacement": ""
+    },
+    {
+      "city": "Ellezelles / Elzele",
+      "replacement": ""
+    },
+    {
+      "city": "Bever/Bievene",
+      "replacement": ""
+    },
+    {
+      "city": "Zittert-Lummen",
+      "replacement": "Zétrud Lumay "
+    },
+    {
+      "city": "Geldenaken",
+      "replacement": "Jodoigne "
+    },
+    {
+      "city": "Moeskroen",
+      "replacement": "Mouscron "
+    },
+    {
+      "city": "Mark",
+      "replacement": "Marcq "
+    },
+    {
+      "city": "Edingen",
+      "replacement": "Enghien "
+    }
+  ],
+  "nameRules": [
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Mol Gompel ",
+      "replacement": "Gompel "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "'T",
+      "replacement": "'t"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "T'",
+      "replacement": "'t "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "T Zand",
+      "replacement": "'t Zand"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "'S",
+      "replacement": "'s"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Erps-Kwerps D'Ieteren",
+      "replacement": "Erps-Kwerps D'Ieteren"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "D'\\s*",
+      "replacement": "d'"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "l'\\s*",
+      "replacement": "l'"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Aux",
+      "replacement": "aux"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Ij",
+      "replacement": "IJ"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Premetrostation ",
+      "replacement": ""
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Hof Ten Berg",
+      "replacement": "Hof-ten-Berg"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Anderlecht Kol.Veteranensquare",
+      "replacement": "Koloniale Veteranen - Vétérans Coloniaux"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bMarg\\.*v\\.*Oostenrijk",
+      "replacement": "Margaretha van Oostenrijk - Marguerite d'Autriche"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Sas Van Gent (Nl)",
+      "replacement": "Sas van Gent"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "^Mo\\s",
+      "replacement": "Moelingen "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "^SPV\\s",
+      "replacement": "Sint-Pieters-Voeren "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "^SMV\\s",
+      "replacement": "Sint-Martens-Voeren "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "^SGV\\s",
+      "replacement": "'s Gravenvoeren "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bkerk",
+      "replacement": "Kerk"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bPl(\\.|\\b)",
+      "replacement": "Plaats"
+    },
+    {
+      "priority": 400,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Haasrode Industr. Interleuvenlaan",
+      "replacement": "Haasrode Industriezone Interleuvenlaan"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "str(\\.|$)",
+      "replacement": "straat"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "O. Dendermondsestwg",
+      "replacement": "Ouden Dendermondsesteenweg"
+    },
+    {
+      "priority": 300,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Stwg.Tervuren /Stwg.Vilvoorde",
+      "replacement": "Steenweg Tervuren/Steenweg Vilvoorde"
+    },
+    {
+      "priority": 300,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Voormezele O. Mesenstwg.",
+      "replacement": "Voormezele Oude Mesensesteenweg"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "\\Bstwg\\.*",
+      "replacement": "steenweg"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "(St(wg|w|g)\\.*)",
+      "replacement": "Steenweg "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bAv\\.*\\s",
+      "replacement": "Avenue "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bReu\\b",
+      "replacement": "Rue"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Allee",
+      "replacement": "Allée"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bCite\\b",
+      "replacement": "Cité"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bStation\\s-\\sPerron\\b",
+      "replacement": "Station Perron"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "stadion",
+      "replacement": "Stadion"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "\\bperron\\b",
+      "replacement": "Perron"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Prov.",
+      "replacement": "Provinciaal"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Recreatiecentr.",
+      "replacement": "Recreatiecentrum"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "\\Bbn\\b",
+      "replacement": "baan"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "centr\\.",
+      "replacement": "centrum"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bDom\\.",
+      "replacement": "Domein"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "Krpt\\.*",
+      "replacement": "Kruispunt"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Keiheuvel Gt Kamping",
+      "replacement": "Keiheuvel Grote Camping"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "\\bBurg\\.\\s*",
+      "replacement": "Burgemeester "
+    },
+    {
+      "priority": 400,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Wemmel Cdt. J. De Blockplein",
+      "replacement": "Wemmel Commandant J. de Blockplein"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*De\\s*Block",
+      "replacement": "Jozef De Block"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Cdt.",
+      "replacement": "Commandant"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Bos En Lommer",
+      "replacement": "Bos en Lommer"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Roesbrugge Dr. Gheysen",
+      "replacement": "Roesbrugge Dokter Joseph Gheysen"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "\\bDr\\.",
+      "replacement": "Dokter "
+    },
+    {
+      "priority": 100,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bKon\\.*\\s*Tech\\.*\\s*Atheneum\\b",
+      "replacement": "Koninklijk Technisch Atheneum"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Kta",
+      "replacement": "KTA"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "Vti",
+      "replacement": "VTI"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bVko",
+      "replacement": "VKO"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": " Rvt ",
+      "replacement": " RVT "
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Turnhout Sint-Pieterinstituut",
+      "replacement": "Turnhout Sint-Pietersinstituut"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "\\s*Inst\\.\\s",
+      "replacement": " Instituut "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "Electr\\.",
+      "replacement": "Electrische"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Ecole",
+      "replacement": "École"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "\\bEtat\\b",
+      "replacement": "État"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "\\binrit\\b",
+      "replacement": "Inrit"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "L'Ecluse",
+      "replacement": "L'Écluse"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "^(.*)(A\\.*[Zz]\\.*\\s*)(\\b.*)$",
+      "replacement": "$1AZ $3"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "O\\.*C\\.*M\\.*W\\.*-*",
+      "replacement": "OCMW "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "-?\\b(VIII|VII|VI|III|IV|II)\\s-*(.+)$",
+      "replacement": " $1-$2"
+    },
+    {
+      "priority": 400,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "OPZ",
+      "replacement": "Openbaar Psychiatrisch Ziekenhuis"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "(P\\.?Z\\.?)",
+      "replacement": "Psychiatrisch Ziekenhuis"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "Ger\\.*\\s*Centrum",
+      "replacement": "Geriatrisch Centrum"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bF\\.*\\s*Adriaenssens",
+      "replacement": "Frans Adriaenssens"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bW\\.*\\s*Alexander",
+      "replacement": "Willem Alexander"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bChem\\.*\\s*d\\s*Angoussart",
+      "replacement": "Chemin d'Angoussart"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Barriere",
+      "replacement": "Barrière"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bE\\.*\\s*Beauduin",
+      "replacement": "Emile Beauduin"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "De Becker Remypl.",
+      "replacement": "de Becker Remyplein"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bP\\.*\\s*Benoit",
+      "replacement": "Peter Benoit"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bBrasschaat\\s*Berrelei",
+      "replacement": "Brasschaat Berrélei"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bBesch\\.*Werkplaats",
+      "replacement": "Beschermde Werkplaats"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bA\\.*Blieck",
+      "replacement": "Albert Blieck"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "K. Boom",
+      "replacement": "Karel Boom"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "L\\.*p\\.*\\sBoon",
+      "replacement": "Louis Paul Boon"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Hospitaal J.Bracops",
+      "replacement": "Hospitaal Joseph Bracops"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bBrouw\\.*\\s*Lorier",
+      "replacement": "Brouwerij Lorier"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Brouw.",
+      "replacement": "Brouwerij"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Brussel Noord",
+      "replacement": "Brussel Noordstation"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Brussel Zuid",
+      "replacement": "Brussel Zuidstation"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bE\\.*Carels",
+      "replacement": "Emile Carels"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bTh\\.*\\s*V\\.*\\s*Cauwenberghs",
+      "replacement": "Theofiel Van Cauwenberghs"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "E. Claes",
+      "replacement": "Ernest Claes"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bP\\.*\\s*Coloma",
+      "replacement": "Pedro Coloma"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "P\\.*\\s*Coomans",
+      "replacement": "Pieter Coomans"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bP\\.\\sCop",
+      "replacement": "Pastoor Cop"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bH\\.*\\s*Conscience",
+      "replacement": "Hendrik Conscience"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "S\\.*J\\.*\\s*Ceulemans",
+      "replacement": "S. Jos Ceulemans"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "A. Cuppens",
+      "replacement": "August Cuppens"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Pr. Daens",
+      "replacement": "Priester Daens"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bGer\\.*\\s*Centrum\\s*P\\.*\\s*Damiaan",
+      "replacement": "Geriatrisch Centrum Pater Damiaan"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bP\\.\\s?Damiaan",
+      "replacement": "Pater Damiaan"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bF\\.*\\s*De\\s*Laet",
+      "replacement": "Frans De Laet"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "A.Demanez",
+      "replacement": "Albert Demanez"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Déportes",
+      "replacement": "Déportés"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*De\\s*Doncker",
+      "replacement": "Jan De Doncker"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.?\\s*Dooghe",
+      "replacement": "Julius Dooghe"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Jette De Greef",
+      "replacement": "Guillaume De Greef"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bG\\.*\\s*De Kleermaekers",
+      "replacement": "Guillaume De Kleermaekers"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*B\\.*\\s*Delcorte",
+      "replacement": "Jules Delcorde"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bF\\.*\\s*Van\\s*Dun",
+      "replacement": "Frans van Dun"
+    },
+    {
+      "priority": 400,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*P\\.*\\s*David",
+      "replacement": "Jan Baptist David"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*David",
+      "replacement": "Jan David"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "C.Everaart",
+      "replacement": " Cornelis Everaart"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Meerle Groot Eysel",
+      "replacement": "Meerle Groot Eyssel"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Meerle Dorp",
+      "replacement": "Meerledorp"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*B\\.*\\s*Francis",
+      "replacement": "Jan Baptist Francis"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Gabriel",
+      "replacement": "Gabriël"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bM\\.*\\s*Gandhi",
+      "replacement": "Mahatma Gandhi"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Gare Ir",
+      "replacement": "Gare IR"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bGebr\\.",
+      "replacement": "Gebroeders"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bW\\.*\\s*Geets",
+      "replacement": "Willem Geets"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "De Geloes",
+      "replacement": "de Geloes"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bG\\.?\\s*Gezelle",
+      "replacement": "Guido Gezelle"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "N\\.*\\s*Gombert",
+      "replacement": "Nikolaas Gombert"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bG\\.*\\s*Le\\s*Grelle",
+      "replacement": "Gerard Le Grelle"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Reusel Ned. Grens Reusel",
+      "replacement": "Reusel Nederlandse Grens"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bLod\\.*\\s*Guns",
+      "replacement": "Louis Guns"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "P\\.*\\s*De\\s*Halleux",
+      "replacement": "Paul De Halleux"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "P\\.*\\s*Hens",
+      "replacement": "Pater Hens"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bR\\.*\\s*Henry",
+      "replacement": "René Henry"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "'s-",
+      "replacement": "'s "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bW\\.*\\s*Herreyns",
+      "replacement": "Willem Herreyns"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "La Houppe/d'Hoppe",
+      "replacement": "La Houppe/D'Hoppe"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bH\\.?\\s*Familie",
+      "replacement": "Heilige Familie"
+    },
+    {
+      "priority": 200,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Heist Olvo",
+      "replacement": "Heist Olvo"
+    },
+    {
+      "priority": 200,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "O.L.V.Middelareskerk",
+      "replacement": "Onze-Lieve-Vrouw-Middelareskerk"
+    },
+    {
+      "priority": 200,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Ganshoren H.Hart College",
+      "replacement": "Heilig Hart College - Collège Sacré Coeur"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bH\\.*\\s*Hart",
+      "replacement": "Heilig Hart"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "O.L.V.-ten-Steen",
+      "replacement": "Onze-Lieve-Vrouw-ten-Steen"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "M\\.\\s*Middelares",
+      "replacement": "Maria Middelares"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bM\\.*\\s*Middelares\\s*-\\s*Maalte",
+      "replacement": "Maria Middelares - Maalte"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Brugge O.L.V. Kerk",
+      "replacement": "Brugge Onze-Lieve-Vrouwekerk"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "O\\.*L\\.*V\\.*\\s*College",
+      "replacement": "Onze-Lieve-Vrouwcollege"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "O\\.*L\\.*V\\.*\\s*Dreef",
+      "replacement": "Onze-Lieve-Vrouwdreef"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "O.L.V.-Lombeek",
+      "replacement": "Onze-Lieve-Vrouw-Lombeek"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "O\\.*L\\.*V\\.*\\s*Plein",
+      "replacement": "Onze-Lieve-Vrouwplein"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "O\\.*L\\.*V\\.*\\s*-*Straat",
+      "replacement": "Onze-Lieve-Vrouwstraat"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "Onze\\sLieve\\sVrouw\\sInstituut",
+      "replacement": "Onze-Lieve-Vrouwinstituut"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "O\\.*L\\.*V\\.*-*Ziekenhuis",
+      "replacement": "Onze-Lieve-Vrouwziekenhuis"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "O\\.*L\\.*V\\.*(\\s|-)*K(?<kerkkapel>erk|apel)",
+      "replacement": "Onze-Lieve-Vrouwk$2"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "(\\bO(nze)?\\.*\\s*-*L(ieve)?\\.*\\s*-*V(\\.|rouw)*)",
+      "replacement": "Onze-Lieve-Vrouw"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "St\\.*-Siméon",
+      "replacement": "Saint-Siméon"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "St\\.*-\\b",
+      "replacement": "Sint-"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bK(on)*\\.?\\s*Astrid",
+      "replacement": "Koningin Astrid"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bK(on)*\\.?\\s*Elisabeth",
+      "replacement": "Koningin Elisabeth"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.?\\s*Charlotte",
+      "replacement": "Josephine Charlotte"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "Jachtl\\.",
+      "replacement": "Jachtlaan"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Jambede Bois",
+      "replacement": "Jambe de Bois"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "J. Jennes",
+      "replacement": "Jozef Jennes"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": " Jh ",
+      "replacement": " Jeugdherberg "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bV\\.*\\s*Kegels",
+      "replacement": "Victor Kegels"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Wemmel H. de Keersmaekerlaan",
+      "replacement": "Wemmel H. De Keersmaekerlaan"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bG\\.*De\\s*Kleermaekers",
+      "replacement": "Guillaume De Kleermaekers"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bG\\.*\\s*Lambert",
+      "replacement": "Guillaume Lambert"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Herentals Lange Pad",
+      "replacement": "Herentals Langepad"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "E. Lauder",
+      "replacement": "Estée Lauder"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Lokeren T Lavertje",
+      "replacement": "Lokeren 't Lavertje"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "K\\.*\\s*De\\s*Lens",
+      "replacement": "Karel Lodewijk de Lens"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bG\\.*\\s*Le\\s*Grelle",
+      "replacement": "Gerard Le Grelle"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "O.Leuvense Baan",
+      "replacement": "Oude Leuvense Baan"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "B.\\s*Leysen",
+      "replacement": "Bert Leysen"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "De\\s*Linde\\s*Plein",
+      "replacement": "De Lindeplein"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Th.Van Loostraat",
+      "replacement": "Thomas Van Loostraat"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Brussel Magnolia",
+      "replacement": "Magnolia - Magnolias"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Marie Joseplein",
+      "replacement": "Marie-Joséplein"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*de\\s*Meeus",
+      "replacement": "Graaf Joseph De Meeus"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Mesanges",
+      "replacement": "Mésanges"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bC\\.*Meunier",
+      "replacement": "Constantin Meunier"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bL\\.*\\s*Mortelmans",
+      "replacement": "Lodewijk Mortelmans"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Brussel Modelwijk 4",
+      "replacement": "Modelwijk 4 - Cité Modèle 4"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*Moretus",
+      "replacement": "Jules Moretus"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bE\\.*\\s*Moyaerts",
+      "replacement": "Emile Moyaerts"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "H\\.*Moeremans",
+      "replacement": "Henri Moeremans"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "I\\.*Meyskens",
+      "replacement": "Isidoor Meyskens"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Boomkwekerijstraat",
+      "replacement": "Rue de la Pépinière"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Busstation",
+      "replacement": "Gare routière"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Coq Anglais",
+      "replacement": "Coq anglais"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Gerechtsplein",
+      "replacement": "Place de la Justice"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Hospitaal",
+      "replacement": "Hôpital"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Koninklijke Laan",
+      "replacement": "Avenue Royale"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Leopoldstraat",
+      "replacement": "Rue Léopold"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Luxemburgstraat",
+      "replacement": "Rue du Luxembourg"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Marktplein",
+      "replacement": "Place du Marché"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Metropole",
+      "replacement": "Métropole"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Nmbs-Station",
+      "replacement": "Gare SNCB"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Petit Cornil",
+      "replacement": "Petit-Cornil"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Petit Pont",
+      "replacement": "Petit-Pont"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Phenix",
+      "replacement": "Phoenix"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Moeskroen Picardieplaats",
+      "replacement": "Place Picardie"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bL\\.*Nantier",
+      "replacement": "Leopold Nantier"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bGebr\\.*\\s*Naudts",
+      "replacement": "Gebroeders Naudts"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bP\\.*Nollekens",
+      "replacement": "Pieter Nollekens"
+    },
+    {
+      "priority": 400,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bnr\\.*\\s*(?<number>\\d+)",
+      "replacement": " nummer $1"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bnr\\.*\\s*(?<naar>\\w+)",
+      "replacement": " naar $1 "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "P. Van Neylen",
+      "replacement": "Pastoor Van Neylen"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bMarg\\.*v\\.*Oostenrijk",
+      "replacement": "Margaretha van Oostenrijk - Marguerite d'Autriche"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Opgeeistenlaan",
+      "replacement": "Opgeëistenlaan"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*Palfijn",
+      "replacement": "Jan Palfijn"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Au Pelerin",
+      "replacement": "Au Pèlerin"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Dessel Perestraat",
+      "replacement": "Dessel Peresstraat"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bA\\.*\\s*Piessens",
+      "replacement": "Alfons Piessens"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Ukkel Pijnbomenstraat",
+      "replacement": "Ukkel Pijnbomenweg"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": " (piloot bediening MSD)",
+      "replacement": ""
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bLt\\.*\\s*Philippart",
+      "replacement": "Luitenant Philippart"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*Posenaer",
+      "replacement": "Jozef Posenaer"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bAug\\.*Plovie",
+      "replacement": "August Plovie"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "\\bReg\\.",
+      "replacement": "Regiment"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*Reusens",
+      "replacement": "Jozef Reusens"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bT\\.*\\s*Reyn",
+      "replacement": "Theofiel Reyn"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bRingl\\.",
+      "replacement": "Ringlaan"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "L. Robbe",
+      "replacement": "Louis Robbe"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "K. Roeland",
+      "replacement": "Klokke Roeland"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bA\\.*\\s*Rodenbach",
+      "replacement": "Albrecht Rodenbach"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bF\\.*\\s*Roosevelt",
+      "replacement": "Franklin Roosevelt"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bL\\.*Ruelens",
+      "replacement": "Leopold Ruelens"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "J\\.*\\s*.*?M\\.*\\s*Sabbe",
+      "replacement": "Julius en Maurits Sabbe"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bM\\.?\\s*Sabbe",
+      "replacement": "Maurits Sabbe"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bH\\.*\\s*Schoofs",
+      "replacement": "Hendrik Schoofs"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bR\\.*\\s*Schuman",
+      "replacement": " Robert Schuman"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "Serg\\.*\\s*\\b",
+      "replacement": "Sergeant "
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Sint-Pieters Station",
+      "replacement": "Sint-Pietersstation"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bAnderlecht\\s*Sint-Niklaas",
+      "replacement": "Saint-Nicolas - Sint-Niklaas"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bE\\.*Sohie",
+      "replacement": "Edgard Sohie"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bE\\.*\\s*Soudan",
+      "replacement": "Eugène Soudan"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bP\\.*\\s*H\\.*\\s*Spaak",
+      "replacement": "Paul Henri Spaak"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bH\\.*\\s*Stassen",
+      "replacement": "Henri Stassen"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*Stas",
+      "replacement": "Jan Stas"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Karel De Stoute",
+      "replacement": "Karel de Stoute"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "T\\sSteppeke",
+      "replacement": "'t Steppeke"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bE\\.*\\s*Steurs",
+      "replacement": "Eduard Steurs"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bG\\.*\\s*Stijnen",
+      "replacement": "Gerardus Stijnen"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*Stobbaerts",
+      "replacement": "Jan Stobbaerts"
+    },
+    {
+      "priority": 400,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Stijn Streuvelstraat",
+      "replacement": "Stijn Streuvelsstraat"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": false,
+      "pattern": "S\\.*\\s*Streuvels",
+      "replacement": "Stijn Streuvels"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "K\\.*\\s*Van\\s*Thillo",
+      "replacement": "Karel Van Thillo"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Tessenderlo Tessenderlo Chemie",
+      "replacement": "Tessenderlo Chemie"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "T. Tuts",
+      "replacement": "Theo Tuts"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bL\\.*\\s*Van\\s*Bercken",
+      "replacement": "Lodewijk Van Bercken"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.?\\s*Van Hoof",
+      "replacement": "Jef Van Hoof"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bK\\.?\\s*V\\.?\\s*Mander",
+      "replacement": "Karel Van Mander"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*Van\\s*Rijswijck",
+      "replacement": "Jan Van Rijswijck"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bCl\\.*\\s*Vanophem",
+      "replacement": "Clement Vanophem"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bO\\.*\\s*Van\\s*Kesbeeck",
+      "replacement": "Oscar Van Kesbeeck"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "TIELT A. VAN ZANDVOORDESTRAAT",
+      "replacement": "Tielt Van Zandvoordestraat"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "TIELT TRAMSTRAAT",
+      "replacement": "Tielt Tramstraat"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "C.V.D. Bussche",
+      "replacement": " Camiel Van den Bussche"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bVan\\s*Den\\s*Nest",
+      "replacement": "Van den Nest"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bD\\.*\\s*Vander\\s*Vaeren",
+      "replacement": "Désiré Vandervaeren"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "E. Van Der Velde",
+      "replacement": "Emiel Van Der Velde"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bE\\.*\\s*Vandervelde",
+      "replacement": "Emile Vandervelde"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Vandewielelaan",
+      "replacement": "Gomar Vandewielelaan"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bR\\.*\\s*Verbeeck",
+      "replacement": "René Verbeeck"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*\\s*Van\\s*Geel",
+      "replacement": "Jan Frans van Geel"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "A\\.*\\s*Vesalius",
+      "replacement": "Andreas Vesalius"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bC\\.*\\s*Verhavert",
+      "replacement": "Cypriaan Verhavert"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bR\\.*\\s*Veremanss*",
+      "replacement": "Renaat Veremanss"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bF\\.*\\s*Verbiest",
+      "replacement": "Ferdinand Verbiest"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bC\\.*\\s*Vissenaeken",
+      "replacement": "Cornelius Vissenaekens"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bH\\.*\\s*Vos",
+      "replacement": "Herman Vos"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "Fr\\.*\\s*De\\s*Vriendt",
+      "replacement": "Frans De Vriendt"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Eglise Saint-Walburge",
+      "replacement": "Église Sainte-Walburge"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Eglise",
+      "replacement": "Église"
+    },
+    {
+      "priority": 500,
+      "final": true,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Wilsele Wijgm.stwg./Transf.",
+      "replacement": "Wilsele Wijgmaalsesteenweg/Transformatorstation"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "J. De Wilde",
+      "replacement": "Jean De Wilde"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "R. Willeme",
+      "replacement": "René Willeme"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bJ\\.*F\\.*\\s*Willems",
+      "replacement": "Jan Frans Willems"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bK\\.*\\s*De\\s*Wint",
+      "replacement": "Karel De Wint"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bW\\.*\\s*Wood",
+      "replacement": "William Wood"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bL\\.*Wouters",
+      "replacement": "Louis Wouters"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bP\\.*\\s*Van\\s*Lommel",
+      "replacement": "P. van Lommel"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bK\\.*\\s*Van\\s*De\\s*Woestijne",
+      "replacement": "Karel Van de Woestijne"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Weg Op Zwankendamme",
+      "replacement": "Weg op Zwankendamme"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Industriezone Bl Toren",
+      "replacement": "Industriezone Blauwe Toren"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bHotel\\s*De\\s*Ville",
+      "replacement": "Hôtel De Ville"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Park De Rode Poort",
+      "replacement": "Park de Rode Poort"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Baron De Serret",
+      "replacement": "Baron de Serret"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Fort Van Beieren",
+      "replacement": "Fort van Beieren"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bCC\\b",
+      "replacement": "Cultureel Centrum"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\bRue\\s*Th\\.*Piat",
+      "replacement": "Rue Théophile Piat"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Leuven Naamse Poort",
+      "replacement": "Leuven Naamsepoort"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Leuven Tiense Poort",
+      "replacement": "Leuven Tiensepoort"
+    },
+    {
+      "priority": 500,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": "Leuven Tervuurse Poort",
+      "replacement": "Leuven Tervuursepoort"
+    },
+    {
+      "priority": 998,
+      "final": false,
+      "regex": false,
+      "caseInsensitive": false,
+      "pattern": ",",
+      "replacement": ", "
+    },
+    {
+      "priority": 999,
+      "final": false,
+      "regex": true,
+      "caseInsensitive": true,
+      "pattern": "\\s+",
+      "replacement": " "
+    }
+  ]
+}

@@ -8,24 +8,30 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
-import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import org.openstreetmap.josm.data.coor.LatLon;
-import org.openstreetmap.josm.data.osm.Node;
-import org.openstreetmap.josm.data.osm.OsmPrimitive;
-import org.openstreetmap.josm.data.osm.Relation;
-import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.gpx.GpxData;
 import org.openstreetmap.josm.data.gpx.IGpxTrack;
 import org.openstreetmap.josm.data.gpx.IGpxTrackSegment;
 import org.openstreetmap.josm.data.gpx.WayPoint;
+import org.openstreetmap.josm.data.osm.BBox;
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.io.GpxReader;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.PathEntry;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.Route;
@@ -35,28 +41,44 @@ import org.xml.sax.SAXException;
 
 /**
  * Compares composed bus route relations against GPX tracks (e.g. generated from GTFS shapes).
+ *
+ * <p>Matching prioritizes relations with explicit tags pointing to a track
+ * ({@code gtfs:shape_id} or {@code converted_by}), then falls back to spatial matching
+ * restricted to a limited bounding box around the loaded GPX tracks.
  */
 public final class GpxRouteComparison {
     public static final double DEFAULT_WAY_THRESHOLD_METRES = 25.0;
     public static final double DEFAULT_STOP_THRESHOLD_METRES = 50.0;
+    public static final double DEFAULT_BBOX_BUFFER_METRES = 500.0;
+    private static final double MAX_SPATIAL_MATCH_MEDIAN_METRES = 500.0;
     private static final double ORDER_TOLERANCE_METRES = 25.0;
+    private static final double METRES_PER_DEGREE_LAT = 111_320.0;
+    private static final Pattern PAREN_TOKEN = Pattern.compile("\\(([^()]+)\\)\\s*$");
 
     private GpxRouteComparison() {
     }
 
     public static final class TrackEntry {
         private final String name;
+        private final String shapeIdHint;
         private final List<LatLon> points;
-        private final double lengthMetres;
+        private final IndexedPolyline indexed;
+        private final BBox bbox;
 
         public TrackEntry(String name, List<LatLon> points) {
             this.name = name == null || name.isEmpty() ? "GPX track" : name;
+            this.shapeIdHint = extractShapeIdHint(this.name);
             this.points = Collections.unmodifiableList(new ArrayList<>(points));
-            this.lengthMetres = polylineLength(this.points);
+            this.indexed = new IndexedPolyline(this.points);
+            this.bbox = computeBBox(this.points);
         }
 
         public String name() {
             return name;
+        }
+
+        public String shapeIdHint() {
+            return shapeIdHint;
         }
 
         public List<LatLon> points() {
@@ -64,7 +86,20 @@ public final class GpxRouteComparison {
         }
 
         public double lengthMetres() {
-            return lengthMetres;
+            return indexed.totalLength;
+        }
+
+        public BBox bbox() {
+            return bbox;
+        }
+
+        private IndexedPolyline indexed() {
+            return indexed;
+        }
+
+        private static String extractShapeIdHint(String trackName) {
+            Matcher m = PAREN_TOKEN.matcher(trackName);
+            return m.find() ? m.group(1).trim() : "";
         }
     }
 
@@ -223,24 +258,167 @@ public final class GpxRouteComparison {
         return extractTracks(reader.getGpxData(), fallbackName);
     }
 
+    /**
+     * Selects candidate route relations from {@code data} that either have tags explicitly
+     * pointing to one of {@code tracks} ({@code gtfs:shape_id} / {@code converted_by}) or
+     * whose bounding box intersects the buffered union bounding box of {@code tracks}.
+     */
+    public static List<Relation> filterCandidateRelations(
+            DataSet data, List<TrackEntry> tracks, double bboxBufferMetres) {
+        if (data == null || tracks == null || tracks.isEmpty()) {
+            return Collections.emptyList();
+        }
+        BBox unionBox = bufferedUnionBBox(tracks, bboxBufferMetres);
+        List<Relation> tagged = new ArrayList<>();
+        List<Relation> spatial = new ArrayList<>();
+
+        for (Relation r : data.getRelations()) {
+            if (r.isDeleted() || r.isIncomplete() || !"route".equals(r.get("type"))) {
+                continue;
+            }
+            if (findTagMatchedTrack(r, tracks) != null) {
+                tagged.add(r);
+                continue;
+            }
+            if (unionBox != null && relationIntersectsBBox(r, unionBox)) {
+                spatial.add(r);
+            }
+        }
+        List<Relation> combined = new ArrayList<>(tagged.size() + spatial.size());
+        combined.addAll(tagged);
+        combined.addAll(spatial);
+        return combined;
+    }
+
     public static List<ComparisonResult> compare(ComposedBusRoutes composed, List<TrackEntry> tracks,
             double wayThresholdMetres, double stopThresholdMetres) {
+        return compare(composed, tracks, wayThresholdMetres, stopThresholdMetres, DEFAULT_BBOX_BUFFER_METRES);
+    }
+
+    public static List<ComparisonResult> compare(ComposedBusRoutes composed, List<TrackEntry> tracks,
+            double wayThresholdMetres, double stopThresholdMetres, double bboxBufferMetres) {
         if (composed == null || tracks == null || tracks.isEmpty()) {
             return Collections.emptyList();
         }
+
+        Map<TrackEntry, BBox> bufferedTrackBoxes = new HashMap<>(tracks.size());
+        for (TrackEntry t : tracks) {
+            bufferedTrackBoxes.put(t, expandBBox(t.bbox(), bboxBufferMetres));
+        }
+
         List<ComparisonResult> results = new ArrayList<>();
+        Set<Relation> handledRelations = new HashSet<>();
+
+        // Pass 1: routes that already have tags pointing to a GPX track (gtfs:shape_id / converted_by).
         for (Route route : composed.routes()) {
+            TrackEntry taggedTrack = findTagMatchedTrack(route.relation(), tracks);
+            if (taggedTrack == null) {
+                continue;
+            }
             List<WayOccurrence> occurrences = flattenWays(route);
             List<LatLon> osmPoints = routePolyline(occurrences);
             if (osmPoints.size() < 2) {
                 continue;
             }
-            TrackEntry best = selectBestTrack(route.relation(), osmPoints, tracks);
+            handledRelations.add(route.relation());
+            results.add(compareRoute(route, occurrences, osmPoints, taggedTrack,
+                    wayThresholdMetres, stopThresholdMetres));
+        }
+
+        // Pass 2: remaining routes filtered to tracks whose buffered BBOX intersects the route BBOX.
+        for (Route route : composed.routes()) {
+            if (handledRelations.contains(route.relation())) {
+                continue;
+            }
+            List<WayOccurrence> occurrences = flattenWays(route);
+            List<LatLon> osmPoints = routePolyline(occurrences);
+            if (osmPoints.size() < 2) {
+                continue;
+            }
+            BBox routeBox = computeBBox(osmPoints);
+            List<TrackEntry> nearbyTracks = new ArrayList<>();
+            for (TrackEntry t : tracks) {
+                BBox trackBox = bufferedTrackBoxes.get(t);
+                if (trackBox != null && routeBox != null && routeBox.intersects(trackBox)) {
+                    nearbyTracks.add(t);
+                }
+            }
+            if (nearbyTracks.isEmpty()) {
+                continue;
+            }
+            TrackEntry best = selectBestTrack(route.relation(), osmPoints, nearbyTracks);
             if (best != null) {
-                results.add(compareRoute(route, occurrences, osmPoints, best, wayThresholdMetres, stopThresholdMetres));
+                results.add(compareRoute(route, occurrences, osmPoints, best,
+                        wayThresholdMetres, stopThresholdMetres));
             }
         }
         return results;
+    }
+
+    public static TrackEntry findTagMatchedTrack(Relation relation, List<TrackEntry> tracks) {
+        if (relation == null || tracks == null || tracks.isEmpty()) {
+            return null;
+        }
+        String shapeId = relation.get("gtfs:shape_id");
+        if (shapeId != null && !shapeId.isBlank()) {
+            String trimmed = shapeId.trim();
+            // Pass 1: exact shapeIdHint match takes priority.
+            for (TrackEntry t : tracks) {
+                if (trimmed.equals(t.shapeIdHint())) {
+                    return t;
+                }
+            }
+            // Pass 2: token-boundary match in track name (so "12" never matches "112").
+            for (TrackEntry t : tracks) {
+                if (matchesExactToken(t.name(), trimmed)) {
+                    return t;
+                }
+            }
+        }
+        String convertedBy = relation.get("converted_by");
+        if (convertedBy != null && !convertedBy.isBlank()) {
+            String trimmed = convertedBy.trim().toLowerCase(Locale.ROOT);
+            String base = trimmed.endsWith(".gpx") ? trimmed.substring(0, trimmed.length() - 4) : trimmed;
+            for (TrackEntry t : tracks) {
+                if (matchesConvertedByName(t.name(), trimmed, base)) {
+                    return t;
+                }
+            }
+        }
+        return null;
+    }
+
+    public static boolean matchesExactToken(String text, String token) {
+        if (text == null || text.isEmpty() || token == null || token.isEmpty()) {
+            return false;
+        }
+        int from = 0;
+        while (true) {
+            int idx = text.indexOf(token, from);
+            if (idx < 0) {
+                return false;
+            }
+            boolean leftOk = idx == 0 || !isTokenChar(text.charAt(idx - 1));
+            int end = idx + token.length();
+            boolean rightOk = end == text.length() || !isTokenChar(text.charAt(end));
+            if (leftOk && rightOk) {
+                return true;
+            }
+            from = idx + 1;
+        }
+    }
+
+    public static boolean matchesConvertedByName(String candidate, String fullLower, String baseLower) {
+        if (candidate == null || candidate.isBlank()) {
+            return false;
+        }
+        String lower = candidate.trim().toLowerCase(Locale.ROOT);
+        String candBase = lower.endsWith(".gpx") ? lower.substring(0, lower.length() - 4) : lower;
+        return lower.equals(fullLower) || candBase.equals(baseLower) || matchesExactToken(lower, baseLower);
+    }
+
+    private static boolean isTokenChar(char ch) {
+        return Character.isLetterOrDigit(ch);
     }
 
     private static TrackEntry selectBestTrack(Relation relation, List<LatLon> osmPoints, List<TrackEntry> tracks) {
@@ -262,11 +440,14 @@ public final class GpxRouteComparison {
 
             double[] dists = new double[samples.size()];
             for (int i = 0; i < samples.size(); i++) {
-                dists[i] = distanceAlongPolyline(samples.get(i), gpx).distance;
+                dists[i] = track.indexed().project(samples.get(i)).distance;
             }
             double medianDist = median(dists);
+            if (medianDist > MAX_SPATIAL_MATCH_MEDIAN_METRES) {
+                continue;
+            }
             double score = medianDist + 0.25 * endpointScore;
-            if (ref != null && !ref.isEmpty() && track.name().contains(ref)) {
+            if (ref != null && !ref.isEmpty() && matchesExactToken(track.name(), ref)) {
                 score -= 20.0;
             }
             if (to != null && !to.isEmpty() && track.name().toLowerCase(Locale.ROOT)
@@ -284,6 +465,9 @@ public final class GpxRouteComparison {
     private static ComparisonResult compareRoute(Route route, List<WayOccurrence> occurrences,
             List<LatLon> osmPoints, TrackEntry track, double wayThresholdMetres, double stopThresholdMetres) {
         List<LatLon> gpx = track.points();
+        IndexedPolyline gpxIndexed = track.indexed();
+        IndexedPolyline osmIndexed = new IndexedPolyline(osmPoints);
+
         LatLon osmStart = osmPoints.get(0);
         LatLon osmEnd = osmPoints.get(osmPoints.size() - 1);
         double forwardEnds = osmStart.greatCircleDistance(gpx.get(0))
@@ -305,7 +489,7 @@ public final class GpxRouteComparison {
             boolean diverges = false;
             for (int i = 0; i < wayCoords.size(); i++) {
                 LatLon pt = wayCoords.get(i);
-                double d = distanceAlongPolyline(pt, gpx).distance;
+                double d = gpxIndexed.project(pt).distance;
                 pointDistances.add(d);
                 if (d > maxDev) {
                     maxDev = d;
@@ -316,7 +500,7 @@ public final class GpxRouteComparison {
                 if (i > 0) {
                     LatLon mid = new LatLon((wayCoords.get(i - 1).lat() + pt.lat()) / 2.0,
                             (wayCoords.get(i - 1).lon() + pt.lon()) / 2.0);
-                    double dm = distanceAlongPolyline(mid, gpx).distance;
+                    double dm = gpxIndexed.project(mid).distance;
                     if (dm > maxDev) {
                         maxDev = dm;
                     }
@@ -330,23 +514,23 @@ public final class GpxRouteComparison {
             }
         }
 
-        List<List<LatLon>> uncovered = findUncoveredSegments(gpx, osmPoints, wayThresholdMetres);
-        List<StopIssue> stopIssues = checkStops(route, gpx, stopThresholdMetres);
+        List<List<LatLon>> uncovered = findUncoveredSegments(gpx, osmIndexed, wayThresholdMetres);
+        List<StopIssue> stopIssues = checkStops(route, gpxIndexed, stopThresholdMetres);
         double medianDev = median(pointDistances.stream().mapToDouble(Double::doubleValue).toArray());
 
         return new ComparisonResult(route.relation(), track, reversed, hasGaps,
-                polylineLength(osmPoints), track.lengthMetres(), maxDev, medianDev,
+                osmIndexed.totalLength, track.lengthMetres(), maxDev, medianDev,
                 new ArrayList<>(divergingWays), uncovered, stopIssues);
     }
 
-    private static List<List<LatLon>> findUncoveredSegments(List<LatLon> gpx, List<LatLon> osmPoints,
+    private static List<List<LatLon>> findUncoveredSegments(List<LatLon> gpx, IndexedPolyline osmIndexed,
             double thresholdMetres) {
         List<List<LatLon>> segments = new ArrayList<>();
         List<LatLon> current = new ArrayList<>();
         boolean hasOffRoute = false;
         for (int i = 0; i < gpx.size(); i++) {
             LatLon pt = gpx.get(i);
-            double d = distanceAlongPolyline(pt, osmPoints).distance;
+            double d = osmIndexed.project(pt).distance;
             if (d > thresholdMetres) {
                 if (!hasOffRoute && i > 0) {
                     current.add(gpx.get(i - 1));
@@ -368,7 +552,7 @@ public final class GpxRouteComparison {
         return segments;
     }
 
-    private static List<StopIssue> checkStops(Route route, List<LatLon> gpx, double stopThresholdMetres) {
+    private static List<StopIssue> checkStops(Route route, IndexedPolyline gpxIndexed, double stopThresholdMetres) {
         List<StopIssue> issues = new ArrayList<>();
         double lastProgress = -1;
         for (StopCall call : route.stops()) {
@@ -384,7 +568,7 @@ public final class GpxRouteComparison {
             if (coor == null) {
                 continue;
             }
-            ProjectionResult proj = distanceAlongPolyline(coor, gpx);
+            ProjectionResult proj = gpxIndexed.project(coor);
             boolean tooFar = proj.distance > stopThresholdMetres;
             boolean outOfOrder = lastProgress >= 0 && proj.progress + ORDER_TOLERANCE_METRES < lastProgress;
             if (tooFar || outOfOrder) {
@@ -395,6 +579,56 @@ public final class GpxRouteComparison {
             }
         }
         return issues;
+    }
+
+    private static BBox computeBBox(List<LatLon> points) {
+        if (points == null || points.isEmpty()) {
+            return null;
+        }
+        BBox box = new BBox(points.get(0));
+        for (int i = 1; i < points.size(); i++) {
+            box.add(points.get(i));
+        }
+        return box;
+    }
+
+    private static BBox expandBBox(BBox box, double bufferMetres) {
+        if (box == null || !box.isValid()) {
+            return null;
+        }
+        double dLat = bufferMetres / METRES_PER_DEGREE_LAT;
+        double midLat = (box.getBottomRightLat() + box.getTopLeftLat()) / 2.0;
+        double cosLat = Math.max(0.1, Math.cos(Math.toRadians(midLat)));
+        double dLon = bufferMetres / (METRES_PER_DEGREE_LAT * cosLat);
+        return new BBox(
+                box.getTopLeftLon() - dLon,
+                box.getBottomRightLat() - dLat,
+                box.getBottomRightLon() + dLon,
+                box.getTopLeftLat() + dLat);
+    }
+
+    private static BBox bufferedUnionBBox(List<TrackEntry> tracks, double bufferMetres) {
+        BBox union = null;
+        for (TrackEntry t : tracks) {
+            if (t.bbox() != null && t.bbox().isValid()) {
+                if (union == null) {
+                    union = new BBox(t.bbox());
+                } else {
+                    union.add(t.bbox());
+                }
+            }
+        }
+        return expandBBox(union, bufferMetres);
+    }
+
+    private static boolean relationIntersectsBBox(Relation relation, BBox box) {
+        for (RelationMember m : relation.getMembers()) {
+            OsmPrimitive p = m.getMember();
+            if (p != null && p.isUsable() && p.getBBox().isValid() && p.getBBox().intersects(box)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<WayOccurrence> flattenWays(Route route) {
@@ -466,14 +700,6 @@ public final class GpxRouteComparison {
         return sampled;
     }
 
-    private static double polylineLength(List<LatLon> points) {
-        double total = 0;
-        for (int i = 1; i < points.size(); i++) {
-            total += points.get(i - 1).greatCircleDistance(points.get(i));
-        }
-        return total;
-    }
-
     private static final class ProjectionResult {
         private final double distance;
         private final double progress;
@@ -484,29 +710,99 @@ public final class GpxRouteComparison {
         }
     }
 
-    private static ProjectionResult distanceAlongPolyline(LatLon point, List<LatLon> polyline) {
-        double bestDist = Double.POSITIVE_INFINITY;
-        double bestProgress = 0;
-        double cumulative = 0;
-        double scale = Math.cos(Math.toRadians(point.lat()));
-        for (int i = 1; i < polyline.size(); i++) {
-            LatLon a = polyline.get(i - 1);
-            LatLon b = polyline.get(i);
-            double segLen = a.greatCircleDistance(b);
-            double dx = (b.lon() - a.lon()) * scale;
-            double dy = b.lat() - a.lat();
-            double lenSq = dx * dx + dy * dy;
-            double t = lenSq == 0 ? 0
-                    : Math.max(0, Math.min(1, ((point.lon() - a.lon()) * scale * dx + (point.lat() - a.lat()) * dy) / lenSq));
-            LatLon proj = new LatLon(a.lat() + t * (b.lat() - a.lat()), a.lon() + t * (b.lon() - a.lon()));
-            double d = point.greatCircleDistance(proj);
-            if (d < bestDist) {
-                bestDist = d;
-                bestProgress = cumulative + t * segLen;
+    /**
+     * Precomputed polyline with per-segment bounding boxes and cumulative lengths
+     * for fast point-to-polyline projection without repeated trigonometric calls.
+     */
+    private static final class IndexedPolyline {
+        private final double[] lat;
+        private final double[] lon;
+        private final double[] cumDist;
+        private final double[] segLen;
+        private final double[] minLat;
+        private final double[] maxLat;
+        private final double[] minLon;
+        private final double[] maxLon;
+        private final double totalLength;
+
+        IndexedPolyline(List<LatLon> points) {
+            int n = points.size();
+            this.lat = new double[n];
+            this.lon = new double[n];
+            int segs = Math.max(0, n - 1);
+            this.cumDist = new double[segs];
+            this.segLen = new double[segs];
+            this.minLat = new double[segs];
+            this.maxLat = new double[segs];
+            this.minLon = new double[segs];
+            this.maxLon = new double[segs];
+
+            for (int i = 0; i < n; i++) {
+                lat[i] = points.get(i).lat();
+                lon[i] = points.get(i).lon();
             }
-            cumulative += segLen;
+            double total = 0;
+            for (int i = 0; i < segs; i++) {
+                cumDist[i] = total;
+                double d = points.get(i).greatCircleDistance(points.get(i + 1));
+                segLen[i] = d;
+                total += d;
+                minLat[i] = Math.min(lat[i], lat[i + 1]);
+                maxLat[i] = Math.max(lat[i], lat[i + 1]);
+                minLon[i] = Math.min(lon[i], lon[i + 1]);
+                maxLon[i] = Math.max(lon[i], lon[i + 1]);
+            }
+            this.totalLength = total;
         }
-        return new ProjectionResult(bestDist, bestProgress);
+
+        ProjectionResult project(LatLon point) {
+            double plat = point.lat();
+            double plon = point.lon();
+            double lonScale = Math.cos(Math.toRadians(plat));
+            double mPerDegLon = METRES_PER_DEGREE_LAT * lonScale;
+
+            double bestDistSq = Double.POSITIVE_INFINITY;
+            double bestDist = Double.POSITIVE_INFINITY;
+            double bestProgress = 0;
+
+            for (int i = 0; i < segLen.length; i++) {
+                // Fast segment BBOX rejection in degrees.
+                if (bestDist < Double.POSITIVE_INFINITY) {
+                    double dLatDeg = bestDist / METRES_PER_DEGREE_LAT;
+                    if (plat < minLat[i] - dLatDeg || plat > maxLat[i] + dLatDeg) {
+                        continue;
+                    }
+                    double dLonDeg = bestDist / Math.max(1.0, mPerDegLon);
+                    if (plon < minLon[i] - dLonDeg || plon > maxLon[i] + dLonDeg) {
+                        continue;
+                    }
+                }
+
+                double ax = lon[i] * mPerDegLon;
+                double ay = lat[i] * METRES_PER_DEGREE_LAT;
+                double bx = lon[i + 1] * mPerDegLon;
+                double by = lat[i + 1] * METRES_PER_DEGREE_LAT;
+                double px = plon * mPerDegLon;
+                double py = plat * METRES_PER_DEGREE_LAT;
+
+                double dx = bx - ax;
+                double dy = by - ay;
+                double lenSq = dx * dx + dy * dy;
+                double t = lenSq == 0 ? 0.0 : Math.max(0.0, Math.min(1.0, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+                double projX = ax + t * dx;
+                double projY = ay + t * dy;
+                double ex = px - projX;
+                double ey = py - projY;
+                double distSq = ex * ex + ey * ey;
+
+                if (distSq < bestDistSq) {
+                    bestDistSq = distSq;
+                    bestDist = Math.sqrt(distSq);
+                    bestProgress = cumDist[i] + t * segLen[i];
+                }
+            }
+            return new ProjectionResult(bestDist, bestProgress);
+        }
     }
 
     private static double median(double[] values) {

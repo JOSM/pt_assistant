@@ -29,6 +29,7 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingWorker;
 import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.AbstractTableModel;
 
@@ -82,20 +83,43 @@ public class CompareRoutesWithGpxAction extends JosmAction {
             return;
         }
         DataSet data = editLayer.data;
-        Collection<Relation> selected = data.getSelectedRelations();
-        ComposedBusRoutes composed = selected.isEmpty()
-                ? ComposedBusRoutes.forDataSet(data)
-                : ComposedBusRoutes.build(selected);
-        List<ComparisonResult> results = GpxRouteComparison.compare(
-                composed, tracks,
-                GpxRouteComparison.DEFAULT_WAY_THRESHOLD_METRES,
-                GpxRouteComparison.DEFAULT_STOP_THRESHOLD_METRES);
-        if (results.isEmpty()) {
-            new Notification(tr("No bus route relations matched the loaded GPX tracks."))
-                    .setIcon(JOptionPane.INFORMATION_MESSAGE).show();
-            return;
-        }
-        showResultsDialog(editLayer, results);
+        Collection<Relation> selected = new ArrayList<>(data.getSelectedRelations());
+
+        new SwingWorker<List<ComparisonResult>, Void>() {
+            @Override
+            protected List<ComparisonResult> doInBackground() {
+                Collection<Relation> candidates = selected.isEmpty()
+                        ? GpxRouteComparison.filterCandidateRelations(
+                                data, tracks, GpxRouteComparison.DEFAULT_BBOX_BUFFER_METRES)
+                        : selected;
+                if (candidates.isEmpty()) {
+                    return List.of();
+                }
+                ComposedBusRoutes composed = ComposedBusRoutes.build(candidates);
+                return GpxRouteComparison.compare(
+                        composed, tracks,
+                        GpxRouteComparison.DEFAULT_WAY_THRESHOLD_METRES,
+                        GpxRouteComparison.DEFAULT_STOP_THRESHOLD_METRES);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    List<ComparisonResult> results = get();
+                    if (results.isEmpty()) {
+                        new Notification(tr("No bus route relations matched the loaded GPX tracks."))
+                                .setIcon(JOptionPane.INFORMATION_MESSAGE).show();
+                        return;
+                    }
+                    showResultsDialog(editLayer, results);
+                } catch (Exception ex) {
+                    Logging.error(ex);
+                    JOptionPane.showMessageDialog(MainApplication.getMainFrame(),
+                            tr("GPX route comparison failed: {0}", ex.getMessage()),
+                            tr("GPX comparison"), JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
     private List<TrackEntry> collectTracks() {

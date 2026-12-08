@@ -1,0 +1,15 @@
+{
+  "id": "generic",
+  "name": "Generic GTFS",
+  "autoDetectRouteIdPrefix": "",
+  "operatorTag": "",
+  "operatorRefKey": "",
+  "stopRefKeys": ["gtfs:stop_id", "ref:IFOPT", "local_ref", "ref"],
+  "lineIdRegex": "",
+  "networkByLinePrefix": {},
+  "nameRules": [],
+  "leaveCityNameRegex": "",
+  "keepCityZones": [],
+  "keepCitySubstrings": [],
+  "cityNamesToOmit": []
+}

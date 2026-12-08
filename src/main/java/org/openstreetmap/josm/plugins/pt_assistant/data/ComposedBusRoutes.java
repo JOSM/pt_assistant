@@ -87,7 +87,12 @@ public final class ComposedBusRoutes {
 
     /** Build from the loaded bus route relations of one dataset. */
     public static ComposedBusRoutes build(Collection<Relation> relations) {
-        return build(relations, false);
+        return build(relations, false, false);
+    }
+
+    /** Build from all public-transport route relations (bus, tram, subway, train, etc.). */
+    public static ComposedBusRoutes buildAllPtRoutes(Collection<Relation> relations) {
+        return build(relations, false, true);
     }
 
     /**
@@ -95,18 +100,20 @@ public final class ComposedBusRoutes {
      * ({@code bicycle}, {@code foot}, {@code horse}) for geographic rendering.
      */
     public static ComposedBusRoutes buildForPainting(Collection<Relation> relations, boolean includeNonPtRoutes) {
-        return build(relations, includeNonPtRoutes);
+        return build(relations, includeNonPtRoutes, false);
     }
 
-    private static ComposedBusRoutes build(Collection<Relation> relations, boolean includeNonPtRoutes) {
+    private static ComposedBusRoutes build(Collection<Relation> relations, boolean includeNonPtRoutes, boolean allPtModes) {
         Map<Relation, List<RelationMember>> membersByRoute = new LinkedHashMap<>();
         Map<Relation, List<WayOccurrence>> waysByRoute = new LinkedHashMap<>();
         Map<DirectedWay, Uses> uses = new HashMap<>();
         WayConnectionTypeCalculator calculator = new WayConnectionTypeCalculator();
         for (Relation relation : relations) {
             boolean isBus = relation.hasTag("route", "bus");
+            boolean isOtherPt = allPtModes && relation.hasTag("route",
+                "trolleybus", "share_taxi", "tram", "light_rail", "subway", "train", "railway", "monorail", "ferry");
             boolean isNonPt = includeNonPtRoutes && relation.hasTag("route", "bicycle", "foot", "horse");
-            if (relation.isIncomplete() || !relation.hasTag("type", "route") || (!isBus && !isNonPt)
+            if (relation.isIncomplete() || !relation.hasTag("type", "route") || (!isBus && !isOtherPt && !isNonPt)
                     || membersByRoute.containsKey(relation)) {
                 continue;
             }
