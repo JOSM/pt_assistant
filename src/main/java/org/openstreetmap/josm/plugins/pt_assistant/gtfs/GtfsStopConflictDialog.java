@@ -30,6 +30,7 @@ import org.openstreetmap.josm.command.SequenceCommand;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Way;
 
 /**
  * Conflict resolution modal shown when a matched OSM stop diverges from GTFS
@@ -200,24 +201,29 @@ public class GtfsStopConflictDialog extends JDialog {
             return null;
         }
         List<Command> cmds = new ArrayList<>();
-        if (positionChoice.getItemCount() > 0 && positionChoice.getSelectedIndex() == 1 && osmStop instanceof Node n) {
-            cmds.add(new MoveCommand(n, gtfsCoor));
-        }
         boolean updateName = nameChoice.getItemCount() > 0 && nameChoice.getSelectedIndex() == 1;
         int refIdx = routeRefChoice.getItemCount() > 0 ? routeRefChoice.getSelectedIndex() : 0;
+        String routeRefKey = profile != null ? profile.getStopRouteRefKey() : "route_ref";
         if (updateName || refIdx > 0) {
-            OsmPrimitive target = osmStop instanceof Node n ? new Node(n) : null;
+            OsmPrimitive target = osmStop instanceof Node n ? new Node(n)
+                : (osmStop instanceof Way w ? new Way(w) : null);
             if (target != null) {
                 if (updateName) {
                     target.put("name", gtfsName);
                 }
                 if (refIdx == 1) {
-                    target.put("route_ref", gtfsRouteRef);
+                    target.put(routeRefKey, gtfsRouteRef);
                 } else if (refIdx == 2) {
-                    target.put("route_ref", mergeRefs(osmStop.get("route_ref"), gtfsRouteRef));
+                    String existingRef = osmStop.get(routeRefKey) != null
+                        ? osmStop.get(routeRefKey) : osmStop.get("route_ref");
+                    target.put(routeRefKey, mergeRefs(existingRef, gtfsRouteRef));
                 }
                 cmds.add(new ChangeCommand(osmStop, target));
             }
+        }
+        if (positionChoice.getItemCount() > 0 && positionChoice.getSelectedIndex() == 1
+            && osmStop instanceof Node n && gtfsCoor != null && gtfsCoor.isValid()) {
+            cmds.add(new MoveCommand(n, gtfsCoor));
         }
         if (cmds.isEmpty()) {
             return null;

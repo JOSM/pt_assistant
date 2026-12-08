@@ -198,7 +198,7 @@ public final class GtfsParquetCache {
         try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement()) {
             for (Path txt : txtFiles) {
                 String fileName = txt.getFileName().toString();
-                String tableName = fileName.substring(0, fileName.length() - 4);
+                String tableName = fileName.substring(0, fileName.length() - 4).toLowerCase(Locale.ROOT);
                 Path parquetOut = targetDir.resolve(tableName + ".parquet");
                 String escapedIn = DuckDbBridge.escapeSqlString(txt.toAbsolutePath().toString());
                 String escapedOut = DuckDbBridge.escapeSqlString(parquetOut.toAbsolutePath().toString());

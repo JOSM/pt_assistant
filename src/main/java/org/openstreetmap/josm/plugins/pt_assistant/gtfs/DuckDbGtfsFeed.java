@@ -836,6 +836,9 @@ public class DuckDbGtfsFeed {
         }
         String inClause = sqlStringInClause(stopIds);
         try (Connection conn = DuckDbBridge.openConnection()) {
+            if (!tableColumns(conn, "routes").contains("route_short_name")) {
+                return result;
+            }
             String sql = "SELECT DISTINCT CAST(st.stop_id AS VARCHAR) AS sid, "
                 + "COALESCE(CAST(r.route_short_name AS VARCHAR), '') AS rref "
                 + "FROM " + tableExpr("stop_times") + " st "
