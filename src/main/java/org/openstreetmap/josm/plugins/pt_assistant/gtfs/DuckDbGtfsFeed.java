@@ -505,6 +505,9 @@ public class DuckDbGtfsFeed {
                 }
 
                 int hour = modMin / 60;
+                Integer arrMin = (r.arrSec != null && r.arrSec >= r.depSec) ? (r.arrSec / 60) : null;
+                int arrDayOffset = arrMin != null ? Math.floorDiv(arrMin, 1440) : dayOffset;
+                int arrModMin = arrMin != null ? Math.floorMod(arrMin, 1440) : modMin;
                 int[] svcWd = serviceWeekdayCounts.get(r.serviceId);
                 for (int baseWd = 0; baseWd < 7; baseWd++) {
                     if (svcWd[baseWd] <= 0) {
@@ -512,6 +515,10 @@ public class DuckDbGtfsFeed {
                     }
                     int actualWd = Math.floorMod(baseWd + dayOffset, 7);
                     minutesByDay.get(idx).get(actualWd).add(modMin);
+                    if (arrMin != null) {
+                        int arrActualWd = Math.floorMod(baseWd + arrDayOffset, 7);
+                        minutesByDay.get(idx).get(arrActualWd).add(arrModMin);
+                    }
                     hourTripTotals[idx][actualWd][hour] += svcWd[baseWd];
                     hourCellServices[idx][actualWd][hour].add(offsetKey);
                 }

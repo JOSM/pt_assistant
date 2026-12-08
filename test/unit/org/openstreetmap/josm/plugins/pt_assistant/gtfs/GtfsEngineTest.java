@@ -79,11 +79,19 @@ class GtfsEngineTest {
 
         List<GtfsVariantSchedule> schedules = feed.loadSchedules(List.of("r1"), fullOnly);
         assertEquals(1, schedules.size());
-        assertEquals("Mo-Fr 08:00-09:00", schedules.get(0).getOpeningHours());
-        assertEquals("01:00", schedules.get(0).getInterval());
+        // First trip starts at 08:00, last trip finishes at 09:20.
+        assertEquals("Mo-Fr 08:00-09:20", schedules.get(0).getOpeningHours());
+        // Only 2 trips/day (< 4 trips), so interval is omitted.
+        assertEquals("", schedules.get(0).getInterval());
         assertEquals("00:20", schedules.get(0).getDuration());
         assertTrue(schedules.get(0).getDistanceKm() > 2.0);
         assertEquals(5, schedules.get(0).getActiveDates());
+
+        // Interval is omitted for 3 trips/day and populated once there are >= 4 trips/day.
+        java.time.LocalDate mon = java.time.LocalDate.of(2026, 12, 7);
+        assertEquals("", GtfsScheduleAnalyzer.computeAverageInterval(Map.of(mon, List.of(8 * 3600, 9 * 3600, 10 * 3600))));
+        assertEquals("01:00", GtfsScheduleAnalyzer.computeAverageInterval(
+            Map.of(mon, List.of(8 * 3600, 9 * 3600, 10 * 3600, 11 * 3600))));
 
         GpxData gpx = GtfsGpxBuilder.buildGpxData(
             routes.get(0), fullOnly.get(0), shapes.get("sh1"), stops, "test");

@@ -140,6 +140,7 @@ public final class GtfsScheduleAnalyzer {
     /**
      * Computes typical headway ({@code interval}) from per-date departure times (in seconds since midnight),
      * averaging consecutive gaps within operating windows ({@code <= 180 min}) and rounding to 30 seconds.
+     * Days with fewer than 4 trips are ignored; if no day has at least 4 trips, returns {@code ""}.
      */
     public static String computeAverageInterval(Map<LocalDate, List<Integer>> departuresByDateSeconds) {
         if (departuresByDateSeconds == null || departuresByDateSeconds.isEmpty()) {
@@ -148,7 +149,7 @@ public final class GtfsScheduleAnalyzer {
         long gapSum = 0;
         long gapCount = 0;
         for (List<Integer> deps : departuresByDateSeconds.values()) {
-            if (deps == null || deps.size() < 2) {
+            if (deps == null || deps.size() < 4) {
                 continue;
             }
             List<Integer> sorted = new ArrayList<>(deps);
