@@ -772,17 +772,93 @@ public class DuckDbGtfsFeed {
                     colNames.add(meta.getColumnName(c));
                 }
                 List<List<String>> rows = new ArrayList<>();
+                int stopIdColIdx = -1;
+                if ("stops".equals(tableName)) {
+                    for (int c = 0; c < colNames.size(); c++) {
+                        if ("stop_id".equals(colNames.get(c))) {
+                            stopIdColIdx = c;
+                            break;
+                        }
+                    }
+                }
                 while (rs.next()) {
-                    List<String> row = new ArrayList<>(colCount);
+                    List<String> row = new ArrayList<>(colCount + 1);
                     for (int c = 1; c <= colCount; c++) {
                         String val = rs.getString(c);
                         row.add(val == null ? "" : val);
                     }
                     rows.add(row);
                 }
+                if ("stops".equals(tableName) && stopIdColIdx >= 0 && !rows.isEmpty()) {
+                    List<String> stopIds = new ArrayList<>(rows.size());
+                    for (List<String> row : rows) {
+                        String sid = row.get(stopIdColIdx);
+                        if (!sid.isEmpty()) {
+                            stopIds.add(sid);
+                        }
+                    }
+                    Map<String, String> routeRefs = loadStopRouteRefs(stopIds);
+                    colNames.add("route_ref");
+                    for (List<String> row : rows) {
+                        row.add(routeRefs.getOrDefault(row.get(stopIdColIdx), ""));
+                    }
+                }
                 return new RawTableResult(colNames, rows);
             }
         }
+    }
+
+    /**
+     * Computes semicolon-separated {@code route_ref} values (from {@code routes.route_short_name})
+     * for each stop ID in {@code stopIds}.
+     */
+    public Map<String, String> loadStopRouteRefs(Collection<String> stopIds) throws SQLException {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (stopIds == null || stopIds.isEmpty()
+            || !hasTable("stop_times") || !hasTable("trips") || !hasTable("routes")) {
+            return result;
+        }
+        String inClause = sqlStringInClause(stopIds);
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            String sql = "SELECT DISTINCT CAST(st.stop_id AS VARCHAR) AS sid, "
+                + "COALESCE(CAST(r.route_short_name AS VARCHAR), '') AS rref "
+                + "FROM " + tableExpr("stop_times") + " st "
+                + "INNER JOIN " + tableExpr("trips") + " t ON CAST(st.trip_id AS VARCHAR) = CAST(t.trip_id AS VARCHAR) "
+                + "INNER JOIN " + tableExpr("routes") + " r ON CAST(t.route_id AS VARCHAR) = CAST(r.route_id AS VARCHAR) "
+                + "WHERE CAST(st.stop_id AS VARCHAR) IN (" + inClause + ") "
+                + "AND r.route_short_name IS NOT NULL AND TRIM(CAST(r.route_short_name AS VARCHAR)) <> ''";
+            Map<String, Set<String>> refsByStop = new HashMap<>();
+            try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                while (rs.next()) {
+                    String sid = GtfsModels.safe(rs.getString(1));
+                    String rref = GtfsModels.safe(rs.getString(2));
+                    if (!sid.isEmpty() && !rref.isEmpty()) {
+                        refsByStop.computeIfAbsent(sid, k -> new HashSet<>()).add(rref);
+                    }
+                }
+            }
+            for (Map.Entry<String, Set<String>> e : refsByStop.entrySet()) {
+                List<String> sorted = new ArrayList<>(e.getValue());
+                sorted.sort(Comparator
+                    .comparingInt((String s) -> {
+                        int end = 0;
+                        while (end < s.length() && Character.isDigit(s.charAt(end))) {
+                            end++;
+                        }
+                        if (end == 0) {
+                            return Integer.MAX_VALUE;
+                        }
+                        try {
+                            return Integer.parseInt(s.substring(0, end));
+                        } catch (NumberFormatException ignored) {
+                            return Integer.MAX_VALUE;
+                        }
+                    })
+                    .thenComparing(String.CASE_INSENSITIVE_ORDER));
+                result.put(e.getKey(), String.join(";", sorted));
+            }
+        }
+        return result;
     }
 
     private static String sqlStringInClause(Collection<String> values) {
