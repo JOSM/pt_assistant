@@ -73,6 +73,8 @@ public final class GtfsOperatorProfile {
     private final double stopMatchDistanceMeters;
     private final String stopRouteRefKey;
     private final Map<String, String> stopDefaultTags;
+    private final String excludeRouteRefRegexes;
+    private final List<Pattern> excludeRouteRefPatterns;
 
     public GtfsOperatorProfile(
         String id,
@@ -103,7 +105,7 @@ public final class GtfsOperatorProfile {
     ) {
         this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters,
-            "route_ref", Map.of("highway", "bus_stop"));
+            "route_ref", Map.of("highway", "bus_stop"), "");
     }
 
     public GtfsOperatorProfile(
@@ -119,6 +121,26 @@ public final class GtfsOperatorProfile {
         double stopMatchDistanceMeters,
         String stopRouteRefKey,
         Map<String, String> stopDefaultTags
+    ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters,
+            stopRouteRefKey, stopDefaultTags, "");
+    }
+
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters,
+        String stopRouteRefKey,
+        Map<String, String> stopDefaultTags,
+        String excludeRouteRefRegexes
     ) {
         this.id = id == null || id.isBlank() ? "custom" : id.trim();
         this.name = name == null || name.isBlank() ? this.id : name.trim();
@@ -137,6 +159,38 @@ public final class GtfsOperatorProfile {
             ? "route_ref" : stopRouteRefKey.trim();
         this.stopDefaultTags = stopDefaultTags == null
             ? Map.of("highway", "bus_stop") : Collections.unmodifiableMap(new LinkedHashMap<>(stopDefaultTags));
+        this.excludeRouteRefRegexes = excludeRouteRefRegexes == null ? "" : excludeRouteRefRegexes.trim();
+        List<Pattern> compiled = new ArrayList<>();
+        if (!this.excludeRouteRefRegexes.isEmpty()) {
+            for (String part : this.excludeRouteRefRegexes.split(";")) {
+                String p = part.trim();
+                if (!p.isEmpty()) {
+                    try {
+                        compiled.add(Pattern.compile(p));
+                    } catch (Exception ignored) {
+                        // Ignore invalid regex in user config.
+                    }
+                }
+            }
+        }
+        this.excludeRouteRefPatterns = Collections.unmodifiableList(compiled);
+    }
+
+    public String getExcludeRouteRefRegexes() {
+        return excludeRouteRefRegexes;
+    }
+
+    public boolean isRouteRefExcluded(String routeRef) {
+        if (routeRef == null || routeRef.isBlank() || excludeRouteRefPatterns.isEmpty()) {
+            return false;
+        }
+        String trimmed = routeRef.trim();
+        for (Pattern p : excludeRouteRefPatterns) {
+            if (p.matcher(trimmed).matches()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public double getStopMatchDistanceMeters() {

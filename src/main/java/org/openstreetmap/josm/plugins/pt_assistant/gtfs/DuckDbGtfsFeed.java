@@ -731,6 +731,17 @@ public class DuckDbGtfsFeed {
         String searchQuery,
         int limit
     ) throws SQLException {
+        return queryRawTable(tableName, filterColumn, filterValue, searchQuery, limit, null);
+    }
+
+    public RawTableResult queryRawTable(
+        String tableName,
+        String filterColumn,
+        String filterValue,
+        String searchQuery,
+        int limit,
+        GtfsOperatorProfile profile
+    ) throws SQLException {
         if (tableName == null || !hasTable(tableName)) {
             return new RawTableResult(List.of(), List.of());
         }
@@ -797,7 +808,7 @@ public class DuckDbGtfsFeed {
                             stopIds.add(sid);
                         }
                     }
-                    Map<String, String> routeRefs = loadStopRouteRefs(stopIds);
+                    Map<String, String> routeRefs = loadStopRouteRefs(stopIds, profile);
                     colNames.add("route_ref");
                     for (List<String> row : rows) {
                         row.add(routeRefs.getOrDefault(row.get(stopIdColIdx), ""));
@@ -808,11 +819,16 @@ public class DuckDbGtfsFeed {
         }
     }
 
+    public Map<String, String> loadStopRouteRefs(Collection<String> stopIds) throws SQLException {
+        return loadStopRouteRefs(stopIds, null);
+    }
+
     /**
      * Computes semicolon-separated {@code route_ref} values (from {@code routes.route_short_name})
-     * for each stop ID in {@code stopIds}.
+     * for each stop ID in {@code stopIds}, excluding any refs matched by {@code profile.isRouteRefExcluded}.
      */
-    public Map<String, String> loadStopRouteRefs(Collection<String> stopIds) throws SQLException {
+    public Map<String, String> loadStopRouteRefs(Collection<String> stopIds, GtfsOperatorProfile profile)
+        throws SQLException {
         Map<String, String> result = new LinkedHashMap<>();
         if (stopIds == null || stopIds.isEmpty()
             || !hasTable("stop_times") || !hasTable("trips") || !hasTable("routes")) {
@@ -832,7 +848,8 @@ public class DuckDbGtfsFeed {
                 while (rs.next()) {
                     String sid = GtfsModels.safe(rs.getString(1));
                     String rref = GtfsModels.safe(rs.getString(2));
-                    if (!sid.isEmpty() && !rref.isEmpty()) {
+                    if (!sid.isEmpty() && !rref.isEmpty()
+                        && (profile == null || !profile.isRouteRefExcluded(rref))) {
                         refsByStop.computeIfAbsent(sid, k -> new HashSet<>()).add(rref);
                     }
                 }

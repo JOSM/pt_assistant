@@ -5,6 +5,7 @@
   "operatorTag": "De Lijn",
   "operatorRefKey": "ref:De_Lijn",
   "stopRouteRefKey": "route_ref:De_Lijn",
+  "excludeRouteRefRegexes": "F\\d+",
   "stopDefaultTags": {
     "highway": "bus_stop",
     "public_transport": "platform",

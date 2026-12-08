@@ -250,7 +250,7 @@ public class GtfsRawTablesPanel extends JPanel {
         new SwingWorker<RawTableResult, Void>() {
             @Override
             protected RawTableResult doInBackground() throws Exception {
-                return feedSnap.queryRawTable(tbl, fCol, fVal, q, 500);
+                return feedSnap.queryRawTable(tbl, fCol, fVal, q, 500, profileSupplier.get());
             }
 
             @Override
