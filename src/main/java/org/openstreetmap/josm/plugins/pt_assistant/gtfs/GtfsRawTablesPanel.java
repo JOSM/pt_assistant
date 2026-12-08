@@ -4,13 +4,17 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.awt.BorderLayout;
+import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 
 import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
@@ -18,8 +22,12 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.RowFilter;
 import javax.swing.SwingWorker;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.table.TableRowSorter;
 
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbGtfsFeed.RawTableResult;
 import org.openstreetmap.josm.tools.Logging;
@@ -37,7 +45,10 @@ public class GtfsRawTablesPanel extends JPanel {
     private final JButton clearFilterBtn = new JButton(tr("Clear Link"));
     private final JLabel statusLabel = new JLabel(tr("Load a GTFS feed to browse raw tables."));
     private final RawTableModel tableModel = new RawTableModel();
+    private final TableRowSorter<RawTableModel> rowSorter = new TableRowSorter<>(tableModel);
     private final JTable table = new JTable(tableModel);
+    private final JPanel filterRowPanel = new JPanel();
+    private final List<JTextField> columnFilterFields = new ArrayList<>();
 
     private DuckDbGtfsFeed feed;
     private String activeFilterCol;
@@ -78,7 +89,7 @@ public class GtfsRawTablesPanel extends JPanel {
             runQueryAsync();
         });
 
-        table.setAutoCreateRowSorter(true);
+        table.setRowSorter(rowSorter);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         table.setRowHeight(22);
         table.addMouseListener(new MouseAdapter() {
@@ -90,8 +101,16 @@ public class GtfsRawTablesPanel extends JPanel {
             }
         });
 
+        filterRowPanel.setLayout(new BoxLayout(filterRowPanel, BoxLayout.X_AXIS));
+        JPanel headerWrapper = new JPanel(new BorderLayout());
+        headerWrapper.add(table.getTableHeader(), BorderLayout.NORTH);
+        headerWrapper.add(filterRowPanel, BorderLayout.SOUTH);
+
+        JScrollPane scroll = new JScrollPane(table);
+        scroll.setColumnHeaderView(headerWrapper);
+
         add(top, BorderLayout.NORTH);
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        add(scroll, BorderLayout.CENTER);
         add(statusLabel, BorderLayout.SOUTH);
     }
 
@@ -208,6 +227,7 @@ public class GtfsRawTablesPanel extends JPanel {
                     for (int c = 0; c < table.getColumnCount(); c++) {
                         table.getColumnModel().getColumn(c).setPreferredWidth(140);
                     }
+                    rebuildColumnFilters(res.getColumns());
                     statusLabel.setText(tr("{0}: {1} row(s) shown (limit 500). Double-click routes/trips/stop_times to drill down.",
                         tbl, res.getRows().size()));
                 } catch (Exception e) {
@@ -216,6 +236,57 @@ public class GtfsRawTablesPanel extends JPanel {
                 }
             }
         }.execute();
+    }
+
+    private void rebuildColumnFilters(List<String> columns) {
+        filterRowPanel.removeAll();
+        columnFilterFields.clear();
+        rowSorter.setRowFilter(null);
+        for (int c = 0; c < columns.size(); c++) {
+            JTextField tf = new JTextField();
+            tf.setPreferredSize(new Dimension(140, 22));
+            tf.setMaximumSize(new Dimension(140, 22));
+            tf.setMinimumSize(new Dimension(140, 22));
+            tf.setToolTipText(tr("Filter {0}", columns.get(c)));
+            tf.getDocument().addDocumentListener(new DocumentListener() {
+                @Override
+                public void insertUpdate(DocumentEvent e) {
+                    applyColumnFilters();
+                }
+
+                @Override
+                public void removeUpdate(DocumentEvent e) {
+                    applyColumnFilters();
+                }
+
+                @Override
+                public void changedUpdate(DocumentEvent e) {
+                    applyColumnFilters();
+                }
+            });
+            columnFilterFields.add(tf);
+            filterRowPanel.add(tf);
+        }
+        filterRowPanel.revalidate();
+        filterRowPanel.repaint();
+    }
+
+    private void applyColumnFilters() {
+        List<RowFilter<RawTableModel, Integer>> filters = new ArrayList<>();
+        for (int c = 0; c < columnFilterFields.size(); c++) {
+            String text = columnFilterFields.get(c).getText().trim().toLowerCase(Locale.ROOT);
+            if (!text.isEmpty()) {
+                final int colIdx = c;
+                filters.add(new RowFilter<>() {
+                    @Override
+                    public boolean include(Entry<? extends RawTableModel, ? extends Integer> entry) {
+                        Object val = entry.getValue(colIdx);
+                        return val != null && val.toString().toLowerCase(Locale.ROOT).contains(text);
+                    }
+                });
+            }
+        }
+        rowSorter.setRowFilter(filters.isEmpty() ? null : RowFilter.andFilter(filters));
     }
 
     private static final class RawTableModel extends AbstractTableModel {
