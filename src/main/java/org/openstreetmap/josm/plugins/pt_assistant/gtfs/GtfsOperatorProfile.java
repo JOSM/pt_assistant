@@ -71,6 +71,8 @@ public final class GtfsOperatorProfile {
     private final Map<String, String> networkByLinePrefix;
     private final GtfsNameConverter nameConverter;
     private final double stopMatchDistanceMeters;
+    private final String stopRouteRefKey;
+    private final Map<String, String> stopDefaultTags;
 
     public GtfsOperatorProfile(
         String id,
@@ -99,6 +101,25 @@ public final class GtfsOperatorProfile {
         GtfsNameConverter nameConverter,
         double stopMatchDistanceMeters
     ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters,
+            "route_ref", Map.of("highway", "bus_stop"));
+    }
+
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters,
+        String stopRouteRefKey,
+        Map<String, String> stopDefaultTags
+    ) {
         this.id = id == null || id.isBlank() ? "custom" : id.trim();
         this.name = name == null || name.isBlank() ? this.id : name.trim();
         this.autoDetectRouteIdPrefix = autoDetectRouteIdPrefix == null ? "" : autoDetectRouteIdPrefix.trim();
@@ -112,10 +133,22 @@ public final class GtfsOperatorProfile {
         this.nameConverter = nameConverter == null ? GtfsNameConverter.IDENTITY : nameConverter;
         this.stopMatchDistanceMeters = Double.isFinite(stopMatchDistanceMeters) && stopMatchDistanceMeters > 0
             ? stopMatchDistanceMeters : 50.0;
+        this.stopRouteRefKey = stopRouteRefKey == null || stopRouteRefKey.isBlank()
+            ? "route_ref" : stopRouteRefKey.trim();
+        this.stopDefaultTags = stopDefaultTags == null
+            ? Map.of("highway", "bus_stop") : Collections.unmodifiableMap(new LinkedHashMap<>(stopDefaultTags));
     }
 
     public double getStopMatchDistanceMeters() {
         return stopMatchDistanceMeters;
+    }
+
+    public String getStopRouteRefKey() {
+        return stopRouteRefKey;
+    }
+
+    public Map<String, String> getStopDefaultTags() {
+        return stopDefaultTags;
     }
 
     public String getId() {

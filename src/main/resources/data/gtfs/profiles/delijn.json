@@ -4,6 +4,14 @@
   "autoDetectRouteIdPrefix": "gr:delijn:",
   "operatorTag": "De Lijn",
   "operatorRefKey": "ref:De_Lijn",
+  "stopRouteRefKey": "route_ref:De_Lijn",
+  "stopDefaultTags": {
+    "highway": "bus_stop",
+    "public_transport": "platform",
+    "bus": "yes",
+    "operator": "De Lijn",
+    "network": "De Lijn"
+  },
   "stopRefKeys": [
     "ref:De_Lijn",
     "gtfs:stop_id",

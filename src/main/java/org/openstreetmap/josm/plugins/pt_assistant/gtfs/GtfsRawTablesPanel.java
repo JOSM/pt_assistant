@@ -18,6 +18,7 @@ import java.util.function.Supplier;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -58,6 +59,7 @@ public class GtfsRawTablesPanel extends JPanel {
     private final JTextField searchField = new JTextField(20);
     private final JLabel filterBadge = new JLabel("");
     private final JButton clearFilterBtn = new JButton(tr("Clear Link"));
+    private final JCheckBox hideNoRouteRefBox = new JCheckBox(tr("Hide stops without route_ref"), true);
     private final JButton matchStopBtn = new JButton(tr("Match & Zoom Stop in OSM"));
     private final JLabel statusLabel = new JLabel(tr("Load a GTFS feed to browse raw tables."));
     private final RawTableModel tableModel = new RawTableModel();
@@ -95,6 +97,9 @@ public class GtfsRawTablesPanel extends JPanel {
         });
         top.add(filterBadge);
         top.add(clearFilterBtn);
+        hideNoRouteRefBox.setVisible(false);
+        hideNoRouteRefBox.addActionListener(e -> applyColumnFilters());
+        top.add(hideNoRouteRefBox);
         matchStopBtn.setVisible(false);
         matchStopBtn.addActionListener(e -> {
             if (table.getSelectedRow() >= 0) {
@@ -260,7 +265,10 @@ public class GtfsRawTablesPanel extends JPanel {
                         table.getColumnModel().getColumn(c).setPreferredWidth(140);
                     }
                     rebuildColumnFilters(res.getColumns());
-                    matchStopBtn.setVisible("stops".equals(tbl));
+                    boolean isStops = "stops".equals(tbl);
+                    hideNoRouteRefBox.setVisible(isStops);
+                    matchStopBtn.setVisible(isStops);
+                    applyColumnFilters();
                     statusLabel.setText(tr("{0}: {1} row(s) shown (limit 500). Double-click routes/trips/stop_times to drill down, or stops to match in OSM.",
                         tbl, res.getRows().size()));
                 } catch (Exception e) {
@@ -319,6 +327,18 @@ public class GtfsRawTablesPanel extends JPanel {
                 });
             }
         }
+        if ("stops".equals(tableCombo.getSelectedItem()) && hideNoRouteRefBox.isSelected()) {
+            int rrCol = tableModel.findColumn("route_ref");
+            if (rrCol >= 0) {
+                filters.add(new RowFilter<>() {
+                    @Override
+                    public boolean include(Entry<? extends RawTableModel, ? extends Integer> entry) {
+                        Object val = entry.getValue(rrCol);
+                        return val != null && !val.toString().trim().isEmpty();
+                    }
+                });
+            }
+        }
         rowSorter.setRowFilter(filters.isEmpty() ? null : RowFilter.andFilter(filters));
     }
 
@@ -359,6 +379,14 @@ public class GtfsRawTablesPanel extends JPanel {
             if (create == JOptionPane.YES_OPTION && gtfsCoor != null) {
                 Node n = new Node(gtfsCoor);
                 n.put("public_transport", "platform");
+                for (Map.Entry<String, String> tag : profile.getStopDefaultTags().entrySet()) {
+                    if (!tag.getKey().isBlank() && !tag.getValue().isBlank()) {
+                        n.put(tag.getKey(), tag.getValue());
+                    }
+                }
+                if (!profile.getOperatorTag().isEmpty() && (n.get("operator") == null || n.get("operator").isBlank())) {
+                    n.put("operator", profile.getOperatorTag());
+                }
                 if (!gtfsName.isEmpty()) {
                     n.put("name", gtfsName);
                 }
@@ -370,7 +398,7 @@ public class GtfsRawTablesPanel extends JPanel {
                     }
                 }
                 if (!gtfsRouteRef.isEmpty()) {
-                    n.put("route_ref", gtfsRouteRef);
+                    n.put(profile.getStopRouteRefKey(), gtfsRouteRef);
                 }
                 n.put("gtfs:stop_id", stopId);
                 UndoRedoHandler.getInstance().add(new AddCommand(ds, n));
@@ -391,7 +419,9 @@ public class GtfsRawTablesPanel extends JPanel {
             ? gtfsCoor.greatCircleDistance(osmCoor) : 0.0;
         double maxDist = profile.getStopMatchDistanceMeters();
         String osmName = matched.get("name") == null ? "" : matched.get("name").trim();
-        String osmRouteRef = matched.get("route_ref") == null ? "" : matched.get("route_ref").trim();
+        String routeRefKey = profile.getStopRouteRefKey();
+        String osmRouteRef = matched.get(routeRefKey) != null ? matched.get(routeRefKey).trim()
+            : (matched.get("route_ref") == null ? "" : matched.get("route_ref").trim());
 
         boolean posConflict = distMeters > maxDist;
         boolean nameConflict = !gtfsName.isEmpty() && !osmName.equals(gtfsName);
