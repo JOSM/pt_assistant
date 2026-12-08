@@ -131,6 +131,10 @@ public class GtfsBrowserDialog extends JFrame {
 
         pack();
         setLocationRelativeTo(MainApplication.getMainFrame());
+
+        if (!lastDir.isBlank() && java.nio.file.Files.exists(Path.of(lastDir))) {
+            javax.swing.SwingUtilities.invokeLater(this::loadFeedAsync);
+        }
     }
 
     private JPanel buildTopPanel() {
