@@ -191,6 +191,10 @@ public final class GtfsScheduleAnalyzer {
     }
 
     public static String dayWindows(List<Integer> sortedMinutes, int gapMinutes) {
+        return dayWindows(sortedMinutes, gapMinutes, false);
+    }
+
+    public static String dayWindows(List<Integer> sortedMinutes, int gapMinutes, boolean allowOvernightWrap) {
         if (sortedMinutes == null || sortedMinutes.isEmpty()) {
             return "";
         }
@@ -207,7 +211,7 @@ public final class GtfsScheduleAnalyzer {
         }
         clusters.add(new int[] {start, prev});
 
-        if (clusters.size() >= 2) {
+        if (allowOvernightWrap && clusters.size() >= 2) {
             int[] first = clusters.get(0);
             int[] last = clusters.get(clusters.size() - 1);
             if (first[0] < 360 && last[1] >= 1260 && (1440 - last[1]) + first[0] <= gapMinutes) {
@@ -261,7 +265,9 @@ public final class GtfsScheduleAnalyzer {
             }
             List<Integer> sorted = new ArrayList<>(mins);
             Collections.sort(sorted);
-            String window = dayWindows(sorted, 180);
+            boolean prevDayActive = !minutesByDay.get((d + 5) % 7).isEmpty();
+            boolean nextDayActive = !minutesByDay.get(d % 7).isEmpty();
+            String window = dayWindows(sorted, 180, prevDayActive && nextDayActive);
             if (!window.isEmpty()) {
                 groups.computeIfAbsent(window, k -> new ArrayList<>()).add(d);
             }

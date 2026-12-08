@@ -490,6 +490,9 @@ public final class GtfsModels {
         if (routeType == 11 || routeType == 800) {
             return "trolleybus";
         }
+        if (routeType == 12 || routeType == 405) {
+            return "monorail";
+        }
         return "bus";
     }
 

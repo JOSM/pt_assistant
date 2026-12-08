@@ -87,7 +87,11 @@ public final class GtfsNameConverter {
 
         public String apply(String input) {
             if (regex) {
-                return compiledPattern.matcher(input).replaceAll(replacement);
+                try {
+                    return compiledPattern.matcher(input).replaceAll(replacement);
+                } catch (IllegalArgumentException | IndexOutOfBoundsException ignored) {
+                    return compiledPattern.matcher(input).replaceAll(Matcher.quoteReplacement(replacement));
+                }
             }
             if (compiledPattern != null) {
                 return compiledPattern.matcher(input).replaceAll(Matcher.quoteReplacement(replacement));

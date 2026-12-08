@@ -142,16 +142,27 @@ public final class GtfsGpxLayerHelper {
         if (g == null || mv == null || highlightedPrimitives == null || highlightedPrimitives.isEmpty()) {
             return;
         }
-        Set<GpxLayer> layersToHighlight = new LinkedHashSet<>();
+        Set<IGpxTrack> tracksToHighlight = new LinkedHashSet<>();
         for (OsmPrimitive p : highlightedPrimitives) {
             if (p instanceof Relation rel) {
                 GpxLayer linked = findLinkedGpxLayer(rel);
                 if (linked != null && linked.isVisible() && linked.data != null) {
-                    layersToHighlight.add(linked);
+                    List<IGpxTrack> matchedTracks = new java.util.ArrayList<>();
+                    for (IGpxTrack track : linked.data.getTracks()) {
+                        String tn = track.getString("name");
+                        if (tn != null && !tn.isBlank() && matchesLayer(rel, null, List.of(tn))) {
+                            matchedTracks.add(track);
+                        }
+                    }
+                    if (!matchedTracks.isEmpty()) {
+                        tracksToHighlight.addAll(matchedTracks);
+                    } else {
+                        tracksToHighlight.addAll(linked.data.getTracks());
+                    }
                 }
             }
         }
-        if (layersToHighlight.isEmpty()) {
+        if (tracksToHighlight.isEmpty()) {
             return;
         }
 
@@ -161,34 +172,32 @@ public final class GtfsGpxLayerHelper {
             BasicStroke haloStroke = new BasicStroke(11.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
             BasicStroke coreStroke = new BasicStroke(6.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
 
-            for (GpxLayer layer : layersToHighlight) {
-                for (IGpxTrack track : layer.data.getTracks()) {
-                    for (IGpxTrackSegment segment : track.getSegments()) {
-                        Path2D path = new Path2D.Double();
-                        boolean first = true;
-                        int count = 0;
-                        for (WayPoint wp : segment.getWayPoints()) {
-                            LatLon coor = wp.getCoor();
-                            if (coor == null || !coor.isValid()) {
-                                continue;
-                            }
-                            Point2D pt = mv.getPoint2D(coor);
-                            if (first) {
-                                path.moveTo(pt.getX(), pt.getY());
-                                first = false;
-                            } else {
-                                path.lineTo(pt.getX(), pt.getY());
-                            }
-                            count++;
+            for (IGpxTrack track : tracksToHighlight) {
+                for (IGpxTrackSegment segment : track.getSegments()) {
+                    Path2D path = new Path2D.Double();
+                    boolean first = true;
+                    int count = 0;
+                    for (WayPoint wp : segment.getWayPoints()) {
+                        LatLon coor = wp.getCoor();
+                        if (coor == null || !coor.isValid()) {
+                            continue;
                         }
-                        if (count >= 2) {
-                            g2.setColor(HALO_COLOR);
-                            g2.setStroke(haloStroke);
-                            g2.draw(path);
-                            g2.setColor(CORE_COLOR);
-                            g2.setStroke(coreStroke);
-                            g2.draw(path);
+                        Point2D pt = mv.getPoint2D(coor);
+                        if (first) {
+                            path.moveTo(pt.getX(), pt.getY());
+                            first = false;
+                        } else {
+                            path.lineTo(pt.getX(), pt.getY());
                         }
+                        count++;
+                    }
+                    if (count >= 2) {
+                        g2.setColor(HALO_COLOR);
+                        g2.setStroke(haloStroke);
+                        g2.draw(path);
+                        g2.setColor(CORE_COLOR);
+                        g2.setStroke(coreStroke);
+                        g2.draw(path);
                     }
                 }
             }

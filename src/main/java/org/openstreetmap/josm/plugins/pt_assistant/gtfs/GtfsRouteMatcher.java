@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
@@ -106,6 +107,20 @@ public final class GtfsRouteMatcher {
         List<List<PlatformKey>> variantPlatforms,
         List<Relation> relations
     ) {
+        return matchRoutes(variants, variantPlatforms, relations, Map.of());
+    }
+
+    /**
+     * Returns an array of matched OSM {@link Relation} indices (or {@code -1} if unmatched)
+     * for each GTFS variant in {@code variants}, enforcing transport-mode compatibility when
+     * {@code routeModeByRouteId} maps a variant's {@code route_id} to an OSM {@code route=*} mode.
+     */
+    public static int[] matchRoutes(
+        List<GtfsVariant> variants,
+        List<List<PlatformKey>> variantPlatforms,
+        List<Relation> relations,
+        Map<String, String> routeModeByRouteId
+    ) {
         if (variants.size() != variantPlatforms.size()) {
             throw new IllegalArgumentException("Expected a platform list for each GTFS variant");
         }
@@ -118,11 +133,13 @@ public final class GtfsRouteMatcher {
         if (n == 0 || m == 0) {
             return matches;
         }
+        Map<String, String> modes = routeModeByRouteId != null ? routeModeByRouteId : Map.of();
 
         List<List<PlatformKey>> osmRefs = new ArrayList<>(m);
         boolean[] uniqueRel = new boolean[m];
         String[] osmRouteIds = new String[m];
         String[] osmShapeIds = new String[m];
+        String[] osmModes = new String[m];
         Set<Long> seenIds = new HashSet<>();
 
         for (int j = 0; j < m; j++) {
@@ -132,15 +149,19 @@ public final class GtfsRouteMatcher {
             uniqueRel[j] = id == 0 || seenIds.add(id);
             osmRouteIds[j] = rel.get("gtfs:route_id") == null ? "" : rel.get("gtfs:route_id").trim();
             osmShapeIds[j] = rel.get("gtfs:shape_id") == null ? "" : rel.get("gtfs:shape_id").trim();
+            osmModes[j] = rel.get("route") == null ? "" : rel.get("route").trim().toLowerCase(java.util.Locale.ROOT);
         }
 
         // Phase 1: exact gtfs:shape_id mutual-best matches.
         Integer[][] exactScores = new Integer[n][m];
         for (int i = 0; i < n; i++) {
             GtfsVariant v = variants.get(i);
+            String expectedMode = modes.getOrDefault(v.getRouteId(), "");
             for (int j = 0; j < m; j++) {
+                boolean modeCompat = expectedMode.isEmpty() || osmModes[j].isEmpty()
+                    || expectedMode.equalsIgnoreCase(osmModes[j]);
                 boolean routeCompat = osmRouteIds[j].isEmpty() || osmRouteIds[j].equals(v.getRouteId());
-                if (uniqueRel[j] && routeCompat && !osmShapeIds[j].isEmpty()
+                if (uniqueRel[j] && modeCompat && routeCompat && !osmShapeIds[j].isEmpty()
                     && osmShapeIds[j].equals(v.getShapeId())) {
                     exactScores[i][j] = osmRouteIds[j].isEmpty() ? 0 : 1;
                 }
@@ -148,7 +169,7 @@ public final class GtfsRouteMatcher {
         }
         assignMutualMatches(matches, exactScores, n, m);
 
-        // Phase 2: greedy LCS platform-sequence matching for remaining variants.
+        // Phase 2: maximum-cardinality minimum-cost bipartite matching over LCS platform-sequence candidates.
         Set<Integer> matchedRelations = new HashSet<>();
         for (int idx : matches) {
             if (idx >= 0) {
@@ -156,7 +177,10 @@ public final class GtfsRouteMatcher {
             }
         }
 
-        List<Candidate> candidates = new ArrayList<>();
+        List<List<Candidate>> adj = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            adj.add(new ArrayList<>());
+        }
         for (int i = 0; i < n; i++) {
             if (matches[i] >= 0) {
                 continue;
@@ -166,8 +190,12 @@ public final class GtfsRouteMatcher {
                 continue;
             }
             String variantRouteId = variants.get(i).getRouteId();
+            String expectedMode = modes.getOrDefault(variantRouteId, "");
             for (int j = 0; j < m; j++) {
                 if (!uniqueRel[j] || matchedRelations.contains(j)) {
+                    continue;
+                }
+                if (!expectedMode.isEmpty() && !osmModes[j].isEmpty() && !expectedMode.equalsIgnoreCase(osmModes[j])) {
                     continue;
                 }
                 if (!osmRouteIds[j].isEmpty() && !osmRouteIds[j].equals(variantRouteId)) {
@@ -183,25 +211,113 @@ public final class GtfsRouteMatcher {
                 }
                 int mismatch = left.size() + right.size() - 2 * shared;
                 boolean routeIdMatch = !osmRouteIds[j].isEmpty() && osmRouteIds[j].equals(variantRouteId);
-                candidates.add(new Candidate(mismatch, -shared, !routeIdMatch, i, j));
+                adj.get(i).add(new Candidate(mismatch, -shared, !routeIdMatch, i, j));
             }
+            adj.get(i).sort(Comparator
+                .comparingInt((Candidate c) -> c.mismatch)
+                .thenComparingInt(c -> c.negShared)
+                .thenComparing(c -> c.routeMismatch)
+                .thenComparingInt(c -> c.relationIdx));
         }
 
-        candidates.sort(Comparator
-            .comparingInt((Candidate c) -> c.mismatch)
-            .thenComparingInt(c -> c.negShared)
-            .thenComparing(c -> c.routeMismatch)
-            .thenComparingInt(c -> c.variantIdx)
-            .thenComparingInt(c -> c.relationIdx));
-
-        for (Candidate c : candidates) {
-            if (matches[c.variantIdx] >= 0 || matchedRelations.contains(c.relationIdx)) {
-                continue;
-            }
-            matches[c.variantIdx] = c.relationIdx;
-            matchedRelations.add(c.relationIdx);
-        }
+        assignMaxCardinalityMinCost(matches, adj, n, m);
         return matches;
+    }
+
+    private static void assignMaxCardinalityMinCost(int[] matches, List<List<Candidate>> adj, int n, int m) {
+        // Successive shortest augmenting path (Bellman-Ford / SPFA) on the sparse bipartite graph:
+        // maximizes number of matched variants first, then minimizes total (mismatch, -shared, routeMismatch).
+        int[] matchR = new int[m];
+        java.util.Arrays.fill(matchR, -1);
+        long[][] edgeCost = new long[n][m];
+        boolean[][] hasEdge = new boolean[n][m];
+        for (int i = 0; i < n; i++) {
+            for (Candidate c : adj.get(i)) {
+                long cost = c.mismatch * 1_000_000L + c.negShared * 100L + (c.routeMismatch ? 10L : 0L);
+                edgeCost[i][c.relationIdx] = cost;
+                hasEdge[i][c.relationIdx] = true;
+            }
+        }
+
+        while (true) {
+            int totalNodes = n + m;
+            long[] dist = new long[totalNodes];
+            int[] parent = new int[totalNodes];
+            boolean[] inQueue = new boolean[totalNodes];
+            java.util.Arrays.fill(dist, Long.MAX_VALUE / 4);
+            java.util.Arrays.fill(parent, -1);
+            java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
+
+            for (int i = 0; i < n; i++) {
+                if (matches[i] < 0 && !adj.get(i).isEmpty()) {
+                    dist[i] = 0;
+                    q.add(i);
+                    inQueue[i] = true;
+                }
+            }
+            if (q.isEmpty()) {
+                break;
+            }
+
+            while (!q.isEmpty()) {
+                int u = q.poll();
+                inQueue[u] = false;
+                if (u < n) {
+                    for (Candidate c : adj.get(u)) {
+                        int j = c.relationIdx;
+                        if (matches[u] == j) {
+                            continue;
+                        }
+                        int v = n + j;
+                        long nd = dist[u] + edgeCost[u][j];
+                        if (nd < dist[v]) {
+                            dist[v] = nd;
+                            parent[v] = u;
+                            if (!inQueue[v]) {
+                                q.add(v);
+                                inQueue[v] = true;
+                            }
+                        }
+                    }
+                } else {
+                    int j = u - n;
+                    int matchedLeft = matchR[j];
+                    if (matchedLeft >= 0 && hasEdge[matchedLeft][j]) {
+                        long nd = dist[u] - edgeCost[matchedLeft][j];
+                        if (nd < dist[matchedLeft]) {
+                            dist[matchedLeft] = nd;
+                            parent[matchedLeft] = u;
+                            if (!inQueue[matchedLeft]) {
+                                q.add(matchedLeft);
+                                inQueue[matchedLeft] = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            int bestFreeRight = -1;
+            long bestDist = Long.MAX_VALUE / 4;
+            for (int j = 0; j < m; j++) {
+                if (matchR[j] < 0 && dist[n + j] < bestDist) {
+                    bestDist = dist[n + j];
+                    bestFreeRight = j;
+                }
+            }
+            if (bestFreeRight < 0) {
+                break;
+            }
+
+            // Augment along the shortest path to bestFreeRight.
+            int curRight = bestFreeRight;
+            while (curRight >= 0) {
+                int left = parent[n + curRight];
+                int prevRightNode = parent[left];
+                matches[left] = curRight;
+                matchR[curRight] = left;
+                curRight = prevRightNode >= n ? (prevRightNode - n) : -1;
+            }
+        }
     }
 
     private static void assignMutualMatches(int[] matches, Integer[][] scores, int n, int m) {

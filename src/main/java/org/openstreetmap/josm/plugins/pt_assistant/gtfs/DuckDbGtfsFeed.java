@@ -203,12 +203,15 @@ public class DuckDbGtfsFeed {
             .thenComparing(GtfsVariant::getShapeId));
 
         if (dropShorter) {
+            Map<String, List<GtfsVariant>> byRoute = new LinkedHashMap<>();
+            for (GtfsVariant row : patterns) {
+                byRoute.computeIfAbsent(row.getRouteId(), k -> new ArrayList<>()).add(row);
+            }
             List<GtfsVariant> filtered = new ArrayList<>();
             for (GtfsVariant row : patterns) {
                 boolean subOfOther = false;
-                for (GtfsVariant other : patterns) {
-                    if (other != row && other.getRouteId().equals(row.getRouteId())
-                        && isContiguousPart(row.getStopIds(), other.getStopIds())) {
+                for (GtfsVariant other : byRoute.get(row.getRouteId())) {
+                    if (other != row && isContiguousPart(row.getStopIds(), other.getStopIds())) {
                         subOfOther = true;
                         break;
                     }
@@ -409,7 +412,7 @@ public class DuckDbGtfsFeed {
                         ? (r.arrSec - r.depSec) : 0;
                     for (FrequencyWindow w : windows) {
                         int emitted = 0;
-                        for (int dep = w.startSec; dep < w.endSec && emitted < 2000; dep += w.headwaySec, emitted++) {
+                        for (int dep = w.startSec; dep < w.endSec && emitted < 20_000; dep += w.headwaySec, emitted++) {
                             rows.add(new TripScheduleRow(
                                 r.tripId, r.variantIdx, r.serviceId, dep, durSec > 0 ? dep + durSec : null));
                         }
@@ -460,9 +463,10 @@ public class DuckDbGtfsFeed {
                 if (dates == null || dates.isEmpty()) {
                     continue;
                 }
-                variantDepsByServiceSec.get(idx).computeIfAbsent(r.serviceId, k -> new ArrayList<>()).add(r.depSec);
-
                 String offsetKey = r.serviceId + '\0' + dayOffset;
+                int modSec = Math.floorMod(r.depSec, 86_400);
+                variantDepsByServiceSec.get(idx).computeIfAbsent(offsetKey, k -> new ArrayList<>()).add(modSec);
+
                 if (seenServiceOffsets[idx].add(offsetKey)) {
                     for (LocalDate d : dates) {
                         variantDates.get(idx).add(d.plusDays(dayOffset));
@@ -524,15 +528,19 @@ public class DuckDbGtfsFeed {
                 }
             }
 
-            // Compute average interval across up to 14 representative active dates (bounded memory).
+            // Compute average interval across up to 14 representative active dates (bounded memory, overnight-aware).
             Map<LocalDate, List<Integer>> sampleDepsByDate = new LinkedHashMap<>();
             List<LocalDate> sortedDates = variantDates.get(i).stream().sorted().limit(14).collect(Collectors.toList());
-            Map<String, List<Integer>> bySvc = variantDepsByServiceSec.get(i);
+            Map<String, List<Integer>> bySvcOffset = variantDepsByServiceSec.get(i);
             for (LocalDate d : sortedDates) {
                 List<Integer> dayDeps = new ArrayList<>();
-                for (Map.Entry<String, List<Integer>> e : bySvc.entrySet()) {
-                    Set<LocalDate> svcDates = datesByService.get(e.getKey());
-                    if (svcDates != null && svcDates.contains(d)) {
+                for (Map.Entry<String, List<Integer>> e : bySvcOffset.entrySet()) {
+                    String offsetKey = e.getKey();
+                    int sep = offsetKey.indexOf('\0');
+                    String svcId = offsetKey.substring(0, sep);
+                    int off = Integer.parseInt(offsetKey.substring(sep + 1));
+                    Set<LocalDate> svcDates = datesByService.get(svcId);
+                    if (svcDates != null && svcDates.contains(d.minusDays(off))) {
                         dayDeps.addAll(e.getValue());
                     }
                 }

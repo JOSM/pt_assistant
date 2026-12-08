@@ -487,6 +487,93 @@ class GtfsEngineTest {
         assertEquals(0.5, sc.getGridAvg()[0][14], 0.01);
     }
 
+    @Test
+    void matcherChecksModeUsesMaxCardinalityAndMasterRejectsConflictingOperatorId() {
+        DataSet ds = new DataSet();
+        Node p1 = new Node(new LatLon(51.21, 4.40));
+        p1.setOsmId(5001, 1);
+        Node p2 = new Node(new LatLon(51.22, 4.41));
+        p2.setOsmId(5002, 1);
+        Node p3 = new Node(new LatLon(51.23, 4.42));
+        p3.setOsmId(5003, 1);
+        ds.addPrimitive(p1);
+        ds.addPrimitive(p2);
+        ds.addPrimitive(p3);
+
+        // Rail route sharing platforms with a bus variant must NOT match when modes differ.
+        Relation railRel = new Relation();
+        railRel.setOsmId(5010, 1);
+        railRel.put("type", "route");
+        railRel.put("route", "train");
+        railRel.addMember(new RelationMember("platform", p1));
+        railRel.addMember(new RelationMember("platform", p2));
+        ds.addPrimitive(railRel);
+
+        GtfsVariant busVar = new GtfsVariant("r_bus", List.of("s1", "s2"), 5, "", "End");
+        List<PlatformKey> k12 = List.of(
+            new PlatformKey(OsmPrimitiveType.NODE, 5001),
+            new PlatformKey(OsmPrimitiveType.NODE, 5002)
+        );
+        int[] modeMismatch = GtfsRouteMatcher.matchRoutes(
+            List.of(busVar), List.of(k12), List.of(railRel), Map.of("r_bus", "bus"));
+        assertEquals(-1, modeMismatch[0]);
+
+        // Bipartite augmenting-path check: v0 can match rel0 (perfect) or rel1 (1 extra stop);
+        // v1 can ONLY match rel0. Max-cardinality must assign v0->rel1 and v1->rel0.
+        Relation rel0 = new Relation();
+        rel0.setOsmId(5020, 1);
+        rel0.put("type", "route");
+        rel0.put("route", "bus");
+        rel0.addMember(new RelationMember("platform", p1));
+        rel0.addMember(new RelationMember("platform", p2));
+
+        Relation rel1 = new Relation();
+        rel1.setOsmId(5021, 1);
+        rel1.put("type", "route");
+        rel1.put("route", "bus");
+        rel1.addMember(new RelationMember("platform", p1));
+        rel1.addMember(new RelationMember("platform", p2));
+        rel1.addMember(new RelationMember("platform", p3));
+
+        GtfsVariant v0 = new GtfsVariant("r0", List.of("s1", "s2"), 5, "", "A");
+        GtfsVariant v1 = new GtfsVariant("r1", List.of("s1", "s2"), 5, "", "B");
+        rel1.put("gtfs:route_id", "r0"); // restrict rel1 to r0 so v1 can only match rel0
+        int[] bipartite = GtfsRouteMatcher.matchRoutes(
+            List.of(v0, v1), List.of(k12, k12), List.of(rel0, rel1), Map.of("r0", "bus", "r1", "bus"));
+        assertEquals(1, bipartite[0]);
+        assertEquals(0, bipartite[1]);
+
+        // selectRouteMaster must NOT match a master with a conflicting operator-specific line ID.
+        Relation otherMaster = new Relation();
+        otherMaster.setOsmId(5030, 1);
+        otherMaster.put("type", "route_master");
+        otherMaster.put("route_master", "bus");
+        otherMaster.put("ref", "10");
+        otherMaster.put("ref:De_Lijn", "OTHER_9999");
+        ds.addPrimitive(otherMaster);
+
+        GtfsOperatorProfile deLijn = new GtfsOperatorProfile(
+            "test_op", "TestOp", "", "De Lijn", "ref:De_Lijn",
+            List.of("ref:De_Lijn"), null, Map.of(), GtfsNameConverter.IDENTITY);
+        GtfsModels.GtfsLine line = new GtfsModels.GtfsLine(
+            "10010", "", "10", "Line 10", "bus", List.of(new GtfsRoute("gr:delijn:10010", "10", "Line 10", 3, "", "")));
+        assertEquals(null, GtfsOsmIntegrator.selectRouteMaster(ds, line, java.util.Set.of(), deLijn));
+
+        // Monorail route_type 12 maps to monorail, and invalid regex replacement '$' doesn't throw.
+        assertEquals("monorail", GtfsModels.mapRouteTypeToOsm(12));
+        GtfsNameConverter.Rule badRepl = new GtfsNameConverter.Rule(1, false, true, false, "Foo", "$9bad");
+        assertEquals("$9bad Bar", badRepl.apply("Foo Bar"));
+
+        // Weekday-only route with early + late clusters does NOT wrap Friday night into Saturday.
+        List<java.util.Set<Integer>> wdOnly = new java.util.ArrayList<>();
+        for (int d = 0; d < 7; d++) {
+            wdOnly.add(d < 5 ? java.util.Set.of(30, 1410) : java.util.Set.of());
+        }
+        String oh = GtfsScheduleAnalyzer.formatOpeningHours(wdOnly);
+        assertTrue(oh.contains("00:30, 23:30"));
+        assertFalse(oh.contains("Fr 23:30-00:30"));
+    }
+
     private static void writeZipEntry(ZipOutputStream zos, String name, String content) throws Exception {
         zos.putNextEntry(new ZipEntry(name));
         zos.write(content.getBytes(StandardCharsets.UTF_8));

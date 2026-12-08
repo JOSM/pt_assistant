@@ -420,8 +420,14 @@ public final class GtfsOsmIntegrator {
             if (r.isDeleted() || r.isIncomplete() || !"route_master".equals(r.get("type"))) {
                 continue;
             }
+            String existingOpRef = opRefKey.isEmpty() ? null : r.get(opRefKey);
+            if (existingOpRef != null && !existingOpRef.isBlank()
+                && !expectedLineId.isEmpty() && !expectedLineId.equals(existingOpRef.trim())) {
+                // Never merge into a route_master carrying a conflicting operator-specific line ID.
+                continue;
+            }
             boolean exactLine = !opRefKey.isEmpty() && !expectedLineId.isEmpty()
-                && expectedLineId.equals(r.get(opRefKey));
+                && expectedLineId.equals(existingOpRef);
             int shared = countSharedRouteMembers(r, matchedRouteRelations);
             boolean refMatch = !expectedRef.isEmpty() && expectedRef.equals(r.get("ref"))
                 && (expectedMode.isEmpty() || r.get("route_master") == null || expectedMode.equals(r.get("route_master")))

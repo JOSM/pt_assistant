@@ -7,6 +7,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
@@ -16,8 +17,10 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
@@ -36,6 +39,12 @@ public final class GtfsParquetCache {
     private static final String COMPLETE_MARKER = ".complete";
     private static final int MAX_ZIP_ENTRIES = 128;
     private static final long MAX_ZIP_UNCOMPRESSED_BYTES = 2L * 1024L * 1024L * 1024L; // 2 GiB
+    private static final Set<String> ALLOWED_GTFS_TABLES = Set.of(
+        "agency.txt", "stops.txt", "routes.txt", "trips.txt", "stop_times.txt",
+        "calendar.txt", "calendar_dates.txt", "fare_attributes.txt", "fare_rules.txt",
+        "shapes.txt", "frequencies.txt", "transfers.txt", "pathways.txt",
+        "levels.txt", "feed_info.txt", "translations.txt", "attributions.txt"
+    );
     private static final ConcurrentHashMap<Path, Object> CACHE_LOCKS = new ConcurrentHashMap<>();
 
     private GtfsParquetCache() {
@@ -121,6 +130,7 @@ public final class GtfsParquetCache {
             Path stagingOut = Files.createTempDirectory(cacheRoot, ".staging-parquet-");
             try {
                 List<Path> extracted = new ArrayList<>();
+                Set<String> seenNames = new HashSet<>();
                 int entryCount = 0;
                 long totalBytes = 0;
                 byte[] buf = new byte[65536];
@@ -133,8 +143,13 @@ public final class GtfsParquetCache {
                         }
                         if (!entry.isDirectory()) {
                             String name = Path.of(entry.getName()).getFileName().toString();
-                            if (name.toLowerCase(Locale.ROOT).endsWith(".txt")) {
-                                Path out = unzipDir.resolve(name).normalize();
+                            String lowerName = name.toLowerCase(Locale.ROOT);
+                            if (ALLOWED_GTFS_TABLES.contains(lowerName)) {
+                                if (!seenNames.add(lowerName)) {
+                                    throw new IOException("Duplicate GTFS table '" + name
+                                        + "' found inside archive " + zipFile.getFileName());
+                                }
+                                Path out = unzipDir.resolve(lowerName).normalize();
                                 if (out.startsWith(unzipDir)) {
                                     try (OutputStream os = Files.newOutputStream(out)) {
                                         int read;
@@ -241,8 +256,8 @@ public final class GtfsParquetCache {
     private static List<Path> listTxtFiles(Path dir) throws IOException {
         try (Stream<Path> stream = Files.list(dir)) {
             return stream
-                .filter(Files::isRegularFile)
-                .filter(p -> p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".txt"))
+                .filter(p -> Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))
+                .filter(p -> ALLOWED_GTFS_TABLES.contains(p.getFileName().toString().toLowerCase(Locale.ROOT)))
                 .sorted(Comparator.comparing(p -> p.getFileName().toString()))
                 .toList();
         }

@@ -90,6 +90,7 @@ public class GtfsBrowserDialog extends JFrame {
         new JComboBox<>(availableProfiles.toArray(new GtfsOperatorProfile[0]));
     private final JLabel statusLabel = new JLabel(tr("Select a GTFS Parquet folder, CSV folder, or .zip archive to begin."));
 
+    private final JButton applyBtn = new JButton(tr("Create / Update OSM Line (route_master + routes)"));
     private final VariantTableModel tableModel = new VariantTableModel();
     private final JTable variantTable = new JTable(tableModel);
     private final GtfsStopDiffPanel stopDiffPanel = new GtfsStopDiffPanel();
@@ -227,7 +228,6 @@ public class GtfsBrowserDialog extends JFrame {
         JButton selectOsmBtn = new JButton(tr("Select Matched OSM Relation"));
         selectOsmBtn.addActionListener(e -> selectMatchedOsmRelations());
 
-        JButton applyBtn = new JButton(tr("Create / Update OSM Line (route_master + routes)"));
         applyBtn.addActionListener(e -> applySelectedVariantsToOsm());
 
         JButton closeBtn = new JButton(tr("Close"));
@@ -315,7 +315,13 @@ public class GtfsBrowserDialog extends JFrame {
         for (GtfsVariant v : variants) {
             variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, currentStops, platformsByRef, activeDs));
         }
-        int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations);
+        Map<String, String> routeModes = new HashMap<>();
+        for (VariantRow r : currentRows) {
+            if (r.route != null) {
+                routeModes.put(r.variant.getRouteId(), r.route.getOsmRouteType());
+            }
+        }
+        int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations, routeModes);
         List<VariantRow> rematched = new ArrayList<>(currentRows.size());
         for (int i = 0; i < currentRows.size(); i++) {
             VariantRow old = currentRows.get(i);
@@ -440,7 +446,14 @@ public class GtfsBrowserDialog extends JFrame {
                 for (GtfsVariant v : variants) {
                     variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, stops, platformsByRef, activeDs));
                 }
-                int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations);
+                Map<String, String> routeModes = new HashMap<>();
+                for (GtfsVariant v : variants) {
+                    GtfsRoute r = routeByIdSnapshot.get(v.getRouteId());
+                    if (r != null) {
+                        routeModes.put(v.getRouteId(), r.getOsmRouteType());
+                    }
+                }
+                int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations, routeModes);
 
                 List<VariantRow> rows = new ArrayList<>(variants.size());
                 for (int i = 0; i < variants.size(); i++) {
@@ -472,6 +485,8 @@ public class GtfsBrowserDialog extends JFrame {
                     JOptionPane.showMessageDialog(GtfsBrowserDialog.this,
                         tr("Error analyzing GTFS routes:\n{0}", e.getMessage()),
                         tr("GTFS Analysis Error"), JOptionPane.ERROR_MESSAGE);
+                } finally {
+                    applyBtn.setEnabled(true);
                 }
             }
         }.execute();
@@ -679,6 +694,9 @@ public class GtfsBrowserDialog extends JFrame {
         }
         statusLabel.setText(tr("Applied {0} line(s) / {1} route variant(s) to active OSM layer (undoable).",
             specsByLine.size(), selected.size()));
+        applyBtn.setEnabled(false);
+        rematchCurrentRowsWithActiveProfile();
+        applyTableFilter();
         loadSelectedRoutesAsync();
     }
 
