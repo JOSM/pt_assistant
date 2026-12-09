@@ -23,14 +23,12 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import javax.swing.BorderFactory;
-import javax.swing.DefaultListModel;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
-import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -38,6 +36,7 @@ import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
+import javax.swing.JTree;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
 import javax.swing.event.DocumentEvent;
@@ -46,6 +45,10 @@ import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.TableCellRenderer;
 import javax.swing.table.TableColumn;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
+import javax.swing.tree.TreeSelectionModel;
 
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.data.UndoRedoHandler;
@@ -81,8 +84,9 @@ public class GtfsBrowserDialog extends JFrame {
 
     private final JTextField dirField = new JTextField(36);
     private final JTextField filterField = new JTextField(18);
-    private final DefaultListModel<GtfsLine> lineListModel = new DefaultListModel<>();
-    private final JList<GtfsLine> lineList = new JList<>(lineListModel);
+    private final DefaultMutableTreeNode lineTreeRoot = new DefaultMutableTreeNode("Lines");
+    private final DefaultTreeModel lineTreeModel = new DefaultTreeModel(lineTreeRoot);
+    private final JTree lineTree = new JTree(lineTreeModel);
     private final JCheckBox dropShorterBox = new JCheckBox(tr("Drop shorter sub-variants"), true);
     private final JCheckBox excludeUncommonBox = new JCheckBox(tr("Exclude uncommon / event routes"), false);
     private final JCheckBox createMissingStopsBox = new JCheckBox(tr("Create placeholder nodes for missing stops"), true);
@@ -201,10 +205,12 @@ public class GtfsBrowserDialog extends JFrame {
         });
         left.add(filterPanel, BorderLayout.NORTH);
 
-        lineList.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        lineTree.setRootVisible(false);
+        lineTree.setShowsRootHandles(true);
+        lineTree.getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
         JButton inspectBtn = new JButton(tr("Inspect Selected Line(s)"));
         inspectBtn.addActionListener(e -> loadSelectedRoutesAsync());
-        left.add(new JScrollPane(lineList), BorderLayout.CENTER);
+        left.add(new JScrollPane(lineTree), BorderLayout.CENTER);
         left.add(inspectBtn, BorderLayout.SOUTH);
 
         JPanel variantsTab = new JPanel(new BorderLayout(4, 4));
@@ -356,7 +362,8 @@ public class GtfsBrowserDialog extends JFrame {
         allRoutes = List.of();
         allLines = List.of();
         routeById = Map.of();
-        lineListModel.clear();
+        lineTreeRoot.removeAllChildren();
+        lineTreeModel.reload();
         clearInspectedState();
         statusLabel.setText(tr("Loading GTFS feed from {0} (converting CSV/ZIP to Parquet cache if needed)...",
             source.getFileName()));
@@ -412,16 +419,47 @@ public class GtfsBrowserDialog extends JFrame {
 
     private void refreshRouteList() {
         String q = filterField.getText().trim().toLowerCase(Locale.ROOT);
-        lineListModel.clear();
+        GtfsOperatorProfile profile = selectedProfile();
+        lineTreeRoot.removeAllChildren();
+
+        Map<String, DefaultMutableTreeNode> folderNodes = new LinkedHashMap<>();
         for (GtfsLine line : allLines) {
-            if (q.isEmpty() || line.getDisplayLabel().toLowerCase(Locale.ROOT).contains(q)) {
-                lineListModel.addElement(line);
+            if (!q.isEmpty() && !line.getDisplayLabel().toLowerCase(Locale.ROOT).contains(q)) {
+                continue;
+            }
+            String netCode = line.getNetwork();
+            String folderLabel = netCode.isEmpty() ? tr("Other") : profile.resolveNetworkDisplayName(netCode);
+            DefaultMutableTreeNode folder = folderNodes.computeIfAbsent(folderLabel, DefaultMutableTreeNode::new);
+            folder.add(new DefaultMutableTreeNode(line));
+        }
+        for (DefaultMutableTreeNode folder : folderNodes.values()) {
+            lineTreeRoot.add(folder);
+        }
+        lineTreeModel.reload();
+        if (!q.isEmpty() || folderNodes.size() <= 1) {
+            for (int i = 0; i < lineTree.getRowCount(); i++) {
+                lineTree.expandRow(i);
             }
         }
     }
 
+    private List<GtfsLine> getSelectedLines() {
+        TreePath[] paths = lineTree.getSelectionPaths();
+        if (paths == null || paths.length == 0) {
+            return List.of();
+        }
+        List<GtfsLine> selected = new ArrayList<>();
+        for (TreePath path : paths) {
+            Object comp = path.getLastPathComponent();
+            if (comp instanceof DefaultMutableTreeNode node && node.getUserObject() instanceof GtfsLine line) {
+                selected.add(line);
+            }
+        }
+        return selected;
+    }
+
     private void loadSelectedRoutesAsync() {
-        List<GtfsLine> selected = lineList.getSelectedValuesList();
+        List<GtfsLine> selected = getSelectedLines();
         if (currentFeed == null || selected.isEmpty()) {
             return;
         }

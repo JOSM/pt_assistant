@@ -4,6 +4,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.event.MouseAdapter;
@@ -19,19 +20,24 @@ import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
-import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.RowFilter;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
+import javax.swing.event.ChangeEvent;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.event.ListSelectionEvent;
+import javax.swing.event.TableColumnModelEvent;
+import javax.swing.event.TableColumnModelListener;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.table.TableColumn;
 import javax.swing.table.TableRowSorter;
 
 import org.openstreetmap.josm.command.AddCommand;
@@ -46,6 +52,7 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbGtfsFeed.RawTableResult;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
+import org.openstreetmap.josm.spi.preferences.Config;
 import org.openstreetmap.josm.tools.Logging;
 
 /**
@@ -55,11 +62,14 @@ import org.openstreetmap.josm.tools.Logging;
  */
 public class GtfsRawTablesPanel extends JPanel {
 
-    private final JComboBox<String> tableCombo = new JComboBox<>();
+    private static final String PREF_COL_WIDTH_PREFIX = "pt_assistant.gtfs.raw_col_width.";
+
+    private final JTabbedPane tableTabs = new JTabbedPane();
     private final JTextField searchField = new JTextField(20);
     private final JLabel filterBadge = new JLabel("");
     private final JButton clearFilterBtn = new JButton(tr("Clear Link"));
     private final JCheckBox hideNoRouteRefBox = new JCheckBox(tr("Hide stops without route_ref"), true);
+    private final JCheckBox onlyDiffsBox = new JCheckBox(tr("Only differences"), false);
     private final JButton matchStopBtn = new JButton(tr("Match & Zoom Stop in OSM"));
     private final JButton nameRulesBtn = new JButton(tr("Name Rules..."));
     private final JLabel statusLabel = new JLabel(tr("Load a GTFS feed to browse raw tables."));
@@ -74,21 +84,20 @@ public class GtfsRawTablesPanel extends JPanel {
     private String activeFilterCol;
     private String activeFilterVal;
     private long queryGeneration;
-    private boolean suppressComboEvent;
+    private boolean suppressTabEvent;
+    private boolean restoringWidths;
 
     public GtfsRawTablesPanel() {
         super(new BorderLayout(6, 6));
         setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
 
-        JPanel top = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        top.add(new JLabel(tr("Table:")));
-        top.add(tableCombo);
-        top.add(new JLabel(tr("Search:")));
-        top.add(searchField);
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        controls.add(new JLabel(tr("Search:")));
+        controls.add(searchField);
         JButton loadBtn = new JButton(tr("Query"));
         loadBtn.addActionListener(e -> runQueryAsync());
         searchField.addActionListener(e -> runQueryAsync());
-        top.add(loadBtn);
+        controls.add(loadBtn);
         clearFilterBtn.setVisible(false);
         clearFilterBtn.addActionListener(e -> {
             activeFilterCol = null;
@@ -96,24 +105,27 @@ public class GtfsRawTablesPanel extends JPanel {
             updateFilterBadge();
             runQueryAsync();
         });
-        top.add(filterBadge);
-        top.add(clearFilterBtn);
+        controls.add(filterBadge);
+        controls.add(clearFilterBtn);
         hideNoRouteRefBox.setVisible(false);
         hideNoRouteRefBox.addActionListener(e -> applyColumnFilters());
-        top.add(hideNoRouteRefBox);
+        controls.add(hideNoRouteRefBox);
+        onlyDiffsBox.setVisible(false);
+        onlyDiffsBox.addActionListener(e -> applyColumnFilters());
+        controls.add(onlyDiffsBox);
         matchStopBtn.setVisible(false);
         matchStopBtn.addActionListener(e -> {
             if (table.getSelectedRow() >= 0) {
                 matchAndZoomStop(table.convertRowIndexToModel(table.getSelectedRow()));
             }
         });
-        top.add(matchStopBtn);
+        controls.add(matchStopBtn);
         nameRulesBtn.setVisible(false);
         nameRulesBtn.addActionListener(e -> openNameRulesForSelectedStop());
-        top.add(nameRulesBtn);
+        controls.add(nameRulesBtn);
 
-        tableCombo.addActionListener(e -> {
-            if (suppressComboEvent) {
+        tableTabs.addChangeListener(e -> {
+            if (suppressTabEvent) {
                 return;
             }
             activeFilterCol = null;
@@ -122,9 +134,37 @@ public class GtfsRawTablesPanel extends JPanel {
             runQueryAsync();
         });
 
+        JPanel top = new JPanel(new BorderLayout(4, 4));
+        top.add(tableTabs, BorderLayout.NORTH);
+        top.add(controls, BorderLayout.SOUTH);
+
         table.setRowSorter(rowSorter);
         table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         table.setRowHeight(22);
+        table.getColumnModel().addColumnModelListener(new TableColumnModelListener() {
+            @Override
+            public void columnAdded(TableColumnModelEvent e) {
+            }
+
+            @Override
+            public void columnRemoved(TableColumnModelEvent e) {
+            }
+
+            @Override
+            public void columnMoved(TableColumnModelEvent e) {
+            }
+
+            @Override
+            public void columnSelectionChanged(ListSelectionEvent e) {
+            }
+
+            @Override
+            public void columnMarginChanged(ChangeEvent e) {
+                if (!restoringWidths) {
+                    saveAndSyncColumnWidths();
+                }
+            }
+        });
         table.addMouseListener(new MouseAdapter() {
             @Override
             public void mouseClicked(MouseEvent e) {
@@ -159,27 +199,32 @@ public class GtfsRawTablesPanel extends JPanel {
         updateFilterBadge();
         tableModel.setResult(new RawTableResult(List.of(), List.of()));
 
-        suppressComboEvent = true;
+        suppressTabEvent = true;
         try {
-            tableCombo.removeAllItems();
+            tableTabs.removeAll();
             if (feed != null) {
                 for (String t : feed.listAvailableTables()) {
-                    tableCombo.addItem(t);
+                    tableTabs.addTab(t, new JPanel());
                 }
             }
         } finally {
-            suppressComboEvent = false;
+            suppressTabEvent = false;
         }
-        if (tableCombo.getItemCount() > 0) {
-            tableCombo.setSelectedIndex(0);
+        if (tableTabs.getTabCount() > 0) {
+            tableTabs.setSelectedIndex(0);
             runQueryAsync();
         } else {
             statusLabel.setText(tr("Load a GTFS feed to browse raw tables."));
         }
     }
 
+    private String selectedTableName() {
+        int idx = tableTabs.getSelectedIndex();
+        return idx >= 0 ? tableTabs.getTitleAt(idx) : null;
+    }
+
     private void handleDoubleClick(int modelRow) {
-        String currentTable = (String) tableCombo.getSelectedItem();
+        String currentTable = selectedTableName();
         if (currentTable == null) {
             return;
         }
@@ -214,14 +259,21 @@ public class GtfsRawTablesPanel extends JPanel {
     }
 
     private void jumpTo(String targetTable, String filterCol, String filterVal) {
-        suppressComboEvent = true;
-        try {
-            tableCombo.setSelectedItem(targetTable);
-        } finally {
-            suppressComboEvent = false;
+        int targetIdx = -1;
+        for (int i = 0; i < tableTabs.getTabCount(); i++) {
+            if (targetTable.equals(tableTabs.getTitleAt(i))) {
+                targetIdx = i;
+                break;
+            }
         }
-        if (!targetTable.equals(tableCombo.getSelectedItem())) {
+        if (targetIdx < 0) {
             return;
+        }
+        suppressTabEvent = true;
+        try {
+            tableTabs.setSelectedIndex(targetIdx);
+        } finally {
+            suppressTabEvent = false;
         }
         this.activeFilterCol = filterCol;
         this.activeFilterVal = filterVal;
@@ -241,7 +293,7 @@ public class GtfsRawTablesPanel extends JPanel {
 
     private void runQueryAsync() {
         DuckDbGtfsFeed feedSnap = this.feed;
-        String tbl = (String) tableCombo.getSelectedItem();
+        String tbl = selectedTableName();
         if (feedSnap == null || tbl == null) {
             return;
         }
@@ -249,12 +301,17 @@ public class GtfsRawTablesPanel extends JPanel {
         final String fCol = activeFilterCol;
         final String fVal = activeFilterVal;
         final String q = searchField.getText();
+        final GtfsOperatorProfile profileSnap = profileSupplier.get();
         statusLabel.setText(tr("Querying {0}...", tbl));
 
         new SwingWorker<RawTableResult, Void>() {
             @Override
             protected RawTableResult doInBackground() throws Exception {
-                return feedSnap.queryRawTable(tbl, fCol, fVal, q, 500, profileSupplier.get());
+                RawTableResult res = feedSnap.queryRawTable(tbl, fCol, fVal, q, 500, profileSnap);
+                if ("stops".equals(tbl)) {
+                    return enrichStopsWithOsm(res, profileSnap);
+                }
+                return res;
             }
 
             @Override
@@ -265,12 +322,11 @@ public class GtfsRawTablesPanel extends JPanel {
                 try {
                     RawTableResult res = get();
                     tableModel.setResult(res);
-                    for (int c = 0; c < table.getColumnCount(); c++) {
-                        table.getColumnModel().getColumn(c).setPreferredWidth(140);
-                    }
+                    restoreColumnWidths(tbl, res.getColumns());
                     rebuildColumnFilters(res.getColumns());
                     boolean isStops = "stops".equals(tbl);
                     hideNoRouteRefBox.setVisible(isStops);
+                    onlyDiffsBox.setVisible(isStops);
                     matchStopBtn.setVisible(isStops);
                     nameRulesBtn.setVisible(isStops);
                     applyColumnFilters();
@@ -284,15 +340,104 @@ public class GtfsRawTablesPanel extends JPanel {
         }.execute();
     }
 
+    private RawTableResult enrichStopsWithOsm(RawTableResult res, GtfsOperatorProfile profile) {
+        OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
+        DataSet ds = activeLayer != null ? activeLayer.getDataSet() : null;
+        if (ds == null || res.getRows().isEmpty()) {
+            return res;
+        }
+        List<String> cols = new ArrayList<>(res.getColumns());
+        int idIdx = cols.indexOf("stop_id");
+        int codeIdx = cols.indexOf("stop_code");
+        int nameIdx = cols.indexOf("stop_name");
+        int latIdx = cols.indexOf("stop_lat");
+        int lonIdx = cols.indexOf("stop_lon");
+        int zoneIdx = cols.indexOf("zone_id");
+        cols.add("osm_name");
+        cols.add("osm_route_ref");
+
+        Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(ds, profile);
+        String routeRefKey = profile.getStopRouteRefKey();
+        String opSuffix = profile.getOperatorRefKey().startsWith("ref:")
+            ? profile.getOperatorRefKey().substring(4) : "";
+
+        List<List<String>> enrichedRows = new ArrayList<>(res.getRows().size());
+        for (List<String> row : res.getRows()) {
+            List<String> newRow = new ArrayList<>(row);
+            String sid = idIdx >= 0 && idIdx < row.size() ? row.get(idIdx) : "";
+            String scode = codeIdx >= 0 && codeIdx < row.size() ? row.get(codeIdx) : "";
+            String sname = nameIdx >= 0 && nameIdx < row.size() ? row.get(nameIdx) : "";
+            String szone = zoneIdx >= 0 && zoneIdx < row.size() ? row.get(zoneIdx) : "";
+            double lat = latIdx >= 0 && latIdx < row.size() ? parseDoubleOrNaN(row.get(latIdx)) : Double.NaN;
+            double lon = lonIdx >= 0 && lonIdx < row.size() ? parseDoubleOrNaN(row.get(lonIdx)) : Double.NaN;
+
+            OsmPrimitive matched = GtfsOsmIntegrator.findMatchingPlatform(
+                new GtfsStop(sid, scode, sname, lat, lon, szone), platformsByRef, ds);
+            String osmName = "";
+            String osmRouteRef = "";
+            if (matched != null) {
+                String n = !opSuffix.isEmpty() ? matched.get("name:" + opSuffix) : null;
+                if (n == null || n.isBlank()) {
+                    n = matched.get("name");
+                }
+                osmName = n == null ? "" : n.trim();
+
+                String rr = matched.get(routeRefKey);
+                if (rr == null || rr.isBlank()) {
+                    rr = matched.get("route_ref");
+                }
+                osmRouteRef = rr == null ? "" : rr.trim();
+            }
+            newRow.add(osmName);
+            newRow.add(osmRouteRef);
+            enrichedRows.add(newRow);
+        }
+        return new RawTableResult(cols, enrichedRows);
+    }
+
+    private void restoreColumnWidths(String tableName, List<String> columns) {
+        restoringWidths = true;
+        try {
+            for (int c = 0; c < table.getColumnCount() && c < columns.size(); c++) {
+                int w = Config.getPref().getInt(PREF_COL_WIDTH_PREFIX + tableName + "." + columns.get(c), 140);
+                table.getColumnModel().getColumn(c).setPreferredWidth(Math.max(40, w));
+            }
+        } finally {
+            restoringWidths = false;
+        }
+    }
+
+    private void saveAndSyncColumnWidths() {
+        String tbl = selectedTableName();
+        for (int c = 0; c < table.getColumnCount(); c++) {
+            TableColumn col = table.getColumnModel().getColumn(c);
+            int w = col.getWidth();
+            if (w > 0) {
+                if (tbl != null) {
+                    Config.getPref().putInt(PREF_COL_WIDTH_PREFIX + tbl + "." + tableModel.getColumnName(c), w);
+                }
+                if (c < columnFilterFields.size()) {
+                    JTextField tf = columnFilterFields.get(c);
+                    tf.setPreferredSize(new Dimension(w, 22));
+                    tf.setMaximumSize(new Dimension(w, 22));
+                    tf.setMinimumSize(new Dimension(w, 22));
+                }
+            }
+        }
+        filterRowPanel.revalidate();
+        filterRowPanel.repaint();
+    }
+
     private void rebuildColumnFilters(List<String> columns) {
         filterRowPanel.removeAll();
         columnFilterFields.clear();
         rowSorter.setRowFilter(null);
         for (int c = 0; c < columns.size(); c++) {
+            int w = c < table.getColumnCount() ? table.getColumnModel().getColumn(c).getPreferredWidth() : 140;
             JTextField tf = new JTextField();
-            tf.setPreferredSize(new Dimension(140, 22));
-            tf.setMaximumSize(new Dimension(140, 22));
-            tf.setMinimumSize(new Dimension(140, 22));
+            tf.setPreferredSize(new Dimension(w, 22));
+            tf.setMaximumSize(new Dimension(w, 22));
+            tf.setMinimumSize(new Dimension(w, 22));
             tf.setToolTipText(tr("Filter {0}", columns.get(c)));
             tf.getDocument().addDocumentListener(new DocumentListener() {
                 @Override
@@ -332,7 +477,7 @@ public class GtfsRawTablesPanel extends JPanel {
                 });
             }
         }
-        if ("stops".equals(tableCombo.getSelectedItem()) && hideNoRouteRefBox.isSelected()) {
+        if ("stops".equals(selectedTableName()) && hideNoRouteRefBox.isSelected()) {
             int rrCol = tableModel.findColumn("route_ref");
             if (rrCol >= 0) {
                 filters.add(new RowFilter<>() {
@@ -344,7 +489,34 @@ public class GtfsRawTablesPanel extends JPanel {
                 });
             }
         }
+        if ("stops".equals(selectedTableName()) && onlyDiffsBox.isSelected()) {
+            int gtfsNameCol = tableModel.findColumn("stop_name");
+            int gtfsRefCol = tableModel.findColumn("route_ref");
+            int osmNameCol = tableModel.findColumn("osm_name");
+            int osmRefCol = tableModel.findColumn("osm_route_ref");
+            GtfsOperatorProfile profile = profileSupplier.get();
+            if (osmNameCol >= 0 && osmRefCol >= 0) {
+                filters.add(new RowFilter<>() {
+                    @Override
+                    public boolean include(Entry<? extends RawTableModel, ? extends Integer> entry) {
+                        String osmN = strVal(entry.getValue(osmNameCol));
+                        String osmR = strVal(entry.getValue(osmRefCol));
+                        if (osmN.isEmpty() && osmR.isEmpty()) {
+                            return false;
+                        }
+                        String rawN = gtfsNameCol >= 0 ? strVal(entry.getValue(gtfsNameCol)) : "";
+                        String normN = profile.normalizeStopName(rawN);
+                        String gtfsR = gtfsRefCol >= 0 ? strVal(entry.getValue(gtfsRefCol)) : "";
+                        return (!normN.isEmpty() && !osmN.equals(normN)) || (!gtfsR.isEmpty() && !osmR.equals(gtfsR));
+                    }
+                });
+            }
+        }
         rowSorter.setRowFilter(filters.isEmpty() ? null : RowFilter.andFilter(filters));
+    }
+
+    private static String strVal(Object v) {
+        return v == null ? "" : v.toString().trim();
     }
 
     private void openNameRulesForSelectedStop() {
