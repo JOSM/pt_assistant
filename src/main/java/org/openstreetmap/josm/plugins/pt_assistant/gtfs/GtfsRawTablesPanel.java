@@ -350,11 +350,17 @@ public class GtfsRawTablesPanel extends JPanel {
         int idIdx = cols.indexOf("stop_id");
         int codeIdx = cols.indexOf("stop_code");
         int nameIdx = cols.indexOf("stop_name");
+        int routeRefIdx = cols.indexOf("route_ref");
         int latIdx = cols.indexOf("stop_lat");
         int lonIdx = cols.indexOf("stop_lon");
         int zoneIdx = cols.indexOf("zone_id");
-        cols.add("osm_name");
-        cols.add("osm_route_ref");
+
+        int insertNameAt = nameIdx >= 0 ? nameIdx + 1 : cols.size();
+        cols.add(insertNameAt, "osm_name");
+        int insertRefAt = routeRefIdx >= 0
+            ? (routeRefIdx >= insertNameAt ? routeRefIdx + 2 : routeRefIdx + 1)
+            : cols.size();
+        cols.add(insertRefAt, "osm_route_ref");
 
         Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(ds, profile);
         String routeRefKey = profile.getStopRouteRefKey();
@@ -388,8 +394,8 @@ public class GtfsRawTablesPanel extends JPanel {
                 }
                 osmRouteRef = rr == null ? "" : rr.trim();
             }
-            newRow.add(osmName);
-            newRow.add(osmRouteRef);
+            newRow.add(insertNameAt, osmName);
+            newRow.add(insertRefAt, osmRouteRef);
             enrichedRows.add(newRow);
         }
         return new RawTableResult(cols, enrichedRows);
