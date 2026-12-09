@@ -886,6 +886,13 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (node2 != null) {
             findNextWay(way, node2).forEach(candidate -> entries.putIfAbsent(candidate, node2));
         }
+        if (wayToReachAfterGap != null) {
+            for (Node n : way.getNodes()) {
+                if (!way.isFirstLastNode(n) && wayToReachAfterGap.containsNode(n)) {
+                    findNextWay(way, n).forEach(candidate -> entries.putIfAbsent(candidate, n));
+                }
+            }
+        }
         List<Way> parentWays = rankChoices(entries);
 
         List<List<Way>> directRoute = getDirectRouteBetweenWaysByLookingAtOtherRouteRelations(currentWay, wayToReachAfterGap);
