@@ -405,8 +405,10 @@ public class GtfsRawTablesPanel extends JPanel {
         restoringWidths = true;
         try {
             for (int c = 0; c < table.getColumnCount() && c < columns.size(); c++) {
-                int w = Config.getPref().getInt(PREF_COL_WIDTH_PREFIX + tableName + "." + columns.get(c), 140);
-                table.getColumnModel().getColumn(c).setPreferredWidth(Math.max(40, w));
+                int w = Math.max(40, Config.getPref().getInt(PREF_COL_WIDTH_PREFIX + tableName + "." + columns.get(c), 140));
+                TableColumn col = table.getColumnModel().getColumn(c);
+                col.setPreferredWidth(w);
+                col.setWidth(w);
             }
         } finally {
             restoringWidths = false;
