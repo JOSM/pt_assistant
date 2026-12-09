@@ -839,23 +839,48 @@ public class DuckDbGtfsFeed {
             if (!tableColumns(conn, "routes").contains("route_short_name")) {
                 return result;
             }
+            boolean hasServiceId = tableColumns(conn, "trips").contains("service_id");
+            String serviceExpr = hasServiceId ? "COALESCE(CAST(t.service_id AS VARCHAR), '')" : "''";
             String sql = "SELECT DISTINCT CAST(st.stop_id AS VARCHAR) AS sid, "
-                + "COALESCE(CAST(r.route_short_name AS VARCHAR), '') AS rref "
+                + "COALESCE(CAST(r.route_short_name AS VARCHAR), '') AS rref, "
+                + serviceExpr + " AS svc_id "
                 + "FROM " + tableExpr("stop_times") + " st "
                 + "INNER JOIN " + tableExpr("trips") + " t ON CAST(st.trip_id AS VARCHAR) = CAST(t.trip_id AS VARCHAR) "
                 + "INNER JOIN " + tableExpr("routes") + " r ON CAST(t.route_id AS VARCHAR) = CAST(r.route_id AS VARCHAR) "
                 + "WHERE CAST(st.stop_id AS VARCHAR) IN (" + inClause + ") "
                 + "AND r.route_short_name IS NOT NULL AND TRIM(CAST(r.route_short_name AS VARCHAR)) <> ''";
-            Map<String, Set<String>> refsByStop = new HashMap<>();
+
+            record StopRefRow(String stopId, String routeRef, String serviceId) {
+            }
+            List<StopRefRow> rawRows = new ArrayList<>();
+            Set<String> serviceIds = new HashSet<>();
             try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
                 while (rs.next()) {
                     String sid = GtfsModels.safe(rs.getString(1));
                     String rref = GtfsModels.safe(rs.getString(2));
+                    String svc = GtfsModels.safe(rs.getString(3));
                     if (!sid.isEmpty() && !rref.isEmpty()
                         && (profile == null || !profile.isRouteRefExcluded(rref))) {
-                        refsByStop.computeIfAbsent(sid, k -> new HashSet<>()).add(rref);
+                        rawRows.add(new StopRefRow(sid, rref, svc));
+                        if (hasServiceId && !svc.isEmpty()) {
+                            serviceIds.add(svc);
+                        }
                     }
                 }
+            }
+
+            Map<String, Set<LocalDate>> datesByService = (hasServiceId && !serviceIds.isEmpty())
+                ? loadServiceDates(conn, serviceIds) : Map.of();
+
+            Map<String, Set<String>> refsByStop = new HashMap<>();
+            for (StopRefRow row : rawRows) {
+                if (!datesByService.isEmpty() && !row.serviceId().isEmpty()) {
+                    Set<LocalDate> dates = datesByService.get(row.serviceId());
+                    if (dates == null || dates.size() < 5) {
+                        continue;
+                    }
+                }
+                refsByStop.computeIfAbsent(row.stopId(), k -> new HashSet<>()).add(row.routeRef());
             }
             for (Map.Entry<String, Set<String>> e : refsByStop.entrySet()) {
                 List<String> sorted = new ArrayList<>(e.getValue());
