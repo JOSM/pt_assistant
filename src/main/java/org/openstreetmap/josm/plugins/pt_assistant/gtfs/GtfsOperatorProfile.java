@@ -75,6 +75,7 @@ public final class GtfsOperatorProfile {
     private final Map<String, String> stopDefaultTags;
     private final String excludeRouteRefRegexes;
     private final List<Pattern> excludeRouteRefPatterns;
+    private final Map<String, String> networkDisplayNames;
 
     public GtfsOperatorProfile(
         String id,
@@ -142,6 +143,27 @@ public final class GtfsOperatorProfile {
         Map<String, String> stopDefaultTags,
         String excludeRouteRefRegexes
     ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters,
+            stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes, Map.of());
+    }
+
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters,
+        String stopRouteRefKey,
+        Map<String, String> stopDefaultTags,
+        String excludeRouteRefRegexes,
+        Map<String, String> networkDisplayNames
+    ) {
         this.id = id == null || id.isBlank() ? "custom" : id.trim();
         this.name = name == null || name.isBlank() ? this.id : name.trim();
         this.autoDetectRouteIdPrefix = autoDetectRouteIdPrefix == null ? "" : autoDetectRouteIdPrefix.trim();
@@ -174,6 +196,20 @@ public final class GtfsOperatorProfile {
             }
         }
         this.excludeRouteRefPatterns = Collections.unmodifiableList(compiled);
+        this.networkDisplayNames = networkDisplayNames == null
+            ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(networkDisplayNames));
+    }
+
+    public Map<String, String> getNetworkDisplayNames() {
+        return networkDisplayNames;
+    }
+
+    public String resolveNetworkDisplayName(String networkCode) {
+        if (networkCode == null || networkCode.isBlank()) {
+            return "";
+        }
+        String display = networkDisplayNames.get(networkCode.trim());
+        return (display == null || display.isBlank()) ? networkCode.trim() : display + " (" + networkCode.trim() + ")";
     }
 
     public String getExcludeRouteRefRegexes() {
@@ -336,6 +372,11 @@ public final class GtfsOperatorProfile {
                 .add("replacement", r.getReplacement()));
         }
 
+        JsonObjectBuilder netDisplayObj = Json.createObjectBuilder();
+        for (Map.Entry<String, String> e : networkDisplayNames.entrySet()) {
+            netDisplayObj.add(e.getKey(), e.getValue());
+        }
+
         JsonObjectBuilder stopTagsObj = Json.createObjectBuilder();
         for (Map.Entry<String, String> e : stopDefaultTags.entrySet()) {
             stopTagsObj.add(e.getKey(), e.getValue());
@@ -354,6 +395,7 @@ public final class GtfsOperatorProfile {
             .add("stopRefKeys", stopRefs)
             .add("lineIdRegex", getLineIdRegex())
             .add("networkByLinePrefix", netMap)
+            .add("networkDisplayNames", netDisplayObj)
             .add("leaveCityNameRegex", nameConverter.getLeaveCityNameRegex())
             .add("keepCityZones", keepZones)
             .add("keepCitySubstrings", keepSubs)
@@ -483,11 +525,21 @@ public final class GtfsOperatorProfile {
                 stopDefaultTags.put("highway", "bus_stop");
             }
 
+            Map<String, String> networkDisplayNames = new LinkedHashMap<>();
+            if (obj.containsKey("networkDisplayNames")
+                && obj.get("networkDisplayNames").getValueType() == JsonValue.ValueType.OBJECT) {
+                JsonObject ndObj = obj.getJsonObject("networkDisplayNames");
+                for (String key : ndObj.keySet()) {
+                    networkDisplayNames.put(key, ndObj.getString(key, ""));
+                }
+            }
+
             GtfsNameConverter converter = parseNameConverter(obj);
             return new GtfsOperatorProfile(
                 id, name, autoPrefix, operatorTag, operatorRefKey,
                 stopRefKeys, lineIdPattern, networkMap, converter,
-                stopMatchDist, stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes
+                stopMatchDist, stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes,
+                networkDisplayNames
             );
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);

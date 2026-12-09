@@ -28,6 +28,13 @@
     "4": "DLLi",
     "5": "DLWV"
   },
+  "networkDisplayNames": {
+    "DLAn": "Antwerpen",
+    "DLOV": "Oost-Vlaanderen",
+    "DLVB": "Vlaams-Brabant",
+    "DLLi": "Limburg",
+    "DLWV": "West-Vlaanderen"
+  },
   "leaveCityNameRegex": "((^|\\s)((Noord|Zuid)?station|dorp|markt|kerk|centrum|Veldekensstraat)(\\s|$))",
   "keepCityZones": [
     "79",
