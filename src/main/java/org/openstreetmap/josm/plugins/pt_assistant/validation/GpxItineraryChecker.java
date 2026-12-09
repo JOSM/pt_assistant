@@ -11,6 +11,7 @@ import java.util.Locale;
 import java.util.Set;
 
 import org.openstreetmap.josm.command.Command;
+import org.openstreetmap.josm.data.osm.BBox;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.Way;
@@ -33,35 +34,79 @@ import org.openstreetmap.josm.spi.preferences.Config;
  */
 public final class GpxItineraryChecker {
 
-    private static final String PREF_FALSE_POSITIVES = "pt_assistant.gpx.false_positives";
+    private static final String PREF_FALSE_POSITIVE_BBOXES = "pt_assistant.gpx.false_positive_bboxes";
 
     private GpxItineraryChecker() {
     }
 
     public static boolean isFalsePositive(String trackName, Way way) {
-        if (trackName == null || trackName.isBlank() || way == null || way.getUniqueId() <= 0) {
+        if (trackName == null || trackName.isBlank() || way == null) {
             return false;
         }
-        String key = trackName.trim() + "|" + way.getUniqueId();
-        return new HashSet<>(Config.getPref().getList(PREF_FALSE_POSITIVES, List.of())).contains(key);
+        BBox wayBox = way.getBBox();
+        if (!wayBox.isValid()) {
+            return false;
+        }
+        String prefix = trackName.trim() + "|";
+        for (String entry : Config.getPref().getList(PREF_FALSE_POSITIVE_BBOXES, List.of())) {
+            if (!entry.startsWith(prefix)) {
+                continue;
+            }
+            BBox fpBox = parseBBox(entry.substring(prefix.length()));
+            if (fpBox != null && fpBox.intersects(wayBox)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void markFalsePositives(String trackName, Collection<Way> ways) {
-        if (trackName == null || trackName.isBlank() || ways == null || ways.isEmpty()) {
+        String key = buildFalsePositiveEntry(trackName, ways);
+        if (key == null) {
             return;
         }
-        List<String> current = new ArrayList<>(Config.getPref().getList(PREF_FALSE_POSITIVES, List.of()));
-        Set<String> existing = new HashSet<>(current);
-        String prefix = trackName.trim() + "|";
+        List<String> current = new ArrayList<>(Config.getPref().getList(PREF_FALSE_POSITIVE_BBOXES, List.of()));
+        if (!current.contains(key)) {
+            current.add(key);
+            Config.getPref().putList(PREF_FALSE_POSITIVE_BBOXES, current);
+        }
+    }
+
+    private static String buildFalsePositiveEntry(String trackName, Collection<Way> ways) {
+        if (trackName == null || trackName.isBlank() || ways == null || ways.isEmpty()) {
+            return null;
+        }
+        BBox combined = new BBox();
         for (Way w : ways) {
-            if (w != null && w.getUniqueId() > 0) {
-                String key = prefix + w.getUniqueId();
-                if (existing.add(key)) {
-                    current.add(key);
-                }
+            if (w != null && w.getBBox().isValid()) {
+                combined.add(w.getBBox());
             }
         }
-        Config.getPref().putList(PREF_FALSE_POSITIVES, current);
+        if (!combined.isValid()) {
+            return null;
+        }
+        double pad = 0.0001; // ~10 m padding so split/redrawn ways stay covered
+        return trackName.trim() + "|" + String.format(Locale.ROOT, "%.6f,%.6f,%.6f,%.6f",
+            combined.getBottomRightLat() - pad,
+            combined.getTopLeftLon() - pad,
+            combined.getTopLeftLat() + pad,
+            combined.getBottomRightLon() + pad);
+    }
+
+    private static BBox parseBBox(String raw) {
+        String[] parts = raw.split(",");
+        if (parts.length != 4) {
+            return null;
+        }
+        try {
+            double minLat = Double.parseDouble(parts[0]);
+            double minLon = Double.parseDouble(parts[1]);
+            double maxLat = Double.parseDouble(parts[2]);
+            double maxLon = Double.parseDouble(parts[3]);
+            return new BBox(minLon, minLat, maxLon, maxLat);
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     public static List<TrackEntry> collectLoadedGpxTracks() {
@@ -172,17 +217,18 @@ public final class GpxItineraryChecker {
 
         @Override
         public void undoCommand() {
-            List<String> current = new ArrayList<>(Config.getPref().getList(PREF_FALSE_POSITIVES, List.of()));
-            String prefix = trackName.trim() + "|";
-            for (Way w : ways) {
-                current.remove(prefix + w.getUniqueId());
+            String key = buildFalsePositiveEntry(trackName, ways);
+            if (key == null) {
+                return;
             }
-            Config.getPref().putList(PREF_FALSE_POSITIVES, current);
+            List<String> current = new ArrayList<>(Config.getPref().getList(PREF_FALSE_POSITIVE_BBOXES, List.of()));
+            current.remove(key);
+            Config.getPref().putList(PREF_FALSE_POSITIVE_BBOXES, current);
         }
 
         @Override
         public String getDescriptionText() {
-            return tr("Mark {0} way(s) on GPX track ''{1}'' as false positive", ways.size(), trackName);
+            return tr("Mark GPX divergence area on track ''{0}'' as false positive", trackName);
         }
 
         @Override
