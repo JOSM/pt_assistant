@@ -46,6 +46,36 @@ class PublicTransportMendRelationActionTest {
     }
 
     @Test
+    void splitsWay242667072AtInteriorJunctionWith1428111193InManaguaRuta6() throws Exception {
+        org.openstreetmap.josm.spi.preferences.Config.setPreferencesInstance(
+            new org.openstreetmap.josm.data.Preferences());
+        org.openstreetmap.josm.data.projection.ProjectionRegistry.setProjection(
+            org.openstreetmap.josm.data.projection.Projections.getProjectionByCode("EPSG:3857"));
+        org.openstreetmap.josm.data.osm.DataSet ds;
+        try (java.io.InputStream in = java.nio.file.Files.newInputStream(
+                java.nio.file.Path.of("test/data/routing-helper-managua-ruta-6.osm"))) {
+            ds = org.openstreetmap.josm.io.OsmReader.parseDataSet(in, null);
+        }
+        Way w1428111193 = (Way) ds.getPrimitiveById(1428111193L, org.openstreetmap.josm.data.osm.OsmPrimitiveType.WAY);
+        Way w242667072 = (Way) ds.getPrimitiveById(242667072L, org.openstreetmap.josm.data.osm.OsmPrimitiveType.WAY);
+        Node junction = (Node) ds.getPrimitiveById(13129240188L, org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE);
+        Node stopNode = (Node) ds.getPrimitiveById(2523942646L, org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE);
+        org.junit.jupiter.api.Assertions.assertNotNull(w1428111193);
+        org.junit.jupiter.api.Assertions.assertNotNull(w242667072);
+        org.junit.jupiter.api.Assertions.assertNotNull(junction);
+        org.junit.jupiter.api.Assertions.assertNotNull(stopNode);
+        org.junit.jupiter.api.Assertions.assertTrue(w1428111193.containsNode(junction));
+        org.junit.jupiter.api.Assertions.assertFalse(w1428111193.isFirstLastNode(junction));
+        org.junit.jupiter.api.Assertions.assertTrue(w242667072.containsNode(junction));
+        org.junit.jupiter.api.Assertions.assertFalse(w242667072.isFirstLastNode(junction));
+
+        // w242667072 has junction 13129240188 as an interior node, so previewPieces splits it into 2 pieces.
+        List<Way> pieces = PublicTransportMendRelationAction.previewPieces(w242667072, junction, w1428111193);
+        assertEquals(2, pieces.size());
+        assertEquals(junction, pieces.get(1).firstNode());
+    }
+
+    @Test
     void checksTravelDirectionOnlyWhenTheWayHasARestriction() {
         Relation route = new Relation();
         route.put("route", "bus");
