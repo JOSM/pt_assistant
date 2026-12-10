@@ -42,7 +42,9 @@ final class BusRouteChoiceRanking {
 
     private static double score(Way choice, Node entry, Way source, Way target, Predicate<Way> suitable,
             TurnAllowed turnAllowed) {
-        if (choice == target) {
+        if (choice == target || source == target) {
+            // the target itself, or the part of it that starts at the entry node (the two ways cross): turning
+            // onto it reaches the target directly, so it beats any detour that merely ends up there
             return -1;
         }
         if (entry == null || !entry.isLatLonKnown() || !choice.containsNode(entry)) {
