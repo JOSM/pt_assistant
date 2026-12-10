@@ -48,7 +48,7 @@ public final class GpxItineraryChecker {
             return false;
         }
         String prefix = trackName.trim() + "|";
-        for (String entry : Config.getPref().getList(PREF_FALSE_POSITIVE_BBOXES, List.of())) {
+        for (String entry : Config.getPref().getList(PREF_FALSE_POSITIVE_BBOXES, new ArrayList<>())) {
             if (!entry.startsWith(prefix)) {
                 continue;
             }
