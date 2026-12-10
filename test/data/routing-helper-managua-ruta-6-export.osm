@@ -1,0 +1,299 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<!-- OpenStreetMap contributors. Local ways from Managua ruta 6.osm and the downloaded tail of relation 2607580. -->
+<osm version='0.6' generator='JOSM'>
+  <bounds minlat='12.125446' minlon='-86.2972273' maxlat='12.1255452' maxlon='-86.2970747' origin='openstreetmap-cgimap 2.1.1 (2200040 spike-08.openstreetmap.org)' />
+  <bounds minlat='12.1257651' minlon='-86.2870663' maxlat='12.1258254' maxlon='-86.2869805' origin='openstreetmap-cgimap 2.1.1 (2168344 spike-08.openstreetmap.org)' />
+  <bounds minlat='12.1257005' minlon='-86.2870572' maxlat='12.1257313' maxlon='-86.2870098' origin='openstreetmap-cgimap 2.1.1 (2122509 spike-08.openstreetmap.org)' />
+  <node id='288143386' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='14' changeset='171659692' lat='12.125612' lon='-86.2971606'>
+    <tag k='highway' v='traffic_signals' />
+  </node>
+  <node id='288143388' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='2' changeset='71876871' lat='12.1247087' lon='-86.2970275' />
+  <node id='288143389' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='3' changeset='71876871' lat='12.1244732' lon='-86.2970258' />
+  <node id='288143390' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='2' changeset='71876871' lat='12.1241803' lon='-86.2970564' />
+  <node id='288143391' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='3' changeset='71876871' lat='12.1239812' lon='-86.2970833' />
+  <node id='288143392' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='3' changeset='71876871' lat='12.1235256' lon='-86.2971665' />
+  <node id='288143393' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='3' changeset='71876871' lat='12.1232092' lon='-86.2972248' />
+  <node id='288145588' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='4' changeset='171659692' lat='12.1257538' lon='-86.2944986' />
+  <node id='288151279' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='4' changeset='71876871' lat='12.1250901' lon='-86.2970784' />
+  <node id='288512315' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='4' changeset='171659692' lat='12.1258543' lon='-86.2926152' />
+  <node id='288512373' timestamp='2025-09-09T15:20:32Z' uid='7965172' user='Mike Ortega' visible='true' version='5' changeset='171692248' lat='12.125874' lon='-86.2919137' />
+  <node id='889817624' timestamp='2025-09-10T14:26:03Z' uid='7965172' user='Mike Ortega' visible='true' version='7' changeset='171739158' lat='12.1257156' lon='-86.2870311' />
+  <node id='925959336' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='5' changeset='171659692' lat='12.1258422' lon='-86.2891322' />
+  <node id='2351266042' timestamp='2019-07-03T17:10:36Z' uid='7150022' user='whatmeinfallible' visible='true' version='2' changeset='71868565' lat='12.1255608' lon='-86.2857726' />
+  <node id='2351266044' timestamp='2019-07-03T17:10:36Z' uid='7150022' user='whatmeinfallible' visible='true' version='3' changeset='71868565' lat='12.1254644' lon='-86.284908' />
+  <node id='2351266046' timestamp='2019-07-03T17:10:36Z' uid='7150022' user='whatmeinfallible' visible='true' version='3' changeset='71868565' lat='12.1254094' lon='-86.2845724' />
+  <node id='2351266105' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='4' changeset='171659692' lat='12.1258815' lon='-86.2908163' />
+  <node id='2399946250' timestamp='2016-08-11T14:37:31Z' uid='94253' user='pantierra' visible='true' version='7' changeset='41389456' lat='12.1231674' lon='-86.2969512'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2523942646' timestamp='2016-08-11T17:00:05Z' uid='94253' user='pantierra' visible='true' version='9' changeset='41393181' lat='12.1252992' lon='-86.2971674'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='El Zumen Oeste' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2523942649' timestamp='2016-08-11T17:00:33Z' uid='94253' user='pantierra' visible='true' version='9' changeset='41393181' lat='12.1231279' lon='-86.296961'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Parque Independencia' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2950515279' timestamp='2014-10-02T20:21:28Z' uid='24440' user='jaakkoh' visible='true' version='2' changeset='25818915' lat='12.1256051' lon='-86.2861105' />
+  <node id='3227474930' timestamp='2026-09-08T23:07:30Z' uid='23396810' user='J00SECI' visible='true' version='12' changeset='188746930' lat='12.1232359' lon='-86.3078271'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Contraloría General de la República' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3237278834' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='6' changeset='71876871' lat='12.1253114' lon='-86.2971136'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='6587119227' timestamp='2019-07-03T17:10:36Z' uid='7150022' user='whatmeinfallible' visible='true' version='1' changeset='71868565' lat='12.1253854' lon='-86.2845437' />
+  <node id='6587119228' timestamp='2019-07-03T17:10:36Z' uid='7150022' user='whatmeinfallible' visible='true' version='1' changeset='71868565' lat='12.1253268' lon='-86.2845277' />
+  <node id='6587119229' timestamp='2019-07-03T17:10:36Z' uid='7150022' user='whatmeinfallible' visible='true' version='1' changeset='71868565' lat='12.1253615' lon='-86.2845319' />
+  <node id='6587119230' timestamp='2023-01-22T15:18:14Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='131570063' lat='12.1254237' lon='-86.2846269'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='9986514563' timestamp='2022-08-29T16:55:29Z' uid='8988225' user='Ned_Stark' visible='true' version='1' changeset='125533168' lat='12.1245227' lon='-86.2846353' />
+  <node id='11577594641' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='3' changeset='171659692' lat='12.1257946' lon='-86.2938559' />
+  <node id='12986412011' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1254019' lon='-86.2980251' />
+  <node id='12986412012' timestamp='2025-09-04T22:02:36Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='171472490' lat='12.1254468' lon='-86.2976738' />
+  <node id='12986412014' timestamp='2025-09-04T22:02:36Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='171472490' lat='12.1251666' lon='-86.2994933' />
+  <node id='13120285550' timestamp='2025-09-04T22:02:36Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171472490' lat='12.1252924' lon='-86.298737' />
+  <node id='13128264124' timestamp='2025-09-08T15:33:38Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171642287' lat='12.1255266' lon='-86.2970185' />
+  <node id='13128264140' timestamp='2025-09-08T15:33:38Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171642287' lat='12.1256001' lon='-86.2963047' />
+  <node id='13128264141' timestamp='2025-09-08T15:33:38Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171642287' lat='12.1256726' lon='-86.2956077' />
+  <node id='13128975763' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='171659692' lat='12.1248858' lon='-86.3010211'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='traffic_signals' v='signal' />
+  </node>
+  <node id='13128981312' timestamp='2025-09-18T04:33:00Z' uid='7965172' user='Mike Ortega' visible='true' version='3' changeset='172092872' lat='12.1248941' lon='-86.300974'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='traffic_signals' v='signal' />
+  </node>
+  <node id='13128981315' timestamp='2025-09-18T04:33:00Z' uid='7965172' user='Mike Ortega' visible='true' version='3' changeset='172092872' lat='12.1249061' lon='-86.3009093'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='traffic_signals' v='signal' />
+  </node>
+  <node id='13128981349' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='2' changeset='184006802' lat='12.1253873' lon='-86.2976618'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13128981404' timestamp='2025-10-01T21:49:17Z' uid='3321532' user='JAAS' visible='true' version='2' changeset='172725909' lat='12.1249342' lon='-86.3007576'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='zebra' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13129240188' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1255111' lon='-86.297146'>
+    <tag k='highway' v='traffic_signals' />
+  </node>
+  <node id='13129240190' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='2' changeset='184006802' lat='12.1253282' lon='-86.2985044'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13129240200' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1256475' lon='-86.2958486' />
+  <node id='13129994813' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='2' changeset='184006802' lat='12.1254881' lon='-86.2973525'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13129994816' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1255252' lon='-86.2970297' />
+  <node id='13129994822' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1257405' lon='-86.2947057' />
+  <node id='13129994823' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1257887' lon='-86.2939508' />
+  <node id='13129994824' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258249' lon='-86.2933623' />
+  <node id='13129994825' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.125846' lon='-86.2928878' />
+  <node id='13129994826' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.125861' lon='-86.2923918' />
+  <node id='13129994827' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258761' lon='-86.2918372' />
+  <node id='13129994828' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258821' lon='-86.2908543' />
+  <node id='13129994829' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258701' lon='-86.2901519' />
+  <node id='13129994830' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.125858' lon='-86.2894278' />
+  <node id='13129994831' timestamp='2026-09-16T16:09:43Z' uid='23396810' user='J00SECI' visible='true' version='2' changeset='189119602' lat='12.1258215' lon='-86.2887527' />
+  <node id='13129994832' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258193' lon='-86.2887042' />
+  <node id='13129994835' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258318' lon='-86.2932066' />
+  <node id='13129994836' timestamp='2025-09-10T14:26:03Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='171739158' lat='12.125675' lon='-86.2869342' />
+  <node id='13131219963' timestamp='2025-09-09T15:20:32Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171692248' lat='12.1258771' lon='-86.2916757' />
+  <node id='13131219971' timestamp='2025-09-29T22:39:51Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='172635013' lat='12.1258673' lon='-86.2921468' />
+  <node id='13131219990' timestamp='2025-09-09T15:20:32Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171692248' lat='12.1256919' lon='-86.2953496' />
+  <node id='13131233923' timestamp='2025-09-09T15:20:32Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171692248' lat='12.1258284' lon='-86.2888721' />
+  <node id='13131233924' timestamp='2026-09-16T16:09:43Z' uid='23396810' user='J00SECI' visible='true' version='2' changeset='189119602' lat='12.1257589' lon='-86.2877447' />
+  <node id='13141458331' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='2' changeset='184006802' lat='12.1252897' lon='-86.2983662'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13141458332' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171892660' lat='12.1253477' lon='-86.2983778' />
+  <node id='13141458405' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171892660' lat='12.1256912' lon='-86.2953593' />
+  <node id='13141458413' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171892660' lat='12.1256485' lon='-86.2958394' />
+  <node id='13141458416' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171892660' lat='12.1255238' lon='-86.2970416' />
+  <node id='13141458424' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='2' changeset='184006802' lat='12.1253303' lon='-86.2984906'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13182190999' timestamp='2025-09-29T22:39:51Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='172635013' lat='12.1249313' lon='-86.300773'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='yes' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13182200306' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='2' changeset='184006802' lat='12.1254923' lon='-86.297331'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='yes' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13182200314' timestamp='2025-09-29T22:39:51Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='172635013' lat='12.1258677' lon='-86.2921336'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='yes' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13182200322' timestamp='2025-09-29T22:39:51Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='172635013' lat='12.125877' lon='-86.2916949'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='yes' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13272566769' timestamp='2025-10-31T16:49:20Z' uid='21971206' user='ApaRiver' visible='true' version='1' changeset='174029850' lat='12.1256837' lon='-86.29546' />
+  <node id='13930687166' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='1' changeset='184006802' lat='12.1254533' lon='-86.2971366'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='14185317816' timestamp='2026-09-16T16:09:43Z' uid='23396810' user='J00SECI' visible='true' version='1' changeset='189119602' lat='12.1258252' lon='-86.2888355' />
+  <node id='14414831396' timestamp='2026-11-25T03:35:52Z' uid='18236253' user='MarkaguntPlateau' visible='true' version='1' changeset='192431078' lat='12.1249644' lon='-86.3005931' />
+  <way id='193705310' timestamp='2023-10-23T14:17:41Z' uid='14389165' user='MrAlaska' visible='true' version='11' changeset='143020951'>
+    <nd ref='288143393' />
+    <nd ref='2399946250' />
+    <tag k='highway' v='tertiary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='33a Calle SO' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='226270469' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='10' changeset='171659692'>
+    <nd ref='889817624' />
+    <nd ref='13129994836' />
+    <nd ref='2950515279' />
+    <nd ref='2351266042' />
+    <nd ref='2351266044' />
+    <nd ref='6587119230' />
+    <nd ref='2351266046' />
+    <nd ref='6587119227' />
+    <nd ref='6587119229' />
+    <nd ref='6587119228' />
+    <nd ref='9986514563' />
+    <tag k='highway' v='residential' />
+    <tag k='source' v='Bing' />
+    <tag k='surface' v='paved' />
+  </way>
+  <way id='242667072' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='11' changeset='184006802'>
+    <nd ref='288143386' />
+    <nd ref='13129240188' />
+    <nd ref='13930687166' />
+    <nd ref='3237278834' />
+    <nd ref='288151279' />
+    <nd ref='288143388' />
+    <nd ref='288143389' />
+    <nd ref='288143390' />
+    <nd ref='288143391' />
+    <nd ref='288143392' />
+    <nd ref='288143393' />
+    <tag k='highway' v='tertiary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='25a Avenida S.O.' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='1428111182' timestamp='2026-04-13T15:26:12Z' uid='23396810' user='J00SECI' visible='true' version='6' changeset='181281629'>
+    <nd ref='13128975763' />
+    <nd ref='13128981312' />
+    <tag k='highway' v='tertiary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='45' />
+    <tag k='name' v='Pista Héroes de la Insurrección' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='1428111193' timestamp='2026-11-25T03:35:52Z' uid='18236253' user='MarkaguntPlateau' visible='true' version='16' changeset='192431078'>
+    <nd ref='13128981312' />
+    <nd ref='13128981315' />
+    <nd ref='13182190999' />
+    <nd ref='13128981404' />
+    <nd ref='14414831396' />
+    <nd ref='12986412014' />
+    <nd ref='13120285550' />
+    <nd ref='13129240190' />
+    <nd ref='13141458424' />
+    <nd ref='13141458332' />
+    <nd ref='12986412011' />
+    <nd ref='12986412012' />
+    <nd ref='13129994813' />
+    <nd ref='13182200306' />
+    <nd ref='13129240188' />
+    <nd ref='13141458416' />
+    <nd ref='13129994816' />
+    <nd ref='13128264124' />
+    <nd ref='13128264140' />
+    <nd ref='13129240200' />
+    <nd ref='13141458413' />
+    <nd ref='13128264141' />
+    <nd ref='13272566769' />
+    <nd ref='13141458405' />
+    <nd ref='13131219990' />
+    <nd ref='13129994822' />
+    <nd ref='288145588' />
+    <nd ref='13129994823' />
+    <nd ref='11577594641' />
+    <nd ref='13129994824' />
+    <nd ref='13129994835' />
+    <nd ref='13129994825' />
+    <nd ref='288512315' />
+    <nd ref='13129994826' />
+    <nd ref='13131219971' />
+    <nd ref='13182200314' />
+    <nd ref='288512373' />
+    <tag k='highway' v='tertiary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='45' />
+    <tag k='name' v='Pista Héroes de la Insurrección' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='1430789532' timestamp='2026-09-16T16:09:43Z' uid='23396810' user='J00SECI' visible='true' version='10' changeset='189119602'>
+    <nd ref='288512373' />
+    <nd ref='13129994827' />
+    <nd ref='13182200322' />
+    <nd ref='13131219963' />
+    <nd ref='13129994828' />
+    <nd ref='2351266105' />
+    <nd ref='13129994829' />
+    <nd ref='13129994830' />
+    <nd ref='925959336' />
+    <nd ref='13131233923' />
+    <nd ref='14185317816' />
+    <nd ref='13129994831' />
+    <nd ref='13129994832' />
+    <nd ref='13131233924' />
+    <nd ref='889817624' />
+    <tag k='highway' v='tertiary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='45' />
+    <tag k='name' v='Pista Héroes de la Insurrección' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <relation id='2607580' timestamp='2026-07-02T10:54:40Z' uid='23046087' user='GatunLake' visible='true' version='299' changeset='184968779'>
+    <member type='way' ref='1428111182' role='' />
+    <member type='way' ref='1428111193' role='' />
+    <member type='way' ref='1430789532' role='' />
+    <member type='way' ref='242667072' role='' />
+    <member type='way' ref='193705310' role='' />
+    <tag k='colour' v='#f7921f' />
+    <tag k='direction' v='2' />
+    <tag k='duration' v='80' />
+    <tag k='fare' v='2.5' />
+    <tag k='fare:currency' v='NIO' />
+    <tag k='from' v='Terminal Barrio Camilo Chamorro' />
+    <tag k='name' v='Ruta 6: Barrio Camilo Chamorro -&gt; Colonia Independencia' />
+    <tag k='network' v='IRTRAMMA' />
+    <tag k='opening_hours' v='Mo-Fr 6:00-20:30; Sa 06:00-20:30; Su 06:00-20:30' />
+    <tag k='operator' v='Cooperativa 17 de Octubre' />
+    <tag k='payment:cash' v='*' />
+    <tag k='payment:tuc' v='*' />
+    <tag k='public_transport:version' v='2' />
+    <tag k='ref' v='6' />
+    <tag k='route' v='bus' />
+    <tag k='to' v='Parque Independencia' />
+    <tag k='type' v='route' />
+  </relation>
+</osm>

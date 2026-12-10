@@ -6,6 +6,7 @@ import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -14,15 +15,19 @@ import java.util.Map;
 
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Tag;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
+import org.openstreetmap.josm.gui.tagging.presets.TaggingPresetHandler;
 import org.openstreetmap.josm.io.OsmReader;
 
 /**
  * Drives {@link PublicTransportMendRelationAction} without a relation editor or map view.
- * The UI entry points are overridden so that the proposals the helper would show are recorded instead.
+ * The UI entry points record the proposals the helper would show. Saves use JOSM's member table model.
  */
 final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     static final Path MANAGUA_RUTA_6 = Path.of("test/data/routing-helper-managua-ruta-6.osm");
@@ -33,6 +38,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     final List<List<Way>> multiWayProposals = new ArrayList<>();
     /** Proposals shown by option 8 (backtrack), per backtracked node. */
     final Map<Node, List<Way>> backtrackProposals = new HashMap<>();
+    private Way declinedSplit;
 
     private RoutingHelperHarness() {
         super(null);
@@ -90,11 +96,23 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         h.waysAlreadyPresent = new HashMap<>();
         h.backNodes = new ArrayList<>();
         h.noLinkToPreviousWay = true;
-        h.memberTableModel = FakeMemberTableModel.create();
-        h.members.forEach(m -> h.waysAlreadyPresent.put(m.getWay(), 1));
+        h.memberTableModel = new MemberTableModel(route, null, new TaggingPresetHandler() {
+            @Override
+            public Collection<OsmPrimitive> getSelection() {
+                return List.of(route);
+            }
+
+            @Override
+            public void updateTags(List<Tag> tags) {
+                // This headless editor only applies member changes.
+            }
+        });
+        h.memberTableModel.populate(route);
+        h.getListOfAllWays();
         h.nextIndex = true;
         set(h, "previewSources", new HashMap<Way, Way>());
-        set(h, "lookBackAnchors", new HashMap<Way, Integer>());
+        set(h, "lookBackAnchors", new HashMap<List<Way>, Integer>());
+        set(h, "bypassedMembers", new HashMap<List<Way>, Integer>());
         set(h, "pendingSplitParts", new ArrayList<Way>());
         set(h, "mendedWays", new LinkedHashSet<Way>());
         set(h, "downloadedFrontiers", new HashSet<Node>());
@@ -154,36 +172,22 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         // no member table to update
     }
 
+    void declineSplitOf(Way preview) {
+        declinedSplit = preview;
+    }
+
+    @Override
+    Way materializePreviewPiece(Way preview) {
+        return preview == declinedSplit ? null : super.materializePreviewPiece(preview);
+    }
+
     @Override
     public void save() {
-        // nothing to apply: there is no relation editor
+        memberTableModel.applyToRelation(relation);
     }
 
     /** The relation members as the editor would show them, as way ids. */
     List<Long> memberIds() {
         return members.stream().map(m -> m.getMember().getUniqueId()).toList();
-    }
-
-    /** A member table model that is not backed by an editor: the helper's own member list is the source of truth. */
-    static final class FakeMemberTableModel extends org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel {
-        private FakeMemberTableModel() {
-            super(null, null, null);
-        }
-
-        static FakeMemberTableModel create() throws Exception {
-            Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-            f.setAccessible(true);
-            return (FakeMemberTableModel) ((sun.misc.Unsafe) f.get(null)).allocateInstance(FakeMemberTableModel.class);
-        }
-
-        @Override
-        public void addMembersAfterIdx(java.util.List<? extends org.openstreetmap.josm.data.osm.OsmPrimitive> primitives, int idx) {
-            // members are tracked by the helper
-        }
-
-        @Override
-        public void remove(int... idx) {
-            // members are tracked by the helper
-        }
     }
 }

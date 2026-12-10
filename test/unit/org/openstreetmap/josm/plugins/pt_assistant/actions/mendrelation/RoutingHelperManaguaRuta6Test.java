@@ -12,13 +12,21 @@ import static org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.R
 import static org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.RoutingHelperHarness.on;
 import static org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.RoutingHelperHarness.way;
 
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 
 /**
@@ -34,6 +42,7 @@ class RoutingHelperManaguaRuta6Test {
     private static final long AVENIDA_AFTER = 193705310L;
     private static final long PISTA_EAST = 1430789532L;
     private static final long JUNCTION = 13129240188L;
+    private static final Path RUTA_6_EXPORT = Path.of("test/data/routing-helper-managua-ruta-6-export.osm");
 
     private DataSet ds;
     private Node junction;
@@ -229,5 +238,145 @@ class RoutingHelperManaguaRuta6Test {
         assertEquals(way(ds, AVENIDA_AFTER), members.get(3));
         assertFalse(members.contains(way(ds, PISTA_EAST)), "the wrong way east of the junction is still listed");
         assertEquals(members.size(), members.stream().distinct().count());
+    }
+
+    @ParameterizedTest(name = "Pista: {0}, Avenida: {1}, eastbound member: {2}")
+    @CsvSource({
+        "true,  true,  true",
+        "true,  false, false",
+        "false, true,  false",
+        "false, false, false",
+        "true,  false, true",
+        "false, true,  true",
+        "false, false, true"
+    })
+    void firstChoiceRepairsTheExportedRouteFromBeforeTheJunction(
+            boolean hasPista, boolean hasAvenida, boolean hasEast) throws Exception {
+        DataSet data = load(RUTA_6_EXPORT);
+        Relation route = exportedRoute(data);
+        Way start = way(data, PISTA_BEFORE);
+        Way destination = way(data, AVENIDA_AFTER);
+        Node turn = node(data, JUNCTION);
+        List<Node> pistaNodes = way(data, PISTA).getNodes();
+        List<Node> avenidaNodes = way(data, AVENIDA).getNodes();
+
+        route.setMembers(route.getMembers().stream().filter(member -> {
+            long id = member.getMember().getUniqueId();
+            return (hasPista || id != PISTA) && (hasAvenida || id != AVENIDA)
+                    && (hasEast || id != PISTA_EAST);
+        }).toList());
+
+        RoutingHelperHarness helper = on(route);
+        helper.callNextWay(0);
+        List<List<Way>> choices = helper.proposals.isEmpty() ? helper.multiWayProposals : helper.proposals;
+        assertFalse(choices.isEmpty(), "expected a repair choice");
+        List<Way> firstChoice = choices.get(0);
+        helper.proposals.clear();
+        helper.multiWayProposals.clear();
+        helper.getNextWayAfterSelection(firstChoice);
+
+        assertEquals(helper.members, route.getMembers(), "the relation editor saved a different repair");
+        List<Way> repaired = route.getMembers().stream().map(RelationMember::getWay).toList();
+        assertEquals(4, repaired.size(), "unexpected members: " + ids(repaired));
+        assertEquals(start, repaired.get(0));
+        assertEquals(pistaNodes.subList(0, pistaNodes.indexOf(turn) + 1), repaired.get(1).getNodes());
+        assertEquals(avenidaNodes.subList(avenidaNodes.indexOf(turn), avenidaNodes.size()), repaired.get(2).getNodes());
+        assertEquals(destination, repaired.get(3));
+        assertTrue(data.getWays().stream().anyMatch(way ->
+                way.getNodes().equals(pistaNodes.subList(pistaNodes.indexOf(turn), pistaNodes.size()))));
+        assertTrue(data.getWays().stream().anyMatch(way ->
+                way.getNodes().equals(avenidaNodes.subList(0, avenidaNodes.indexOf(turn) + 1))));
+        assertTrue(helper.proposals.isEmpty() && helper.multiWayProposals.isEmpty(), "the repaired route still has a gap");
+    }
+
+    @Test
+    void stillOffersTheStraightContinuationWhenTheFirstChoiceBypassesTheEastboundMember() throws Exception {
+        DataSet data = load(RUTA_6_EXPORT);
+        Way start = way(data, PISTA_BEFORE);
+        Way pistaWay = way(data, PISTA);
+        Way east = way(data, PISTA_EAST);
+        Way destination = way(data, AVENIDA_AFTER);
+        Relation route = busRoute(data, start, east, destination);
+        RoutingHelperHarness helper = on(route);
+        helper.callNextWay(0);
+
+        assertFalse(helper.multiWayProposals.get(0).equals(List.of(pistaWay)));
+        assertTrue(helper.multiWayProposals.contains(List.of(pistaWay)));
+        helper.getNextWayAfterSelection(List.of(pistaWay));
+
+        assertEquals(List.of(start, pistaWay, east, destination),
+                route.getMembers().stream().map(RelationMember::getWay).toList());
+    }
+
+    @Test
+    void retainsTheEastboundMemberWhenItConnectsToTheFollowingWay() throws Exception {
+        DataSet data = load(RUTA_6_EXPORT);
+        Way start = way(data, PISTA_BEFORE);
+        Way pistaWay = way(data, PISTA);
+        Way east = way(data, PISTA_EAST);
+        Way following = way(data, 226270469L);
+        Relation route = busRoute(data, start, east, following);
+        RoutingHelperHarness helper = on(route);
+        helper.callNextWay(0);
+
+        assertEquals(List.of(pistaWay), helper.multiWayProposals.get(0));
+        helper.getNextWayAfterSelection(helper.multiWayProposals.get(0));
+
+        assertEquals(List.of(start, pistaWay, east, following),
+                route.getMembers().stream().map(RelationMember::getWay).toList());
+    }
+
+    @ParameterizedTest(name = "bus-specific oneway: {0}")
+    @CsvSource({"false", "true"})
+    void doesNotSuggestTheBridgeAgainstTheAvenidaOneway(boolean busSpecific) throws Exception {
+        DataSet data = load(RUTA_6_EXPORT);
+        Way start = way(data, PISTA_BEFORE);
+        Way destination = way(data, AVENIDA_AFTER);
+        Way avenidaWay = way(data, AVENIDA);
+        if (busSpecific) {
+            List<Node> reversed = new ArrayList<>(avenidaWay.getNodes());
+            Collections.reverse(reversed);
+            avenidaWay.setNodes(reversed);
+            avenidaWay.remove("oneway");
+            avenidaWay.put("oneway:bus", "yes");
+        } else {
+            avenidaWay.put("oneway", "-1");
+        }
+        RoutingHelperHarness helper = on(busRoute(data, start, destination));
+        helper.callNextWay(0);
+
+        assertFalse(Stream.concat(helper.proposals.stream(), helper.multiWayProposals.stream())
+                .flatMap(List::stream).anyMatch(way -> avenidaWay.get("name").equals(way.get("name"))));
+    }
+
+    @Test
+    void decliningTheSecondSplitLeavesTheWaysAndRelationIntact() throws Exception {
+        DataSet data = load(RUTA_6_EXPORT);
+        Way start = way(data, PISTA_BEFORE);
+        Way destination = way(data, AVENIDA_AFTER);
+        Way pistaWay = way(data, PISTA);
+        Way avenidaWay = way(data, AVENIDA);
+        List<Node> pistaNodes = pistaWay.getNodes();
+        List<Node> avenidaNodes = avenidaWay.getNodes();
+        Relation route = busRoute(data, start, destination);
+        List<RelationMember> originalMembers = route.getMembers();
+        List<RelationMember> originalExportMembers = exportedRoute(data).getMembers();
+
+        RoutingHelperHarness helper = on(route);
+        helper.callNextWay(0);
+        List<Way> bridge = helper.multiWayProposals.get(0);
+        assertEquals(2, bridge.size());
+        helper.declineSplitOf(bridge.get(1));
+        helper.getNextWayAfterSelection(bridge);
+
+        assertEquals(originalMembers, helper.members);
+        assertEquals(originalMembers, route.getMembers());
+        assertEquals(originalExportMembers, exportedRoute(data).getMembers());
+        assertEquals(pistaNodes, pistaWay.getNodes());
+        assertEquals(avenidaNodes, avenidaWay.getNodes());
+    }
+
+    private static Relation exportedRoute(DataSet data) {
+        return (Relation) data.getPrimitiveById(2607580L, OsmPrimitiveType.RELATION);
     }
 }
