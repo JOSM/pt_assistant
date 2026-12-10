@@ -399,8 +399,9 @@ public class GtfsBrowserDialog extends JFrame {
                     }
                     rebuildLines();
                     rawTablesPanel.setFeed(currentFeed);
-                    statusLabel.setText(tr("Loaded {0} lines ({1} GTFS routes, profile: {2}). Select line(s) and click Inspect.",
-                        allLines.size(), allRoutes.size(), detected.getName()));
+                    statusLabel.setText(tr("Loaded {0} line ({1} GTFS routes, profile: {2}). Select line and click Inspect.",
+                        "Loaded {0} lines ({1} GTFS routes, profile: {2}). Select lines and click Inspect.",
+                        allLines.size(), allLines.size(), allRoutes.size(), detected.getName()));
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Failed to load GTFS feed."));
