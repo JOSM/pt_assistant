@@ -60,6 +60,85 @@ class GtfsReferenceCheckerTest {
     }
 
     @Test
+    void extraStopFixTargetsBothMembersOfTheExtraVisit() {
+        Relation route = route();
+        platform(route, "A", 4.350).put("name", "First visit");
+        Node position = node(route, 50.85, 4.3502);
+        position.put("public_transport", "stop_position");
+        position.put("gtfs:stop_id", "A");
+        position.put("name", "Extra visit");
+        route.addMember(new RelationMember("stop", position));
+        Node extra = platform(route, "A", 4.3502);
+        extra.put("name", "Extra visit");
+        platform(route, "B", 4.351);
+        platform(route, "A", 4.350);
+        List<TestError> errors = new ArrayList<>();
+
+        validate(route, List.of(reference(List.of(), RELATION_ID, List.of("A", "B", "A", "C"))), errors);
+
+        assertEquals(List.of(PTAssistantValidatorTest.ERROR_CODE_GTFS_MISSING_STOPS,
+                PTAssistantValidatorTest.ERROR_CODE_GTFS_EXTRA_STOPS), codes(errors));
+        assertTrue(errors.get(0).isFixable());
+        assertTrue(errors.get(1).isFixable());
+        assertEquals(List.of(route, position, extra), List.copyOf(errors.get(1).getPrimitives()));
+    }
+
+    @Test
+    void addsDonorWaysForMissingStopAndFindsBypassForExtraStop() {
+        Relation direct = route();
+        Relation detour = new Relation();
+        detour.setKeys(direct.getKeys());
+        direct.getDataSet().addPrimitive(detour);
+        Node start = node(direct, 50.85, 4.349);
+        Node a = position(direct, "A", 4.350);
+        Node junction = node(direct, 50.85, 4.351);
+        Node b = position(direct, "B", 4.352);
+        Node merge = node(direct, 50.85, 4.353);
+        Node c = position(direct, "C", 4.354);
+        Node end = node(direct, 50.85, 4.355);
+        RelationMember incoming = road(direct, start, a, junction);
+        RelationMember straight = road(direct, junction, merge);
+        RelationMember viaStop = road(direct, junction, b, merge);
+        RelationMember outgoing = road(direct, merge, c, end);
+        RelationMember startStop = new RelationMember("stop", a);
+        RelationMember missingStop = new RelationMember("stop", b);
+        RelationMember endStop = new RelationMember("stop", c);
+        direct.setMembers(List.of(startStop, endStop, incoming, straight, outgoing));
+        detour.setMembers(List.of(startStop, missingStop, endStop, incoming, viaStop, outgoing));
+
+        var directCalls = GtfsStopRepair.calls(direct, stop -> stop.getMember().get("gtfs:stop_id"));
+        var add = new GtfsStopRepair(direct, reference(List.of()), directCalls, List.of(),
+                stop -> stop.getMember().get("gtfs:stop_id"));
+        var addition = add.findReplacement(GtfsStopRepair.path(direct),
+                new GtfsStopRepair.Gap(directCalls.get(0), directCalls.get(1), List.of("B"), List.of()));
+        assertEquals(List.of(incoming, viaStop, outgoing), addition.ways());
+        assertEquals(List.of(missingStop), addition.stops());
+
+        var detourCalls = GtfsStopRepair.calls(detour, stop -> stop.getMember().get("gtfs:stop_id"));
+        var remove = new GtfsStopRepair(detour, reference(List.of()), detourCalls, List.of(detourCalls.get(1)),
+                stop -> stop.getMember().get("gtfs:stop_id"));
+        var bypass = remove.findReplacement(GtfsStopRepair.path(detour),
+                new GtfsStopRepair.Gap(detourCalls.get(0), detourCalls.get(2), List.of(), List.of(detourCalls.get(1))));
+        assertEquals(List.of(incoming, straight, outgoing), bypass.ways());
+        assertEquals(1, bypass.removed());
+    }
+
+    private static Node position(Relation route, String id, double lon) {
+        Node node = node(route, 50.85, lon);
+        node.put("public_transport", "stop_position");
+        node.put("gtfs:stop_id", id);
+        return node;
+    }
+
+    private static RelationMember road(Relation route, Node... nodes) {
+        Way way = new Way();
+        way.put("highway", "residential");
+        way.setNodes(List.of(nodes));
+        route.getDataSet().addPrimitive(way);
+        return new RelationMember("", way);
+    }
+
+    @Test
     void ambiguousStopCannotCauseMissingWarningButKnownStopsCanBeOutOfOrder() {
         Relation route = route();
         platform(route, "C", 4.353);
@@ -129,7 +208,11 @@ class GtfsReferenceCheckerTest {
     }
 
     private static Reference reference(List<GtfsShapePoint> shape, long relationId) {
-        GtfsVariant variant = new GtfsVariant("route", List.of("A", "B", "C"), 1, "shape", "");
+        return reference(shape, relationId, List.of("A", "B", "C"));
+    }
+
+    private static Reference reference(List<GtfsShapePoint> shape, long relationId, List<String> stops) {
+        GtfsVariant variant = new GtfsVariant("route", stops, 1, "shape", "");
         Entry entry = new Entry(ROUTE, variant, List.of("trip"), shape, "", relationId);
         GtfsReferenceSnapshot snapshot = new GtfsReferenceSnapshot("feed-id", "feed.zip", GtfsOperatorProfile.GENERIC, LINE,
             Map.of("A", new GtfsStop("A", "", "A", 50.85, 4.350),

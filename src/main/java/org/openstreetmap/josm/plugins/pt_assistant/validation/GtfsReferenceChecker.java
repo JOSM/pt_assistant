@@ -20,7 +20,6 @@ import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.layer.MainLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry;
-import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxBuilder;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
@@ -122,49 +121,86 @@ final class GtfsReferenceChecker {
         });
 
         Map<String, Integer> remaining = new LinkedHashMap<>();
+        List<GtfsStopRepair.Call> calls = GtfsStopRepair.calls(relation,
+                stop -> resolveStop(stop, snapshot.profile(), aliases));
         expected.forEach(id -> remaining.merge(id, 1, Integer::sum));
         List<String> actual = new ArrayList<>();
-        List<OsmPrimitive> extra = new ArrayList<>();
+        List<GtfsStopRepair.Call> extra = new ArrayList<>();
         boolean unresolved = relation.getMembers().stream()
             .anyMatch(member -> STOP_ROLES.contains(member.getRole()) && !PTStop.isPTStop(member));
-        for (PTStop stop : new PTRouteDataManager(relation).getPTStops()) {
-            String id = resolveStop(stop, snapshot.profile(), aliases);
+        for (GtfsStopRepair.Call call : calls) {
+            String id = call.id();
             if (id == null) {
                 unresolved = true;
                 continue;
             }
             actual.add(id);
             if (remaining.getOrDefault(id, 0) == 0) {
-                extra.add(stop.getMember());
+                extra.add(call);
             } else {
                 remaining.computeIfPresent(id, (key, count) -> count - 1);
             }
         }
 
         int missingCount = remaining.values().stream().mapToInt(Integer::intValue).sum();
+        int common = expected.size() - missingCount;
+        if (extra.stream().anyMatch(call -> expected.contains(call.id()))) {
+            // Prefer the visit that fits the ordered variant when the same stop is visited more than once.
+            List<GtfsStopRepair.Call> identified = calls.stream().filter(call -> call.id() != null).toList();
+            List<GtfsStopRepair.Call> outside = outOfSequence(identified, expected);
+            if (actual.size() - outside.size() == common) {
+                extra = outside;
+            }
+        }
+        GtfsStopRepair repair = new GtfsStopRepair(relation, reference, calls, extra,
+                stop -> resolveStop(stop, snapshot.profile(), aliases));
         if (missingCount > 0 && !unresolved) {
             List<String> missing = remaining.entrySet().stream().filter(entry -> entry.getValue() > 0)
                 .map(entry -> stopLabel(snapshot.stops().get(entry.getKey()), entry.getKey())).toList();
             errors.add(TestError.builder(test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_GTFS_MISSING_STOPS)
                 .message(tr("PT: Route is missing GTFS stops"), tr("Missing stops: {0}", String.join(", ", missing)))
-                .primitives(relation).build());
+                .primitives(relation).fix(repair::addMissing).build());
         }
         if (!extra.isEmpty()) {
             List<OsmPrimitive> affected = new ArrayList<>();
             affected.add(relation);
-            affected.addAll(extra);
+            List<OsmPrimitive> extraPrimitives = extra.stream().flatMap(call -> call.rows().stream())
+                .map(row -> relation.getMember(row).getMember()).distinct().toList();
+            affected.addAll(extraPrimitives);
             errors.add(TestError.builder(test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_GTFS_EXTRA_STOPS)
                 .message(tr("PT: Route has stops outside the GTFS variant"))
-                .primitives(affected).highlight(extra).build());
+                .primitives(affected).highlight(extraPrimitives).fix(repair::reviewExtra).build());
         }
 
         // Common stop occurrences may be out of order even when some other stops are unidentifiable.
-        int common = expected.size() - missingCount;
         if (GtfsRouteMatcher.orderedOverlap(expected, actual) < common) {
             errors.add(TestError.builder(test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_GTFS_STOP_ORDER)
                 .message(tr("PT: Route stops are out of GTFS order"))
                 .primitives(relation).build());
         }
+    }
+
+    private static List<GtfsStopRepair.Call> outOfSequence(List<GtfsStopRepair.Call> actual, List<String> expected) {
+        int[][] overlap = new int[actual.size() + 1][expected.size() + 1];
+        for (int i = actual.size() - 1; i >= 0; i--) {
+            for (int j = expected.size() - 1; j >= 0; j--) {
+                overlap[i][j] = actual.get(i).id().equals(expected.get(j)) ? 1 + overlap[i + 1][j + 1]
+                        : Math.max(overlap[i + 1][j], overlap[i][j + 1]);
+            }
+        }
+        List<GtfsStopRepair.Call> outside = new ArrayList<>();
+        int j = 0;
+        for (int i = 0; i < actual.size();) {
+            if (j < expected.size() && actual.get(i).id().equals(expected.get(j))) {
+                i++;
+                j++;
+            } else if (j < expected.size() && overlap[i][j + 1] > overlap[i + 1][j]) {
+                j++;
+            } else {
+                outside.add(actual.get(i++));
+            }
+        }
+        return outside;
     }
 
     private static String stopLabel(GtfsStop stop, String id) {
