@@ -82,11 +82,11 @@ public final class GtfsOsmIntegrator {
 
     public static final class LineApplyResult {
         private final Command command;
-        private final List<String> colourChangeNotes;
+        private final List<String> colorChangeNotes;
 
-        public LineApplyResult(Command command, List<String> colourChangeNotes) {
+        public LineApplyResult(Command command, List<String> colorChangeNotes) {
             this.command = command;
-            this.colourChangeNotes = List.copyOf(colourChangeNotes);
+            this.colorChangeNotes = List.copyOf(colorChangeNotes);
         }
 
         public Command getCommand() {
@@ -94,7 +94,7 @@ public final class GtfsOsmIntegrator {
         }
 
         public List<String> getColourChangeNotes() {
-            return colourChangeNotes;
+            return colorChangeNotes;
         }
     }
 
@@ -490,7 +490,7 @@ public final class GtfsOsmIntegrator {
         Map<String, List<OsmPrimitive>> platformsByRef = indexPlatformsByRef(dataSet, activeProfile);
         Map<String, Node> sharedPlaceholders = new LinkedHashMap<>();
         List<Command> commands = new ArrayList<>();
-        List<String> colourChangeNotes = new ArrayList<>();
+        List<String> colorChangeNotes = new ArrayList<>();
 
         Set<Relation> existingMatchedRoutes = new HashSet<>();
         for (VariantApplySpec spec : specs) {
@@ -616,7 +616,7 @@ public final class GtfsOsmIntegrator {
                 String gtfsColour = c.startsWith("#") ? c : "#" + c;
                 String oldColour = existingMatch != null ? existingMatch.get("colour") : null;
                 if (oldColour != null && !oldColour.isBlank() && !oldColour.equalsIgnoreCase(gtfsColour)) {
-                    colourChangeNotes.add(tr("route {0}: colour {1} -> {2}",
+                    colorChangeNotes.add(tr("route {0}: colour {1} -> {2}",
                         existingMatch.getUniqueId() > 0 ? existingMatch.getUniqueId() : variant.getShapeId(),
                         oldColour, gtfsColour));
                 }
@@ -628,7 +628,7 @@ public final class GtfsOsmIntegrator {
                 String oldTextColour = existingMatch != null ? existingMatch.get("colour:text") : null;
                 if (oldTextColour != null && !oldTextColour.isBlank()
                     && !oldTextColour.equalsIgnoreCase(gtfsTextColour)) {
-                    colourChangeNotes.add(tr("route {0}: colour:text {1} -> {2}",
+                    colorChangeNotes.add(tr("route {0}: colour:text {1} -> {2}",
                         existingMatch.getUniqueId() > 0 ? existingMatch.getUniqueId() : variant.getShapeId(),
                         oldTextColour, gtfsTextColour));
                 }
@@ -707,7 +707,7 @@ public final class GtfsOsmIntegrator {
                 String oldMasterColour = existingMaster != null ? existingMaster.get("colour") : null;
                 if (oldMasterColour != null && !oldMasterColour.isBlank()
                     && !oldMasterColour.equalsIgnoreCase(masterGtfsColour)) {
-                    colourChangeNotes.add(tr("route_master {0}: colour {1} -> {2}",
+                    colorChangeNotes.add(tr("route_master {0}: colour {1} -> {2}",
                         line.getShortName().isEmpty() ? line.getLineId() : line.getShortName(),
                         oldMasterColour, masterGtfsColour));
                 }
@@ -723,7 +723,7 @@ public final class GtfsOsmIntegrator {
                 String oldMasterTextColour = existingMaster != null ? existingMaster.get("colour:text") : null;
                 if (oldMasterTextColour != null && !oldMasterTextColour.isBlank()
                     && !oldMasterTextColour.equalsIgnoreCase(masterGtfsTextColour)) {
-                    colourChangeNotes.add(tr("route_master {0}: colour:text {1} -> {2}",
+                    colorChangeNotes.add(tr("route_master {0}: colour:text {1} -> {2}",
                         line.getShortName().isEmpty() ? line.getLineId() : line.getShortName(),
                         oldMasterTextColour, masterGtfsTextColour));
                 }
@@ -754,7 +754,7 @@ public final class GtfsOsmIntegrator {
         String desc = existingMaster != null
             ? tr("Update line {0} (route_master + {1} route(s)) from GTFS", line.getShortName(), specs.size())
             : tr("Create line {0} (route_master + {1} route(s)) from GTFS", line.getShortName(), specs.size());
-        return new LineApplyResult(new SequenceCommand(desc, commands), colourChangeNotes);
+        return new LineApplyResult(new SequenceCommand(desc, commands), colorChangeNotes);
     }
 
     private static void copySharedTags(Relation source, Map<String, String> dest) {

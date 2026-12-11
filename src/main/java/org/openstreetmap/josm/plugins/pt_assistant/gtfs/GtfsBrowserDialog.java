@@ -690,7 +690,9 @@ public class GtfsBrowserDialog extends JFrame {
                 try {
                     List<GtfsReferenceSnapshot> captured = get();
                     captured.forEach(GtfsReferenceCapture::addLayer);
-                    statusLabel.setText(tr("GTFS references saved for {0} line(s).", captured.size()));
+                    statusLabel.setText(trn("GTFS references saved for {0} line.",
+                        "GTFS references saved for {0} lines.",
+                        captured.size(), captured.size()));
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Could not create GTFS references."));
@@ -720,7 +722,9 @@ public class GtfsBrowserDialog extends JFrame {
         final String feedId = currentFeedId;
         final Map<String, GtfsStop> stopsSnapshot = new HashMap<>(currentStops);
         final long myFeedGen = feedGeneration;
-        statusLabel.setText(tr("Loading {0} GTFS shape(s) as GPX layer(s)...", shapeIds.size()));
+        statusLabel.setText(trn("Loading {0} GTFS shape as GPX layer...",
+            "Loading {0} GTFS shapes as GPX layers...",
+            shapeIds.size(), shapeIds.size()));
 
         new SwingWorker<List<GpxLayer>, Void>() {
             @Override
@@ -823,15 +827,15 @@ public class GtfsBrowserDialog extends JFrame {
                 .add(new GtfsOsmIntegrator.VariantApplySpec(row.route, row.variant, row.schedule, validMatch));
         }
 
-        List<String> colourChanges = new ArrayList<>();
+        List<String> colorChanges = new ArrayList<>();
         for (Map.Entry<GtfsLine, List<GtfsOsmIntegrator.VariantApplySpec>> entry : specsByLine.entrySet()) {
             GtfsOsmIntegrator.LineApplyResult res = GtfsOsmIntegrator.buildApplyLine(
                 ds, entry.getKey(), entry.getValue(), currentStops, createMissing, profile);
             UndoRedoHandler.getInstance().add(res.getCommand());
-            colourChanges.addAll(res.getColourChangeNotes());
+            colorChanges.addAll(res.getColourChangeNotes());
         }
-        if (!colourChanges.isEmpty()) {
-            new Notification(tr("GTFS colour overrode existing OSM colour:\n{0}", String.join("\n", colourChanges)))
+        if (!colorChanges.isEmpty()) {
+            new Notification(tr("GTFS color overrode existing OSM color:\n{0}", String.join("\n", colorChanges)))
                 .setIcon(JOptionPane.WARNING_MESSAGE)
                 .show();
         }
@@ -885,8 +889,8 @@ public class GtfsBrowserDialog extends JFrame {
 
     private static final class VariantTableModel extends AbstractTableModel {
         private static final String[] COLS = {
-            "#", "From -> To", "Stops", "Trips", "Dates", "Interval", "Duration", "Dist (km)",
-            "opening_hours", "Notes", "Matched OSM"
+            "#", tr("From -> To"), tr("Stops"), tr("Trips"), tr("Dates"), tr("Interval"), tr("Duration"), tr("Dist (km)"),
+            tr("Opening hours"), tr("Notes"), tr("Matched OSM")
         };
         private List<VariantRow> rows = Collections.emptyList();
         private Map<String, GtfsStop> stops = Collections.emptyMap();
