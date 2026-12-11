@@ -135,8 +135,8 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
             return Optional.empty();
         }
         OsmPrimitive selected = selection.iterator().next();
-        return selected instanceof Node && StopUtils.isHighwayOrRailwayStopPosition((Node) selected)
-                ? Optional.of((Node) selected) : Optional.empty();
+        return selected instanceof Node n && StopUtils.isHighwayOrRailwayStopPosition(n)
+                ? Optional.of(n) : Optional.empty();
     }
 
     static Command createPlatformCommand(Node stopPosition, Node platform) {
@@ -185,10 +185,9 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
     static List<Command> getReplaceGeometryCommand(OsmPrimitive firstObject, OsmPrimitive secondObject) {
         List<Command> commands = new ArrayList<>();
         for (OsmPrimitive referrer : firstObject.getReferrers()) {
-            if (!(referrer instanceof Relation)) {
+            if (!(referrer instanceof Relation relation)) {
                 continue;
             }
-            Relation relation = (Relation) referrer;
             boolean stopArea = StopUtils.isStopArea(relation);
             if (!stopArea && !(relation.hasTag("type", "route")
                     && (RouteUtils.isPTRoute(relation) || relation.hasTag("route", "monorail", "ferry")))) {

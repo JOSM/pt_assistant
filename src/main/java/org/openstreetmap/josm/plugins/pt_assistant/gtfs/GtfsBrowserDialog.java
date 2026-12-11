@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -408,7 +409,7 @@ public class GtfsBrowserDialog extends JFrame {
                     }
                     rebuildLines();
                     rawTablesPanel.setFeed(currentFeed);
-                    statusLabel.setText(tr("Loaded {0} line ({1} GTFS routes, profile: {2}). Select line and click Inspect.",
+                    statusLabel.setText(trn("Loaded {0} line ({1} GTFS routes, profile: {2}). Select line and click Inspect.",
                         "Loaded {0} lines ({1} GTFS routes, profile: {2}). Select lines and click Inspect.",
                         allLines.size(), allLines.size(), allRoutes.size(), detected.getName()));
                 } catch (Exception e) {
@@ -444,7 +445,7 @@ public class GtfsBrowserDialog extends JFrame {
             }
             String netCode = line.getNetwork();
             String folderLabel = netCode.isEmpty() ? tr("Other") : profile.resolveNetworkDisplayName(netCode);
-            DefaultMutableTreeNode folder = folderNodes.computeIfAbsent(folderLabel, DefaultMutableTreeNode::new);
+            DefaultMutableTreeNode folder = folderNodes.computeIfAbsent(folderLabel, label -> new DefaultMutableTreeNode(label));
             folder.add(new DefaultMutableTreeNode(line));
         }
         for (DefaultMutableTreeNode folder : folderNodes.values()) {
@@ -542,8 +543,9 @@ public class GtfsBrowserDialog extends JFrame {
                     inspectedDataSet = data.dataSet;
                     applyTableFilter();
                     long matchedCount = currentRows.stream().filter(r -> r.matchedRelation != null).count();
-                    statusLabel.setText(tr("Found {0} variant(s) ({1} matched to active OSM layer).",
-                        currentRows.size(), matchedCount));
+                    statusLabel.setText(trn("Found {0} variant ({1} matched to active OSM layer).",
+                        "Found {0} variants ({1} matched to active OSM layer).",
+                        currentRows.size(), currentRows.size(), matchedCount));
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Failed to analyze routes."));

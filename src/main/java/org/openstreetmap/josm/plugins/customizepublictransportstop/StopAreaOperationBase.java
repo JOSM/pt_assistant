@@ -112,12 +112,12 @@ public abstract class StopAreaOperationBase implements IStopAreaCustomizer {
      * @return Coordinates of center of platform
      */
     public static LatLon getCenterOfWay(OsmPrimitive platform) {
-        if (platform instanceof Way) {
+        if (platform instanceof Way wplatform) {
             // p = mapView.getPoint((Node) stopArea.selectedObject);
             double sumLat = 0.0;
             double sumLon = 0.0;
-            int countNode = ((Way) platform).getNodesCount();
-            for (Node node : ((Way) platform).getNodes()) {
+            int countNode = wplatform.getNodesCount();
+            for (Node node : wplatform.getNodes()) {
                 sumLat += node.lon();
                 sumLon += node.lat();
             }

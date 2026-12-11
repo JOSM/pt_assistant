@@ -67,7 +67,7 @@ public class RouteExplorer implements DataSelectionListener {
             final Optional<Relation> singleRelationSelection = Optional.of(event.getSelection())
                 .filter(selection -> selection.size() == 1)
                 .map(selection -> selection.iterator().next())
-                .map(selectedPrimitive -> selectedPrimitive instanceof Relation ? (Relation) selectedPrimitive : null)
+                .map(selectedPrimitive -> selectedPrimitive instanceof Relation r ? r : null)
                 .filter(RouteUtils::isRoute);
             this.currentRelation = singleRelationSelection;
             this.currentMember = Optional.empty();

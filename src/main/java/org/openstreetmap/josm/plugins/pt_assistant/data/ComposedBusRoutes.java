@@ -327,8 +327,8 @@ public final class ComposedBusRoutes {
         Set<Location> candidates = new LinkedHashSet<>();
         if (PTStop.isPTPlatform(member)) {
             for (OsmPrimitive parent : member.getMember().getReferrers(true)) {
-                if (parent instanceof Relation && StopUtils.isStopArea((Relation) parent)) {
-                    for (RelationMember stop : ((Relation) parent).getMembers()) {
+                if (parent instanceof Relation r && StopUtils.isStopArea(r)) {
+                    for (RelationMember stop : r.getMembers()) {
                         if (PTStop.isPTStopPosition(stop)) {
                             candidates.addAll(locations.getOrDefault(stop.getNode(), Collections.emptyList()));
                         }
@@ -396,10 +396,9 @@ public final class ComposedBusRoutes {
             if (this == other) {
                 return true;
             }
-            if (!(other instanceof DirectedWay)) {
+            if (!(other instanceof DirectedWay directed)) {
                 return false;
             }
-            DirectedWay directed = (DirectedWay) other;
             return hashCode == directed.hashCode && size == directed.size
                     && way.equals(directed.way) && first.equals(directed.first)
                     && second.equals(directed.second) && last.equals(directed.last);

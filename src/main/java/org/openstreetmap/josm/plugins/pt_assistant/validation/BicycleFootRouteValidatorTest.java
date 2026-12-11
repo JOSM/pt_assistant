@@ -137,10 +137,9 @@ public class BicycleFootRouteValidatorTest extends Test {
             if (this == o) {
                 return true;
             }
-            if (!(o instanceof MemberKey)) {
+            if (!(o instanceof MemberKey other)) {
                 return false;
             }
-            MemberKey other = (MemberKey) o;
             return uniqueId == other.uniqueId && type == other.type;
         }
 
@@ -164,10 +163,9 @@ public class BicycleFootRouteValidatorTest extends Test {
             if (this == o) {
                 return true;
             }
-            if (!(o instanceof RouteMembersKey)) {
+            if (!(o instanceof RouteMembersKey other)) {
                 return false;
             }
-            RouteMembersKey other = (RouteMembersKey) o;
             return Objects.equals(category, other.category) && Objects.equals(members, other.members);
         }
 

@@ -100,7 +100,7 @@ public final class WayUtils {
 
     public static List<Relation> findPTRouteParents(final Way w) {
         return w.getReferrers().stream()
-            .filter(it -> it instanceof Relation && RouteUtils.isPTRoute((Relation) it))
+            .filter(it -> it instanceof Relation r && RouteUtils.isPTRoute(r))
             .map(it -> (Relation) it)
             .collect(Collectors.toList());
     }

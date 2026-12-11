@@ -728,10 +728,9 @@ public class SplitRoundaboutAction extends JosmAction {
             return null;
         }
         OsmPrimitive selected = selection.iterator().next();
-        if (!(selected instanceof Way)) {
+        if (!(selected instanceof Way way)) {
             return null;
         }
-        Way way = (Way) selected;
         return way.isClosed() && (way.hasTag("junction", "roundabout") || way.hasTag("oneway", "yes"))
                 ? way : null;
     }
