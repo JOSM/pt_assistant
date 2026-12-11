@@ -749,7 +749,9 @@ public class GtfsBrowserDialog extends JFrame {
                     for (GpxLayer layer : layers) {
                         MainApplication.getLayerManager().addLayer(layer);
                     }
-                    statusLabel.setText(tr("Added {0} GPX layer(s) to JOSM.", layers.size()));
+                    statusLabel.setText(trn("Added {0} GPX layers to JOSM.",
+                        "Added {0} GPX layers to JOSM.",
+                        layers.size(), layers.size()));
                 } catch (Exception e) {
                     Logging.warn(e);
                     JOptionPane.showMessageDialog(GtfsBrowserDialog.this,
