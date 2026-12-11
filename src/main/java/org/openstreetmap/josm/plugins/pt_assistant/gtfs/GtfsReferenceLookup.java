@@ -1,0 +1,401 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
+
+import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
+
+import java.awt.BorderLayout;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.FlowLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.HierarchyEvent;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.WeakHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Function;
+
+import javax.swing.JButton;
+import javax.swing.JLabel;
+import javax.swing.JOptionPane;
+import javax.swing.JPanel;
+import javax.swing.JSplitPane;
+import javax.swing.SwingUtilities;
+import javax.swing.SwingWorker;
+import javax.swing.Timer;
+
+import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEditorAction;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsLine;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsLookupGeometry.Segment;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceCapture.Selection;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.Feed;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.LineMatch;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.Query;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.Route;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.RouteChoices;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.Stop;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.Variant;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
+import org.openstreetmap.josm.tools.ImageProvider;
+import org.openstreetmap.josm.tools.Logging;
+
+/** Looks up an edited OSM route in the feeds loaded in the GTFS browser. */
+public final class GtfsReferenceLookup {
+    private static final Set<String> PLATFORM_ROLES = Set.of("platform", "platform_entry_only", "platform_exit_only");
+    private static final Set<String> STOP_ROLES = Set.of("stop", "stop_entry_only", "stop_exit_only");
+
+    // Only accessed on the event dispatch thread. Editors are weakly held so closed dialogs can be collected.
+    private static final Map<Path, Feed> FEEDS = new LinkedHashMap<>();
+    private static final Set<LookupAction> EDITORS = java.util.Collections.newSetFromMap(new WeakHashMap<>());
+
+    private GtfsReferenceLookup() {
+    }
+
+    /** Publishes a loaded feed and its selected operator profile for relation lookup. */
+    public static void publishFeed(DuckDbGtfsFeed data, String feedId, String feedSource, Path sourcePath,
+        GtfsOperatorProfile profile, List<GtfsLine> lines) {
+        Feed feed = new Feed(data, feedId, feedSource, profile, lines);
+        Path path = sourcePath.toAbsolutePath().normalize();
+        Runnable publish = () -> {
+            FEEDS.put(path, feed);
+            new ArrayList<>(EDITORS).forEach(LookupAction::scheduleLookup);
+        };
+        if (SwingUtilities.isEventDispatchThread()) {
+            publish.run();
+        } else {
+            SwingUtilities.invokeLater(publish);
+        }
+    }
+
+    /** Provides the GTFS reference action for the relation editor's members toolbar. */
+    public static List<AbstractRelationEditorAction> relationEditorActions(IRelationEditorActionAccess editorAccess) {
+        LookupAction action = new LookupAction(editorAccess);
+        EDITORS.add(action);
+        return List.of(action);
+    }
+
+    private static final class LookupAction extends AbstractRelationEditorAction {
+        private static final long serialVersionUID = 1L;
+
+        private final Timer debounce = new Timer(250, e -> runLookup());
+        private final JLabel label = new JLabel();
+        private final JPanel status = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 2));
+        private final JButton create = new JButton(this);
+
+        private SwingWorker<?, ?> work;
+        private long generation;
+        private Query matchedQuery;
+        private List<LineMatch> matches = List.of();
+        private boolean retry;
+
+        LookupAction(IRelationEditorActionAccess access) {
+            super(access);
+            putValue(NAME, tr("Create GTFS reference"));
+            putValue(SHORT_DESCRIPTION, tr("Look up this route in the loaded GTFS feeds"));
+            new ImageProvider("dialogs/relation", "gpx_select.svg").getResource().attachImageIcon(this, true);
+            setEnabled(false);
+            debounce.setRepeats(false);
+
+            create.setHideActionText(false);
+            create.setText(tr("Create GTFS reference"));
+            status.add(label);
+            status.add(create);
+            status.setVisible(false);
+
+            access.getTagModel().addTableModelListener(e -> scheduleLookup());
+            access.getMemberTableModel().addTableModelListener(e -> scheduleLookup());
+            access.getMemberTable().addHierarchyListener(e -> {
+                if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
+                    scheduleLookup();
+                }
+            });
+            SwingUtilities.invokeLater(this::scheduleLookup);
+        }
+
+        @Override
+        protected void updateEnabledState() {
+            setEnabled(retry || !matches.isEmpty());
+        }
+
+        private void scheduleLookup() {
+            generation++;
+            debounce.stop();
+            if (work != null) {
+                work.cancel(true);
+                work = null;
+            }
+            matches = List.of();
+            matchedQuery = null;
+            retry = false;
+            updateEnabledState();
+            if (!editorAccess.getMemberTable().isShowing()) {
+                return;
+            }
+            String type = editorAccess.getTagModel().getTags().get("type");
+            if (!("route".equals(type) || "route_master".equals(type))) {
+                status.setVisible(false);
+                return;
+            }
+            if (FEEDS.isEmpty()) {
+                status.setVisible(false);
+                putValue(SHORT_DESCRIPTION, tr("Load a feed in the GTFS browser to look up this relation"));
+                return;
+            }
+            installStatus();
+            showStatus(tr("Looking up GTFS reference…"));
+            debounce.restart();
+        }
+
+        private void installStatus() {
+            if (status.getParent() != null) {
+                return;
+            }
+            // JOSM's standard editor puts the members and selection split pane inside a BorderLayout panel.
+            // Custom editors still get the toolbar action and its status tooltip.
+            Component split = SwingUtilities.getAncestorOfClass(JSplitPane.class, editorAccess.getMemberTable());
+            Container host = split == null ? null : split.getParent();
+            if (split instanceof JSplitPane pane && pane.getOrientation() == JSplitPane.HORIZONTAL_SPLIT
+                && host != null && host.getLayout() instanceof BorderLayout layout
+                && layout.getLayoutComponent(BorderLayout.PAGE_START) == null
+                && layout.getLayoutComponent(BorderLayout.NORTH) == null) {
+                host.add(status, BorderLayout.PAGE_START);
+            }
+        }
+
+        private void showStatus(String message) {
+            label.setText(message);
+            label.setToolTipText(message);
+            putValue(SHORT_DESCRIPTION, message);
+            create.setText(retry ? tr("Retry GTFS lookup") : tr("Create GTFS reference"));
+            create.setVisible(!matches.isEmpty() || retry);
+            status.setVisible(true);
+            status.revalidate();
+        }
+
+        private void runLookup() {
+            Query query = readQuery(editorAccess);
+            if (query == null) {
+                showStatus(tr("No public transport relation to look up."));
+                return;
+            }
+            long request = generation;
+            List<Feed> feeds = List.copyOf(FEEDS.values());
+            work = new SwingWorker<List<LineMatch>, Void>() {
+                @Override
+                protected List<LineMatch> doInBackground() throws Exception {
+                    return GtfsRelationMatcher.match(query, feeds);
+                }
+
+                @Override
+                protected void done() {
+                    if (isCancelled() || request != generation) {
+                        return;
+                    }
+                    work = null;
+                    try {
+                        matches = get();
+                        matchedQuery = query;
+                        updateEnabledState();
+                        showStatus(matchStatus(matches, query));
+                    } catch (ExecutionException ex) {
+                        reportFailure(tr("GTFS lookup failed."), ex.getCause());
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            };
+            work.execute();
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent event) {
+            if (retry) {
+                scheduleLookup();
+                return;
+            }
+            if (matches.isEmpty() || !Objects.equals(matchedQuery, readQuery(editorAccess))) {
+                scheduleLookup();
+                return;
+            }
+            long request = generation;
+            LineMatch line = choose(matches, tr("Choose a GTFS line"), LineMatch::label);
+            if (line == null || request != generation) {
+                return;
+            }
+            List<Selection> selections = new ArrayList<>();
+            for (RouteChoices choice : line.choices()) {
+                Variant variant = choose(choice.variants(),
+                    tr("Choose a GTFS variant for relation {0}", choice.relation().relationId()), LookupAction::variantLabel);
+                if (variant == null || request != generation) {
+                    return;
+                }
+                selections.add(new Selection(variant.route(), variant.pattern(), null, choice.relation().relationId()));
+            }
+            if (!Objects.equals(matchedQuery, readQuery(editorAccess))) {
+                scheduleLookup();
+                return;
+            }
+            capture(line, selections, request);
+        }
+
+        private void capture(LineMatch line, List<Selection> selections, long request) {
+            List<LineMatch> candidates = matches;
+            matches = List.of();
+            updateEnabledState();
+            showStatus(tr("Capturing GTFS reference…"));
+            Feed feed = line.feed();
+            work = new SwingWorker<GtfsReferenceSnapshot, Void>() {
+                @Override
+                protected GtfsReferenceSnapshot doInBackground() throws Exception {
+                    return GtfsReferenceCapture.capture(feed.data(), feed.id(), feed.source(),
+                        feed.profile(), line.line(), selections);
+                }
+
+                @Override
+                protected void done() {
+                    if (isCancelled() || request != generation) {
+                        return;
+                    }
+                    work = null;
+                    try {
+                        GtfsReferenceCapture.addLayer(get());
+                        matches = candidates;
+                        updateEnabledState();
+                        showStatus(tr("GTFS reference ready: {0}", line.label()));
+                    } catch (ExecutionException ex) {
+                        reportFailure(tr("Could not create the GTFS reference."), ex.getCause());
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                    }
+                }
+            };
+            work.execute();
+        }
+
+        private void reportFailure(String message, Throwable failure) {
+            Logging.warn(failure);
+            retry = true;
+            updateEnabledState();
+            showStatus(tr("{0} Click to retry.", message));
+        }
+
+        private <T> T choose(List<T> options, String message, Function<T, String> display) {
+            if (options.size() == 1) {
+                return options.get(0);
+            }
+            List<String> labels = options.stream().map(display).toList();
+            Set<String> seen = new HashSet<>();
+            if (labels.stream().anyMatch(value -> !seen.add(value))) {
+                List<String> numbered = new ArrayList<>();
+                for (int i = 0; i < labels.size(); i++) {
+                    T option = options.get(i);
+                    String detail = option instanceof Variant variant ? String.join(" \u2192 ", variant.pattern().getStopIds())
+                        : Integer.toString(i + 1);
+                    numbered.add(tr("{0} ({1})", labels.get(i), detail));
+                }
+                labels = numbered;
+            }
+            Object chosen = JOptionPane.showInputDialog(editorAccess.getMemberTable(), message,
+                tr("Create GTFS reference"), JOptionPane.QUESTION_MESSAGE, null, labels.toArray(), labels.get(0));
+            return chosen == null ? null : options.get(labels.indexOf(chosen));
+        }
+
+        private static String variantLabel(Variant variant) {
+            String description = variant.destination().isEmpty() ? variant.route().getDisplayLabel() : variant.destination();
+            return tr("{0} — route {1}, shape {2}, {3} stops", description,
+                variant.pattern().getRouteId(), variant.pattern().getShapeId(), variant.pattern().getStopIds().size());
+        }
+
+        private static String matchStatus(List<LineMatch> result, Query query) {
+            if (result.isEmpty()) {
+                return tr("No matching GTFS variant in the loaded feeds");
+            }
+            if (result.size() > 1) {
+                return trn("{0} matching GTFS line", "{0} matching GTFS lines", result.size(), result.size());
+            }
+            LineMatch match = result.get(0);
+            if (!match.isUnambiguous()) {
+                return tr("GTFS match: {0}. Choose the variants to capture.", match.label());
+            }
+            if (query.line() != null) {
+                return tr("GTFS match: {0} ({1} of {2} member routes)",
+                    match.label(), match.choices().size(), query.routes().size());
+            }
+            if (match.choices().size() == 1) {
+                Variant variant = match.choices().get(0).variants().get(0);
+                if (!variant.destination().isEmpty()) {
+                    return tr("GTFS match: {0} → {1}", match.label(), variant.destination());
+                }
+            }
+            return tr("GTFS match: {0}", match.label());
+        }
+    }
+
+    private static Query readQuery(IRelationEditorActionAccess access) {
+        Relation saved = access.getEditor().getRelation();
+        if (!(access.getChangedRelation() instanceof Relation changed)) {
+            return null;
+        }
+        try {
+            long relationId = saved == null ? 0 : saved.getId();
+            if (changed.hasTag("type", "route")) {
+                return new Query(null, List.of(readRoute(changed, relationId)));
+            }
+            if (changed.hasTag("type", "route_master")) {
+                Route line = new Route(relationId, Map.copyOf(changed.getKeys()), List.of(), List.of());
+                List<Route> routes = changed.getMembers().stream().filter(RelationMember::isRelation)
+                    .map(RelationMember::getRelation).filter(r -> !r.isIncomplete() && r.hasTag("type", "route"))
+                    .distinct().map(r -> readRoute(r, r.getId())).toList();
+                return new Query(line, routes);
+            }
+            return null;
+        } finally {
+            if (changed != saved && changed.getDataSet() == null) {
+                changed.setMembers(List.of());
+            }
+        }
+    }
+
+    private static Route readRoute(Relation relation, long relationId) {
+        List<Stop> platforms = new ArrayList<>();
+        List<Stop> stopPositions = new ArrayList<>();
+        List<Segment> itinerary = new ArrayList<>();
+        for (RelationMember member : relation.getMembers()) {
+            OsmPrimitive primitive = member.getMember();
+            if (primitive.isIncomplete() || primitive.isDeleted()) {
+                continue;
+            }
+            String role = member.getRole();
+            if (PLATFORM_ROLES.contains(role)) {
+                platforms.add(copyStop(primitive));
+            } else if (STOP_ROLES.contains(role)) {
+                stopPositions.add(copyStop(primitive));
+            } else if (primitive instanceof Way way && !way.hasTag("public_transport", "platform")) {
+                itinerary.addAll(GtfsLookupGeometry.segments(way.getNodes().stream()
+                    .map(node -> node.isLatLonKnown() ? node.getCoor() : null).toList()));
+            }
+        }
+        List<Stop> ordered = platforms.isEmpty() ? stopPositions : platforms;
+        return new Route(relationId, Map.copyOf(relation.getKeys()), List.copyOf(ordered), List.copyOf(itinerary));
+    }
+
+    private static Stop copyStop(OsmPrimitive primitive) {
+        LatLon location = primitive.getBBox().isValid() ? primitive.getBBox().getCenter() : null;
+        return new Stop(new PlatformKey(primitive.getType(), primitive.getUniqueId()),
+            Map.copyOf(primitive.getKeys()), location);
+    }
+}
+

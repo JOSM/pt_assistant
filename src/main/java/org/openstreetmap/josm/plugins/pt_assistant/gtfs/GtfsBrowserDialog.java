@@ -112,6 +112,8 @@ public class GtfsBrowserDialog extends JFrame {
     private DataSet inspectedDataSet;
     private long feedGeneration;
     private long inspectionGeneration;
+    private String currentFeedId;
+    private Path currentFeedSource;
     private boolean suppressProfileEvent;
 
     public GtfsBrowserDialog() {
@@ -241,6 +243,9 @@ public class GtfsBrowserDialog extends JFrame {
         JButton loadGpxBtn = new JButton(tr("Load Selected GPX Track(s)"));
         loadGpxBtn.addActionListener(e -> loadSelectedGpxAsync());
 
+        JButton referenceBtn = new JButton(tr("Create GTFS reference"));
+        referenceBtn.addActionListener(e -> createReferenceLayers(referenceBtn));
+
         JButton selectOsmBtn = new JButton(tr("Select Matched OSM Relation"));
         selectOsmBtn.addActionListener(e -> selectMatchedOsmRelations());
 
@@ -250,6 +255,7 @@ public class GtfsBrowserDialog extends JFrame {
         closeBtn.addActionListener(e -> dispose());
 
         buttons.add(loadGpxBtn);
+        buttons.add(referenceBtn);
         buttons.add(selectOsmBtn);
         buttons.add(applyBtn);
         buttons.add(closeBtn);
@@ -373,7 +379,8 @@ public class GtfsBrowserDialog extends JFrame {
             protected LoadedFeedData doInBackground() throws Exception {
                 DuckDbGtfsFeed feed = DuckDbGtfsFeed.open(source);
                 List<GtfsRoute> routes = feed.loadRoutes();
-                return new LoadedFeedData(feed, routes);
+                String feedId = GtfsParquetCache.referenceFeedId(source, feed.getDirectory());
+                return new LoadedFeedData(feed, routes, feedId);
             }
 
             @Override
@@ -384,6 +391,8 @@ public class GtfsBrowserDialog extends JFrame {
                 try {
                     LoadedFeedData loaded = get();
                     currentFeed = loaded.feed;
+                    currentFeedId = loaded.feedId;
+                    currentFeedSource = source.toAbsolutePath().normalize();
                     allRoutes = loaded.routes;
                     Map<String, GtfsRoute> map = new HashMap<>();
                     for (GtfsRoute r : allRoutes) {
@@ -413,7 +422,12 @@ public class GtfsBrowserDialog extends JFrame {
     }
 
     private void rebuildLines() {
-        allLines = GtfsLine.groupRoutes(allRoutes, selectedProfile());
+        GtfsOperatorProfile profile = selectedProfile();
+        allLines = GtfsLine.groupRoutes(allRoutes, profile);
+        if (currentFeed != null) {
+            GtfsReferenceLookup.publishFeed(currentFeed, currentFeedId, currentFeedSource.getFileName().toString(),
+                currentFeedSource, profile, allLines);
+        }
         refreshRouteList();
     }
 
@@ -611,9 +625,76 @@ public class GtfsBrowserDialog extends JFrame {
         int[] indices = variantTable.getSelectedRows();
         List<VariantRow> result = new ArrayList<>();
         for (int idx : indices) {
-            result.add(tableModel.getRow(idx));
+            result.add(tableModel.getRow(variantTable.convertRowIndexToModel(idx)));
         }
         return result;
+    }
+
+    private void createReferenceLayers(JButton button) {
+        List<VariantRow> selected = getSelectedVariantRows();
+        if (currentFeed == null || selected.isEmpty()) {
+            JOptionPane.showMessageDialog(this, tr("Select one or more route variants in the table first."));
+            return;
+        }
+        Map<String, GtfsLine> linesByRoute = new HashMap<>();
+        for (GtfsLine line : allLines) {
+            for (String routeId : line.getRouteIds()) {
+                linesByRoute.put(routeId, line);
+            }
+        }
+        OsmDataLayer editLayer = MainApplication.getLayerManager().getEditLayer();
+        boolean bindMatches = editLayer != null && editLayer.getDataSet() == inspectedDataSet;
+        Map<GtfsLine, List<GtfsReferenceCapture.Selection>> selections = new LinkedHashMap<>();
+        for (VariantRow row : selected) {
+            GtfsLine line = linesByRoute.get(row.variant.getRouteId());
+            if (line != null && row.route != null) {
+                long relationId = bindMatches && row.matchedRelation != null && row.matchedRelation.isUsable()
+                    ? row.matchedRelation.getId() : 0;
+                selections.computeIfAbsent(line, ignored -> new ArrayList<>())
+                    .add(new GtfsReferenceCapture.Selection(row.route, row.variant, row.schedule, relationId));
+            }
+        }
+        if (selections.isEmpty()) {
+            return;
+        }
+
+        DuckDbGtfsFeed feed = currentFeed;
+        String feedId = currentFeedId;
+        String feedSource = currentFeedSource.getFileName().toString();
+        GtfsOperatorProfile profile = selectedProfile();
+        long generation = feedGeneration;
+        button.setEnabled(false);
+        statusLabel.setText(tr("Capturing selected GTFS variants…"));
+        new SwingWorker<List<GtfsReferenceSnapshot>, Void>() {
+            @Override
+            protected List<GtfsReferenceSnapshot> doInBackground() throws Exception {
+                List<GtfsReferenceSnapshot> captured = new ArrayList<>();
+                for (Map.Entry<GtfsLine, List<GtfsReferenceCapture.Selection>> line : selections.entrySet()) {
+                    captured.add(GtfsReferenceCapture.capture(feed, feedId, feedSource, profile, line.getKey(),
+                        line.getValue()));
+                }
+                return captured;
+            }
+
+            @Override
+            protected void done() {
+                button.setEnabled(true);
+                if (!isDisplayable() || generation != feedGeneration || profile != selectedProfile()) {
+                    return;
+                }
+                try {
+                    List<GtfsReferenceSnapshot> captured = get();
+                    captured.forEach(GtfsReferenceCapture::addLayer);
+                    statusLabel.setText(tr("GTFS references saved for {0} line(s).", captured.size()));
+                } catch (Exception e) {
+                    Logging.warn(e);
+                    statusLabel.setText(tr("Could not create GTFS references."));
+                    JOptionPane.showMessageDialog(GtfsBrowserDialog.this,
+                        tr("Could not create GTFS references:\n{0}", e.getMessage()),
+                        tr("GTFS Reference Error"), JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
     }
 
     private void loadSelectedGpxAsync() {
@@ -631,6 +712,7 @@ public class GtfsBrowserDialog extends JFrame {
             return;
         }
         final DuckDbGtfsFeed feedSnapshot = currentFeed;
+        final String feedId = currentFeedId;
         final Map<String, GtfsStop> stopsSnapshot = new HashMap<>(currentStops);
         final long myFeedGen = feedGeneration;
         statusLabel.setText(tr("Loading {0} GTFS shape(s) as GPX layer(s)...", shapeIds.size()));
@@ -647,7 +729,7 @@ public class GtfsBrowserDialog extends JFrame {
                     }
                     String cmt = r.schedule != null && !r.schedule.getOpeningHours().isEmpty()
                         ? "opening_hours: " + r.schedule.getOpeningHours() : "";
-                    layers.add(GtfsGpxBuilder.buildGpxLayer(r.route, r.variant, pts, stopsSnapshot, cmt));
+                    layers.add(GtfsReferenceLayer.buildGpxLayer(feedId, r.route, r.variant, pts, stopsSnapshot, cmt));
                 }
                 return layers;
             }
@@ -757,10 +839,12 @@ public class GtfsBrowserDialog extends JFrame {
     private static final class LoadedFeedData {
         final DuckDbGtfsFeed feed;
         final List<GtfsRoute> routes;
+        final String feedId;
 
-        LoadedFeedData(DuckDbGtfsFeed feed, List<GtfsRoute> routes) {
+        LoadedFeedData(DuckDbGtfsFeed feed, List<GtfsRoute> routes, String feedId) {
             this.feed = feed;
             this.routes = routes;
+            this.feedId = feedId;
         }
     }
 

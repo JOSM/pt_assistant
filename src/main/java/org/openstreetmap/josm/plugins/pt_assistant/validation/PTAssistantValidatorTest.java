@@ -74,9 +74,13 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_GPX_ITINERARY_DIVERGENCE = 37_070;
     public static final int ERROR_CODE_GPX_ITINERARY_REVERSED = 37_071;
     public static final int ERROR_CODE_GPX_STOP_MISMATCH = 37_072;
+    public static final int ERROR_CODE_GTFS_MISSING_STOPS = 37_073;
+    public static final int ERROR_CODE_GTFS_EXTRA_STOPS = 37_074;
+    public static final int ERROR_CODE_GTFS_STOP_ORDER = 37_075;
 
     private List<org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry> loadedGpxTracks =
         List.of();
+    private List<GtfsReferenceChecker.Reference> loadedGtfsReferences = List.of();
 
     public PTAssistantValidatorTest() {
         super(tr("Public Transport Assistant tests"),
@@ -167,7 +171,8 @@ public class PTAssistantValidatorTest extends Test {
         wayChecker.performRoadTypeTest();
         this.errors.addAll(wayChecker.getErrors());
 
-        if (!loadedGpxTracks.isEmpty()) {
+        boolean checkedGtfsGeometry = GtfsReferenceChecker.checkRelation(this, r, loadedGtfsReferences, this.errors);
+        if (!checkedGtfsGeometry && !loadedGpxTracks.isEmpty()) {
             this.errors.addAll(GpxItineraryChecker.checkRelation(this, r, loadedGpxTracks));
         }
 
@@ -377,6 +382,7 @@ public class PTAssistantValidatorTest extends Test {
         // reset the static collections in SegmentChecker:
         SegmentChecker.reset();
         loadedGpxTracks = GpxItineraryChecker.collectLoadedGpxTracks();
+        loadedGtfsReferences = GtfsReferenceChecker.collectLoadedReferences();
     }
 
     /**
@@ -397,6 +403,7 @@ public class PTAssistantValidatorTest extends Test {
         }
 
         loadedGpxTracks = List.of();
+        loadedGtfsReferences = List.of();
         super.endTest();
 
     }

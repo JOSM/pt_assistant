@@ -355,6 +355,24 @@ public final class GpxRouteComparison {
         return results;
     }
 
+    /**
+     * Compares a relation with its confirmed reference shape.
+     * The selected shape can be outside the route's search bounds.
+     */
+    public static ComparisonResult compareToTrack(ComposedBusRoutes composed, TrackEntry track,
+            double wayThresholdMetres, double stopThresholdMetres) {
+        if (composed.routes().size() != 1 || track.points().size() < 2) {
+            return null;
+        }
+        Route route = composed.routes().get(0);
+        List<WayOccurrence> occurrences = flattenWays(route);
+        List<LatLon> osmPoints = routePolyline(occurrences);
+        if (osmPoints.size() < 2) {
+            return null;
+        }
+        return compareRoute(route, occurrences, osmPoints, track, wayThresholdMetres, stopThresholdMetres);
+    }
+
     public static TrackEntry findTagMatchedTrack(Relation relation, List<TrackEntry> tracks) {
         if (relation == null || tracks == null || tracks.isEmpty()) {
             return null;
