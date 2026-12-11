@@ -253,6 +253,20 @@ public final class GtfsParquetCache {
         }
     }
 
+    static String referenceFeedId(Path source, Path directory) throws IOException {
+        if (!source.toAbsolutePath().normalize().equals(directory.toAbsolutePath().normalize())) {
+            return Files.readString(directory.resolve(COMPLETE_MARKER), StandardCharsets.UTF_8).trim();
+        }
+        try (Stream<Path> stream = Files.list(directory)) {
+            List<Path> tables = stream
+                .filter(Files::isRegularFile)
+                .filter(path -> ALLOWED_GTFS_TABLES.contains(path.getFileName().toString().replace(".parquet", ".txt")))
+                .sorted(Comparator.comparing(path -> path.getFileName().toString()))
+                .toList();
+            return "parquet:" + hashFiles(tables);
+        }
+    }
+
     private static List<Path> listTxtFiles(Path dir) throws IOException {
         try (Stream<Path> stream = Files.list(dir)) {
             return stream

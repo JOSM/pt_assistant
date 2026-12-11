@@ -247,7 +247,7 @@ public final class GtfsModels {
         public GtfsStop(String stopId, String stopCode, String stopName, double lat, double lon, String zoneId) {
             this.stopId = safe(stopId);
             this.stopCode = safe(stopCode);
-            this.stopName = safe(stopName);
+            this.stopName = stopName == null ? "" : stopName;
             this.lat = lat;
             this.lon = lon;
             this.zoneId = safe(zoneId);
@@ -266,6 +266,10 @@ public final class GtfsModels {
         }
 
         public String getStopName() {
+            return stopName.trim();
+        }
+
+        String getRawStopName() {
             return stopName;
         }
 
@@ -295,13 +299,20 @@ public final class GtfsModels {
         private final String routeId;
         private final List<String> stopIds;
         private final int tripCount;
+        private final List<String> tripIds;
         private final String shapeId;
         private final String headsign;
 
         public GtfsVariant(String routeId, List<String> stopIds, int tripCount, String shapeId, String headsign) {
+            this(routeId, stopIds, tripCount, shapeId, headsign, List.of());
+        }
+
+        GtfsVariant(String routeId, List<String> stopIds, int tripCount, String shapeId, String headsign,
+            List<String> tripIds) {
             this.routeId = safe(routeId);
-            this.stopIds = Collections.unmodifiableList(stopIds);
+            this.stopIds = List.copyOf(stopIds);
             this.tripCount = tripCount;
+            this.tripIds = List.copyOf(tripIds);
             this.shapeId = safe(shapeId);
             this.headsign = safe(headsign);
         }
@@ -316,6 +327,10 @@ public final class GtfsModels {
 
         public int getTripCount() {
             return tripCount;
+        }
+
+        public List<String> getTripIds() {
+            return tripIds;
         }
 
         public String getShapeId() {

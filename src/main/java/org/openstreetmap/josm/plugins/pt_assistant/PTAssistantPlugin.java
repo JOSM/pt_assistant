@@ -46,6 +46,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.SplitRoundaboutAction
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SuggestStopsAction;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GpxLayerContextActions;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsBrowserAction;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceLookup;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceSession;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RouteExplorer;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
@@ -85,6 +87,7 @@ public class PTAssistantPlugin extends Plugin {
         super(info);
         OsmValidator.addTest(PTAssistantValidatorTest.class);
         OsmValidator.addTest(BicycleFootRouteValidatorTest.class);
+        GtfsReferenceSession.register();
 
         // "Public Transport" menu
         JMenu PublicTransportMenu = MainApplication.getMenu()
@@ -247,5 +250,16 @@ public class PTAssistantPlugin extends Plugin {
         IRelationEditorActionGroup gpxGroup = GpxLayerContextActions.createRelationEditorActionGroup();
         RelationEditorHooks.addActionsToMembers(gpxGroup);
         RelationEditorHooks.addActionsToSelection(gpxGroup);
+        RelationEditorHooks.addActionsToMembers(new IRelationEditorActionGroup() {
+            @Override
+            public int order() {
+                return 50;
+            }
+
+            @Override
+            public List<AbstractRelationEditorAction> getActions(IRelationEditorActionAccess editorAccess) {
+                return GtfsReferenceLookup.relationEditorActions(editorAccess);
+            }
+        });
     }
 }

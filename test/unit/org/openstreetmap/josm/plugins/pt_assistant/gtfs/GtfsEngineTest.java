@@ -13,6 +13,7 @@ import java.sql.Connection;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -68,6 +69,7 @@ class GtfsEngineTest {
         assertEquals(1, fullOnly.size());
         assertEquals(List.of("s1", "s2", "s3"), fullOnly.get(0).getStopIds());
         assertEquals(2, fullOnly.get(0).getTripCount());
+        assertEquals(List.of("t1", "t2"), fullOnly.get(0).getTripIds());
         assertEquals("sh1", fullOnly.get(0).getShapeId());
 
         Map<String, GtfsStop> stops = feed.loadStops(fullOnly.get(0).getStopIds());
@@ -76,6 +78,7 @@ class GtfsEngineTest {
 
         Map<String, List<GtfsShapePoint>> shapes = feed.loadShapes(List.of("sh1"));
         assertEquals(3, shapes.get("sh1").size());
+        assertEquals(Map.of("sh1", Set.of("r1")), feed.loadRouteIdsForShapes(List.of("sh1", "unknown")));
 
         List<GtfsVariantSchedule> schedules = feed.loadSchedules(List.of("r1"), fullOnly);
         assertEquals(1, schedules.size());
@@ -86,6 +89,17 @@ class GtfsEngineTest {
         assertEquals("00:20", schedules.get(0).getDuration());
         assertTrue(schedules.get(0).getDistanceKm() > 2.0);
         assertEquals(5, schedules.get(0).getActiveDates());
+
+        GtfsOperatorProfile profile = GtfsOperatorProfile.GENERIC;
+        var line = GtfsModels.GtfsLine.groupRoutes(routes, profile).get(0);
+        var capture = GtfsReferenceCapture.capture(feed, GtfsParquetCache.referenceFeedId(tempDir, tempDir),
+            "sample", profile, line, List.of(new GtfsReferenceCapture.Selection(routes.get(0), fullOnly.get(0),
+                schedules.get(0), 123)));
+        assertEquals(List.of("t1", "t2"), capture.entries().get(0).tripIds());
+        assertEquals(123, capture.entries().get(0).relationId());
+        assertEquals(3, capture.stops().size());
+        assertEquals(3, capture.entries().get(0).shape().size());
+        assertTrue(capture.entries().get(0).serviceSummary().contains("Mo-Fr 08:00-09:20"));
 
         // Interval is omitted for 3 trips/day and populated once there are >= 4 trips/day.
         java.time.LocalDate mon = java.time.LocalDate.of(2026, 12, 7);

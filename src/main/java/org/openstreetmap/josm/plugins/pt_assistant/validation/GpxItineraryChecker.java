@@ -65,7 +65,7 @@ public final class GpxItineraryChecker {
         if (key == null) {
             return;
         }
-        List<String> current = new ArrayList<>(Config.getPref().getList(PREF_FALSE_POSITIVE_BBOXES, List.of()));
+        List<String> current = new ArrayList<>(Config.getPref().getList(PREF_FALSE_POSITIVE_BBOXES, new ArrayList<>()));
         if (!current.contains(key)) {
             current.add(key);
             Config.getPref().putList(PREF_FALSE_POSITIVE_BBOXES, current);
@@ -125,26 +125,26 @@ public final class GpxItineraryChecker {
     }
 
     public static List<TestError> checkRelation(Test test, Relation relation, List<TrackEntry> loadedTracks) {
-        List<TestError> errors = new ArrayList<>();
-        if (relation == null || loadedTracks == null || loadedTracks.isEmpty()) {
-            return errors;
-        }
         TrackEntry matchedTrack = GpxRouteComparison.findTagMatchedTrack(relation, loadedTracks);
-        if (matchedTrack == null) {
-            return errors;
-        }
+        return matchedTrack == null ? List.of() : checkTrack(test, relation, matchedTrack, true);
+    }
 
-        List<ComparisonResult> results = GpxRouteComparison.compare(
+    static List<TestError> checkReferenceTrack(Test test, Relation relation, TrackEntry track) {
+        return checkTrack(test, relation, track, false);
+    }
+
+    private static List<TestError> checkTrack(Test test, Relation relation, TrackEntry matchedTrack, boolean checkStops) {
+        ComparisonResult res = GpxRouteComparison.compareToTrack(
             ComposedBusRoutes.buildAllPtRoutes(List.of(relation)),
-            List.of(matchedTrack),
+            matchedTrack,
             GpxRouteComparison.DEFAULT_WAY_THRESHOLD_METRES,
             GpxRouteComparison.DEFAULT_STOP_THRESHOLD_METRES
         );
-        if (results.isEmpty()) {
-            return errors;
+        if (res == null) {
+            return List.of();
         }
 
-        ComparisonResult res = results.get(0);
+        List<TestError> errors = new ArrayList<>();
         if (res.reversed()) {
             errors.add(TestError.builder(test, Severity.WARNING,
                     PTAssistantValidatorTest.ERROR_CODE_GPX_ITINERARY_REVERSED)
@@ -178,7 +178,7 @@ public final class GpxItineraryChecker {
                 .build());
         }
 
-        if (!res.stopIssues().isEmpty()) {
+        if (checkStops && !res.stopIssues().isEmpty()) {
             List<OsmPrimitive> primitives = new ArrayList<>(1 + res.stopIssues().size());
             List<OsmPrimitive> badStops = new ArrayList<>(res.stopIssues().size());
             primitives.add(relation);
@@ -221,7 +221,7 @@ public final class GpxItineraryChecker {
             if (key == null) {
                 return;
             }
-            List<String> current = new ArrayList<>(Config.getPref().getList(PREF_FALSE_POSITIVE_BBOXES, List.of()));
+            List<String> current = new ArrayList<>(Config.getPref().getList(PREF_FALSE_POSITIVE_BBOXES, new ArrayList<>()));
             current.remove(key);
             Config.getPref().putList(PREF_FALSE_POSITIVE_BBOXES, current);
         }

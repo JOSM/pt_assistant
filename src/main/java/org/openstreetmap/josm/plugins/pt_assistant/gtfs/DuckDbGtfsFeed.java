@@ -129,6 +129,26 @@ public class DuckDbGtfsFeed {
         return routes;
     }
 
+    Map<String, Set<String>> loadRouteIdsForShapes(Collection<String> shapeIds) throws SQLException {
+        Map<String, Set<String>> routes = new HashMap<>();
+        if (shapeIds.isEmpty()) {
+            return routes;
+        }
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            if (!tableColumns(conn, "trips").contains("shape_id")) {
+                return routes;
+            }
+            String sql = "SELECT DISTINCT CAST(shape_id AS VARCHAR), CAST(route_id AS VARCHAR) FROM "
+                + tableExpr("trips") + " WHERE CAST(shape_id AS VARCHAR) IN (" + sqlStringInClause(shapeIds) + ")";
+            try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                while (rs.next()) {
+                    routes.computeIfAbsent(rs.getString(1), ignored -> new HashSet<>()).add(rs.getString(2));
+                }
+            }
+        }
+        return routes;
+    }
+
     public List<GtfsVariant> loadStopPatterns(Collection<String> routeIds, boolean dropShorter, int minTrips)
         throws SQLException {
         if (routeIds == null || routeIds.isEmpty()) {
@@ -156,7 +176,7 @@ public class DuckDbGtfsFeed {
                 + "  INNER JOIN sel_trips t ON CAST(st.trip_id AS VARCHAR) = t.trip_id "
                 + "  GROUP BY CAST(st.trip_id AS VARCHAR)"
                 + ") "
-                + "SELECT t.route_id, s.stop_seq, t.shape_id, t.headsign "
+                + "SELECT t.route_id, s.stop_seq, t.shape_id, t.headsign, t.trip_id "
                 + "FROM sel_trips t INNER JOIN seqs s ON t.trip_id = s.trip_id";
 
             try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
@@ -172,7 +192,7 @@ public class DuckDbGtfsFeed {
 
                     VariantKey key = new VariantKey(routeId, stops);
                     VariantAccumulator acc = accumulators.computeIfAbsent(key, k -> new VariantAccumulator());
-                    acc.tripCount++;
+                    acc.tripIds.add(rs.getString(5));
                     if (!shapeId.isEmpty()) {
                         acc.shapeCounts.merge(shapeId, 1, Integer::sum);
                     }
@@ -186,15 +206,17 @@ public class DuckDbGtfsFeed {
         List<GtfsVariant> patterns = new ArrayList<>();
         for (Map.Entry<VariantKey, VariantAccumulator> entry : accumulators.entrySet()) {
             VariantAccumulator acc = entry.getValue();
-            if (acc.tripCount < minTrips) {
+            if (acc.tripIds.size() < minTrips) {
                 continue;
             }
+            acc.tripIds.sort(Comparator.naturalOrder());
             patterns.add(new GtfsVariant(
                 entry.getKey().routeId,
                 entry.getKey().stops,
-                acc.tripCount,
+                acc.tripIds.size(),
                 representative(acc.shapeCounts),
-                representative(acc.headsignCounts)
+                representative(acc.headsignCounts),
+                acc.tripIds
             ));
         }
 
@@ -966,7 +988,7 @@ public class DuckDbGtfsFeed {
     }
 
     private static final class VariantAccumulator {
-        int tripCount;
+        final List<String> tripIds = new ArrayList<>();
         final Map<String, Integer> shapeCounts = new HashMap<>();
         final Map<String, Integer> headsignCounts = new HashMap<>();
     }
