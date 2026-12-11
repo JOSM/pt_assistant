@@ -492,7 +492,9 @@ public class GtfsBrowserDialog extends JFrame {
         OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
         DataSet activeDs = activeLayer != null ? activeLayer.getDataSet() : null;
 
-        statusLabel.setText(tr("Analyzing stop patterns and schedules for {0} route(s)...", routeIds.size()));
+        statusLabel.setText(trn("Analyzing stop patterns and schedules for 0 route...",
+            "Analyzing stop patterns and schedules for {0} routes...",
+            routeIds.size(), routeIds.size()));
 
         new SwingWorker<LoadedRouteData, Void>() {
             @Override
