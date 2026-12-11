@@ -99,6 +99,7 @@ public class GtfsStopConflictDialog extends JDialog {
         if (!safeGtfsName.isEmpty() && !safeOsmName.equals(safeGtfsName)) {
             nameChoice.addItem(tr("Keep OSM: ''{0}''", safeOsmName));
             nameChoice.addItem(tr("Use GTFS: ''{0}''", safeGtfsName));
+            nameChoice.setSelectedIndex(1);
             JPanel namePanel = new JPanel(new BorderLayout(4, 0));
             namePanel.add(nameChoice, BorderLayout.CENTER);
             if (profile != null && !safeOsmName.isEmpty()) {
@@ -115,6 +116,7 @@ public class GtfsStopConflictDialog extends JDialog {
         if (!safeGtfsRef.isEmpty() && !safeOsmRef.equals(safeGtfsRef)) {
             routeRefChoice.addItem(tr("Keep OSM: ''{0}''", safeOsmRef));
             routeRefChoice.addItem(tr("Use GTFS: ''{0}''", safeGtfsRef));
+            routeRefChoice.setSelectedIndex(1);
             if (!safeOsmRef.isEmpty()) {
                 routeRefChoice.addItem(tr("Merge both: ''{0}''", mergeRefs(safeOsmRef, safeGtfsRef)));
             }

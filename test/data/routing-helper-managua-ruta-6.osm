@@ -1,0 +1,1787 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<osm version='0.6' generator='JOSM'>
+  <bounds minlat='12.1249181' minlon='-86.300649' maxlat='12.1250282' maxlon='-86.3005579' origin='openstreetmap-cgimap 2.1.1 (1388127 spike-08.openstreetmap.org)' />
+  <node id='282542803' timestamp='2025-05-21T01:53:55Z' uid='3382594' user='Josuer' visible='true' version='10' changeset='166547085' lat='12.1536471' lon='-86.2585285'>
+    <tag k='highway' v='traffic_signals' />
+  </node>
+  <node id='282645908' timestamp='2026-06-04T16:11:45Z' uid='23396810' user='J00SECI' visible='true' version='12' changeset='183654804' lat='12.1392127' lon='-86.2467733'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='name' v='Semáforos el Paraisito' />
+  </node>
+  <node id='283597314' timestamp='2020-06-21T10:19:51Z' uid='1621340' user='porfiriopaiz' visible='true' version='4' changeset='86931210' lat='12.1483711' lon='-86.2494954'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='283597325' timestamp='2024-02-01T16:52:33Z' uid='15314242' user='GbabethemapGod' visible='true' version='10' changeset='146954401' lat='12.1452683' lon='-86.2507888'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='name' v='Semáforos La Tenderí' />
+  </node>
+  <node id='285730738' timestamp='2022-01-09T01:39:32Z' uid='9310895' user='Samuel Chávez' visible='true' version='12' changeset='115928927' lat='12.1495336' lon='-86.2146802'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='name' v='Semáforos del Dancing' />
+    <tag k='traffic_signals:direction' v='forward' />
+  </node>
+  <node id='286626454' timestamp='2013-12-05T23:38:05Z' uid='1299518' user='mayorgatellez' visible='true' version='12' changeset='19298474' lat='12.1405393' lon='-86.2154899'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='source' v='survey' />
+  </node>
+  <node id='287852914' timestamp='2012-06-27T20:34:15Z' uid='132740' user='Creando' visible='true' version='3' changeset='12040713' lat='12.1535133' lon='-86.2585413'>
+    <tag k='highway' v='traffic_signals' />
+  </node>
+  <node id='287855317' timestamp='2021-11-11T00:12:30Z' uid='9310895' user='Samuel Chávez' visible='true' version='3' changeset='113630458' lat='12.1488792' lon='-86.2084781'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='288143386' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='14' changeset='171659692' lat='12.125612' lon='-86.2971606'>
+    <tag k='highway' v='traffic_signals' />
+  </node>
+  <node id='288143388' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='2' changeset='71876871' lat='12.1247087' lon='-86.2970275' />
+  <node id='288143389' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='3' changeset='71876871' lat='12.1244732' lon='-86.2970258' />
+  <node id='288143390' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='2' changeset='71876871' lat='12.1241803' lon='-86.2970564' />
+  <node id='288143391' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='3' changeset='71876871' lat='12.1239812' lon='-86.2970833' />
+  <node id='288143392' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='3' changeset='71876871' lat='12.1235256' lon='-86.2971665' />
+  <node id='288143393' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='3' changeset='71876871' lat='12.1232092' lon='-86.2972248' />
+  <node id='288145588' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='4' changeset='171659692' lat='12.1257538' lon='-86.2944986' />
+  <node id='288151279' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='4' changeset='71876871' lat='12.1250901' lon='-86.2970784' />
+  <node id='288512315' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='4' changeset='171659692' lat='12.1258543' lon='-86.2926152' />
+  <node id='288512373' timestamp='2025-09-09T15:20:32Z' uid='7965172' user='Mike Ortega' visible='true' version='5' changeset='171692248' lat='12.125874' lon='-86.2919137' />
+  <node id='288515561' timestamp='2025-07-07T19:53:21Z' uid='7965172' user='Mike Ortega' visible='true' version='11' changeset='168621598' lat='12.122557' lon='-86.310956' />
+  <node id='291143460' timestamp='2021-08-16T02:36:41Z' uid='9310895' user='Samuel Chávez' visible='true' version='12' changeset='109720590' lat='12.1383912' lon='-86.2292153'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='291143464' timestamp='2025-07-21T15:51:02Z' uid='7965172' user='Mike Ortega' visible='true' version='15' changeset='169251804' lat='12.1384329' lon='-86.2276935'>
+    <tag k='description' v='Semáforos de Villa Progreso' />
+    <tag k='highway' v='traffic_signals' />
+  </node>
+  <node id='296326277' timestamp='2021-04-21T21:19:42Z' uid='9310895' user='Samuel Chávez' visible='true' version='8' changeset='103364860' lat='12.1590583' lon='-86.2930067'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='297245258' timestamp='2026-02-26T03:55:16Z' uid='6005896' user='Jorge Dávila López' visible='true' version='4' changeset='179065901' lat='12.1421895' lon='-86.251177'>
+    <tag k='crossing' v='traffic_signals' />
+    <tag k='highway' v='traffic_signals' />
+    <tag k='traffic_signals:sound' v='no' />
+  </node>
+  <node id='459481623' timestamp='2022-04-25T14:55:12Z' uid='9310895' user='Samuel Chávez' visible='true' version='10' changeset='120170391' lat='12.1383861' lon='-86.227586'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='name' v='Semáforos de Villa Progreso' />
+  </node>
+  <node id='459502137' timestamp='2019-07-03T22:23:59Z' uid='7150022' user='whatmeinfallible' visible='true' version='2' changeset='71877087' lat='12.1233008' lon='-86.3008455' />
+  <node id='459502548' timestamp='2009-08-09T10:52:45Z' uid='69853' user='Central America' visible='true' version='1' changeset='2083347' lat='12.1228932' lon='-86.3009542' />
+  <node id='463217346' timestamp='2021-04-21T21:19:42Z' uid='9310895' user='Samuel Chávez' visible='true' version='4' changeset='103364860' lat='12.1555382' lon='-86.2997743'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='551643389' timestamp='2019-07-03T22:23:59Z' uid='7150022' user='whatmeinfallible' visible='true' version='2' changeset='71877087' lat='12.1245786' lon='-86.3006163' />
+  <node id='551643391' timestamp='2019-07-03T22:23:59Z' uid='7150022' user='whatmeinfallible' visible='true' version='2' changeset='71877087' lat='12.1236772' lon='-86.300805' />
+  <node id='551643404' timestamp='2019-07-03T22:23:59Z' uid='7150022' user='whatmeinfallible' visible='true' version='3' changeset='71877087' lat='12.1230774' lon='-86.3008786' />
+  <node id='889817624' timestamp='2025-09-10T14:26:03Z' uid='7965172' user='Mike Ortega' visible='true' version='7' changeset='171739158' lat='12.1257156' lon='-86.2870311' />
+  <node id='925959336' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='5' changeset='171659692' lat='12.1258422' lon='-86.2891322' />
+  <node id='1800806492' timestamp='2026-06-14T21:11:36Z' uid='24016151' user='Hensor' visible='true' version='3' changeset='184111596' lat='12.1394643' lon='-86.2468513'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='1804387533' timestamp='2022-12-21T00:42:04Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='130310476' lat='12.1539124' lon='-86.2608766'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2135183979' timestamp='2025-09-17T23:33:35Z' uid='7965172' user='Mike Ortega' visible='true' version='8' changeset='172088538' lat='12.1295313' lon='-86.3110299'>
+    <tag k='junction' v='yes' />
+    <tag k='name' v='Paso a desnivel Las Piedrecitas' />
+    <tag k='wikidata' v='Q135188018' />
+  </node>
+  <node id='2267780624' timestamp='2020-03-30T23:57:05Z' uid='9310895' user='Samuel Chávez' visible='true' version='10' changeset='82846615' lat='12.1376514' lon='-86.216597'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2316382111' timestamp='2021-10-05T17:07:28Z' uid='9310895' user='Samuel Chávez' visible='true' version='13' changeset='112132925' lat='12.1485487' lon='-86.1999905'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='La Rocargo' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2351266105' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='4' changeset='171659692' lat='12.1258815' lon='-86.2908163' />
+  <node id='2386054634' timestamp='2021-10-05T17:07:28Z' uid='9310895' user='Samuel Chávez' visible='true' version='8' changeset='112132925' lat='12.1484783' lon='-86.1999957'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2386116981' timestamp='2016-08-11T14:37:30Z' uid='94253' user='pantierra' visible='true' version='9' changeset='41389456' lat='12.138316' lon='-86.2270755'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2386585776' timestamp='2016-08-11T14:37:30Z' uid='94253' user='pantierra' visible='true' version='5' changeset='41389456' lat='12.1370805' lon='-86.2444796'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2386594007' timestamp='2019-07-04T21:34:57Z' uid='7150022' user='whatmeinfallible' visible='true' version='7' changeset='71911460' lat='12.1404579' lon='-86.2488638'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2386664153' timestamp='2020-06-26T10:45:52Z' uid='1621340' user='porfiriopaiz' visible='true' version='7' changeset='87190048' lat='12.1541551' lon='-86.2656627'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2387700175' timestamp='2020-06-26T10:45:52Z' uid='1621340' user='porfiriopaiz' visible='true' version='9' changeset='87190048' lat='12.1578452' lon='-86.295654'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2387707695' timestamp='2016-08-11T14:37:30Z' uid='94253' user='pantierra' visible='true' version='6' changeset='41389456' lat='12.151757' lon='-86.3000098'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2387810868' timestamp='2024-06-10T23:04:43Z' uid='9368502' user='SpaceTracer' visible='true' version='11' changeset='152518687' lat='12.1389285' lon='-86.3000651'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2399946250' timestamp='2016-08-11T14:37:31Z' uid='94253' user='pantierra' visible='true' version='7' changeset='41389456' lat='12.1231674' lon='-86.2969512'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2462431778' timestamp='2016-08-11T17:00:15Z' uid='94253' user='pantierra' visible='true' version='10' changeset='41393181' lat='12.1475424' lon='-86.2975077'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Hospital Dermatológico' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2468437822' timestamp='2016-08-11T14:37:36Z' uid='94253' user='pantierra' visible='true' version='8' changeset='41389456' lat='12.1493731' lon='-86.2985782'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2487035823' timestamp='2022-06-21T13:40:12Z' uid='1621340' user='porfiriopaiz' visible='true' version='13' changeset='122669943' lat='12.1383588' lon='-86.2270693'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='covered' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Semáforos Villa Progreso' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2490225197' timestamp='2021-04-16T14:56:32Z' uid='1621340' user='porfiriopaiz' visible='true' version='2' changeset='103067568' lat='12.1382927' lon='-86.2197097'>
+    <tag k='check_date' v='2021-04-16' />
+    <tag k='source' v='survey' />
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='2490225199' timestamp='2024-01-18T22:27:00Z' uid='15314242' user='GbabethemapGod' visible='true' version='3' changeset='146422768' lat='12.1383667' lon='-86.2204838'>
+    <tag k='check_date' v='2021-04-16' />
+    <tag k='source' v='survey' />
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='2500129839' timestamp='2026-03-28T00:00:59Z' uid='1621340' user='porfiriopaiz' visible='true' version='13' changeset='180525676' lat='12.1471143' lon='-86.2179112'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Hospital Alemán Nicaragüense' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='2508484100' timestamp='2024-02-01T16:52:33Z' uid='15314242' user='GbabethemapGod' visible='true' version='4' changeset='146954401' lat='12.1451674' lon='-86.2508005'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='name' v='Semáforos La Tenderí' />
+  </node>
+  <node id='2523942646' timestamp='2016-08-11T17:00:05Z' uid='94253' user='pantierra' visible='true' version='9' changeset='41393181' lat='12.1252992' lon='-86.2971674'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='El Zumen Oeste' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2523942649' timestamp='2016-08-11T17:00:33Z' uid='94253' user='pantierra' visible='true' version='9' changeset='41393181' lat='12.1231279' lon='-86.296961'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Parque Independencia' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2526103020' timestamp='2020-03-30T15:25:30Z' uid='9310895' user='Samuel Chávez' visible='true' version='10' changeset='82831708' lat='12.1578716' lon='-86.2997557'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Talleres Pellas' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2526103022' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='10' changeset='85611330' lat='12.1547708' lon='-86.2712543'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Palacio Nacional' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2526103023' timestamp='2020-05-21T16:22:08Z' uid='9310895' user='Samuel Chávez' visible='true' version='9' changeset='85564856' lat='12.1549249' lon='-86.2998576'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Instituto Gaspar García Laviana' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2526103025' timestamp='2020-02-22T21:46:34Z' uid='9310895' user='Samuel Chávez' visible='true' version='10' changeset='81355282' lat='12.1518117' lon='-86.3000576'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Parque José de San Martín' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2526103033' timestamp='2020-06-24T09:18:40Z' uid='1621340' user='porfiriopaiz' visible='true' version='9' changeset='87075064' lat='12.1450106' lon='-86.2994232'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2526103034' timestamp='2016-08-11T14:37:47Z' uid='94253' user='pantierra' visible='true' version='8' changeset='41389456' lat='12.1402898' lon='-86.2996378'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2526103036' timestamp='2025-09-17T23:33:35Z' uid='7965172' user='Mike Ortega' visible='true' version='5' changeset='172088538' lat='12.1273438' lon='-86.3118154'>
+    <tag k='crossing' v='traffic_signals' />
+    <tag k='highway' v='traffic_signals' />
+  </node>
+  <node id='2530293543' timestamp='2020-02-23T02:23:39Z' uid='9310895' user='Samuel Chávez' visible='true' version='11' changeset='81358171' lat='12.1585356' lon='-86.2931079'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Pulpería La Providencia' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2573989206' timestamp='2020-01-30T16:09:56Z' uid='9310895' user='Samuel Chávez' visible='true' version='10' changeset='80326158' lat='12.1541056' lon='-86.2640621'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2573989208' timestamp='2016-08-11T17:00:36Z' uid='94253' user='pantierra' visible='true' version='8' changeset='41393181' lat='12.1598277' lon='-86.2875033'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Plantel Central' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2573989210' timestamp='2016-08-11T16:59:59Z' uid='94253' user='pantierra' visible='true' version='9' changeset='41393181' lat='12.1593442' lon='-86.2791727'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Cristo del Rosario Este' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2573989211' timestamp='2016-08-11T16:59:39Z' uid='94253' user='pantierra' visible='true' version='9' changeset='41393181' lat='12.1598993' lon='-86.2906708'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Acahualinca Este' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2573989215' timestamp='2016-08-11T16:59:59Z' uid='94253' user='pantierra' visible='true' version='9' changeset='41393181' lat='12.1594358' lon='-86.2821011'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Cristo del Rosario Oeste' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2573989217' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='12' changeset='85611330' lat='12.1565664' lon='-86.2743874'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='INSS Sucursal' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2573989219' timestamp='2020-03-28T08:00:59Z' uid='1621340' user='porfiriopaiz' visible='true' version='10' changeset='82742245' lat='12.1596319' lon='-86.2847384'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Pedro Joaquín Chamorro Norte' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='2666609193' timestamp='2022-01-09T01:39:32Z' uid='9310895' user='Samuel Chávez' visible='true' version='5' changeset='115928927' lat='12.1495396' lon='-86.2148281'>
+    <tag k='crossing' v='traffic_signals' />
+    <tag k='highway' v='traffic_signals' />
+    <tag k='name' v='Semáforos del Dancing' />
+    <tag k='traffic_signals' v='signal' />
+  </node>
+  <node id='2746409960' timestamp='2020-01-29T12:58:08Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='80257594' lat='12.1541828' lon='-86.2659455'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='2955359131' timestamp='2025-09-17T23:33:35Z' uid='7965172' user='Mike Ortega' visible='true' version='10' changeset='172088538' lat='12.1282339' lon='-86.3115099'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='2955372187' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='10' changeset='85611330' lat='12.1390449' lon='-86.2307822'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3110317356' timestamp='2020-02-08T01:46:52Z' uid='9310895' user='Samuel Chávez' visible='true' version='9' changeset='80713448' lat='12.1388689' lon='-86.232424'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3164017688' timestamp='2025-07-07T21:02:09Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='168623551' lat='12.1225643' lon='-86.3093981' />
+  <node id='3164017689' timestamp='2025-07-07T21:02:09Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='168623551' lat='12.1225336' lon='-86.3096222' />
+  <node id='3164017691' timestamp='2025-07-07T21:02:09Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='168623551' lat='12.1225508' lon='-86.3094746' />
+  <node id='3164017692' timestamp='2025-07-07T21:02:09Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='168623551' lat='12.1225063' lon='-86.3103715' />
+  <node id='3164017693' timestamp='2025-07-07T21:02:09Z' uid='7965172' user='Mike Ortega' visible='true' version='3' changeset='168623551' lat='12.1225097' lon='-86.3104975' />
+  <node id='3215075678' timestamp='2016-08-11T14:37:55Z' uid='94253' user='pantierra' visible='true' version='7' changeset='41389456' lat='12.1565281' lon='-86.2743864'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3227474642' timestamp='2020-01-29T16:58:56Z' uid='9310895' user='Samuel Chávez' visible='true' version='7' changeset='80270012' lat='12.1321234' lon='-86.3101534'>
+    <tag k='bench' v='yes' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Asososca' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='yes' />
+  </node>
+  <node id='3227474888' timestamp='2021-06-19T21:37:14Z' uid='11208443' user='Alebodaberry' visible='true' version='12' changeset='106647081' lat='12.1282116' lon='-86.3116594'>
+    <tag k='bench' v='yes' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Hospedaje Ángel' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='yes' />
+  </node>
+  <node id='3227474907' timestamp='2022-02-24T03:59:22Z' uid='1621340' user='porfiriopaiz' visible='true' version='9' changeset='117794643' lat='12.1376818' lon='-86.2166559'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Rafaela Herrera' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='3227474930' timestamp='2026-09-08T23:07:30Z' uid='23396810' user='J00SECI' visible='true' version='12' changeset='188746930' lat='12.1232359' lon='-86.3078271'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Contraloría General de la República' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3227474931' timestamp='2019-12-17T17:58:14Z' uid='9310895' user='Samuel Chávez' visible='true' version='8' changeset='78539922' lat='12.1401682' lon='-86.246848'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Puente El Paraisito' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3230468199' timestamp='2025-05-15T15:24:28Z' uid='3382594' user='Josuer' visible='true' version='9' changeset='166310578' lat='12.1381821' lon='-86.3045106'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3230468200' timestamp='2021-04-28T00:29:00Z' uid='9310895' user='Samuel Chávez' visible='true' version='8' changeset='103736004' lat='12.1382211' lon='-86.3045258'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Aldea SOS' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3230468224' timestamp='2020-06-24T09:18:40Z' uid='1621340' user='porfiriopaiz' visible='true' version='7' changeset='87075064' lat='12.1390167' lon='-86.3000836'>
+    <tag k='bench' v='yes' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='INVUR' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='yes' />
+  </node>
+  <node id='3237278820' timestamp='2020-08-09T11:40:39Z' uid='1621340' user='porfiriopaiz' visible='true' version='11' changeset='89151228' lat='12.1542333' lon='-86.2656516'>
+    <tag k='bench' v='yes' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Instituto Loyola' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='yes' />
+  </node>
+  <node id='3237278829' timestamp='2020-08-09T11:40:39Z' uid='1621340' user='porfiriopaiz' visible='true' version='10' changeset='89151228' lat='12.1541678' lon='-86.2640651'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Rubén Darío' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3237278834' timestamp='2019-07-03T22:09:04Z' uid='7150022' user='whatmeinfallible' visible='true' version='6' changeset='71876871' lat='12.1253114' lon='-86.2971136'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3237278849' timestamp='2026-02-08T01:25:04Z' uid='16129361' user='praeteritum' visible='true' version='9' changeset='178250000' lat='12.1546806' lon='-86.27125'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3240370476' timestamp='2016-08-11T17:00:13Z' uid='94253' user='pantierra' visible='true' version='5' changeset='41393181' lat='12.1493276' lon='-86.2985728'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Fotos Luminton' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3243922921' timestamp='2020-04-10T17:27:17Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='83376582' lat='12.1488967' lon='-86.2491965'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3247277504' timestamp='2020-02-08T23:36:33Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='80737555' lat='12.1435307' lon='-86.2509417'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Cerrajería Tenderí' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3247277554' timestamp='2019-07-04T21:34:57Z' uid='7150022' user='whatmeinfallible' visible='true' version='5' changeset='71911460' lat='12.1435373' lon='-86.2510158'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3248184373' timestamp='2024-09-25T23:43:42Z' uid='19393087' user='nsmdcia' visible='true' version='10' changeset='157105087' lat='12.1488611' lon='-86.2490939'>
+    <tag k='bench' v='yes' />
+    <tag k='bus' v='yes' />
+    <tag k='covered' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='INETER' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='yes' />
+    <tag k='subject:wikidata' v='Q6448639' />
+  </node>
+  <node id='3248184377' timestamp='2019-03-20T19:32:40Z' uid='9050985' user='EarthAngel' visible='true' version='5' changeset='68350800' lat='12.1418295' lon='-86.2186705'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3264411570' timestamp='2026-01-29T02:57:30Z' uid='9310895' user='Samuel Chávez' visible='true' version='8' changeset='177828246' lat='12.1525363' lon='-86.2583882'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Los Paisas' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3264411596' timestamp='2020-03-24T03:10:58Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='82547748' lat='12.1524779' lon='-86.2584542'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3266366874' timestamp='2020-02-08T23:36:33Z' uid='9310895' user='Samuel Chávez' visible='true' version='7' changeset='80737555' lat='12.1441775' lon='-86.2509357'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3266366879' timestamp='2023-10-17T00:39:27Z' uid='9310895' user='Samuel Chávez' visible='true' version='9' changeset='142687869' lat='12.1525403' lon='-86.2587238'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3286646363' timestamp='2016-08-11T16:59:52Z' uid='94253' user='pantierra' visible='true' version='5' changeset='41393181' lat='12.1545552' lon='-86.2689065'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Cine Margot' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3286646375' timestamp='2016-08-11T14:38:36Z' uid='94253' user='pantierra' visible='true' version='4' changeset='41389456' lat='12.1475415' lon='-86.2974433'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3286646378' timestamp='2016-08-11T14:38:37Z' uid='94253' user='pantierra' visible='true' version='5' changeset='41389456' lat='12.1544954' lon='-86.2689124'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3286899006' timestamp='2021-09-02T18:51:27Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='110636067' lat='12.1462364' lon='-86.2975433'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3303390756' timestamp='2016-08-11T14:38:43Z' uid='94253' user='pantierra' visible='true' version='4' changeset='41389456' lat='12.1493921' lon='-86.2130185'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3303390757' timestamp='2022-01-09T01:39:32Z' uid='9310895' user='Samuel Chávez' visible='true' version='7' changeset='115928927' lat='12.1497926' lon='-86.2174665'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3306788923' timestamp='2020-06-24T09:18:40Z' uid='1621340' user='porfiriopaiz' visible='true' version='6' changeset='87075064' lat='12.1386592' lon='-86.3019102'>
+    <tag k='bench' v='yes' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Sitel' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='yes' />
+  </node>
+  <node id='3306788931' timestamp='2024-06-10T23:04:43Z' uid='9368502' user='SpaceTracer' visible='true' version='6' changeset='152518687' lat='12.1386073' lon='-86.3018949'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3320044582' timestamp='2025-05-21T19:16:51Z' uid='3382594' user='Josuer' visible='true' version='3' changeset='166583370' lat='12.1524234' lon='-86.2568943'>
+    <tag k='direction' v='forward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='3333023404' timestamp='2020-01-09T13:38:49Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='79379409' lat='12.1382087' lon='-86.2191068'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3681386232' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='5' changeset='85611330' lat='12.138365' lon='-86.2239599'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3681496688' timestamp='2024-05-07T13:21:32Z' uid='1621340' user='porfiriopaiz' visible='true' version='10' changeset='151010886' lat='12.1384094' lon='-86.2239746'>
+    <tag k='bench' v='yes' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='RUPAP' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='yes' />
+  </node>
+  <node id='3681496690' timestamp='2026-03-24T05:26:23Z' uid='1621340' user='porfiriopaiz' visible='true' version='10' changeset='180334945' lat='12.1382629' lon='-86.2190948'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='check_date:shelter' v='2026-03-24' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='UPOLI Norte' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='3696205605' timestamp='2016-08-11T14:38:54Z' uid='94253' user='pantierra' visible='true' version='4' changeset='41389456' lat='12.1394953' lon='-86.2995545'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3697905644' timestamp='2021-09-19T21:55:22Z' uid='10392814' user='nper2075' visible='true' version='8' changeset='111425337' lat='12.1450135' lon='-86.2994838'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Taller Murillo' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='3697905645' timestamp='2021-06-02T00:58:59Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='105703735' lat='12.1402989' lon='-86.2997016'>
+    <tag k='bench' v='yes' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='UCEM' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='yes' />
+  </node>
+  <node id='3704028837' timestamp='2016-08-11T16:59:46Z' uid='94253' user='pantierra' visible='true' version='5' changeset='41393181' lat='12.1371039' lon='-86.2444652'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Billares Mario Piquete' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3704028839' timestamp='2019-12-17T17:58:14Z' uid='9310895' user='Samuel Chávez' visible='true' version='7' changeset='78539922' lat='12.1405415' lon='-86.2488668'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Taller Changai' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3704028842' timestamp='2026-02-26T16:30:47Z' uid='6005896' user='Jorge Dávila López' visible='true' version='10' changeset='179092439' lat='12.1406848' lon='-86.251173'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Pro Mujer' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='3704028843' timestamp='2020-02-08T02:10:45Z' uid='9310895' user='Samuel Chávez' visible='true' version='7' changeset='80713601' lat='12.1387203' lon='-86.246332'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Semáforo El Paraisito' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3704028853' timestamp='2019-07-04T21:34:57Z' uid='7150022' user='whatmeinfallible' visible='true' version='5' changeset='71911460' lat='12.13868' lon='-86.2463163'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3704149067' timestamp='2019-07-04T21:34:57Z' uid='7150022' user='whatmeinfallible' visible='true' version='5' changeset='71911460' lat='12.1406382' lon='-86.2511768'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3705789505' timestamp='2022-04-03T20:54:31Z' uid='1621340' user='porfiriopaiz' visible='true' version='10' changeset='119278527' lat='12.1391109' lon='-86.2307829'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Las Sopas' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='3705789584' timestamp='2022-04-05T11:15:35Z' uid='1621340' user='porfiriopaiz' visible='true' version='10' changeset='119339279' lat='12.1389148' lon='-86.2324411'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Bello Horizonte Sur' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='3705789585' timestamp='2022-04-02T23:00:02Z' uid='1621340' user='porfiriopaiz' visible='true' version='9' changeset='119249570' lat='12.1384584' lon='-86.2292108'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Multicentro Sur' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='3708560718' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='8' changeset='85611330' lat='12.1485874' lon='-86.2035718'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Entrada Barrio Hugo Chávez' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3708560719' timestamp='2020-02-22T16:21:28Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='81349346' lat='12.1375172' lon='-86.2378776'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='TAMENICSA' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3708560737' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='5' changeset='180824029' lat='12.1369753' lon='-86.2339048'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3708560738' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='5' changeset='180824029' lat='12.1374127' lon='-86.2378895'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3708560742' timestamp='2021-11-14T22:32:37Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='113781349' lat='12.1484479' lon='-86.2026219'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3708562566' timestamp='2020-09-29T03:11:15Z' uid='1621340' user='porfiriopaiz' visible='true' version='7' changeset='91673374' lat='12.1370562' lon='-86.2338998'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Autolavado El Ceibón' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='3708562571' timestamp='2020-06-24T00:24:31Z' uid='1299518' user='mayorgatellez' visible='true' version='9' changeset='87054665' lat='12.1489305' lon='-86.2084454'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Gasolinera Barrio Waspán' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='3708718240' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='5' changeset='180824029' lat='12.1372164' lon='-86.2361006'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815348' timestamp='2016-08-11T14:39:09Z' uid='94253' user='pantierra' visible='true' version='4' changeset='41389456' lat='12.1361241' lon='-86.2420093'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815349' timestamp='2022-06-13T05:13:06Z' uid='16129361' user='praeteritum' visible='true' version='11' changeset='122305694' lat='12.1471093' lon='-86.2178178'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815350' timestamp='2020-02-04T00:55:07Z' uid='9310895' user='Samuel Chávez' visible='true' version='7' changeset='80502829' lat='12.1507734' lon='-86.2493987'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815353' timestamp='2019-07-09T19:34:42Z' uid='7150022' user='whatmeinfallible' visible='true' version='6' changeset='72068566' lat='12.1530715' lon='-86.1992157'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815354' timestamp='2016-08-11T14:39:09Z' uid='94253' user='pantierra' visible='true' version='5' changeset='41389456' lat='12.1549067' lon='-86.2998008'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815355' timestamp='2020-03-30T15:25:30Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='82831708' lat='12.1578712' lon='-86.2996766'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815356' timestamp='2016-08-07T08:31:21Z' uid='94253' user='pantierra' visible='true' version='3' changeset='41299678' lat='12.1585063' lon='-86.2765212'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815357' timestamp='2016-08-11T14:39:09Z' uid='94253' user='pantierra' visible='true' version='6' changeset='41389456' lat='12.1592396' lon='-86.27803'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815358' timestamp='2016-08-11T14:39:09Z' uid='94253' user='pantierra' visible='true' version='7' changeset='41389456' lat='12.1592783' lon='-86.279162'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815359' timestamp='2016-08-11T14:39:09Z' uid='94253' user='pantierra' visible='true' version='7' changeset='41389456' lat='12.1593788' lon='-86.2821015'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815360' timestamp='2024-02-13T17:57:13Z' uid='12854712' user='(Inactive) hayduke1275' visible='true' version='7' changeset='147420096' lat='12.1595496' lon='-86.2847675'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815361' timestamp='2019-07-02T20:46:17Z' uid='7150022' user='whatmeinfallible' visible='true' version='6' changeset='71837334' lat='12.1597569' lon='-86.2874667'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3738815362' timestamp='2024-02-01T16:02:57Z' uid='13560445' user='Toddtodd' visible='true' version='9' changeset='146952442' lat='12.1598297' lon='-86.2906699'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3785530678' timestamp='2016-08-11T14:39:09Z' uid='94253' user='pantierra' visible='true' version='4' changeset='41389456' lat='12.156879' lon='-86.1988633'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='3960743859' timestamp='2026-02-05T15:09:43Z' uid='23396810' user='J00SECI' visible='true' version='4' changeset='178145017' lat='12.1394038' lon='-86.2468349'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='name' v='Semáforos el Paraisito' />
+  </node>
+  <node id='4144720499' timestamp='2024-06-10T23:04:43Z' uid='9368502' user='SpaceTracer' visible='true' version='3' changeset='152518687' lat='12.1390206' lon='-86.2994805'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='source' v='survey' />
+  </node>
+  <node id='4166478016' timestamp='2025-01-27T22:14:00Z' uid='7965172' user='Mike Ortega' visible='true' version='6' changeset='161836869' lat='12.1229729' lon='-86.3128765' />
+  <node id='4182067150' timestamp='2020-06-23T08:37:33Z' uid='1621340' user='porfiriopaiz' visible='true' version='5' changeset='87021682' lat='12.1580089' lon='-86.2992556'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='4192549519' timestamp='2021-10-11T01:05:20Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='112352457' lat='12.148541' lon='-86.2022457'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='traffic_signals' v='signal' />
+  </node>
+  <node id='4192549520' timestamp='2025-02-08T23:51:43Z' uid='3782655' user='BigKev97' visible='true' version='3' changeset='162298271' lat='12.1486714' lon='-86.2022355'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='traffic_signals' v='signal' />
+  </node>
+  <node id='4195655053' timestamp='2019-01-02T19:32:10Z' uid='9050985' user='EarthAngel' visible='true' version='5' changeset='65968748' lat='12.1546885' lon='-86.2736758'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='traffic_signals' v='signal' />
+  </node>
+  <node id='4325708290' timestamp='2019-12-17T17:37:16Z' uid='9310895' user='Samuel Chávez' visible='true' version='8' changeset='78539086' lat='12.1401685' lon='-86.2469511'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='4326802022' timestamp='2016-08-11T17:00:49Z' uid='94253' user='pantierra' visible='true' version='5' changeset='41393181' lat='12.1593011' lon='-86.2780464'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='San Sebastián' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='4333697541' timestamp='2016-08-07T08:31:42Z' uid='94253' user='pantierra' visible='true' version='3' changeset='41299678' lat='12.1585347' lon='-86.2930625'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='4340170478' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='4' changeset='85611330' lat='12.1530759' lon='-86.1992979'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Colegio Camilo Zapata' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='4353823105' timestamp='2020-02-15T18:22:30Z' uid='9310895' user='Samuel Chávez' visible='true' version='3' changeset='81050976' lat='12.1568805' lon='-86.1988983'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Terminal Barrio Camilo Chamorro' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='6191189631' timestamp='2022-04-16T21:12:57Z' uid='1621340' user='porfiriopaiz' visible='true' version='7' changeset='119798961' lat='12.149557' lon='-86.2176573'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='SenCom' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+    <tag k='tactile_paving' v='no' />
+  </node>
+  <node id='6191189645' timestamp='2020-01-26T16:53:41Z' uid='9310895' user='Samuel Chávez' visible='true' version='4' changeset='80103103' lat='12.1495618' lon='-86.2175948'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='6262943512' timestamp='2020-01-26T16:53:41Z' uid='9310895' user='Samuel Chávez' visible='true' version='6' changeset='80103103' lat='12.149665' lon='-86.2175825'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='6311561984' timestamp='2020-04-19T00:41:32Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='83758762' lat='12.1477063' lon='-86.2501196'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='6311609267' timestamp='2020-04-11T17:32:55Z' uid='9310895' user='Samuel Chávez' visible='true' version='5' changeset='83406726' lat='12.1482086' lon='-86.249628'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='6519093468' timestamp='2020-01-09T13:38:49Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='79379409' lat='12.1379287' lon='-86.2185281'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='6532390966' timestamp='2021-11-17T20:18:31Z' uid='9310895' user='Samuel Chávez' visible='true' version='3' changeset='113914969' lat='12.1421625' lon='-86.2187361'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='6532390969' timestamp='2022-05-10T15:15:04Z' uid='1621340' user='porfiriopaiz' visible='true' version='7' changeset='120798834' lat='12.1421639' lon='-86.2187709'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Auto Lavado La Máquina' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='6532390970' timestamp='2021-11-17T20:18:31Z' uid='9310895' user='Samuel Chávez' visible='true' version='4' changeset='113914969' lat='12.1445849' lon='-86.2185894'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='6532390971' timestamp='2019-11-05T20:11:59Z' uid='9310895' user='Samuel Chávez' visible='true' version='4' changeset='76666337' lat='12.1451565' lon='-86.2184214'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Farmacia Jazmín' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='6587443894' timestamp='2019-07-03T20:22:57Z' uid='7150022' user='whatmeinfallible' visible='true' version='1' changeset='71874508' lat='12.1229873' lon='-86.3126508' />
+  <node id='6587443895' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='4' changeset='168621454' lat='12.1227244' lon='-86.3116609' />
+  <node id='6587689195' timestamp='2019-07-03T22:23:59Z' uid='7150022' user='whatmeinfallible' visible='true' version='1' changeset='71877087' lat='12.1232089' lon='-86.3008509' />
+  <node id='6587689196' timestamp='2019-07-03T22:23:59Z' uid='7150022' user='whatmeinfallible' visible='true' version='1' changeset='71877087' lat='12.1248221' lon='-86.3005971' />
+  <node id='6587689197' timestamp='2026-11-25T03:35:52Z' uid='18236253' user='MarkaguntPlateau' visible='true' version='4' changeset='192431078' lat='12.1249003' lon='-86.3005952' />
+  <node id='6685626994' timestamp='2019-12-25T19:41:05Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='78855144' lat='12.14523' lon='-86.2183258'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='6685626996' timestamp='2019-12-25T19:41:05Z' uid='9310895' user='Samuel Chávez' visible='true' version='3' changeset='78855144' lat='12.1447518' lon='-86.2185325'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='6685636463' timestamp='2026-04-23T09:38:04Z' uid='1621340' user='porfiriopaiz' visible='true' version='7' changeset='181708779' lat='12.1385024' lon='-86.2219929'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='check_date:shelter' v='2026-04-23' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Terraqueos Bar' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='6685636465' timestamp='2020-05-25T07:47:35Z' uid='1621340' user='porfiriopaiz' visible='true' version='3' changeset='85707352' lat='12.1384613' lon='-86.2218411'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='6689892495' timestamp='2019-12-25T19:41:05Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='78855144' lat='12.1451381' lon='-86.2183658'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='6699239533' timestamp='2023-08-22T06:07:25Z' uid='16547655' user='RadovnaValley' visible='true' version='4' changeset='140211120' lat='12.1441551' lon='-86.2186433'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='7081514787' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='3' changeset='168621454' lat='12.1225758' lon='-86.3110906' />
+  <node id='7167525182' timestamp='2020-02-09T03:46:21Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='80740617' lat='12.1386329' lon='-86.2465694'>
+    <tag k='direction' v='forward' />
+    <tag k='traffic_sign' v='stop' />
+  </node>
+  <node id='7167585606' timestamp='2020-02-03T02:44:53Z' uid='9310895' user='Samuel Chávez' visible='true' version='3' changeset='80451240' lat='12.1421627' lon='-86.2511797'>
+    <tag k='direction' v='forward' />
+    <tag k='traffic_sign' v='stop' />
+  </node>
+  <node id='7180085994' timestamp='2020-02-03T02:44:53Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='80451240' lat='12.1406477' lon='-86.2512705'>
+    <tag k='direction' v='forward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7182933831' timestamp='2020-02-04T00:55:07Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='80502829' lat='12.150837' lon='-86.2494014'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Uno Hospital Solidaridad' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='7182933834' timestamp='2020-02-04T00:55:07Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='80502829' lat='12.1507565' lon='-86.2491535'>
+    <tag k='direction' v='backward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7194508711' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='2' changeset='180824029' lat='12.1375448' lon='-86.2390927'>
+    <tag k='direction' v='backward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7194508712' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='2' changeset='180824029' lat='12.1375338' lon='-86.2389931'>
+    <tag k='direction' v='forward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7194508713' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='2' changeset='180824029' lat='12.1371927' lon='-86.2358854'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='7194508714' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='2' changeset='180824029' lat='12.1376466' lon='-86.2400207'>
+    <tag k='direction' v='forward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7194508715' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='2' changeset='180824029' lat='12.1376283' lon='-86.2398538'>
+    <tag k='direction' v='forward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7194530707' timestamp='2020-02-08T02:10:45Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='80713601' lat='12.1510381' lon='-86.2549187'>
+    <tag k='direction' v='forward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7194530709' timestamp='2025-05-21T19:16:51Z' uid='3382594' user='Josuer' visible='true' version='3' changeset='166583370' lat='12.1524504' lon='-86.2576177'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='7194530710' timestamp='2020-02-08T02:10:45Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='80713601' lat='12.1387419' lon='-86.2460049'>
+    <tag k='direction' v='backward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7194530711' timestamp='2025-05-21T19:16:51Z' uid='3382594' user='Josuer' visible='true' version='2' changeset='166583370' lat='12.1524196' lon='-86.2567948'>
+    <tag k='direction' v='backward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7194530712' timestamp='2020-02-08T02:10:45Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='80713601' lat='12.1510406' lon='-86.2549642'>
+    <tag k='direction' v='backward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7196334627' timestamp='2020-02-09T00:08:59Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='80738084' lat='12.1376427' lon='-86.2408497'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='7196334628' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='2' changeset='180824029' lat='12.1374333' lon='-86.2380776'>
+    <tag k='direction' v='forward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7196334631' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='2' changeset='180824029' lat='12.137442' lon='-86.2381561'>
+    <tag k='direction' v='backward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='7207036710' timestamp='2020-04-28T00:34:47Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='84226246' lat='12.1382659' lon='-86.2245335'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='7227939534' timestamp='2021-08-16T02:36:41Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='109720590' lat='12.13839' lon='-86.229247'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7228355968' timestamp='2022-06-13T05:13:06Z' uid='16129361' user='praeteritum' visible='true' version='4' changeset='122305694' lat='12.1474954' lon='-86.217759'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='7340800015' timestamp='2023-10-17T00:39:27Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='142687869' lat='12.152521' lon='-86.2587279'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7346731522' timestamp='2020-03-30T15:25:30Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='82831708' lat='12.1578122' lon='-86.2948212'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7348640789' timestamp='2024-01-24T19:39:08Z' uid='15314242' user='GbabethemapGod' visible='true' version='2' changeset='146644426' lat='12.1387927' lon='-86.2158476'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='7455434144' timestamp='2020-04-28T00:34:47Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='84226246' lat='12.138259' lon='-86.2249644'>
+    <tag k='traffic_calming' v='hump' />
+  </node>
+  <node id='7548562492' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='85611330' lat='12.1360997' lon='-86.2417741'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7548562494' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='85611330' lat='12.1365197' lon='-86.2429354'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7548562497' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='85611330' lat='12.1509074' lon='-86.2525864'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7548562509' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='85611330' lat='12.1373426' lon='-86.2409498'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Sagrada Familia' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='7548562510' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='85611330' lat='12.1373337' lon='-86.2408825'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7548562513' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='85611330' lat='12.1384672' lon='-86.2219946'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7548562514' timestamp='2026-03-12T04:51:39Z' uid='1621340' user='porfiriopaiz' visible='true' version='6' changeset='179732352' lat='12.1414221' lon='-86.2176447'>
+    <tag k='bench' v='no' />
+    <tag k='bin' v='no' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='lit' v='yes' />
+    <tag k='name' v='Entrada Colonia Rubén Darío' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='no' />
+  </node>
+  <node id='7548562515' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='85611330' lat='12.141455' lon='-86.2176257'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7548562516' timestamp='2022-01-01T20:03:46Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='115649696' lat='12.1492972' lon='-86.2115917'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Auto Hotel Primavera' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='7548562517' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='85611330' lat='12.149241' lon='-86.2116005'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7548562519' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='85611330' lat='12.1485292' lon='-86.2035772'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7548562520' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='85611330' lat='12.1544575' lon='-86.1991029'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7548562521' timestamp='2020-05-22T12:25:27Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='85611330' lat='12.1544568' lon='-86.1991556'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Parque Camilo Chamorro' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='7572194803' timestamp='2021-11-10T20:39:25Z' uid='10456431' user='ProfessorLupin' visible='true' version='2' changeset='113625591' lat='12.1484617' lon='-86.1997913'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='7627538054' timestamp='2020-06-16T23:39:31Z' uid='1299518' user='mayorgatellez' visible='true' version='1' changeset='86743874' lat='12.1389608' lon='-86.246686'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7627538058' timestamp='2020-06-16T23:39:31Z' uid='1299518' user='mayorgatellez' visible='true' version='1' changeset='86743874' lat='12.1365415' lon='-86.2429205'>
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Casa Comunal' />
+    <tag k='public_transport' v='platform' />
+  </node>
+  <node id='7651417282' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='2' changeset='180824029' lat='12.1371047' lon='-86.2350832'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='7836039591' timestamp='2023-10-23T18:19:00Z' uid='13510663' user='Pegasus21' visible='true' version='2' changeset='143030108' lat='12.1229272' lon='-86.3123196'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='7836039607' timestamp='2020-08-22T21:56:32Z' uid='3674775' user='mosstreet' visible='true' version='1' changeset='89793908' lat='12.1242228' lon='-86.3129261'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='7867259738' timestamp='2020-09-02T06:34:41Z' uid='1621340' user='porfiriopaiz' visible='true' version='1' changeset='90281363' lat='12.1424523' lon='-86.251145'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='8143960139' timestamp='2024-12-11T00:58:56Z' uid='16754545' user='bellaroo' visible='true' version='2' changeset='160148775' lat='12.1543946' lon='-86.2678751'>
+    <tag k='highway' v='traffic_signals' />
+  </node>
+  <node id='8653485080' timestamp='2021-04-21T21:19:42Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='103364860' lat='12.1597825' lon='-86.2925745'>
+    <tag k='bus' v='yes' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='8653485081' timestamp='2021-04-21T21:19:42Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='103364860' lat='12.1598383' lon='-86.2925795'>
+    <tag k='bench' v='yes' />
+    <tag k='bus' v='yes' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='name' v='Acahualinca Norte' />
+    <tag k='public_transport' v='platform' />
+    <tag k='shelter' v='yes' />
+  </node>
+  <node id='8674459951' timestamp='2021-04-28T00:29:00Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='103736004' lat='12.1548865' lon='-86.2998016'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='8674459952' timestamp='2024-02-13T18:30:43Z' uid='12854712' user='(Inactive) hayduke1275' visible='true' version='2' changeset='147421281' lat='12.1574069' lon='-86.2765603'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='8674459966' timestamp='2021-04-28T00:29:00Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='103736004' lat='12.1580028' lon='-86.2765324'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='8674459967' timestamp='2021-04-28T00:29:00Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='103736004' lat='12.1597488' lon='-86.2929362'>
+    <tag k='direction' v='forward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='8674459973' timestamp='2021-11-11T15:06:54Z' uid='10456431' user='ProfessorLupin' visible='true' version='2' changeset='113656644' lat='12.1547497' lon='-86.2736698'>
+    <tag k='crossing' v='traffic_signals' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='8674459983' timestamp='2021-04-28T00:29:00Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='103736004' lat='12.1383134' lon='-86.2331632'>
+    <tag k='direction' v='backward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='8674459988' timestamp='2021-04-28T00:29:00Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='103736004' lat='12.1537628' lon='-86.2998469'>
+    <tag k='direction' v='forward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='8674459989' timestamp='2021-04-28T00:29:00Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='103736004' lat='12.1552458' lon='-86.2997866'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='8674459992' timestamp='2024-02-13T17:57:13Z' uid='12854712' user='(Inactive) hayduke1275' visible='true' version='2' changeset='147420096' lat='12.15897' lon='-86.276504'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='8674459993' timestamp='2025-05-21T19:16:51Z' uid='3382594' user='Josuer' visible='true' version='2' changeset='166583370' lat='12.1523863' lon='-86.2559059'>
+    <tag k='direction' v='forward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='8674459996' timestamp='2021-04-28T00:29:00Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='103736004' lat='12.1526655' lon='-86.2999371'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='8674459998' timestamp='2021-04-28T00:29:00Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='103736004' lat='12.1575977' lon='-86.2996879'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='8674460003' timestamp='2021-04-28T00:29:00Z' uid='9310895' user='Samuel Chávez' visible='true' version='1' changeset='103736004' lat='12.153488' lon='-86.2998668'>
+    <tag k='traffic_calming' v='bump' />
+  </node>
+  <node id='8694038672' timestamp='2021-11-17T20:18:31Z' uid='9310895' user='Samuel Chávez' visible='true' version='2' changeset='113914969' lat='12.1419636' lon='-86.2187385'>
+    <tag k='direction' v='forward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='9056618082' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='2' changeset='180824029' lat='12.1368902' lon='-86.233035'>
+    <tag k='direction' v='backward' />
+    <tag k='highway' v='stop' />
+  </node>
+  <node id='9149552718' timestamp='2021-11-10T21:48:49Z' uid='10456431' user='ProfessorLupin' visible='true' version='2' changeset='113627435' lat='12.1486655' lon='-86.2021665'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='11577594641' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='3' changeset='171659692' lat='12.1257946' lon='-86.2938559' />
+  <node id='11943118800' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='168621454' lat='12.1227025' lon='-86.3115813' />
+  <node id='12410294653' timestamp='2024-12-13T02:00:45Z' uid='20951870' user='SemlikiRiver' visible='true' version='2' changeset='160228304' lat='12.1564286' lon='-86.2736283'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='12410294659' timestamp='2024-12-10T21:25:05Z' uid='16754545' user='bellaroo' visible='true' version='1' changeset='160144783' lat='12.1562995' lon='-86.273482'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='12410543761' timestamp='2024-12-11T01:39:48Z' uid='16754545' user='bellaroo' visible='true' version='1' changeset='160149302' lat='12.154683' lon='-86.2736164'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='12986353194' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1229759' lon='-86.3125015' />
+  <node id='12986353195' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.122961' lon='-86.3124243' />
+  <node id='12986353198' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1227634' lon='-86.3117873' />
+  <node id='12986353199' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1225236' lon='-86.3107167' />
+  <node id='12986353200' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1225063' lon='-86.3104442' />
+  <node id='12986412001' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1225063' lon='-86.3102407' />
+  <node id='12986412002' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.122508' lon='-86.3100584' />
+  <node id='12986412003' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1225201' lon='-86.3097894' />
+  <node id='12986412004' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1225409' lon='-86.3095311' />
+  <node id='12986412005' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1225755' lon='-86.3093346' />
+  <node id='12986412006' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1226533' lon='-86.3089984' />
+  <node id='12986412007' timestamp='2025-09-08T20:07:32Z' uid='7965172' user='Mike Ortega' visible='true' version='3' changeset='171654551' lat='12.1240571' lon='-86.3046221' />
+  <node id='12986412008' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1242034' lon='-86.3041264' />
+  <node id='12986412009' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1243586' lon='-86.3035193' />
+  <node id='12986412010' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1248631' lon='-86.3011446' />
+  <node id='12986412011' timestamp='2025-07-07T19:49:42Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168621454' lat='12.1254019' lon='-86.2980251' />
+  <node id='12986412012' timestamp='2025-09-04T22:02:36Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='171472490' lat='12.1254468' lon='-86.2976738' />
+  <node id='12986412014' timestamp='2025-09-04T22:02:36Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='171472490' lat='12.1251666' lon='-86.2994933' />
+  <node id='12986476993' timestamp='2025-07-07T21:02:09Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168623551' lat='12.123718' lon='-86.3057207' />
+  <node id='12986476994' timestamp='2025-07-07T21:02:09Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168623551' lat='12.1236472' lon='-86.3059389' />
+  <node id='12986476995' timestamp='2025-07-07T21:02:09Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168623551' lat='12.1236195' lon='-86.3060239' />
+  <node id='12986476996' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='171892660' lat='12.123199' lon='-86.307313' />
+  <node id='12986476997' timestamp='2025-07-07T21:02:09Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168623551' lat='12.123006' lon='-86.3079125' />
+  <node id='12986476998' timestamp='2025-07-07T21:02:09Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168623551' lat='12.1228918' lon='-86.3082643' />
+  <node id='12987879546' timestamp='2025-07-08T15:16:08Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168655591' lat='12.122744' lon='-86.3087193' />
+  <node id='12987879548' timestamp='2025-07-08T15:16:08Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='168655591' lat='12.1242545' lon='-86.3039264' />
+  <node id='13030484706' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='2' changeset='180824029' lat='12.1375625' lon='-86.2392542'>
+    <tag k='traffic_calming' v='hump' />
+  </node>
+  <node id='13120285550' timestamp='2025-09-04T22:02:36Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171472490' lat='12.1252924' lon='-86.298737' />
+  <node id='13126745018' timestamp='2025-09-08T03:50:13Z' uid='19245836' user='SuezCanal' visible='true' version='1' changeset='171612254' lat='12.1238698' lon='-86.3052408' />
+  <node id='13126745020' timestamp='2025-09-08T03:50:13Z' uid='19245836' user='SuezCanal' visible='true' version='1' changeset='171612254' lat='12.1239856' lon='-86.304875' />
+  <node id='13127400346' timestamp='2025-09-08T06:44:48Z' uid='19245836' user='SuezCanal' visible='true' version='1' changeset='171616415' lat='12.1242024' lon='-86.3041301' />
+  <node id='13128264124' timestamp='2025-09-08T15:33:38Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171642287' lat='12.1255266' lon='-86.2970185' />
+  <node id='13128264140' timestamp='2025-09-08T15:33:38Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171642287' lat='12.1256001' lon='-86.2963047' />
+  <node id='13128264141' timestamp='2025-09-08T15:33:38Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171642287' lat='12.1256726' lon='-86.2956077' />
+  <node id='13128975763' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='171659692' lat='12.1248858' lon='-86.3010211'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='traffic_signals' v='signal' />
+  </node>
+  <node id='13128975783' timestamp='2025-09-08T20:07:32Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171654551' lat='12.1247392' lon='-86.3017279' />
+  <node id='13128975790' timestamp='2025-09-08T20:07:32Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171654551' lat='12.1246608' lon='-86.3020968' />
+  <node id='13128981312' timestamp='2025-09-18T04:33:00Z' uid='7965172' user='Mike Ortega' visible='true' version='3' changeset='172092872' lat='12.1248941' lon='-86.300974'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='traffic_signals' v='signal' />
+  </node>
+  <node id='13128981315' timestamp='2025-09-18T04:33:00Z' uid='7965172' user='Mike Ortega' visible='true' version='3' changeset='172092872' lat='12.1249061' lon='-86.3009093'>
+    <tag k='highway' v='traffic_signals' />
+    <tag k='traffic_signals' v='signal' />
+  </node>
+  <node id='13128981401' timestamp='2025-10-01T21:49:17Z' uid='3321532' user='JAAS' visible='true' version='2' changeset='172725909' lat='12.1248532' lon='-86.3011911'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='zebra' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13128981404' timestamp='2025-10-01T21:49:17Z' uid='3321532' user='JAAS' visible='true' version='2' changeset='172725909' lat='12.1249342' lon='-86.3007576'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='zebra' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13128981412' timestamp='2025-09-08T20:07:32Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171654551' lat='12.123267' lon='-86.307109' />
+  <node id='13128981425' timestamp='2025-09-08T20:07:32Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171654551' lat='12.1231592' lon='-86.307441' />
+  <node id='13129240188' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1255111' lon='-86.297146'>
+    <tag k='highway' v='traffic_signals' />
+  </node>
+  <node id='13129240190' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='2' changeset='184006802' lat='12.1253282' lon='-86.2985044'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13129240200' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1256475' lon='-86.2958486' />
+  <node id='13129994813' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='2' changeset='184006802' lat='12.1254881' lon='-86.2973525'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13129994816' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1255252' lon='-86.2970297' />
+  <node id='13129994822' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1257405' lon='-86.2947057' />
+  <node id='13129994823' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1257887' lon='-86.2939508' />
+  <node id='13129994824' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258249' lon='-86.2933623' />
+  <node id='13129994825' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.125846' lon='-86.2928878' />
+  <node id='13129994826' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.125861' lon='-86.2923918' />
+  <node id='13129994827' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258761' lon='-86.2918372' />
+  <node id='13129994828' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258821' lon='-86.2908543' />
+  <node id='13129994829' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258701' lon='-86.2901519' />
+  <node id='13129994830' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.125858' lon='-86.2894278' />
+  <node id='13129994831' timestamp='2026-09-16T16:09:43Z' uid='23396810' user='J00SECI' visible='true' version='2' changeset='189119602' lat='12.1258215' lon='-86.2887527' />
+  <node id='13129994832' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258193' lon='-86.2887042' />
+  <node id='13129994835' timestamp='2025-09-08T23:54:43Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171659692' lat='12.1258318' lon='-86.2932066' />
+  <node id='13131219963' timestamp='2025-09-09T15:20:32Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171692248' lat='12.1258771' lon='-86.2916757' />
+  <node id='13131219971' timestamp='2025-09-29T22:39:51Z' uid='7965172' user='Mike Ortega' visible='true' version='2' changeset='172635013' lat='12.1258673' lon='-86.2921468' />
+  <node id='13131219990' timestamp='2025-09-09T15:20:32Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171692248' lat='12.1256919' lon='-86.2953496' />
+  <node id='13131233923' timestamp='2025-09-09T15:20:32Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171692248' lat='12.1258284' lon='-86.2888721' />
+  <node id='13131233924' timestamp='2026-09-16T16:09:43Z' uid='23396810' user='J00SECI' visible='true' version='2' changeset='189119602' lat='12.1257589' lon='-86.2877447' />
+  <node id='13141458332' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171892660' lat='12.1253477' lon='-86.2983778' />
+  <node id='13141458405' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171892660' lat='12.1256912' lon='-86.2953593' />
+  <node id='13141458413' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171892660' lat='12.1256485' lon='-86.2958394' />
+  <node id='13141458416' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171892660' lat='12.1255238' lon='-86.2970416' />
+  <node id='13141458424' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='2' changeset='184006802' lat='12.1253303' lon='-86.2984906'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13141458440' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171892660' lat='12.1232284' lon='-86.3072248' />
+  <node id='13141458453' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171892660' lat='12.1231642' lon='-86.307425' />
+  <node id='13141458462' timestamp='2025-09-13T20:27:44Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171892660' lat='12.1232626' lon='-86.3071222'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='yes' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13146172345' timestamp='2026-04-03T17:39:27Z' uid='15960548' user='NicaTopo' visible='true' version='2' changeset='180824029' lat='12.1377326' lon='-86.2408043'>
+    <tag k='direction' v='backward' />
+    <tag k='traffic_sign' v='stop' />
+  </node>
+  <node id='13154275370' timestamp='2025-09-18T23:06:26Z' uid='3321532' user='JAAS' visible='true' version='1' changeset='172135841' lat='12.1232774' lon='-86.3070769' />
+  <node id='13182190991' timestamp='2025-09-29T22:39:51Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='172635013' lat='12.1248577' lon='-86.3011701'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13182190999' timestamp='2025-09-29T22:39:51Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='172635013' lat='12.1249313' lon='-86.300773'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='yes' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13182200306' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='2' changeset='184006802' lat='12.1254923' lon='-86.297331'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='yes' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13182200314' timestamp='2025-09-29T22:39:51Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='172635013' lat='12.1258677' lon='-86.2921336'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='yes' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13182200322' timestamp='2025-09-29T22:39:51Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='172635013' lat='12.125877' lon='-86.2916949'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing:markings' v='yes' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13188855617' timestamp='2025-10-02T14:38:29Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='172752560' lat='12.1225067' lon='-86.3101996' />
+  <node id='13272566769' timestamp='2025-10-31T16:49:20Z' uid='21971206' user='ApaRiver' visible='true' version='1' changeset='174029850' lat='12.1256837' lon='-86.29546' />
+  <node id='13526713611' timestamp='2026-02-05T15:30:04Z' uid='23396810' user='J00SECI' visible='true' version='1' changeset='178145796' lat='12.1391505' lon='-86.2467523'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='13930687166' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='1' changeset='184006802' lat='12.1254533' lon='-86.2971366'>
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='14185317816' timestamp='2026-09-16T16:09:43Z' uid='23396810' user='J00SECI' visible='true' version='1' changeset='189119602' lat='12.1258252' lon='-86.2888355' />
+  <node id='14414831396' timestamp='2026-11-25T03:35:52Z' uid='18236253' user='MarkaguntPlateau' visible='true' version='1' changeset='192431078' lat='12.1249644' lon='-86.3005931' />
+  <way id='193705310' timestamp='2023-10-23T14:17:41Z' uid='14389165' user='MrAlaska' visible='true' version='11' changeset='143020951'>
+    <nd ref='288143393' />
+    <nd ref='2399946250' />
+    <tag k='highway' v='tertiary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='33a Calle SO' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='242667072' timestamp='2026-06-12T09:09:37Z' uid='23639063' user='CaniapiscauRiver' visible='true' version='11' changeset='184006802'>
+    <nd ref='288143386' />
+    <nd ref='13129240188' />
+    <nd ref='13930687166' />
+    <nd ref='3237278834' />
+    <nd ref='288151279' />
+    <nd ref='288143388' />
+    <nd ref='288143389' />
+    <nd ref='288143390' />
+    <nd ref='288143391' />
+    <nd ref='288143392' />
+    <nd ref='288143393' />
+    <tag k='highway' v='tertiary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='25a Avenida S.O.' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='562149665' timestamp='2026-04-09T21:20:18Z' uid='23396810' user='J00SECI' visible='true' version='33' changeset='181118034'>
+    <nd ref='12987879546' />
+    <nd ref='12986476998' />
+    <nd ref='12986476997' />
+    <nd ref='13128981425' />
+    <nd ref='13141458453' />
+    <nd ref='12986476996' />
+    <nd ref='13141458440' />
+    <nd ref='13141458462' />
+    <nd ref='13128981412' />
+    <nd ref='13154275370' />
+    <nd ref='12986476995' />
+    <nd ref='12986476994' />
+    <nd ref='12986476993' />
+    <nd ref='13126745018' />
+    <nd ref='13126745020' />
+    <nd ref='12986412007' />
+    <nd ref='13127400346' />
+    <nd ref='12986412008' />
+    <nd ref='12987879548' />
+    <nd ref='12986412009' />
+    <nd ref='13128975790' />
+    <nd ref='13128975783' />
+    <nd ref='13128981401' />
+    <nd ref='13182190991' />
+    <nd ref='12986412010' />
+    <nd ref='13128975763' />
+    <tag k='highway' v='tertiary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='45' />
+    <tag k='name' v='Pista Héroes de la Insurrección' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='584224612' timestamp='2026-11-25T03:35:52Z' uid='18236253' user='MarkaguntPlateau' visible='true' version='7' changeset='192431078'>
+    <nd ref='14414831396' />
+    <nd ref='6587689197' />
+    <nd ref='6587689196' />
+    <nd ref='551643389' />
+    <nd ref='551643391' />
+    <nd ref='459502137' />
+    <nd ref='6587689195' />
+    <nd ref='551643404' />
+    <nd ref='459502548' />
+    <tag k='highway' v='residential' />
+    <tag k='name' v='29a Avenida S.O.' />
+    <tag k='source' v='Bing' />
+    <tag k='surface' v='unpaved' />
+  </way>
+  <way id='701419633' timestamp='2025-10-02T14:38:29Z' uid='7965172' user='Mike Ortega' visible='true' version='14' changeset='172752560'>
+    <nd ref='4166478016' />
+    <nd ref='6587443894' />
+    <nd ref='12986353194' />
+    <nd ref='12986353195' />
+    <nd ref='7836039591' />
+    <tag k='highway' v='primary' />
+    <tag k='lanes' v='1' />
+    <tag k='maxspeed' v='45' />
+    <tag k='name' v='Pista Héroes de la Insurrección' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='1413117001' timestamp='2026-07-02T10:54:40Z' uid='23046087' user='GatunLake' visible='true' version='7' changeset='184968779'>
+    <nd ref='12986353198' />
+    <nd ref='6587443895' />
+    <nd ref='11943118800' />
+    <nd ref='7081514787' />
+    <nd ref='288515561' />
+    <tag k='highway' v='primary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='45' />
+    <tag k='name' v='Pista Héroes de la Insurrección' />
+    <tag k='oneway' v='yes' />
+    <tag k='sidewalk:right' v='separate' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='1428111182' timestamp='2026-04-13T15:26:12Z' uid='23396810' user='J00SECI' visible='true' version='6' changeset='181281629'>
+    <nd ref='13128975763' />
+    <nd ref='13128981312' />
+    <tag k='highway' v='tertiary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='45' />
+    <tag k='name' v='Pista Héroes de la Insurrección' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='1428111193' timestamp='2026-11-25T03:35:52Z' uid='18236253' user='MarkaguntPlateau' visible='true' version='16' changeset='192431078'>
+    <nd ref='13128981312' />
+    <nd ref='13128981315' />
+    <nd ref='13182190999' />
+    <nd ref='13128981404' />
+    <nd ref='14414831396' />
+    <nd ref='12986412014' />
+    <nd ref='13120285550' />
+    <nd ref='13129240190' />
+    <nd ref='13141458424' />
+    <nd ref='13141458332' />
+    <nd ref='12986412011' />
+    <nd ref='12986412012' />
+    <nd ref='13129994813' />
+    <nd ref='13182200306' />
+    <nd ref='13129240188' />
+    <nd ref='13141458416' />
+    <nd ref='13129994816' />
+    <nd ref='13128264124' />
+    <nd ref='13128264140' />
+    <nd ref='13129240200' />
+    <nd ref='13141458413' />
+    <nd ref='13128264141' />
+    <nd ref='13272566769' />
+    <nd ref='13141458405' />
+    <nd ref='13131219990' />
+    <nd ref='13129994822' />
+    <nd ref='288145588' />
+    <nd ref='13129994823' />
+    <nd ref='11577594641' />
+    <nd ref='13129994824' />
+    <nd ref='13129994835' />
+    <nd ref='13129994825' />
+    <nd ref='288512315' />
+    <nd ref='13129994826' />
+    <nd ref='13131219971' />
+    <nd ref='13182200314' />
+    <nd ref='288512373' />
+    <tag k='highway' v='tertiary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='45' />
+    <tag k='name' v='Pista Héroes de la Insurrección' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='1430789532' timestamp='2026-09-16T16:09:43Z' uid='23396810' user='J00SECI' visible='true' version='10' changeset='189119602'>
+    <nd ref='288512373' />
+    <nd ref='13129994827' />
+    <nd ref='13182200322' />
+    <nd ref='13131219963' />
+    <nd ref='13129994828' />
+    <nd ref='2351266105' />
+    <nd ref='13129994829' />
+    <nd ref='13129994830' />
+    <nd ref='925959336' />
+    <nd ref='13131233923' />
+    <nd ref='14185317816' />
+    <nd ref='13129994831' />
+    <nd ref='13129994832' />
+    <nd ref='13131233924' />
+    <nd ref='889817624' />
+    <tag k='highway' v='tertiary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='45' />
+    <tag k='name' v='Pista Héroes de la Insurrección' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='1498070852' timestamp='2026-04-09T21:20:18Z' uid='23396810' user='J00SECI' visible='true' version='1' changeset='181118034'>
+    <nd ref='288515561' />
+    <nd ref='12986353199' />
+    <nd ref='3164017693' />
+    <nd ref='12986353200' />
+    <nd ref='3164017692' />
+    <nd ref='12986412001' />
+    <nd ref='13188855617' />
+    <nd ref='12986412002' />
+    <nd ref='12986412003' />
+    <nd ref='3164017689' />
+    <nd ref='12986412004' />
+    <nd ref='3164017691' />
+    <nd ref='3164017688' />
+    <nd ref='12986412005' />
+    <nd ref='12986412006' />
+    <nd ref='12987879546' />
+    <tag k='highway' v='primary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='45' />
+    <tag k='name' v='Pista Héroes de la Insurrección' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='1534537603' timestamp='2026-07-02T10:54:40Z' uid='23046087' user='GatunLake' visible='true' version='1' changeset='184968779'>
+    <nd ref='7836039591' />
+    <nd ref='12986353198' />
+    <tag k='highway' v='primary' />
+    <tag k='lanes' v='2' />
+    <tag k='maxspeed' v='45' />
+    <tag k='name' v='Pista Héroes de la Insurrección' />
+    <tag k='oneway' v='yes' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <relation id='2607580' action='modify' timestamp='2026-07-02T10:54:40Z' uid='23046087' user='GatunLake' visible='true' version='299' changeset='184968779'>
+    <member type='node' ref='3785530678' role='stop' />
+    <member type='node' ref='4353823105' role='platform' />
+    <member type='node' ref='7548562520' role='stop' />
+    <member type='node' ref='7548562521' role='platform' />
+    <member type='node' ref='3738815353' role='stop' />
+    <member type='node' ref='4340170478' role='platform' />
+    <member type='node' ref='2386054634' role='stop' />
+    <member type='node' ref='2316382111' role='platform' />
+    <member type='node' ref='7548562519' role='stop' />
+    <member type='node' ref='3708560718' role='platform' />
+    <member type='node' ref='287855317' role='stop' />
+    <member type='node' ref='3708562571' role='platform' />
+    <member type='node' ref='7548562517' role='stop' />
+    <member type='node' ref='7548562516' role='platform' />
+    <member type='node' ref='6191189645' role='stop' />
+    <member type='node' ref='6191189631' role='platform' />
+    <member type='node' ref='3738815349' role='stop' />
+    <member type='node' ref='2500129839' role='platform' />
+    <member type='node' ref='6689892495' role='stop' />
+    <member type='node' ref='6532390971' role='platform' />
+    <member type='node' ref='6532390966' role='stop' />
+    <member type='node' ref='6532390969' role='platform' />
+    <member type='node' ref='7548562515' role='stop' />
+    <member type='node' ref='7548562514' role='platform' />
+    <member type='node' ref='2267780624' role='stop' />
+    <member type='node' ref='3227474907' role='platform' />
+    <member type='node' ref='3333023404' role='stop' />
+    <member type='node' ref='3681496690' role='platform' />
+    <member type='node' ref='7548562513' role='stop' />
+    <member type='node' ref='6685636463' role='platform' />
+    <member type='node' ref='3681386232' role='stop' />
+    <member type='node' ref='3681496688' role='platform' />
+    <member type='node' ref='2386116981' role='stop' />
+    <member type='node' ref='2487035823' role='platform' />
+    <member type='node' ref='291143460' role='stop' />
+    <member type='node' ref='3705789585' role='platform' />
+    <member type='node' ref='2955372187' role='stop' />
+    <member type='node' ref='3705789505' role='platform' />
+    <member type='node' ref='3110317356' role='stop' />
+    <member type='node' ref='3705789584' role='platform' />
+    <member type='node' ref='3708560737' role='stop' />
+    <member type='node' ref='3708562566' role='platform' />
+    <member type='node' ref='3708560738' role='stop' />
+    <member type='node' ref='3708560719' role='platform' />
+    <member type='node' ref='7548562510' role='stop' />
+    <member type='node' ref='7548562509' role='platform' />
+    <member type='node' ref='7548562494' role='stop' />
+    <member type='node' ref='7627538058' role='platform' />
+    <member type='node' ref='2386585776' role='stop' />
+    <member type='node' ref='3704028837' role='platform' />
+    <member type='node' ref='3704028853' role='stop' />
+    <member type='node' ref='3704028843' role='platform' />
+    <member type='node' ref='4325708290' role='stop' />
+    <member type='node' ref='3227474931' role='platform' />
+    <member type='node' ref='2386594007' role='stop' />
+    <member type='node' ref='3704028839' role='platform' />
+    <member type='node' ref='3704149067' role='stop' />
+    <member type='node' ref='3704028842' role='platform' />
+    <member type='node' ref='3247277554' role='stop' />
+    <member type='node' ref='3247277504' role='platform' />
+    <member type='node' ref='3243922921' role='stop' />
+    <member type='node' ref='3248184373' role='platform' />
+    <member type='node' ref='3738815350' role='stop' />
+    <member type='node' ref='7182933831' role='platform' />
+    <member type='node' ref='3264411596' role='stop' />
+    <member type='node' ref='3264411570' role='platform' />
+    <member type='node' ref='2573989206' role='stop' />
+    <member type='node' ref='3237278829' role='platform' />
+    <member type='node' ref='2386664153' role='stop' />
+    <member type='node' ref='3237278820' role='platform' />
+    <member type='node' ref='3286646378' role='stop' />
+    <member type='node' ref='3286646363' role='platform' />
+    <member type='node' ref='3237278849' role='stop' />
+    <member type='node' ref='2526103022' role='platform' />
+    <member type='node' ref='3215075678' role='stop' />
+    <member type='node' ref='2573989217' role='platform' />
+    <member type='node' ref='3738815357' role='stop' />
+    <member type='node' ref='4326802022' role='platform' />
+    <member type='node' ref='3738815358' role='stop' />
+    <member type='node' ref='2573989210' role='platform' />
+    <member type='node' ref='3738815359' role='stop' />
+    <member type='node' ref='2573989215' role='platform' />
+    <member type='node' ref='3738815360' role='stop' />
+    <member type='node' ref='2573989219' role='platform' />
+    <member type='node' ref='3738815361' role='stop' />
+    <member type='node' ref='2573989208' role='platform' />
+    <member type='node' ref='3738815362' role='stop' />
+    <member type='node' ref='2573989211' role='platform' />
+    <member type='node' ref='8653485080' role='stop' />
+    <member type='node' ref='8653485081' role='platform' />
+    <member type='node' ref='4333697541' role='stop' />
+    <member type='node' ref='2530293543' role='platform' />
+    <member type='node' ref='3738815355' role='stop' />
+    <member type='node' ref='2526103020' role='platform' />
+    <member type='node' ref='3738815354' role='stop' />
+    <member type='node' ref='2526103023' role='platform' />
+    <member type='node' ref='2387707695' role='stop' />
+    <member type='node' ref='2526103025' role='platform' />
+    <member type='node' ref='2468437822' role='stop' />
+    <member type='node' ref='3240370476' role='platform' />
+    <member type='node' ref='3286646375' role='stop' />
+    <member type='node' ref='2462431778' role='platform' />
+    <member type='node' ref='2526103033' role='stop' />
+    <member type='node' ref='3697905644' role='platform' />
+    <member type='node' ref='2526103034' role='stop' />
+    <member type='node' ref='3697905645' role='platform' />
+    <member type='node' ref='2387810868' role='stop' />
+    <member type='node' ref='3230468224' role='platform' />
+    <member type='node' ref='3306788931' role='stop' />
+    <member type='node' ref='3306788923' role='platform' />
+    <member type='node' ref='3230468199' role='stop' />
+    <member type='node' ref='3230468200' role='platform' />
+    <member type='node' ref='3227474642' role='platform' />
+    <member type='node' ref='2955359131' role='stop' />
+    <member type='node' ref='3227474888' role='platform' />
+    <member type='node' ref='3227474930' role='platform' />
+    <member type='node' ref='3237278834' role='stop' />
+    <member type='node' ref='2523942646' role='platform' />
+    <member type='node' ref='2399946250' role='stop' />
+    <member type='node' ref='2523942649' role='platform' />
+    <member type='way' ref='375159552' role='' />
+    <member type='way' ref='419109156' role='' />
+    <member type='way' ref='425650778' role='' />
+    <member type='way' ref='230078249' role='' />
+    <member type='way' ref='1001214341' role='' />
+    <member type='way' ref='419109161' role='' />
+    <member type='way' ref='419109162' role='' />
+    <member type='way' ref='419109164' role='' />
+    <member type='way' ref='419109165' role='' />
+    <member type='way' ref='223436784' role='' />
+    <member type='way' ref='419109169' role='' />
+    <member type='way' ref='239701441' role='' />
+    <member type='way' ref='203491511' role='' />
+    <member type='way' ref='203491434' role='' />
+    <member type='way' ref='282750625' role='' />
+    <member type='way' ref='217763342' role='' />
+    <member type='way' ref='419109182' role='' />
+    <member type='way' ref='935636985' role='' />
+    <member type='way' ref='934817195' role='' />
+    <member type='way' ref='230079334' role='' />
+    <member type='way' ref='38958897' role='' />
+    <member type='way' ref='261044670' role='' />
+    <member type='way' ref='306185642' role='' />
+    <member type='way' ref='261044669' role='' />
+    <member type='way' ref='261045157' role='' />
+    <member type='way' ref='193898941' role='' />
+    <member type='way' ref='230081047' role='' />
+    <member type='way' ref='230081044' role='' />
+    <member type='way' ref='282623988' role='' />
+    <member type='way' ref='672402287' role='' />
+    <member type='way' ref='366895679' role='' />
+    <member type='way' ref='390175968' role='' />
+    <member type='way' ref='230081151' role='' />
+    <member type='way' ref='193546764' role='' />
+    <member type='way' ref='193612552' role='' />
+    <member type='way' ref='193612333' role='' />
+    <member type='way' ref='326641783' role='' />
+    <member type='way' ref='233469906' role='' />
+    <member type='way' ref='390171012' role='' />
+    <member type='way' ref='306185644' role='' />
+    <member type='way' ref='193546763' role='' />
+    <member type='way' ref='954404411' role='' />
+    <member type='way' ref='954404814' role='' />
+    <member type='way' ref='230084884' role='' />
+    <member type='way' ref='392871477' role='' />
+    <member type='way' ref='306185643' role='' />
+    <member type='way' ref='26559039' role='' />
+    <member type='way' ref='37093230' role='' />
+    <member type='way' ref='366895678' role='' />
+    <member type='way' ref='921427023' role='' />
+    <member type='way' ref='921427024' role='' />
+    <member type='way' ref='413194870' role='' />
+    <member type='way' ref='193612332' role='' />
+    <member type='way' ref='234030430' role='' />
+    <member type='way' ref='234030429' role='' />
+    <member type='way' ref='230367147' role='' />
+    <member type='way' ref='230367146' role='' />
+    <member type='way' ref='230129834' role='' />
+    <member type='way' ref='38706435' role='' />
+    <member type='way' ref='38706645' role='' />
+    <member type='way' ref='230129986' role='' />
+    <member type='way' ref='239700476' role='' />
+    <member type='way' ref='38706655' role='' />
+    <member type='way' ref='168899780' role='' />
+    <member type='way' ref='168899782' role='' />
+    <member type='way' ref='1081677838' role='' />
+    <member type='way' ref='230130585' role='' />
+    <member type='way' ref='1081677837' role='' />
+    <member type='way' ref='419736735' role='' />
+    <member type='way' ref='230131285' role='' />
+    <member type='way' ref='230131286' role='' />
+    <member type='way' ref='237889474' role='' />
+    <member type='way' ref='366226390' role='' />
+    <member type='way' ref='193546766' role='' />
+    <member type='way' ref='1245318126' role='' />
+    <member type='way' ref='366596631' role='' />
+    <member type='way' ref='392707245' role='' />
+    <member type='way' ref='1245636709' role='' />
+    <member type='way' ref='1245636708' role='' />
+    <member type='way' ref='1245647790' role='' />
+    <member type='way' ref='1245647789' role='' />
+    <member type='way' ref='769501161' role='' />
+    <member type='way' ref='1245647793' role='' />
+    <member type='way' ref='1245647794' role='' />
+    <member type='way' ref='193611840' role='' />
+    <member type='way' ref='230131287' role='' />
+    <member type='way' ref='230137358' role='' />
+    <member type='way' ref='392824675' role='' />
+    <member type='way' ref='26494399' role='' />
+    <member type='way' ref='390001123' role='' />
+    <member type='way' ref='319944294' role='' />
+    <member type='way' ref='261043653' role='' />
+    <member type='way' ref='230137347' role='' />
+    <member type='way' ref='230137350' role='' />
+    <member type='way' ref='323553597' role='' />
+    <member type='way' ref='26494240' role='' />
+    <member type='way' ref='203417711' role='' />
+    <member type='way' ref='193593909' role='' />
+    <member type='way' ref='390555995' role='' />
+    <member type='way' ref='1123767600' role='' />
+    <member type='way' ref='701751777' role='' />
+    <member type='way' ref='217763320' role='' />
+    <member type='way' ref='875059804' role='' />
+    <member type='way' ref='390554929' role='' />
+    <member type='way' ref='666412437' role='' />
+    <member type='way' ref='320717773' role='' />
+    <member type='way' ref='419109206' role='' />
+    <member type='way' ref='1034846092' role='' />
+    <member type='way' ref='419725545' role='' />
+    <member type='way' ref='419520525' role='' />
+    <member type='way' ref='1341633308' role='' />
+    <member type='way' ref='425650740' role='' />
+    <member type='way' ref='390550323' role='' />
+    <member type='way' ref='390550322' role='' />
+    <member type='way' ref='251114335' role='' />
+    <member type='way' ref='390550293' role='' />
+    <member type='way' ref='230140980' role='' />
+    <member type='way' ref='390553191' role='' />
+    <member type='way' ref='414253725' role='' />
+    <member type='way' ref='414253726' role='' />
+    <member type='way' ref='414253724' role='' />
+    <member type='way' ref='390550312' role='' />
+    <member type='way' ref='390535951' role='' />
+    <member type='way' ref='390535946' role='' />
+    <member type='way' ref='390535950' role='' />
+    <member type='way' ref='27033443' role='' />
+    <member type='way' ref='418785455' role='' />
+    <member type='way' ref='418785454' role='' />
+    <member type='way' ref='366567258' role='' />
+    <member type='way' ref='390335311' role='' />
+    <member type='way' ref='390335310' role='' />
+    <member type='way' ref='193545426' role='' />
+    <member type='way' ref='390332062' role='' />
+    <member type='way' ref='390332077' role='' />
+    <member type='way' ref='230142070' role='' />
+    <member type='way' ref='390332080' role='' />
+    <member type='way' ref='390332074' role='' />
+    <member type='way' ref='413115519' role='' />
+    <member type='way' ref='1388573890' role='' />
+    <member type='way' ref='245400897' role='' />
+    <member type='way' ref='230142064' role='' />
+    <member type='way' ref='230142072' role='' />
+    <member type='way' ref='193545422' role='' />
+    <member type='way' ref='230142067' role='' />
+    <member type='way' ref='230142071' role='' />
+    <member type='way' ref='230142068' role='' />
+    <member type='way' ref='225782455' role='' />
+    <member type='way' ref='193770692' role='' />
+    <member type='way' ref='580265826' role='' />
+    <member type='way' ref='316865209' role='' />
+    <member type='way' ref='193606415' role='' />
+    <member type='way' ref='390357845' role='' />
+    <member type='way' ref='390353444' role='' />
+    <member type='way' ref='316613684' role='' />
+    <member type='way' ref='316613685' role='' />
+    <member type='way' ref='819036595' role='' />
+    <member type='way' ref='195287823' role='' />
+    <member type='way' ref='1253567680' role='' />
+    <member type='way' ref='26233354' role='' />
+    <member type='way' ref='390353438' role='' />
+    <member type='way' ref='242546601' role='' />
+    <member type='way' ref='230142712' role='' />
+    <member type='way' ref='390357839' role='' />
+    <member type='way' ref='956155347' role='' />
+    <member type='way' ref='203505060' role='' />
+    <member type='way' ref='316865190' role='' />
+    <member type='way' ref='225782451' role='' />
+    <member type='way' ref='965704770' role='' />
+    <member type='way' ref='960634544' role='' />
+    <member type='way' ref='195230654' role='' />
+    <member type='way' ref='701419631' role='' />
+    <member type='way' ref='839745398' role='' />
+    <member type='way' ref='1534537611' role='' />
+    <member type='way' ref='704202563' role='' />
+    <member type='way' ref='701419633' role='' />
+    <member type='way' ref='1534537603' role='' />
+    <member type='way' ref='1413117001' role='' />
+    <member type='way' ref='1498070852' role='' />
+    <member type='way' ref='562149665' role='' />
+    <member type='way' ref='1428111182' role='' />
+    <member type='way' ref='1428111193' role='' />
+    <member type='way' ref='1430789532' role='' />
+    <member type='way' ref='242667072' role='' />
+    <member type='way' ref='193705310' role='' />
+    <tag k='colour' v='#f7921f' />
+    <tag k='direction' v='2' />
+    <tag k='duration' v='80' />
+    <tag k='fare' v='2.5' />
+    <tag k='fare:currency' v='NIO' />
+    <tag k='from' v='Terminal Barrio Camilo Chamorro' />
+    <tag k='name' v='Ruta 6: Barrio Camilo Chamorro -&gt; Colonia Independencia' />
+    <tag k='network' v='IRTRAMMA' />
+    <tag k='opening_hours' v='Mo-Fr 6:00-20:30; Sa 06:00-20:30; Su 06:00-20:30' />
+    <tag k='operator' v='Cooperativa 17 de Octubre' />
+    <tag k='payment:cash' v='*' />
+    <tag k='payment:tuc' v='*' />
+    <tag k='public_transport:version' v='2' />
+    <tag k='ref' v='6' />
+    <tag k='route' v='bus' />
+    <tag k='to' v='Parque Independencia' />
+    <tag k='type' v='route' />
+  </relation>
+  <relation id='19580269' timestamp='2025-09-08T20:07:32Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='171654551'>
+    <member type='way' ref='1428111191' role='from' />
+    <member type='node' ref='13128981312' role='via' />
+    <member type='way' ref='1428111193' role='to' />
+    <tag k='restriction' v='no_right_turn' />
+    <tag k='type' v='restriction' />
+  </relation>
+  <relation id='19616509' timestamp='2025-09-18T04:39:24Z' uid='7965172' user='Mike Ortega' visible='true' version='1' changeset='172092985'>
+    <member type='way' ref='1428111193' role='from' />
+    <member type='node' ref='288512373' role='via' />
+    <member type='way' ref='1430789531' role='to' />
+    <tag k='restriction' v='no_left_turn' />
+    <tag k='type' v='restriction' />
+  </relation>
+  <relation id='19616510' timestamp='2025-09-18T23:06:28Z' uid='3321532' user='JAAS' visible='true' version='2' changeset='172135841'>
+    <member type='way' ref='1430789537' role='from' />
+    <member type='node' ref='288512373' role='via' />
+    <member type='way' ref='1430789531' role='to' />
+    <tag k='restriction' v='no_u_turn' />
+    <tag k='type' v='restriction' />
+  </relation>
+</osm>

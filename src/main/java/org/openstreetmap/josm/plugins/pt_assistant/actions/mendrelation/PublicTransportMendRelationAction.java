@@ -33,6 +33,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.function.IntConsumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -142,6 +143,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private final Set<Node> downloadedFrontiers = new HashSet<>();
     private final Set<Way> mendedWays = new LinkedHashSet<>();
     private final Map<Way, Way> previewSources = new HashMap<>();
+    private List<Way> pendingSplitParts = Collections.emptyList();
+    /** Turn proposals found further back in the route, keyed by their full path. */
+    private final Map<List<Way>, Integer> lookBackAnchors = new HashMap<>();
+    private final Map<List<Way>, Integer> bypassedMembers = new HashMap<>();
 
     public PublicTransportMendRelationAction(IRelationEditorActionAccess editorAccess) {
         super(editorAccess, IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION);
@@ -639,15 +644,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             if (commonEndNodes.getA() == null) {
                 // ways don't touch on end node of first way
                 if (commonEndNodes.getB() == null) {
-                    // ways don't touch on first node of first way either
-                    // the common node can still be one of the intermediate nodes
-                    // of the next way
-                    for (Node n : wayToReachAfterGap.getNodes()) {
-                        if (way.getNodes().contains(n)) {
-                            node = n;
-                            currentNode = n;
-                        }
-                    }
+                    // ways don't touch on an end node of either way. Sharing only interior nodes (a crossing)
+                    // does not connect them for routing, so leave node null: both ways have to be split
+                    // at the shared node, which the proposals below take care of.
                 } else {
                     node = commonEndNodes.getB();
                 }
@@ -886,7 +885,28 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (node2 != null) {
             findNextWay(way, node2).forEach(candidate -> entries.putIfAbsent(candidate, node2));
         }
+        if (wayToReachAfterGap != null) {
+            for (Node n : way.getNodes()) {
+                if (!way.isFirstLastNode(n) && wayToReachAfterGap.containsNode(n)) {
+                    findNextWay(way, n).forEach(candidate -> entries.putIfAbsent(candidate, n));
+                }
+            }
+        }
         List<Way> parentWays = rankChoices(entries);
+
+        lookBackAnchors.clear();
+        bypassedMembers.clear();
+        Way lookBack = findLookBackTurn(way);
+        if (lookBack != null) {
+            // the next way crosses one of the ways just before this one: turning there is the likely fix
+            List<Way> variants = new ArrayList<>(parentWays);
+            variants.remove(lookBack);
+            variants.add(0, lookBack);
+            showOption0 = false;
+            nextIndex = false;
+            displayFixVariants(variants);
+            return;
+        }
 
         List<List<Way>> directRoute = getDirectRouteBetweenWaysByLookingAtOtherRouteRelations(currentWay, wayToReachAfterGap);
         if (directRoute == null || directRoute.size() == 0)
@@ -894,14 +914,40 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         else
             showOption0 = true;
 
-        if (directRoute != null
+        List<Way> bridge = findTurnBeforeNextMember(way, node1, node2, parentWays);
+        boolean hasDonor = directRoute != null
             && directRoute.size() > 0
             && !shorterRoutes
             && parentWays.size() > 0
-            && notice == null) {
+            && notice == null;
+        if (hasDonor) {
                 directRoute.sort(Comparator.comparingDouble(path -> path.stream().mapToDouble(Way::getLength).sum()));
+            if (bridge.isEmpty()) {
                 displayFixVariantsWithOverlappingWays(directRoute);
                 return;
+            }
+        }
+
+        if (bridge.isEmpty() && parentWays.stream().noneMatch(candidate ->
+                previewSources.getOrDefault(candidate, candidate) == wayToReachAfterGap)) {
+            bridge = findSplitBridge(way, node1, node2);
+        }
+        if (!bridge.isEmpty()) {
+            List<List<Way>> variants = new ArrayList<>();
+            variants.add(bridge);
+            if (hasDonor) {
+                variants.addAll(directRoute);
+            }
+            for (Way parent : parentWays) {
+                List<Way> option = Collections.singletonList(parent);
+                if (!variants.contains(option)) {
+                    variants.add(option);
+                }
+            }
+            showOption0 = false;
+            nextIndex = false;
+            displayFixVariantsWithOverlappingWays(variants);
+            return;
         }
 
         List<Way> blockedWays = findOnewayBlockedContinuations(way, node1, node2);
@@ -1185,6 +1231,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         // check if both nodes of the ways are common, then remove
         for (Way w : parentWays) {
+            // a preview piece is cut out of a way that merely crosses this one: it touches the entry node
+            // with its own end node, even though it shares no end node with the current way
+            if (previewSources.containsKey(w) && w.isFirstLastNode(node)) {
+                continue;
+            }
             if (WayUtils.findNumberOfCommonFirstLastNodes(way, w) != 1 && !WayUtils.isRoundabout(w)) {
                 waysToBeRemoved.add(w);
             }
@@ -1627,7 +1678,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         displayFixVariants(fixVariants, infoText, blockedWays, way, node1, node2);
     }
 
-    private void displayFixVariants(
+    void displayFixVariants(
             List<Way> fixVariants, String infoText, List<Way> blockedWays, Way way, Node node1, Node node2) {
         // find the letters of the fix variants:
         char alphabet = 'A';
@@ -1734,10 +1785,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             numeric,
             allowedCharacters,
             candidates,
-            idx -> {
-                findWayAfterChunk(currentWay);
-                getNextWayAfterBackTrackSelection(fixVariants.get(idx));
-            },
+            idx -> applyBacktrackChoice(fixVariants.get(idx)),
             () -> backTrack(currentWay, idx1 + 1)
         );
     }
@@ -1765,47 +1813,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         Node nod = backNodes.get(idx);
         if (way.isInnerNode(nod)) {
-            List<Way> fixVariants = new ArrayList<>();
-            List<Way> allWays = nod.getParentWays();
-            if (allWays != null) {
-                for (Way w : allWays) {
-                    if (!w.equals(currentWay)) {
-                        if (!WayUtils.isOneWay(w)) {
-                            if (relation.hasTag("route", "bus")) {
-                                if (WayUtils.isSuitableForBuses(w)) {
-                                    fixVariants.add(w);
-                                }
-                            } else if (relation.hasTag("route", "bicycle")) {
-                                if (WayUtils.isSuitableForBicycle(w)) {
-                                    fixVariants.add(w);
-                                }
-                            }
-                        } else {
-                            if (w.firstNode().equals(nod)) {
-                                if (relation.hasTag("route", "bus")) {
-                                    if (WayUtils.isSuitableForBuses(w)) {
-                                        fixVariants.add(w);
-                                    }
-                                } else if (relation.hasTag("route", "bicycle")) {
-                                    if (WayUtils.isSuitableForBicycle(w)) {
-                                        fixVariants.add(w);
-                                    }
-                                }
-                            } else {
-                                if (relation.hasTag("route", "bus")) {
-                                    if (RouteUtils.isOnewayForPublicTransport(w) == 0) {
-                                        fixVariants.add(w);
-                                    }
-                                } else if (relation.hasTag("route", "bicycle")) {
-                                    if (RouteUtils.isOnewayForBicycles(w) == 0) {
-                                        fixVariants.add(w);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            List<Way> fixVariants = backtrackVariants(way, nod);
             currentNode = nod;
             if (fixVariants.size() > 0) {
                 displayBacktrackFixVariant(fixVariants, idx);
@@ -1815,21 +1823,393 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
-    public Way findWayAfterChunk(Way way) {
-        SplitWayCommand result = SplitWayCommand.splitWay(
-            way,
-            SplitWayCommand.buildSplitChunks(currentWay, Collections.singletonList(currentNode)),
-            Collections.emptyList(),
-            wayChunks -> StreamSupport.stream(wayChunks.spliterator(), false)
-                .filter(w -> !w.containsNode(previousCurrentNode))
-                .findFirst()
-                .orElse(null)
-        );
-        if (result != null) {
-            UndoRedoHandler.getInstance().add(result);
-            return result.getNewWays().get(0);
+    /**
+     * The ways option 8 offers at an inner node of the way being backtracked. A way that merely crosses at that
+     * node is offered as the pieces it would be split into, so it can be joined to the current way.
+     */
+    List<Way> backtrackVariants(Way current, Node nod) {
+        List<Way> fixVariants = new ArrayList<>();
+        for (Way w : new ArrayList<>(nod.getParentWays())) {
+            if (w.equals(current) || w.equals(currentWay)) {
+                continue;
+            }
+            if (w.isFirstLastNode(nod) || WayUtils.isRoundabout(w)) {
+                if (isBacktrackVariant(w, nod)) {
+                    fixVariants.add(w);
+                }
+                continue;
+            }
+            for (Way piece : previewPieces(w, nod, wayToReachAfterGap)) {
+                if (isBacktrackVariant(piece, nod)) {
+                    previewSources.put(piece, w);
+                    fixVariants.add(piece);
+                }
+            }
+        }
+        return fixVariants;
+    }
+
+    /**
+     * After a way was split, the relation must hold exactly one of its parts. JOSM keeps the original way object
+     * for one part, so the original member may be the part that was <em>not</em> wanted, and the editor can end up
+     * with several parts. Keeps {@code keep} at the position of the first part and removes all other parts.
+     */
+    void keepOnlyPart(Way keep, Collection<Way> parts) {
+        if (keep == null || parts == null || parts.isEmpty()) {
+            return;
+        }
+        int first = -1;
+        for (int i = 0; i < members.size(); i++) {
+            if (isRouteWayMember(members.get(i)) && parts.contains(members.get(i).getWay())) {
+                first = i;
+                break;
+            }
+        }
+        if (first < 0) {
+            return;
+        }
+        boolean keepPresent = members.stream().anyMatch(m -> isRouteWayMember(m) && m.getWay() == keep);
+        for (int i = members.size() - 1; i >= 0; i--) {
+            RelationMember m = members.get(i);
+            if (isRouteWayMember(m) && m.getWay() != keep && parts.contains(m.getWay())) {
+                memberTableModel.remove(i);
+                members.remove(i);
+                waysAlreadyPresent.remove(m.getWay());
+                if (i < first) {
+                    first--;
+                }
+            }
+        }
+        if (!keepPresent) {
+            addNewWays(Collections.singletonList(keep), first - 1);
+        }
+    }
+
+    /**
+     * Chooses which part of a split way belongs to the route: the one that is connected to the route way just
+     * before it (the way that is painted white), otherwise the one that does not contain the exit node.
+     */
+    Way partConnectedToPreviousMember(List<Way> parts, int index, Node exit) {
+        int prevIndex = getPreviousWayIndex(index);
+        if (prevIndex >= 0) {
+            Way prev = members.get(prevIndex).getWay();
+            List<Way> connected = parts.stream()
+                    .filter(part -> part != prev && WayUtils.findNumberOfCommonFirstLastNodes(part, prev) > 0)
+                    .collect(Collectors.toList());
+            if (connected.size() == 1) {
+                return connected.get(0);
+            }
+        }
+        return parts.stream().filter(part -> exit == null || !part.containsNode(exit)).findFirst().orElse(null);
+    }
+
+    /**
+     * Looks back along the ways just before the white way for one that the next way merely crosses. Turning
+     * off there (splitting both ways) and dropping the ways in between is offered as the first proposal.
+     * @return the part of the next way to turn into, or null when there is no such crossing
+     */
+    Way findLookBackTurn(Way white) {
+        Way target = wayToReachAfterGap;
+        if (target == null || WayUtils.isRoundabout(target) || currentIndex < 0 || currentIndex >= members.size()
+                || members.get(currentIndex).getWay() != white) {
+            return null;
+        }
+        int later = currentIndex;
+        int steps = 0;
+        for (int e = getPreviousWayIndex(currentIndex); e >= 0 && steps < 4; e = getPreviousWayIndex(e), steps++) {
+            Way earlier = members.get(e).getWay();
+            Way after = members.get(later).getWay();
+            if (WayUtils.findNumberOfCommonFirstLastNodes(earlier, after) == 0) {
+                return null;
+            }
+            later = e;
+            if (earlier.isClosed() || WayUtils.isRoundabout(earlier)) {
+                continue;
+            }
+            Node connected = connectionToPreviousMember(e);
+            for (Node junction : earlier.getNodes()) {
+                if (!earlier.isInnerNode(junction) || !target.containsNode(junction)) {
+                    continue;
+                }
+                if (connected != null && !canTravel(earlier, connected, junction)) {
+                    continue;
+                }
+                if (isRestricted(target, earlier, junction)) {
+                    continue;
+                }
+                for (Way piece : previewPieces(target, junction, target)) {
+                    if (piece.isFirstLastNode(junction) && isWaySuitableForMode(relation, piece)
+                            && !isCandidateBlockedByOnewayOrSplitRoundabout(relation, earlier, junction, piece)) {
+                        previewSources.put(piece, target);
+                        lookBackAnchors.put(List.of(piece), e);
+                        return piece;
+                    }
+                }
+            }
         }
         return null;
+    }
+
+    /**
+     * Finds a local connection to the next route member through at most two intervening open roads.
+     * Keep the ordinary endpoint routing for gaps that do not require a split.
+     */
+    private List<Way> findSplitBridge(Way current, Node exit, Node otherExit) {
+        Way target = wayToReachAfterGap;
+        if (!isOpenRouteWay(target)) {
+            return Collections.emptyList();
+        }
+        List<Way> bridge = findSplitBridge(current, exit, target);
+        if (bridge.isEmpty() && otherExit != null) {
+            bridge = findSplitBridge(current, otherExit, target);
+        }
+        if (!bridge.isEmpty()) {
+            return bridge;
+        }
+
+        Way later = current;
+        for (int index = getPreviousWayIndex(currentIndex), steps = 0; index >= 0 && steps < 4;
+                index = getPreviousWayIndex(index), steps++) {
+            Way earlier = members.get(index).getWay();
+            Node earlierExit = WayUtils.findCommonFirstLastNode(earlier, later, null).orElse(null);
+            if (earlierExit == null) {
+                break;
+            }
+            Node earlierEntry = connectionToPreviousMember(index);
+            if (!earlierExit.equals(earlierEntry)) {
+                bridge = findSplitBridge(earlier, earlierExit, target);
+                if (!bridge.isEmpty()) {
+                    lookBackAnchors.put(bridge, index);
+                    return bridge;
+                }
+            }
+            later = earlier;
+        }
+        return Collections.emptyList();
+    }
+
+    private List<Way> findSplitBridge(Way start, Node exit, Way target) {
+        return findSplitBridge(start, exit, target, path -> true);
+    }
+
+    /**
+     * The road filling the current gap can pass the actual turn before reaching the next listed way.
+     * Offer the earlier turn if it reaches the following member, while keeping the straight choice.
+     */
+    private List<Way> findTurnBeforeNextMember(Way start, Node exit, Node otherExit, List<Way> ordinaryChoices) {
+        if (ordinaryChoices.isEmpty() || currentIndex < 0 || currentIndex >= members.size()) {
+            return Collections.emptyList();
+        }
+        int nextMember = getNextWayIndex(currentIndex);
+        int followingIndex = getNextWayIndex(nextMember);
+        Way next = wayToReachAfterGap;
+        if (followingIndex >= members.size() || !isOpenRouteWay(next) || members.get(nextMember).getWay() != next
+                || members.get(currentIndex).getWay() != start
+                || members.stream().anyMatch(member -> member.isNode() && PTStop.isPTStop(member)
+                        && next.containsNode(member.getNode()))) {
+            return Collections.emptyList();
+        }
+        Way following = members.get(followingIndex).getWay();
+        if (!isOpenRouteWay(following) || WayUtils.findNumberOfCommonFirstLastNodes(next, following) > 0) {
+            return Collections.emptyList();
+        }
+        Map<Way, Node> nextEntries = new HashMap<>();
+        for (Way candidate : ordinaryChoices) {
+            Node entry = WayUtils.findCommonFirstLastNode(candidate, next, null).orElse(null);
+            if (isOpenRouteWay(candidate) && entry != null && checkOneWaySatisfiability(next, entry)
+                    && violatedRestriction(relation, next, candidate, entry) == null) {
+                nextEntries.put(candidate, entry);
+            }
+        }
+        if (nextEntries.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<Way> turn = findSplitBridge(start, exit, following,
+                path -> turnsBeforeMember(path.get(0), exit, nextEntries));
+        if (turn.isEmpty() && otherExit != null) {
+            turn = findSplitBridge(start, otherExit, following,
+                    path -> turnsBeforeMember(path.get(0), otherExit, nextEntries));
+        }
+        if (!turn.isEmpty()) {
+            bypassedMembers.put(turn, nextMember);
+        }
+        return turn;
+    }
+
+    private boolean turnsBeforeMember(Way span, Node entry, Map<Way, Node> nextEntries) {
+        Way source = previewSources.get(span);
+        Node nextEntry = nextEntries.get(source);
+        if (nextEntry == null || !span.isFirstLastNode(entry)) {
+            return false;
+        }
+        Node turn = getOtherNode(span, entry);
+        return source.isInnerNode(turn) && !span.containsNode(nextEntry) && canTravel(source, turn, nextEntry);
+    }
+
+    private List<Way> findSplitBridge(Way start, Node exit, Way target, Predicate<List<Way>> accept) {
+        if (!isOpenRouteWay(start) || exit == null || !start.isFirstLastNode(exit)) {
+            return Collections.emptyList();
+        }
+        Node entry = getOtherNode(start, exit);
+        if (!canTravel(start, entry, exit)) {
+            return Collections.emptyList();
+        }
+        List<List<Way>> paths = new ArrayList<>();
+        for (Node junction : start.getNodes()) {
+            if (!junction.equals(entry)) {
+                collectSplitBridges(start, start, junction, target, 2, !junction.equals(exit), paths);
+            }
+        }
+        return paths.stream().filter(accept)
+                .min(Comparator.comparingDouble(path -> path.stream().mapToDouble(Way::getLength).sum()))
+                .orElseGet(Collections::emptyList);
+    }
+
+    private void collectSplitBridges(Way start, Way from, Node junction, Way target, int remaining,
+            boolean requiresSplit, List<List<Way>> paths) {
+        if (from != start && target.containsNode(junction)
+                && violatedRestriction(relation, target, from, junction) == null) {
+            if (target.isFirstLastNode(junction)) {
+                if (requiresSplit && checkOneWaySatisfiability(target, junction)) {
+                    paths.add(Collections.emptyList());
+                }
+            } else {
+                for (Way piece : previewPieces(target, junction, target)) {
+                    if (checkOneWaySatisfiability(piece, junction)) {
+                        previewSources.put(piece, target);
+                        paths.add(List.of(piece));
+                    }
+                }
+            }
+            if (!paths.isEmpty()) {
+                return;
+            }
+        }
+        if (remaining == 0) {
+            return;
+        }
+        for (Way candidate : junction.getParentWays()) {
+            if (candidate == target || candidate == from || candidate == start || !isOpenRouteWay(candidate)
+                    || waysAlreadyPresent.containsKey(candidate)
+                    || violatedRestriction(relation, candidate, from, junction) != null) {
+                continue;
+            }
+            List<Node> nodes = candidate.getNodes();
+            int entry = nodes.indexOf(junction);
+            int first = checkOneWaySatisfiability(candidate, candidate.lastNode()) ? 0 : entry + 1;
+            int last = checkOneWaySatisfiability(candidate, candidate.firstNode()) ? nodes.size() : entry;
+            for (int i = first; i < last; i++) {
+                Node next = nodes.get(i);
+                if (next.equals(junction) || (from == start && start.containsNode(next))) {
+                    continue;
+                }
+                boolean partial = !candidate.isFirstLastNode(junction) || !candidate.isFirstLastNode(next);
+                List<List<Way>> continuations = new ArrayList<>();
+                collectSplitBridges(start, candidate, next, target, remaining - 1, requiresSplit || partial, continuations);
+                if (!continuations.isEmpty()) {
+                    // Materialize the chosen span exactly, including when it is a whole way.
+                    Way segment = new Way();
+                    segment.setNodes(nodes.subList(Math.min(entry, i), Math.max(entry, i) + 1));
+                    segment.setKeys(candidate.getKeys());
+                    previewSources.put(segment, candidate);
+                    for (List<Way> continuation : continuations) {
+                        List<Way> path = new ArrayList<>();
+                        path.add(segment);
+                        path.addAll(continuation);
+                        paths.add(path);
+                    }
+                }
+            }
+        }
+    }
+
+    private boolean isOpenRouteWay(Way way) {
+        return way != null && way.isUsable() && way.getNodesCount() >= 2 && !way.isClosed()
+                && !WayUtils.isRoundabout(way) && isWaySuitableForMode(relation, way);
+    }
+
+    /** The end node that the way at {@code index} shares with the route way before it, or null. */
+    private Node connectionToPreviousMember(int index) {
+        int prev = getPreviousWayIndex(index);
+        if (prev < 0) {
+            return null;
+        }
+        return WayUtils.findCommonFirstLastNode(members.get(index).getWay(), members.get(prev).getWay(), null)
+                .orElse(null);
+    }
+
+    /** Whether the way can be driven from {@code from} to {@code to}. */
+    private boolean canTravel(Way way, Node from, Node to) {
+        List<Node> nodes = way.getNodes();
+        int first = nodes.indexOf(from);
+        int last = nodes.indexOf(to);
+        return first >= 0 && last >= 0 && first != last
+                && checkOneWaySatisfiability(way, first < last ? way.firstNode() : way.lastNode());
+    }
+
+    /** Makes the way at {@code index} the white way again, dropping the route ways after it up to the next way. */
+    private void rewindTo(int index) {
+        int target = getNextWayIndex(currentIndex);
+        Way way = members.get(index).getWay();
+        Way later = members.get(getNextWayIndex(index)).getWay();
+        Node exit = WayUtils.findCommonFirstLastNode(way, later, null).orElse(null);
+        for (int k = target - 1; k > index; k--) {
+            if (isRouteWayMember(members.get(k))) {
+                memberTableModel.remove(k);
+                members.remove(k);
+            }
+        }
+        waysAlreadyPresent.clear();
+        getListOfAllWays();
+        currentIndex = index;
+        currentWay = way;
+        previousWay = null;
+        Node connected = connectionToPreviousMember(index);
+        currentNode = connected == null ? exit : getOtherNode(way, connected);
+        noLinkToPreviousWay = false;
+    }
+
+    /** Applies a way chosen from the option 8 (backtrack) proposals. */
+    void applyBacktrackChoice(Way variant) {
+        Way chosen = materializePreviewPiece(variant);
+        if (chosen == null) {
+            return;
+        }
+        List<Way> chosenParts = pendingSplitParts;
+        findWayAfterChunk(currentWay);
+        pendingSplitParts = chosenParts;
+        getNextWayAfterBackTrackSelection(chosen);
+    }
+
+    private boolean isBacktrackVariant(Way w, Node nod) {
+        boolean bus = relation.hasTag("route", "bus");
+        boolean bicycle = relation.hasTag("route", "bicycle");
+        if (!bus && !bicycle) {
+            return false;
+        }
+        boolean suitable = bus ? WayUtils.isSuitableForBuses(w) : WayUtils.isSuitableForBicycle(w);
+        if (!WayUtils.isOneWay(w) || w.firstNode().equals(nod)) {
+            return suitable;
+        }
+        return bus ? RouteUtils.isOnewayForPublicTransport(w) == 0 : RouteUtils.isOnewayForBicycles(w) == 0;
+    }
+
+    public Way findWayAfterChunk(Way way) {
+        SplitWayCommand result = SplitWayCommand.split(way, Collections.singletonList(currentNode),
+                Collections.emptyList());
+        if (result == null) {
+            return null;
+        }
+        UndoRedoHandler.getInstance().add(result);
+        List<Way> parts = Stream.concat(Stream.of(result.getOriginalWay()), result.getNewWays().stream())
+                .collect(Collectors.toList());
+        Way kept = partConnectedToPreviousMember(parts, currentIndex, previousCurrentNode);
+        if (kept == null) {
+            kept = result.getOriginalWay();
+        }
+        keepOnlyPart(kept, parts);
+        currentWay = kept;
+        return kept;
     }
 
     private void findWayafterchunkRoundabout(final Way way) {
@@ -2363,32 +2743,127 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
+    /**
+     * Splits the way a preview piece was cut from, so that the piece exists as a real way.
+     * @return the real way ({@code piece} itself if it was never a preview), or null if the data changed
+     */
+    Way materializePreviewPiece(Way piece) {
+        pendingSplitParts = Collections.emptyList();
+        Way source = previewSources.get(piece);
+        if (source == null) {
+            return piece;
+        }
+        List<Node> pieceNodes = piece.getNodes();
+        if (Collections.indexOfSubList(source.getNodes(), pieceNodes) < 0) {
+            new Notification(tr("The selected road changed. Run Routing Assistant again.")).show();
+            stop();
+            return null;
+        }
+        List<Node> splitNodes = Stream.of(piece.firstNode(), piece.lastNode())
+                .filter(node -> source.containsNode(node) && !source.isFirstLastNode(node))
+                .distinct().collect(Collectors.toList());
+        if (splitNodes.isEmpty()) {
+            return source.getNodes().equals(pieceNodes) ? source : null;
+        }
+        SplitWayCommand split = SplitWayCommand.split(source, splitNodes, Collections.emptyList());
+        if (split == null) {
+            return null;
+        }
+        UndoRedoHandler.getInstance().add(split);
+        pendingSplitParts = Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
+                .collect(Collectors.toList());
+        return pendingSplitParts.stream().filter(w -> w.getNodes().equals(pieceNodes)).findFirst().orElse(null);
+    }
+
+    /**
+     * When the chosen way leaves the current way at a node in its interior (the two ways cross), splits the
+     * current way there and keeps the part that was travelled in the relation. The leftover part is not part
+     * of the itinerary any more.
+     */
+    private boolean splitCurrentWayAtJunction(Way chosen, int index, Node approachExit) {
+        Way current = members.get(index).getWay();
+        if (current == null || current.isClosed() || WayUtils.isRoundabout(current)) {
+            return true;
+        }
+        Node join = Stream.of(chosen.firstNode(), chosen.lastNode())
+                .filter(current::isInnerNode).findFirst().orElse(null);
+        if (join == null) {
+            return true;
+        }
+        Node exit = approachExit != null && current.isFirstLastNode(approachExit) ? approachExit : current.lastNode();
+        SplitWayCommand split = SplitWayCommand.split(current, Collections.singletonList(join),
+                Collections.emptyList());
+        if (split == null) {
+            return false;
+        }
+        UndoRedoHandler.getInstance().add(split);
+        List<Way> parts = Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
+                .collect(Collectors.toList());
+        Way travelled = partConnectedToPreviousMember(parts, index, exit);
+        if (travelled == null) {
+            UndoRedoHandler.getInstance().undo();
+            return false;
+        }
+        currentWay = travelled;
+        keepOnlyPart(travelled, parts);
+        mendedWays.add(travelled);
+        return true;
+    }
+
     void getNextWayAfterBackTrackSelection(Way way) {
         save();
-        List<Integer> lst = new ArrayList<>();
-        lst.add(currentIndex + 1);
-        int[] ind = lst.stream().mapToInt(Integer::intValue).toArray();
-        memberTableModel.remove(ind);
-        Way temp = members.get(ind[0]).getWay();
-        for (int i = 0; i < ind.length; i++) {
-            members.remove(ind[i] - i);
+        // the way that was to be reached stays right after the chosen way
+        Way next = currentIndex + 1 < members.size() ? members.get(currentIndex + 1).getWay() : null;
+        if (way != next) {
+            addNewWays(Collections.singletonList(way), currentIndex);
         }
+        keepOnlyPart(way, pendingSplitParts);
+        pendingSplitParts = Collections.emptyList();
         save();
-        List<RelationMember> c = new ArrayList<>();
-        List<Way> ways = new ArrayList<>();
-        ways.add(temp);
-        int p = currentIndex;
-        c.add(new RelationMember("", ways.get(0)));
-        members.addAll(p + 1, c);
-        save();
-        int indx = currentIndex;
-        addNewWays(Collections.singletonList(way), indx);
         currentNode = getOtherNode(way, currentNode);
         if (currentIndex < members.size() - 1) {
             callNextWay(++currentIndex);
         } else {
             deleteExtraWays();
         }
+    }
+
+    private record SplitSelection(Way selected, List<Way> parts) {
+    }
+
+    /**
+     * Completes the geometry changes before moving members in the editor. If a split is declined,
+     * undo any splits already made for this choice.
+     */
+    private Map<Way, SplitSelection> prepareSplits(List<Way> ways, int approach, Node exit) {
+        Map<Way, SplitSelection> selections = new HashMap<>();
+        int splits = 0;
+        for (Way preview : ways) {
+            if (!previewSources.containsKey(preview)) {
+                continue;
+            }
+            Way selected = materializePreviewPiece(preview);
+            List<Way> parts = pendingSplitParts;
+            pendingSplitParts = Collections.emptyList();
+            if (!parts.isEmpty()) {
+                splits++;
+            }
+            if (selected == null) {
+                if (splits > 0) {
+                    UndoRedoHandler.getInstance().undo(splits);
+                }
+                return null;
+            }
+            selections.put(preview, new SplitSelection(selected, parts));
+        }
+        SplitSelection first = ways.isEmpty() ? null : selections.get(ways.get(0));
+        if (first != null && !splitCurrentWayAtJunction(first.selected(), approach, exit)) {
+            if (splits > 0) {
+                UndoRedoHandler.getInstance().undo(splits);
+            }
+            return null;
+        }
+        return selections;
     }
 
     void getNextWayAfterSelection(List<Way> ways) {
@@ -2402,6 +2877,42 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
              * is splitting the way 3) if next way's last node is splitting the way
              */
             Logging.debug("Number of ways " + ways.size());
+            Integer anchor = lookBackAnchors.get(ways);
+            Integer bypassed = bypassedMembers.get(ways);
+            for (Way preview : ways) {
+                Way source = previewSources.get(preview);
+                if (source != null && (!source.isUsable()
+                        || Collections.indexOfSubList(source.getNodes(), preview.getNodes()) < 0)) {
+                    new Notification(tr("The selected road changed. Run Routing Assistant again.")).show();
+                    stop();
+                    return;
+                }
+            }
+            lookBackAnchors.clear();
+            bypassedMembers.clear();
+            Node approachExit = currentNode;
+            if (anchor != null) {
+                Way approach = members.get(anchor).getWay();
+                Way next = members.get(getNextWayIndex(anchor)).getWay();
+                approachExit = WayUtils.findCommonFirstLastNode(approach, next, null).orElse(null);
+            }
+            Map<Way, SplitSelection> selections = prepareSplits(ways, anchor == null ? currentIndex : anchor, approachExit);
+            if (selections == null) {
+                if (!abort) {
+                    findNextWayAfterDownload(currentWay, currentNode, null);
+                }
+                return;
+            }
+            if (anchor != null) {
+                rewindTo(anchor);
+            }
+            if (bypassed != null) {
+                wayToReachAfterGap = members.get(getNextWayIndex(bypassed)).getWay();
+                memberTableModel.remove(bypassed);
+                members.remove(bypassed.intValue());
+                waysAlreadyPresent.clear();
+                getListOfAllWays();
+            }
             int ind = currentIndex;
             Way prev = currentWay;
             for (int i = 0; i < ways.size(); i++) {
@@ -2410,38 +2921,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 List<Node> breakNode = null;
                 boolean brk = false;
 
-                Way source = previewSources.get(w);
-                if (source != null) {
-                    List<Node> selectedNodes = w.getNodes();
-                    if (Collections.indexOfSubList(source.getNodes(), selectedNodes) < 0) {
-                        new Notification(tr("The selected road changed. Run Routing Assistant again.")).show();
-                        stop();
-                        return;
+                SplitSelection selection = selections.get(w);
+                if (selection != null) {
+                    Way selected = selection.selected();
+                    // splitting keeps the original way object for one of the parts: when that part is the chosen
+                    // way and it already is the next member, it only has to stay where it is
+                    boolean alreadyNext = ind + 1 < members.size() && members.get(ind + 1).getWay() == selected;
+                    if (!alreadyNext) {
+                        addNewWays(Collections.singletonList(selected), ind);
                     }
-                    List<Node> splitNodes = Stream.of(w.firstNode(), w.lastNode())
-                            .filter(node -> source.containsNode(node) && !source.isFirstLastNode(node))
-                            .distinct().collect(Collectors.toList());
-                    Way selected = source;
-                    if (!splitNodes.isEmpty()) {
-                        SplitWayCommand split = SplitWayCommand.split(source, splitNodes, Collections.emptyList());
-                        if (split == null) {
-                            findNextWayAfterDownload(currentWay, currentNode, null);
-                            return;
-                        }
-                        UndoRedoHandler.getInstance().add(split);
-                        selected = Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
-                                .filter(piece -> piece.getNodes().equals(selectedNodes)).findFirst().orElse(null);
-                        if (selected == null) {
-                            new Notification(tr("The selected road changed. Run Routing Assistant again.")).show();
-                            stop();
-                            return;
-                        }
-                    } else if (!source.getNodes().equals(w.getNodes())) {
-                        new Notification(tr("The selected road changed. Run Routing Assistant again.")).show();
-                        stop();
-                        return;
-                    }
-                    addNewWays(Collections.singletonList(selected), ind);
+                    keepOnlyPart(selected, selection.parts());
                     prev = selected;
                     ind++;
                 } else if (w.isNew()) {

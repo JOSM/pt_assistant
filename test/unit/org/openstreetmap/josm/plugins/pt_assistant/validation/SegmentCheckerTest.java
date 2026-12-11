@@ -24,6 +24,41 @@ import org.openstreetmap.josm.testutils.annotations.Projection;
 @Projection
 class SegmentCheckerTest {
     @Test
+    void reportsStopPositionFarFromEveryRouteWayAsNotServed() {
+        DataSet data = new DataSet();
+        Node routeStart = new Node(new LatLon(50.0, 4.0));
+        Node routeEnd = new Node(new LatLon(50.0, 4.01));
+        Way routeWay = new Way();
+        routeWay.put("highway", "residential");
+        routeWay.setNodes(List.of(routeStart, routeEnd));
+        Node stopPosition = new Node(new LatLon(51.0, 5.0));
+        stopPosition.put("public_transport", "stop_position");
+        stopPosition.put("bus", "yes");
+        stopPosition.put("name", "Unserved stop");
+        data.addPrimitive(routeStart);
+        data.addPrimitive(routeEnd);
+        data.addPrimitive(stopPosition);
+        data.addPrimitive(routeWay);
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.put("public_transport:version", "2");
+        route.addMember(new RelationMember("stop", stopPosition));
+        route.addMember(new RelationMember("", routeWay));
+        data.addPrimitive(route);
+
+        PTRouteDataManager manager = new PTRouteDataManager(route);
+        StopToWayAssigner assigner = new StopToWayAssigner(manager.getPTWays());
+        SegmentChecker checker = new SegmentChecker(route, new PTAssistantValidatorTest());
+        checker.setManager(manager);
+        checker.setAssigner(assigner);
+        checker.performStopNotServedTest();
+
+        assertEquals(1, checker.getErrors().size());
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_STOP_NOT_SERVED, checker.getErrors().get(0).getCode());
+    }
+
+    @Test
     void replacesOnlyTheMatchingTraversalOfARepeatedWay() {
         RelationMember repeated = new RelationMember("", new Way());
         RelationMember healthy = new RelationMember("forward", new Way());
