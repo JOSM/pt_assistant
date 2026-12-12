@@ -9,12 +9,15 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -37,6 +40,7 @@ import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
 import javax.swing.JTree;
+import javax.swing.SwingUtilities;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingWorker;
 import javax.swing.event.DocumentEvent;
@@ -211,7 +215,22 @@ public class GtfsBrowserDialog extends JFrame {
         lineTree.setShowsRootHandles(true);
         lineTree.getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
         JButton inspectBtn = new JButton(tr("Inspect Selected Line(s)"));
-        inspectBtn.addActionListener(e -> loadSelectedRoutesAsync());
+        inspectBtn.addActionListener(e -> loadSelectedRoutesAsync(true));
+        // double-clicking a line does the same as "Inspect Selected Line(s)"; folders keep expanding/collapsing
+        lineTree.addMouseListener(new MouseAdapter() {
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                if (e.getClickCount() != 2 || !SwingUtilities.isLeftMouseButton(e)) {
+                    return;
+                }
+                TreePath path = lineTree.getPathForLocation(e.getX(), e.getY());
+                if (path != null && path.getLastPathComponent() instanceof DefaultMutableTreeNode node
+                        && node.getUserObject() instanceof GtfsLine) {
+                    lineTree.setSelectionPath(path);
+                    loadSelectedRoutesAsync(true);
+                }
+            }
+        });
         left.add(new JScrollPane(lineTree), BorderLayout.CENTER);
         left.add(inspectBtn, BorderLayout.SOUTH);
 
@@ -241,15 +260,20 @@ public class GtfsBrowserDialog extends JFrame {
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         JButton loadGpxBtn = new JButton(tr("Load Selected GPX Track(s)"));
-        loadGpxBtn.addActionListener(e -> loadSelectedGpxAsync());
+        loadGpxBtn.addActionListener(e -> loadGpxAsync(getSelectedVariantRows(), null));
 
         JButton referenceBtn = new JButton(tr("Create GTFS reference"));
-        referenceBtn.addActionListener(e -> createReferenceLayers(referenceBtn));
+        referenceBtn.addActionListener(e -> createReferenceLayers(referenceBtn, getSelectedVariantRows(), null));
 
         JButton selectOsmBtn = new JButton(tr("Select Matched OSM Relation"));
         selectOsmBtn.addActionListener(e -> selectMatchedOsmRelations());
 
-        applyBtn.addActionListener(e -> applySelectedVariantsToOsm());
+        applyBtn.addActionListener(e -> applyVariantsToOsm(getSelectedVariantRows()));
+
+        JButton everythingBtn = new JButton(tr("Do all: GPX + reference + apply + select"));
+        everythingBtn.setToolTipText(tr("Loads the GPX tracks, creates the GTFS references, creates / updates the OSM "
+            + "routes and selects them, for the selected variants"));
+        everythingBtn.addActionListener(e -> doEverything(everythingBtn));
 
         JButton closeBtn = new JButton(tr("Close"));
         closeBtn.addActionListener(e -> dispose());
@@ -258,6 +282,7 @@ public class GtfsBrowserDialog extends JFrame {
         buttons.add(referenceBtn);
         buttons.add(selectOsmBtn);
         buttons.add(applyBtn);
+        buttons.add(everythingBtn);
         buttons.add(closeBtn);
 
         bottom.add(statusLabel, BorderLayout.WEST);
@@ -473,6 +498,15 @@ public class GtfsBrowserDialog extends JFrame {
     }
 
     private void loadSelectedRoutesAsync() {
+        loadSelectedRoutesAsync(false);
+    }
+
+    /**
+     * Loads the routes of the selected lines into the variants table.
+     *
+     * @param selectMatched whether to select the matched OSM route relations of all those routes afterwards
+     */
+    private void loadSelectedRoutesAsync(boolean selectMatched) {
         List<GtfsLine> selected = getSelectedLines();
         if (currentFeed == null || selected.isEmpty()) {
             return;
@@ -543,6 +577,12 @@ public class GtfsBrowserDialog extends JFrame {
                     long matchedCount = currentRows.stream().filter(r -> r.matchedRelation != null).count();
                     statusLabel.setText(tr("Found {0} variant(s) ({1} matched to active OSM layer).",
                         currentRows.size(), matchedCount));
+                    if (selectMatched) {
+                        int count = selectMatchedRelations(tableModel.rows, false);
+                        if (count > 0) {
+                            statusLabel.setText(statusLabel.getText() + " " + tr("Selected {0} OSM route relation(s).", count));
+                        }
+                    }
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Failed to analyze routes."));
@@ -630,10 +670,26 @@ public class GtfsBrowserDialog extends JFrame {
         return result;
     }
 
-    private void createReferenceLayers(JButton button) {
-        List<VariantRow> selected = getSelectedVariantRows();
+    /** What a step of {@link #doEverything} does when it is done, or when it cannot go on. */
+    private record Continuation(Runnable next, Runnable abort) {
+    }
+
+    private static void proceed(Continuation k) {
+        if (k != null) {
+            k.next().run();
+        }
+    }
+
+    private static void giveUp(Continuation k) {
+        if (k != null) {
+            k.abort().run();
+        }
+    }
+
+    private void createReferenceLayers(JButton button, List<VariantRow> selected, Continuation k) {
         if (currentFeed == null || selected.isEmpty()) {
             JOptionPane.showMessageDialog(this, tr("Select one or more route variants in the table first."));
+            giveUp(k);
             return;
         }
         Map<String, GtfsLine> linesByRoute = new HashMap<>();
@@ -655,6 +711,7 @@ public class GtfsBrowserDialog extends JFrame {
             }
         }
         if (selections.isEmpty()) {
+            proceed(k);
             return;
         }
 
@@ -663,7 +720,9 @@ public class GtfsBrowserDialog extends JFrame {
         String feedSource = currentFeedSource.getFileName().toString();
         GtfsOperatorProfile profile = selectedProfile();
         long generation = feedGeneration;
-        button.setEnabled(false);
+        if (button != null) {
+            button.setEnabled(false);
+        }
         statusLabel.setText(tr("Capturing selected GTFS variants…"));
         new SwingWorker<List<GtfsReferenceSnapshot>, Void>() {
             @Override
@@ -678,15 +737,20 @@ public class GtfsBrowserDialog extends JFrame {
 
             @Override
             protected void done() {
-                button.setEnabled(true);
+                if (button != null) {
+                    button.setEnabled(true);
+                }
                 if (!isDisplayable() || generation != feedGeneration || profile != selectedProfile()) {
+                    giveUp(k);
                     return;
                 }
                 try {
                     List<GtfsReferenceSnapshot> captured = get();
                     captured.forEach(GtfsReferenceCapture::addLayer);
                     statusLabel.setText(tr("GTFS references saved for {0} line(s).", captured.size()));
+                    proceed(k);
                 } catch (Exception e) {
+                    giveUp(k);
                     Logging.warn(e);
                     statusLabel.setText(tr("Could not create GTFS references."));
                     JOptionPane.showMessageDialog(GtfsBrowserDialog.this,
@@ -697,10 +761,10 @@ public class GtfsBrowserDialog extends JFrame {
         }.execute();
     }
 
-    private void loadSelectedGpxAsync() {
-        List<VariantRow> selected = getSelectedVariantRows();
+    private void loadGpxAsync(List<VariantRow> selected, Continuation k) {
         if (currentFeed == null || selected.isEmpty()) {
             JOptionPane.showMessageDialog(this, tr("Select one or more route variants in the table first."));
+            giveUp(k);
             return;
         }
         Set<String> shapeIds = selected.stream()
@@ -708,7 +772,11 @@ public class GtfsBrowserDialog extends JFrame {
             .filter(s -> !s.isEmpty())
             .collect(Collectors.toSet());
         if (shapeIds.isEmpty()) {
-            JOptionPane.showMessageDialog(this, tr("Selected variant(s) do not have a GTFS shape_id."));
+            if (k == null) {
+                JOptionPane.showMessageDialog(this, tr("Selected variant(s) do not have a GTFS shape_id."));
+            } else {
+                proceed(k); // nothing to load, the other steps can still go on
+            }
             return;
         }
         final DuckDbGtfsFeed feedSnapshot = currentFeed;
@@ -737,15 +805,23 @@ public class GtfsBrowserDialog extends JFrame {
             @Override
             protected void done() {
                 if (myFeedGen != feedGeneration) {
+                    giveUp(k);
                     return;
                 }
                 try {
                     List<GpxLayer> layers = get();
+                    OsmDataLayer editLayer = MainApplication.getLayerManager().getEditLayer();
                     for (GpxLayer layer : layers) {
                         MainApplication.getLayerManager().addLayer(layer);
                     }
+                    if (editLayer != null) {
+                        // adding a layer activates it; the next steps work on the OSM data
+                        MainApplication.getLayerManager().setActiveLayer(editLayer);
+                    }
                     statusLabel.setText(tr("Added {0} GPX layer(s) to JOSM.", layers.size()));
+                    proceed(k);
                 } catch (Exception e) {
+                    giveUp(k);
                     Logging.warn(e);
                     JOptionPane.showMessageDialog(GtfsBrowserDialog.this,
                         tr("Could not load GTFS shapes:\n{0}", e.getMessage()),
@@ -756,33 +832,82 @@ public class GtfsBrowserDialog extends JFrame {
     }
 
     private void selectMatchedOsmRelations() {
-        OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
-        if (activeLayer == null) {
-            JOptionPane.showMessageDialog(this, tr("No active OSM edit layer."));
-            return;
-        }
-        DataSet activeDs = activeLayer.getDataSet();
-        List<Relation> toSelect = getSelectedVariantRows().stream()
-            .map(r -> r.matchedRelation)
-            .filter(r -> r != null && r.getDataSet() == activeDs && !r.isDeleted())
-            .collect(Collectors.toList());
-        if (toSelect.isEmpty()) {
-            JOptionPane.showMessageDialog(this, tr("None of the selected variants have a matched OSM relation."));
-            return;
-        }
-        activeLayer.getDataSet().setSelected(toSelect);
+        selectMatchedRelations(getSelectedVariantRows(), true);
     }
 
-    private void applySelectedVariantsToOsm() {
+    /**
+     * Selects the OSM relations matched to {@code rows} in the active OSM layer. The current match of a row
+     * is used, so rows from before an apply find the relations that apply created.
+     *
+     * @param interactive whether to complain with a dialog when there is nothing to select
+     * @return the number of relations selected
+     */
+    private int selectMatchedRelations(List<VariantRow> rows, boolean interactive) {
         OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
         if (activeLayer == null) {
+            if (interactive) {
+                JOptionPane.showMessageDialog(this, tr("No active OSM edit layer."));
+            }
+            return 0;
+        }
+        DataSet activeDs = activeLayer.getDataSet();
+        Set<GtfsVariant> variants = Collections.newSetFromMap(new IdentityHashMap<>());
+        rows.forEach(r -> variants.add(r.variant));
+        List<Relation> toSelect = currentRows.stream()
+            .filter(r -> variants.contains(r.variant))
+            .map(r -> r.matchedRelation)
+            .filter(r -> r != null && r.getDataSet() == activeDs && !r.isDeleted())
+            .distinct()
+            .collect(Collectors.toList());
+        if (toSelect.isEmpty()) {
+            if (interactive) {
+                JOptionPane.showMessageDialog(this, tr("None of the selected variants have a matched OSM relation."));
+            }
+            return 0;
+        }
+        activeDs.setSelected(toSelect);
+        return toSelect.size();
+    }
+
+    /** Loads the GPX, creates the references, creates / updates the OSM routes and selects them. */
+    private void doEverything(JButton button) {
+        List<VariantRow> selected = getSelectedVariantRows();
+        if (currentFeed == null || selected.isEmpty()) {
+            JOptionPane.showMessageDialog(this, tr("Select one or more route variants in the table first."));
+            return;
+        }
+        if (MainApplication.getLayerManager().getEditLayer() == null) {
             JOptionPane.showMessageDialog(this, tr("Please open or create an OSM data layer first."));
             return;
         }
-        List<VariantRow> selected = getSelectedVariantRows();
+        button.setEnabled(false);
+        Runnable finished = () -> button.setEnabled(true);
+        Continuation applyAndSelect = new Continuation(() -> {
+            try {
+                if (applyVariantsToOsm(selected)) {
+                    int count = selectMatchedRelations(selected, false);
+                    statusLabel.setText(tr("Done: GPX, references and OSM routes for {0} variant(s); {1} relation(s) selected.",
+                        selected.size(), count));
+                }
+            } finally {
+                finished.run();
+            }
+        }, finished);
+        Continuation reference = new Continuation(
+            () -> createReferenceLayers(null, selected, applyAndSelect), finished);
+        loadGpxAsync(selected, reference);
+    }
+
+    /** @return whether the variants were applied */
+    private boolean applyVariantsToOsm(List<VariantRow> selected) {
+        OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
+        if (activeLayer == null) {
+            JOptionPane.showMessageDialog(this, tr("Please open or create an OSM data layer first."));
+            return false;
+        }
         if (selected.isEmpty()) {
             JOptionPane.showMessageDialog(this, tr("Select one or more route variants in the table first."));
-            return;
+            return false;
         }
         DataSet ds = activeLayer.getDataSet();
         if (inspectedDataSet != null && inspectedDataSet != ds) {
@@ -792,7 +917,7 @@ public class GtfsBrowserDialog extends JFrame {
                 tr("Active OSM Layer Changed"), JOptionPane.WARNING_MESSAGE);
             rematchCurrentRowsWithActiveProfile();
             applyTableFilter();
-            return;
+            return false;
         }
         boolean createMissing = createMissingStopsBox.isSelected();
         GtfsOperatorProfile profile = selectedProfile();
@@ -834,6 +959,7 @@ public class GtfsBrowserDialog extends JFrame {
         rematchCurrentRowsWithActiveProfile();
         applyTableFilter();
         loadSelectedRoutesAsync();
+        return true;
     }
 
     private static final class LoadedFeedData {
