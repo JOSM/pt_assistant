@@ -181,7 +181,8 @@ public class GtfsStopConflictDialog extends JDialog {
             profile.getLineIdRegex().isEmpty() ? null : java.util.regex.Pattern.compile(profile.getLineIdRegex()),
             profile.getNetworkByLinePrefix(), newConv,
             profile.getStopMatchDistanceMeters(), profile.getStopRouteRefKey(),
-            profile.getStopDefaultTags(), profile.getExcludeRouteRefRegexes());
+            profile.getStopDefaultTags(), profile.getExcludeRouteRefRegexes(),
+            profile.getNetworkDisplayNames(), profile.getStopTagsToRemove());
         try {
             GtfsOperatorProfile.saveToUserDirectory(updatedProfile);
             JOptionPane.showMessageDialog(owner,
@@ -206,20 +207,26 @@ public class GtfsStopConflictDialog extends JDialog {
         boolean updateName = nameChoice.getItemCount() > 0 && nameChoice.getSelectedIndex() == 1;
         int refIdx = routeRefChoice.getItemCount() > 0 ? routeRefChoice.getSelectedIndex() : 0;
         String routeRefKey = profile != null ? profile.getStopRouteRefKey() : "route_ref";
-        if (updateName || refIdx > 0) {
-            OsmPrimitive target = osmStop instanceof Node n ? new Node(n)
-                : (osmStop instanceof Way w ? new Way(w) : null);
-            if (target != null) {
-                if (updateName) {
-                    target.put("name", gtfsName);
+
+        OsmPrimitive target = osmStop instanceof Node n ? new Node(n)
+            : (osmStop instanceof Way w ? new Way(w) : null);
+        if (target != null) {
+            if (profile != null) {
+                for (String key : profile.getStopTagsToRemove()) {
+                    target.remove(key);
                 }
-                if (refIdx == 1) {
-                    target.put(routeRefKey, gtfsRouteRef);
-                } else if (refIdx == 2) {
-                    String existingRef = osmStop.get(routeRefKey) != null
-                        ? osmStop.get(routeRefKey) : osmStop.get("route_ref");
-                    target.put(routeRefKey, mergeRefs(existingRef, gtfsRouteRef));
-                }
+            }
+            if (updateName) {
+                target.put("name", gtfsName);
+            }
+            if (refIdx == 1) {
+                target.put(routeRefKey, gtfsRouteRef);
+            } else if (refIdx == 2) {
+                String existingRef = osmStop.get(routeRefKey) != null
+                    ? osmStop.get(routeRefKey) : osmStop.get("route_ref");
+                target.put(routeRefKey, mergeRefs(existingRef, gtfsRouteRef));
+            }
+            if (!target.getKeys().equals(osmStop.getKeys())) {
                 cmds.add(new ChangeCommand(osmStop, target));
             }
         }
