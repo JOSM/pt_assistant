@@ -614,6 +614,8 @@ public final class OsmCacheDb {
                         + "AND osm_stop.osm_id = rm.osm_id");
                     st.execute("DELETE FROM osm_stop_ref USING rm WHERE osm_stop_ref.osm_type = rm.osm_type "
                         + "AND osm_stop_ref.osm_id = rm.osm_id");
+                    st.execute("DELETE FROM osm_stop_way USING rm WHERE osm_stop_way.stop_type = rm.osm_type "
+                        + "AND osm_stop_way.stop_id = rm.osm_id");
                     st.execute("DELETE FROM osm_way_node USING rm WHERE rm.osm_type = 'w' "
                         + "AND osm_way_node.way_id = rm.osm_id");
                     for (String table : RELATION_TABLES) {
@@ -864,6 +866,66 @@ public final class OsmCacheDb {
             int n = commitRelationStage(st, "osm_route");
             writeTrips(conn, routes);
             return n;
+        }
+    }
+
+    /**
+     * A way found near a stop.
+     *
+     * @param rank 0 for the nearest
+     * @param chosen whether it is the way the route was given for the stop
+     */
+    public record StopWayRow(String stopType, long stopId, long wayId, int wayVersion, int rank, double distanceMetres,
+        boolean chosen, String shape) {
+    }
+
+    /** @return a row for a way near a stop, with the way's simplified geometry */
+    public static StopWayRow stopWayRow(OsmPrimitive stop, Way way, int rank, double distanceMetres, boolean chosen) {
+        List<LatLon> points = new ArrayList<>();
+        for (Node n : way.getNodes()) {
+            if (n.isLatLonKnown()) {
+                points.add(n.getCoor());
+            }
+        }
+        return new StopWayRow(typeCode(stop), stop.getUniqueId(), way.getUniqueId(), way.getVersion(), rank,
+            distanceMetres, chosen, ShapeCodec.encode(ShapeCodec.simplify(points, ShapeCodec.TOLERANCE_M)));
+    }
+
+    /** Replaces the ways stored for the stops of {@code rows} (and for {@code stops} that got none). */
+    public static void storeStopWays(Collection<ObjRef> stops, List<StopWayRow> rows) throws SQLException {
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                conn.setAutoCommit(false);
+                try (PreparedStatement del = conn.prepareStatement(
+                        "DELETE FROM osm_stop_way WHERE stop_type = ? AND stop_id = ?");
+                     PreparedStatement ins = conn.prepareStatement(
+                         "INSERT INTO osm_stop_way VALUES (?,?,?,?,?,?,?,?,?)")) {
+                    for (ObjRef s : stops) {
+                        del.setString(1, s.type());
+                        del.setLong(2, s.id());
+                        del.addBatch();
+                    }
+                    del.executeBatch();
+                    Timestamp now = Timestamp.from(Instant.now());
+                    for (StopWayRow r : rows) {
+                        ins.setString(1, r.stopType());
+                        ins.setLong(2, r.stopId());
+                        ins.setLong(3, r.wayId());
+                        ins.setInt(4, r.wayVersion());
+                        ins.setInt(5, r.rank());
+                        ins.setDouble(6, r.distanceMetres());
+                        ins.setBoolean(7, r.chosen());
+                        ins.setString(8, r.shape());
+                        ins.setTimestamp(9, now);
+                        ins.addBatch();
+                    }
+                    ins.executeBatch();
+                    conn.commit();
+                } catch (SQLException | RuntimeException e) {
+                    conn.rollback();
+                    throw e;
+                }
+            }
         }
     }
 
@@ -1630,6 +1692,10 @@ public final class OsmCacheDb {
             + "way_from INTEGER, way_to INTEGER, length_m DOUBLE, gap BOOLEAN)",
         "CREATE TABLE IF NOT EXISTS osm_path_way (way_id BIGINT, version INTEGER, shape VARCHAR, length_m DOUBLE, "
             + "min_lat DOUBLE, min_lon DOUBLE, max_lat DOUBLE, max_lon DOUBLE)",
+        // ways found near stops that are not on their route's path (StopWayFetcher), nearest first
+        "CREATE TABLE IF NOT EXISTS osm_stop_way (stop_type VARCHAR, stop_id BIGINT, way_id BIGINT, "
+            + "way_version INTEGER, rank INTEGER, distance_m DOUBLE, chosen BOOLEAN, shape VARCHAR, "
+            + "fetched_at TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS osm_route_master (osm_id BIGINT, version INTEGER, name VARCHAR, ref VARCHAR, "
             + "operator VARCHAR, network VARCHAR, gtfs_route_id VARCHAR, tags_json VARCHAR, fetched_at TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS osm_route_master_member (relation_id BIGINT, seq INTEGER, member_type VARCHAR, "
@@ -1774,6 +1840,7 @@ public final class OsmCacheDb {
             + "UNION ALL SELECT 'route shapes', count(shape), NULL FROM osm_route "
             + "UNION ALL SELECT 'routes with path and stops', count(*), max(computed_at) FROM osm_trip_meta "
             + "UNION ALL SELECT 'ways of route paths', count(*), NULL FROM osm_path_way "
+            + "UNION ALL SELECT 'ways found near unplaced stops', count(*), max(fetched_at) FROM osm_stop_way "
             + "UNION ALL SELECT 'route_master relations', count(*), max(fetched_at) FROM osm_route_master "
             + "UNION ALL SELECT 'stop_area relations', count(*), max(fetched_at) FROM osm_stop_area "
             + "UNION ALL SELECT 'GTFS feeds', count(*), max(synced_at) FROM gtfs_feed "

@@ -59,7 +59,12 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.network.TripWay;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.LineBadges;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopWayFetcher;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
+import org.openstreetmap.josm.tools.Logging;
 
 /**
  * A window showing one route relation as its stops next to its ways, travelled bottom to top, with basic edits that
@@ -81,6 +86,10 @@ public final class PtRouteEditorDialog extends JDialog {
     private final JList<StopVisit> unplacedList = new JList<>(unplacedModel);
     private final JPanel unplacedPanel = new JPanel(new BorderLayout());
     private final JCheckBox leftHand = new JCheckBox(tr("Left-hand traffic"));
+    private final AbstractAction findStopWays = action(tr("Find their ways"),
+        tr("Download the ways within {0} m of these stops and add the way each stop lies on to the route, next to "
+            + "the way of the route it joins (or at the end)", (int) StopWayFetcher.RADIUS_METRES),
+        this::findWaysForUnplacedStops);
     private final HighlightHelper highlighter = new HighlightHelper();
     private final List<AbstractAction> editActions = new ArrayList<>();
     private final DataSetListenerAdapter dataListener = new DataSetListenerAdapter(e -> scheduleRebuild());
@@ -146,6 +155,9 @@ public final class PtRouteEditorDialog extends JDialog {
         });
         unplacedPanel.add(new JLabel(tr("Stops not on the route''s ways:")), BorderLayout.NORTH);
         unplacedPanel.add(new JScrollPane(unplacedList), BorderLayout.CENTER);
+        JPanel unplacedButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        unplacedButtons.add(new JButton(findStopWays));
+        unplacedPanel.add(unplacedButtons, BorderLayout.EAST);
         unplacedPanel.setBorder(BorderFactory.createEmptyBorder(0, 8, 6, 8));
         unplacedPanel.setAlignmentX(LEFT_ALIGNMENT);
         header.add(unplacedPanel);
@@ -416,6 +428,7 @@ public final class PtRouteEditorDialog extends JDialog {
         if (members.equals(relation.getMembers())) {
             return;
         }
+        notice.setForeground(new Color(0xB71C1C));
         UndoRedoHandler.getInstance().add(new ChangeMembersCommand(relation, members) {
             @Override
             public String getDescriptionText() {
@@ -423,6 +436,162 @@ public final class PtRouteEditorDialog extends JDialog {
             }
         });
         notice.setText("");
+    }
+
+    // ------------------------------------------------------------------ ways for unplaced stops
+
+    /** The members of each unplaced stop, the stop_position first (it pins the way best). */
+    private Map<StopVisit, List<RelationMember>> unplacedStopMembers(Trip trip) {
+        Map<StopVisit, List<RelationMember>> out = new java.util.LinkedHashMap<>();
+        for (StopVisit v : trip.visits()) {
+            if (v.placed()) {
+                continue;
+            }
+            List<RelationMember> ms = new ArrayList<>();
+            for (RelationMember m : relation.getMembers()) {
+                if (m.getMember() == v.stop().stopPosition()) {
+                    ms.add(0, m);
+                } else if (m.getMember() == v.stop().platform()) {
+                    ms.add(m);
+                }
+            }
+            if (!ms.isEmpty()) {
+                out.put(v, ms);
+            }
+        }
+        return out;
+    }
+
+    private void findWaysForUnplacedStops() {
+        Trip trip = PtNetwork.build(List.of(relation)).trip(relation);
+        if (trip == null) {
+            return;
+        }
+        Map<StopVisit, List<RelationMember>> stops = unplacedStopMembers(trip);
+        List<LatLon> points = new ArrayList<>();
+        for (List<RelationMember> ms : stops.values()) {
+            for (RelationMember m : ms) {
+                BBox box = m.getMember().getBBox();
+                if (box.isValid()) {
+                    points.add(box.getCenter());
+                }
+            }
+        }
+        if (points.isEmpty()) {
+            return;
+        }
+        String mode = relation.get("route");
+        findStopWays.setEnabled(false);
+        notice.setForeground(Color.DARK_GRAY);
+        notice.setText(trn("Downloading the ways within {0} m of {1} stop…",
+            "Downloading the ways within {0} m of {1} stops…", stops.size(), (int) StopWayFetcher.RADIUS_METRES,
+            stops.size()));
+        MainApplication.worker.submit(() -> {
+            try {
+                DataSet fresh = StopWayFetcher.fetch(points, mode);
+                SwingUtilities.invokeLater(() -> addWaysForUnplacedStops(fresh));
+            } catch (java.io.IOException | RuntimeException e) {
+                Logging.warn(e);
+                SwingUtilities.invokeLater(() -> {
+                    notice.setForeground(new Color(0xB71C1C));
+                    notice.setText(tr("Could not download the ways near the stops: {0}", e.getMessage()));
+                    findStopWays.setEnabled(true);
+                });
+            }
+        });
+    }
+
+    private void addWaysForUnplacedStops(DataSet fresh) {
+        findStopWays.setEnabled(true);
+        notice.setForeground(new Color(0xB71C1C));
+        if (relation.isDeleted() || relation.getDataSet() == null) {
+            return;
+        }
+        OsmDataLayer layer = MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class).stream()
+            .filter(l -> l.getDataSet() == dataSet).findFirst().orElse(null);
+        if (layer != null) {
+            layer.mergeFrom(fresh);
+        } else {
+            new org.openstreetmap.josm.data.osm.DataSetMerger(dataSet, fresh).merge();
+        }
+
+        Trip trip = PtNetwork.build(List.of(relation)).trip(relation);
+        if (trip == null) {
+            return;
+        }
+        Map<StopVisit, List<RelationMember>> stops = unplacedStopMembers(trip);
+        Map<StopVisit, Way> found = new HashMap<>();
+        List<OsmCacheDb.StopWayRow> rows = new ArrayList<>();
+        List<OsmCacheDb.ObjRef> refs = new ArrayList<>();
+        int none = 0;
+        for (Map.Entry<StopVisit, List<RelationMember>> e : stops.entrySet()) {
+            Way way = null;
+            for (RelationMember m : e.getValue()) {
+                way = StopWayFinder.find(relation, m);
+                if (way != null) {
+                    break;
+                }
+            }
+            if (way != null) {
+                found.put(e.getKey(), way);
+            } else {
+                none++;
+            }
+            for (RelationMember m : e.getValue()) {
+                OsmPrimitive stop = m.getMember();
+                if (stop.isNew()) {
+                    continue;
+                }
+                refs.add(new OsmCacheDb.ObjRef(stop instanceof Node ? "n" : stop instanceof Way ? "w" : "r",
+                    stop.getUniqueId()));
+                List<StopWayFinder.Candidate> near = StopWayFinder.candidates(relation, m,
+                    StopWayFetcher.RADIUS_METRES);
+                for (int i = 0; i < near.size(); i++) {
+                    Way w = near.get(i).way();
+                    if (!w.isNew()) {
+                        rows.add(OsmCacheDb.stopWayRow(stop, w, i, near.get(i).distanceMetres(), w == way));
+                    }
+                }
+            }
+        }
+        if (DuckDbBridge.isAvailable() && !refs.isEmpty()) {
+            MainApplication.worker.submit(() -> {
+                try {
+                    OsmCacheDb.storeStopWays(refs, rows);
+                } catch (java.sql.SQLException | RuntimeException ex) {
+                    Logging.warn(ex);
+                }
+            });
+        }
+
+        UnplacedStopWays.Result result = UnplacedStopWays.plan(relation, trip, found);
+        int added = result.inPlace().size() + result.atEnd().size();
+        if (added > 0) {
+            apply(result.members(), trn("Add {0} way for stops not on the route", "Add {0} ways for stops not on the route",
+                added, added));
+        }
+        StringBuilder msg = new StringBuilder();
+        if (added == 0) {
+            msg.append(tr("No ways added."));
+        } else {
+            msg.append(trn("{0} way added", "{0} ways added", added, added));
+            if (!result.atEnd().isEmpty()) {
+                msg.append(" (").append(trn("{0} at the end: it joins no way of the route near its stop",
+                    "{0} at the end: they join no way of the route near their stops", result.atEnd().size(),
+                    result.atEnd().size())).append(')');
+            }
+            msg.append('.');
+        }
+        if (!result.alreadyInRoute().isEmpty()) {
+            msg.append(' ').append(trn("{0} stop lies on a way already in the route (check the way''s direction or "
+                + "the stop''s position).", "{0} stops lie on ways already in the route (check the ways'' direction "
+                + "or the stops'' positions).", result.alreadyInRoute().size(), result.alreadyInRoute().size()));
+        }
+        if (none > 0) {
+            msg.append(' ').append(trn("No suitable way found for {0} stop.", "No suitable way found for {0} stops.",
+                none, none));
+        }
+        notice.setText(msg.toString());
     }
 
     private void openRelationEditor() {
@@ -498,6 +667,7 @@ public final class PtRouteEditorDialog extends JDialog {
         unplacedModel.clear();
         strip.unplaced().forEach(unplacedModel::addElement);
         unplacedPanel.setVisible(!strip.unplaced().isEmpty());
+        findStopWays.setEnabled(strip.editable());
         stripPanel.setStrip(strip);
         updateActions();
         if (firstLayout) {
