@@ -111,6 +111,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         h.getListOfAllWays();
         h.nextIndex = true;
         set(h, "previewSources", new HashMap<Way, Way>());
+        set(h, "candidateEntries", new HashMap<Way, Node>());
         set(h, "lookBackAnchors", new HashMap<List<Way>, Integer>());
         set(h, "bypassedMembers", new HashMap<List<Way>, Integer>());
         set(h, "pendingSplitParts", new ArrayList<Way>());

@@ -9,9 +9,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /** Ranks the available choices using the road network already loaded in JOSM. */
@@ -27,6 +29,16 @@ final class BusRouteChoiceRanking {
 
     static List<Way> rank(Collection<Way> ways, Map<Way, Node> entries, Map<Way, Way> previewSources,
             Way target, Predicate<Way> suitable, TurnAllowed turnAllowed) {
+        return rank(ways, entries, previewSources, target, suitable, turnAllowed, way -> Double.NaN);
+    }
+
+    /**
+     * Ranks the choices; among choices that are equally reachable, those that follow the GPX track come first.
+     *
+     * @param gpxDeviation distance of a choice from the GPX track in metres, {@code NaN} when unknown
+     */
+    static List<Way> rank(Collection<Way> ways, Map<Way, Node> entries, Map<Way, Way> previewSources,
+            Way target, Predicate<Way> suitable, TurnAllowed turnAllowed, ToDoubleFunction<Way> gpxDeviation) {
         List<Way> ranked = new ArrayList<>(ways);
         if (ranked.size() < 2) {
             return ranked;
@@ -36,8 +48,27 @@ final class BusRouteChoiceRanking {
             scores.put(way, score(way, entries.get(way), previewSources.getOrDefault(way, way), target,
                     suitable, turnAllowed));
         }
-        ranked.sort(Comparator.comparingDouble(scores::get));
+        Map<Way, Double> deviations = new HashMap<>();
+        for (Way way : ranked) {
+            deviations.put(way, gpxDeviation.applyAsDouble(way));
+        }
+        // a proven connection beats an estimate, and an estimate beats a candidate that cannot be entered at all;
+        // within such a class the candidates following the GPX track come first, then the shorter ones
+        ranked.sort(Comparator.<Way>comparingInt(way -> reachability(scores.get(way)))
+                .thenComparingInt(way -> followsGpx(deviations.get(way)) ? 0 : 1)
+                .thenComparingDouble(scores::get));
         return ranked;
+    }
+
+    private static int reachability(double score) {
+        if (score < 0) {
+            return 0;
+        }
+        return Double.isInfinite(score) ? 2 : 1;
+    }
+
+    private static boolean followsGpx(double deviation) {
+        return !Double.isNaN(deviation) && deviation <= GpxGuide.FOLLOW_THRESHOLD_METRES;
     }
 
     private static double score(Way choice, Node entry, Way source, Way target, Predicate<Way> suitable,

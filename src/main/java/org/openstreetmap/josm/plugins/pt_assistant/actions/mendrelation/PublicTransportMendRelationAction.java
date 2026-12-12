@@ -82,6 +82,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
@@ -143,6 +145,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private final Set<Node> downloadedFrontiers = new HashSet<>();
     private final Set<Way> mendedWays = new LinkedHashSet<>();
     private final Map<Way, Way> previewSources = new HashMap<>();
+    /** The GPX track of this route, if one is loaded; guides the ranking of the choices. */
+    private GpxGuide gpxGuide;
+    /** The node each candidate of the latest ranking is entered at. */
+    private final Map<Way, Node> candidateEntries = new HashMap<>();
     private List<Way> pendingSplitParts = Collections.emptyList();
     /** Turn proposals found further back in the route, keyed by their full path. */
     private final Map<List<Way>, Integer> lookBackAnchors = new HashMap<>();
@@ -239,6 +245,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             downloadedFrontiers.clear();
             mendedWays.clear();
             previewSources.clear();
+            candidateEntries.clear();
+            gpxGuide = null;
             aroundStops = false;
             aroundGaps = false;
             onFly = false;
@@ -468,6 +476,60 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void downloadEntireArea() {
+        if (abort)
+            return;
+
+        gpxGuide = GpxGuide.forRelation(relation, GpxItineraryChecker.collectLoadedGpxTracks());
+        if (gpxGuide == null) {
+            downloadAreaForRoute();
+        } else {
+            downloadAlongGpx(gpxGuide, this::downloadAreaForRoute);
+        }
+    }
+
+    /**
+     * Downloads, one piece after the other, everywhere the GPX track goes (skipping what is downloaded already),
+     * and then continues with {@code next}.
+     */
+    private void downloadAlongGpx(GpxGuide guide, Runnable next) {
+        DataSet dataSet = relation.getDataSet();
+        List<Bounds> pieces = guide.downloadPieces(dataSet == null ? null : dataSet.getDataSourceArea());
+        if (pieces.isEmpty()) {
+            next.run();
+            return;
+        }
+        String label = tr("Roads along GPX track {0}", guide.track().name());
+        new Notification(tr("Download started: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
+            .setDuration(Notification.TIME_SHORT).show();
+        // a plain thread waits for the downloads: the JOSM worker runs them and must not be blocked
+        Thread waiter = new Thread(() -> {
+            for (Bounds piece : pieces) {
+                if (abort) {
+                    return;
+                }
+                try {
+                    new DownloadOsmTask().download(DEFAULT_DOWNLOAD_PARAMS, piece, null).get();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (ExecutionException exception) {
+                    // keep going: the next pieces may still succeed, and the helper downloads on demand anyway
+                    Logging.error(exception);
+                }
+            }
+            SwingUtilities.invokeLater(() -> {
+                if (!abort) {
+                    new Notification(tr("Download finished: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
+                        .setDuration(Notification.TIME_SHORT).show();
+                    next.run();
+                }
+            });
+        }, "pt_assistant-gpx-download");
+        waiter.setDaemon(true);
+        waiter.start();
+    }
+
+    private void downloadAreaForRoute() {
         if (abort)
             return;
 
@@ -1193,11 +1255,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     private List<Way> rankChoices(Map<Way, Node> entries) {
         String oldNotice = notice;
+        candidateEntries.clear();
+        candidateEntries.putAll(entries);
         try {
             return BusRouteChoiceRanking.rank(entries.keySet(), entries, previewSources, wayToReachAfterGap,
                     way -> relation.hasTag("route", "bus") ? WayUtils.isSuitableForBuses(way)
                             : isWaySuitableForOtherModes(way),
-                    (from, to, via) -> !isRestricted(to, from, via));
+                    (from, to, via) -> !isRestricted(to, from, via),
+                    way -> gpxGuide == null ? Double.NaN : gpxGuide.deviation(way, entries.get(way)));
         } finally {
             notice = oldNotice;
         }
@@ -2401,7 +2466,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             char key = (char) (firstChar + i);
             variantOptions.add(new ChoiceOption(
                 key,
-                RoutingHelperChoicePanel.describeWays(candidates.get(i)),
+                RoutingHelperChoicePanel.describeWays(candidates.get(i)) + gpxBadge(candidates.get(i)),
                 ColorPalette.FIVE_COLORS[i],
                 () -> {
                     downloadCounter = 0;
@@ -2451,6 +2516,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         MainApplication.getMap().mapView.requestFocus();
         MainApplication.getMap().mapView.addKeyListener(keyListener);
         return keyListener;
+    }
+
+    /** @return a marker for a candidate whose start follows the GPX track, otherwise an empty string */
+    private String gpxBadge(List<Way> candidate) {
+        if (gpxGuide == null || candidate.isEmpty()) {
+            return "";
+        }
+        Way first = candidate.get(0);
+        Node entry = candidateEntries.getOrDefault(first, currentNode);
+        return gpxGuide.follows(first, entry) ? " " + tr("\u2713 GPX") : "";
     }
 
     void displayFixVariantsWithOverlappingWays(List<List<Way>> fixVariants) {
