@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.Function;
+import java.util.function.ToLongFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -126,45 +128,56 @@ public final class CorridorView {
 
     /**
      * Orients the ways so that ways joined at their ends follow each other: walks each connected group breadth-first
-     * from its way with the lowest id; at junctions the first orientation found wins.
+     * from its way with the lowest id; at junctions the first orientation found wins, ways taken in id order.
      */
     static Map<Way, Boolean> orient(Collection<Way> ways) {
-        Map<Node, List<Way>> byEnd = new HashMap<>();
-        for (Way w : ways) {
-            if (w.getNodesCount() < 2 || w.isClosed()) {
-                continue;
-            }
-            byEnd.computeIfAbsent(w.firstNode(), k -> new ArrayList<>()).add(w);
-            byEnd.computeIfAbsent(w.lastNode(), k -> new ArrayList<>()).add(w);
+        return orient(ways.stream().filter(w -> w.getNodesCount() >= 2).toList(), Way::firstNode, Way::lastNode,
+            Way::getUniqueId);
+    }
+
+    /**
+     * Orients ways given only their ends, as {@link #orient(Collection)}: also for ways that are not loaded, such as
+     * those of the OSM cache, whose ends are their first and last points.
+     *
+     * @param first the end a way starts at; ends are compared with {@code equals}
+     * @param last the end a way ends at
+     * @param id the order in which groups are started
+     * @return per way whether to draw it against its own direction; closed ways are left out
+     */
+    public static <W> Map<W, Boolean> orient(Collection<W> ways, Function<W, Object> first, Function<W, Object> last,
+        ToLongFunction<W> id) {
+        // everything in id order, so that the result does not depend on the order the ways come in
+        List<W> open = new ArrayList<>(ways.stream().filter(w -> !first.apply(w).equals(last.apply(w))).toList());
+        open.sort(Comparator.comparingLong(id));
+        Map<Object, List<W>> byEnd = new HashMap<>();
+        for (W w : open) {
+            byEnd.computeIfAbsent(first.apply(w), k -> new ArrayList<>()).add(w);
+            byEnd.computeIfAbsent(last.apply(w), k -> new ArrayList<>()).add(w);
         }
-        List<Way> ordered = ways.stream()
-            .filter(w -> w.getNodesCount() >= 2 && !w.isClosed())
-            .sorted(Comparator.comparingLong(Way::getUniqueId))
-            .toList();
-        Map<Way, Boolean> reversed = new HashMap<>();
-        Deque<Way> queue = new ArrayDeque<>();
-        for (Way start : ordered) {
+        Map<W, Boolean> reversed = new HashMap<>();
+        Deque<W> queue = new ArrayDeque<>();
+        for (W start : open) {
             if (reversed.containsKey(start)) {
                 continue;
             }
             reversed.put(start, false);
             queue.add(start);
             while (!queue.isEmpty()) {
-                Way w = queue.poll();
+                W w = queue.poll();
                 boolean rev = reversed.get(w);
-                Node tail = rev ? w.lastNode() : w.firstNode();
-                Node head = rev ? w.firstNode() : w.lastNode();
-                for (Way v : byEnd.getOrDefault(head, List.of())) {
+                Object tail = rev ? last.apply(w) : first.apply(w);
+                Object head = rev ? first.apply(w) : last.apply(w);
+                for (W v : byEnd.getOrDefault(head, List.of())) {
                     if (v != w && !reversed.containsKey(v)) {
                         // v should start where w ends
-                        reversed.put(v, v.lastNode() == head);
+                        reversed.put(v, last.apply(v).equals(head));
                         queue.add(v);
                     }
                 }
-                for (Way v : byEnd.getOrDefault(tail, List.of())) {
+                for (W v : byEnd.getOrDefault(tail, List.of())) {
                     if (v != w && !reversed.containsKey(v)) {
                         // v should end where w starts
-                        reversed.put(v, v.firstNode() == tail);
+                        reversed.put(v, first.apply(v).equals(tail));
                         queue.add(v);
                     }
                 }
@@ -243,7 +256,8 @@ public final class CorridorView {
         return lines.stream().sorted(LINE_ORDER).toList();
     }
 
-    static int compareRefs(String a, String b) {
+    /** @return the order of two line refs: numerically where both start with a number; empty refs first */
+    public static int compareRefs(String a, String b) {
         boolean aEmpty = a == null || a.isEmpty();
         boolean bEmpty = b == null || b.isEmpty();
         if (aEmpty || bEmpty) {

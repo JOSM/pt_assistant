@@ -173,6 +173,7 @@ public class PTAssistantPlugin extends Plugin {
         MainMenu.add(menu, new DistanceBetweenStops());
         MainMenu.add(menu, new CompareRoutesWithGpxAction());
         MainMenu.add(menu, new GtfsBrowserAction());
+        MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedNetworkLayer.ShowAction());
         menu.add(createViewModeMenu());
         menu.addSeparator();
         MainMenu.add(menu, CustomizeStopAction.createCustomizeStopAction());

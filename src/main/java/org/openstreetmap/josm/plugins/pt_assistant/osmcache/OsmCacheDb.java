@@ -1634,27 +1634,36 @@ public final class OsmCacheDb {
     }
 
     /** Runs a query of this class's own (never user input) and returns the result as strings. */
-    static Table select(String sql) throws SQLException {
+    static Table select(String sql, Object... params) throws SQLException {
         synchronized (LOCK) {
-            try (Connection conn = open(); Statement st = conn.createStatement();
-                 ResultSet rs = st.executeQuery(sql)) {
-                ResultSetMetaData md = rs.getMetaData();
-                List<String> cols = new ArrayList<>();
-                for (int i = 1; i <= md.getColumnCount(); i++) {
-                    cols.add(md.getColumnLabel(i));
+            try (Connection conn = open(); PreparedStatement st = conn.prepareStatement(sql)) {
+                for (int i = 0; i < params.length; i++) {
+                    st.setObject(i + 1, params[i]);
                 }
-                List<List<String>> rows = new ArrayList<>();
-                while (rs.next()) {
-                    List<String> row = new ArrayList<>();
-                    for (int i = 1; i <= cols.size(); i++) {
-                        String v = rs.getString(i);
-                        row.add(v == null ? "" : v);
-                    }
-                    rows.add(row);
+                try (ResultSet rs = st.executeQuery()) {
+                    return table(rs);
                 }
-                return new Table(cols, rows);
             }
         }
+    }
+
+    /** @return the result set as text; NULL becomes an empty string */
+    private static Table table(ResultSet rs) throws SQLException {
+        ResultSetMetaData md = rs.getMetaData();
+        List<String> cols = new ArrayList<>();
+        for (int i = 1; i <= md.getColumnCount(); i++) {
+            cols.add(md.getColumnLabel(i));
+        }
+        List<List<String>> rows = new ArrayList<>();
+        while (rs.next()) {
+            List<String> row = new ArrayList<>();
+            for (int i = 1; i <= cols.size(); i++) {
+                String v = rs.getString(i);
+                row.add(v == null ? "" : v);
+            }
+            rows.add(row);
+        }
+        return new Table(cols, rows);
     }
 
     // ---------------------------------------------------------------- schema

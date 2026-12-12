@@ -261,6 +261,23 @@ class OsmCacheNetworkTest {
         PtNetwork net = PtNetwork.build(stored);
         assertEquals(net.segments().size(),
             Integer.parseInt(rows("SELECT count(*) FROM v_bundle_segment").get(0).get(0)));
+        // the cached network map draws every way as the spider view does: same lines in the same lanes, same side
+        org.openstreetmap.josm.plugins.pt_assistant.network.CorridorView view =
+            org.openstreetmap.josm.plugins.pt_assistant.network.CorridorView.of(net);
+        CachedNetworkLayer.Loaded cached = CachedNetworkLayer.query(
+            new org.openstreetmap.josm.data.Bounds(-90, -180, 90, 180));
+        assertEquals(view.all().size(), cached.ways().size());
+        int mismatched = 0;
+        for (CachedNetwork.CachedWay w : cached.ways()) {
+            Way way = (Way) real.getPrimitiveById(w.wayId(), org.openstreetmap.josm.data.osm.OsmPrimitiveType.WAY);
+            org.openstreetmap.josm.plugins.pt_assistant.network.CorridorView.WayLanes live = view.lanes(way);
+            assertEquals(live.lines().stream().map(l -> l.key()).toList(),
+                w.lines().stream().map(CachedNetwork.CachedLine::key).toList(), "lanes of way " + w.wayId());
+            if (live.reversed() != w.reversed()) {
+                mismatched++;
+            }
+        }
+        assertEquals(0, mismatched, "ways drawn the other way round than in the spider view");
         System.out.println(file + ": " + stored.size() + " routes, " + net.segments().size() + " segments, "
             + rows("SELECT count(*) FROM v_line_shared").get(0).get(0) + " pairs of lines sharing street");
     }
