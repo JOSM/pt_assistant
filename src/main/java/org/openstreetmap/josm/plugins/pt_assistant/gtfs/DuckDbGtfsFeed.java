@@ -75,6 +75,11 @@ public class DuckDbGtfsFeed {
         return null;
     }
 
+    /** @return a SQL table expression (read_parquet/read_csv_auto) for a GTFS table in this feed. */
+    public String sqlTableExpr(String tableName) throws SQLException {
+        return tableExpr(tableName);
+    }
+
     private String tableExpr(String tableName) throws SQLException {
         Path path = resolveTablePath(tableName);
         if (path == null) {
@@ -85,6 +90,13 @@ public class DuckDbGtfsFeed {
             return "read_parquet('" + escaped + "')";
         }
         return "read_csv_auto('" + escaped + "', ALL_VARCHAR=true, HEADER=true)";
+    }
+
+    /** @return whether the feed's table (e.g. "stops") has this column */
+    public boolean hasColumn(String tableName, String column) throws SQLException {
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            return tableColumns(conn, tableName).contains(column.toLowerCase(Locale.ROOT));
+        }
     }
 
     private Set<String> tableColumns(Connection conn, String tableName) throws SQLException {

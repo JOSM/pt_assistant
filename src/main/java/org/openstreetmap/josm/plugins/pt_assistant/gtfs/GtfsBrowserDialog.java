@@ -9,6 +9,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GraphicsEnvironment;
+import java.awt.GridLayout;
 import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -61,6 +62,7 @@ import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.layer.GpxLayer;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
@@ -76,6 +78,12 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsScheduleHeatmapPanel
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsServiceTimelinePanel.TimelineRowData;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopAligner.AlignedGroup;
 import org.openstreetmap.josm.spi.preferences.Config;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheGtfsSync;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheProvisioner;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheReportDialog;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheStatus;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheUpdater;
 import org.openstreetmap.josm.tools.Logging;
 
 /**
@@ -276,6 +284,15 @@ public class GtfsBrowserDialog extends JFrame {
             + "routes and selects them, for the selected variants"));
         everythingBtn.addActionListener(e -> doEverything(everythingBtn));
 
+        JButton provisionBtn = new JButton(tr("Load cached OSM data"));
+        provisionBtn.setToolTipText(tr("Adds the cached OSM stops, routes, route masters and stop areas of the "
+            + "selected variants to the active data layer. Objects not fetched today get fid=<date>, which JOSM drops on upload."));
+        provisionBtn.addActionListener(e -> provisionFromCache());
+
+        JButton cacheBtn = new JButton(tr("OSM cache report…"));
+        cacheBtn.setToolTipText(tr("Stops and routes that are out of date or differ from the GTFS data"));
+        cacheBtn.addActionListener(e -> new OsmCacheReportDialog(this).setVisible(true));
+
         JButton closeBtn = new JButton(tr("Close"));
         closeBtn.addActionListener(e -> dispose());
 
@@ -284,11 +301,158 @@ public class GtfsBrowserDialog extends JFrame {
         buttons.add(selectOsmBtn);
         buttons.add(applyBtn);
         buttons.add(everythingBtn);
+        buttons.add(provisionBtn);
+        buttons.add(cacheBtn);
         buttons.add(closeBtn);
 
-        bottom.add(statusLabel, BorderLayout.WEST);
+        // the cache reports on its own line, so that it does not overwrite the browser's messages
+        cacheStatusLabel.setText(OsmCacheStatus.get());
+        OsmCacheStatus.addListener(cacheStatusListener);
+        JPanel labels = new JPanel(new GridLayout(2, 1));
+        labels.add(statusLabel);
+        labels.add(cacheStatusLabel);
+        bottom.add(labels, BorderLayout.WEST);
         bottom.add(buttons, BorderLayout.EAST);
         return bottom;
+    }
+
+    /** Copies the inspected GTFS data to the OSM cache and fills the cache's gaps from Overpass. */
+    private static void syncOsmCache(String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile,
+        List<VariantRow> rows) {
+        if (!DuckDbBridge.isAvailable() || feedId == null) {
+            return;
+        }
+        List<GtfsVariant> variants = rows.stream().map(r -> r.variant).collect(Collectors.toList());
+        OsmCacheGtfsSync.syncAsync(feedId, feed, profile, variants, lineRefs(rows));
+    }
+
+    /** @return the public line numbers (route_short_name) of the rows' routes */
+    private static Set<String> lineRefs(List<VariantRow> rows) {
+        return rows.stream().map(r -> r.route == null ? "" : r.route.getShortName())
+            .filter(s -> s != null && !s.isBlank()).collect(Collectors.toCollection(java.util.TreeSet::new));
+    }
+
+    private void provisionFromCache() {
+        loadOsmData(getSelectedVariantRows(), false, null);
+    }
+
+    /**
+     * Puts the OSM stops, routes, route masters and stop areas of the variants into the edit layer, creating a layer
+     * if there is none. Runs after the cache work that is already under way, fetches what the cache lacks from
+     * Overpass (limited to the feed's area), adds what is not in the layer yet as one undoable command, and matches
+     * the variants against the layer again.
+     *
+     * @param fresh also re-fetch cached objects that were not confirmed today, so the layer gets current data
+     */
+    private void loadOsmData(List<VariantRow> selected, boolean fresh, Continuation k) {
+        final String feedId = currentFeedId;
+        final DuckDbGtfsFeed feed = currentFeed;
+        if (feedId == null || feed == null) {
+            JOptionPane.showMessageDialog(this, tr("Open a GTFS feed first."));
+            giveUp(k);
+            return;
+        }
+        if (selected.isEmpty()) {
+            JOptionPane.showMessageDialog(this, tr("Select one or more route variants in the table first."));
+            giveUp(k);
+            return;
+        }
+        if (!DuckDbBridge.isAvailable()) {
+            JOptionPane.showMessageDialog(this, tr("Getting OSM data needs DuckDB. Please install and enable the "
+                + "''duckdb-geoparquet'' JOSM plugin, or download the OSM data yourself."));
+            giveUp(k);
+            return;
+        }
+        final GtfsOperatorProfile profile = selectedProfile();
+        final List<GtfsVariant> variants = selected.stream().map(r -> r.variant).collect(Collectors.toList());
+        final Set<Integer> selectedNumbers = selected.stream().map(r -> r.number).collect(Collectors.toSet());
+        final Set<String> lineRefs = lineRefs(selected);
+        Set<String> stopIds = new HashSet<>();
+        Set<String> routeIds = new HashSet<>();
+        for (GtfsVariant v : variants) {
+            stopIds.addAll(v.getStopIds());
+            routeIds.add(v.getRouteId());
+        }
+        cacheStatusLabel.setText(trn("OSM cache: getting the OSM data of {0} variant (cache, Overpass or OSM API)…",
+            "OSM cache: getting the OSM data of {0} variants (cache, Overpass or OSM API)…", variants.size(),
+            variants.size()));
+        // after the cache work already queued (e.g. the fetch started when the routes were inspected)
+        OsmCacheUpdater.submit(() -> {
+            List<OsmCacheDb.CachedObject> cached;
+            try {
+                OsmCacheGtfsSync.sync(feedId, feed, profile, variants, lineRefs, fresh);
+                cached = OsmCacheDb.collect(feedId, stopIds, routeIds, lineRefs);
+            } catch (Exception e) {
+                Logging.warn(e);
+                GuiHelper.runInEDT(() -> {
+                    // no layer is created and nothing is changed: do not go on as if there were no OSM data
+                    String msg = tr("Could not get the OSM data: {0}", e.getMessage());
+                    cacheStatusLabel.setText(msg);
+                    JOptionPane.showMessageDialog(this, msg + "\n" + (k != null
+                        ? tr("Stopped, so that no routes are created from GTFS alone where OSM already has them. "
+                            + "Try again later, or download the OSM data yourself and try again.")
+                        : tr("Try again later, or download the OSM data yourself.")),
+                        tr("OSM data not available"), JOptionPane.WARNING_MESSAGE);
+                    giveUp(k);
+                });
+                return;
+            }
+            GuiHelper.runInEDT(() -> {
+                // only now, with the data in hand, a layer is created if there is none
+                OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
+                if (layer == null) {
+                    layer = new OsmDataLayer(new DataSet(), tr("GTFS: OSM data"), null);
+                    MainApplication.getLayerManager().addLayer(layer);
+                    MainApplication.getLayerManager().setActiveLayer(layer);
+                }
+                final DataSet ds = layer.getDataSet();
+                final String layerName = layer.getName();
+                OsmCacheProvisioner.Result r = OsmCacheProvisioner.provision(ds, cached);
+                rematchCurrentRowsWithActiveProfile();
+                applyTableFilter();
+                reselectRows(selectedNumbers);
+                String msg;
+                if (r.found() == 0) {
+                    msg = tr("OSM has no stops or routes yet for the selected variant(s) (the download worked). "
+                        + "They will be created from the GTFS data.");
+                } else {
+                    msg = tr("Loaded {0} OSM object(s) into layer ''{1}''; {2} were already there.",
+                        r.added(), layerName, r.alreadyThere());
+                    if (r.stale() > 0) {
+                        msg += " " + tr("{0} could not be confirmed today and carry fid=<date>.", r.stale());
+                    }
+                    if (r.added() > 0) {
+                        msg += " " + tr("Undo with Ctrl+Z.");
+                    }
+                }
+                cacheStatusLabel.setText(msg);
+                new Notification(msg).setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(Notification.TIME_LONG)
+                    .show();
+                proceed(k);
+            });
+        });
+    }
+
+    /** Selects the table rows with these variant numbers again (after the rows were re-matched). */
+    private void reselectRows(Set<Integer> numbers) {
+        variantTable.clearSelection();
+        for (int i = 0; i < tableModel.getRowCount(); i++) {
+            if (numbers.contains(tableModel.getRow(i).number)) {
+                int view = variantTable.convertRowIndexToView(i);
+                if (view >= 0) {
+                    variantTable.addRowSelectionInterval(view, view);
+                }
+            }
+        }
+    }
+
+    private final JLabel cacheStatusLabel = new JLabel(" ");
+    private final java.util.function.Consumer<String> cacheStatusListener = cacheStatusLabel::setText;
+
+    @Override
+    public void dispose() {
+        OsmCacheStatus.removeListener(cacheStatusListener);
+        super.dispose();
     }
 
     private GtfsOperatorProfile selectedProfile() {
@@ -516,6 +680,7 @@ public class GtfsBrowserDialog extends JFrame {
         final long myFeedGen = feedGeneration;
         final long myInspectGen = ++inspectionGeneration;
         final DuckDbGtfsFeed feedSnapshot = currentFeed;
+        final String feedIdSnapshot = currentFeedId;
         final Map<String, GtfsRoute> routeByIdSnapshot = new HashMap<>(routeById);
         final GtfsOperatorProfile profileSnapshot = selectedProfile();
         List<String> routeIds = selected.stream()
@@ -576,6 +741,7 @@ public class GtfsBrowserDialog extends JFrame {
                     LoadedRouteData data = get();
                     currentRows = data.rows;
                     currentStops = data.stops;
+                    syncOsmCache(feedIdSnapshot, feedSnapshot, profileSnapshot, data.rows);
                     inspectedDataSet = data.dataSet;
                     applyTableFilter();
                     long matchedCount = currentRows.stream().filter(r -> r.matchedRelation != null).count();
@@ -888,26 +1054,39 @@ public class GtfsBrowserDialog extends JFrame {
             JOptionPane.showMessageDialog(this, tr("Select one or more route variants in the table first."));
             return;
         }
-        if (MainApplication.getLayerManager().getEditLayer() == null) {
-            JOptionPane.showMessageDialog(this, tr("Please open or create an OSM data layer first."));
-            return;
-        }
         button.setEnabled(false);
         Runnable finished = () -> button.setEnabled(true);
-        Continuation applyAndSelect = new Continuation(() -> {
-            try {
-                if (applyVariantsToOsm(selected)) {
-                    int count = selectMatchedRelations(selected, false);
-                    statusLabel.setText(tr("Done: GPX, references and OSM routes for {0} variant(s); {1} relation(s) selected.",
-                        selected.size(), count));
+        Set<Integer> numbers = selected.stream().map(r -> r.number).collect(Collectors.toSet());
+        // first get the OSM data (creating a layer if needed); the rows are re-matched against it, so the later
+        // steps work on the re-matched rows
+        Continuation afterData = new Continuation(() -> {
+            List<VariantRow> rows = currentRows.stream().filter(r -> numbers.contains(r.number))
+                .collect(Collectors.toList());
+            Continuation applyAndSelect = new Continuation(() -> {
+                try {
+                    if (applyVariantsToOsm(rows)) {
+                        int count = selectMatchedRelations(rows, false);
+                        statusLabel.setText(tr("Done: OSM data, GPX, references and OSM routes for {0} variant(s); "
+                            + "{1} relation(s) selected.", rows.size(), count));
+                    }
+                } finally {
+                    finished.run();
                 }
-            } finally {
-                finished.run();
-            }
+            }, finished);
+            Continuation reference = new Continuation(
+                () -> createReferenceLayers(null, rows, applyAndSelect), finished);
+            loadGpxAsync(rows, reference);
         }, finished);
-        Continuation reference = new Continuation(
-            () -> createReferenceLayers(null, selected, applyAndSelect), finished);
-        loadGpxAsync(selected, reference);
+        if (DuckDbBridge.isAvailable()) {
+            loadOsmData(selected, true, afterData);
+        } else if (MainApplication.getLayerManager().getEditLayer() != null) {
+            // without the cache: work with the data the user loaded
+            proceed(afterData);
+        } else {
+            JOptionPane.showMessageDialog(this, tr("Please open or create an OSM data layer first, or install the "
+                + "''duckdb-geoparquet'' plugin so that the OSM data can be fetched automatically."));
+            finished.run();
+        }
     }
 
     /** @return whether the variants were applied */
