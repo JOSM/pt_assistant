@@ -187,4 +187,80 @@ class OsmCacheNetworkTest {
             .get(0).get(0));
         assertTrue(total > 1000, "legs add up to " + total + " m");
     }
+    private static Way w(DataSet ds, long id, Node... nodes) {
+        return way(ds, id, nodes);
+    }
+
+    private static Relation plainRoute(DataSet ds, long id, String ref, Way... ways) {
+        Relation r = new Relation(id, 1);
+        r.put("type", "route");
+        r.put("route", "bus");
+        r.put("ref", ref);
+        for (Way x : ways) {
+            r.addMember(new RelationMember("", x));
+        }
+        ds.addPrimitive(r);
+        return r;
+    }
+
+    /** Line 1 runs w01 w12 w23 w34; line 2 comes from b, shares w12 w23 and turns off at n3: 5 segments. */
+    @Test
+    void bundleSegmentsAndSharedStreet() throws Exception {
+        DataSet ds = new DataSet();
+        Node n0 = node(ds, 1, 0);
+        Node n1 = node(ds, 2, 0.001);
+        Node n2 = node(ds, 3, 0.002);
+        Node n3 = node(ds, 4, 0.003);
+        Node n4 = node(ds, 5, 0.004);
+        Node b = node(ds, 6, 0.0005);
+        Node c = node(ds, 7, 0.0031);
+        Way w01 = w(ds, 100, n0, n1);
+        Way w12 = w(ds, 101, n1, n2);
+        Way w23 = w(ds, 102, n2, n3);
+        Way w34 = w(ds, 103, n3, n4);
+        Way wb1 = w(ds, 104, b, n1);
+        Way w3c = w(ds, 105, n3, c);
+        plainRoute(ds, 10, "1", w01, w12, w23, w34);
+        plainRoute(ds, 11, "2", wb1, w12, w23, w3c);
+        OsmCacheDb.ingest(ds.allPrimitives());
+
+        assertEquals(PtNetwork.build(ds.getRelations()).segments().size(),
+            Integer.parseInt(rows("SELECT count(*) FROM v_bundle_segment").get(0).get(0)));
+        assertEquals(5, Integer.parseInt(rows("SELECT count(*) FROM v_bundle_segment").get(0).get(0)));
+        // the shared stretch: two ways, both lines, about 140 m (two times 0.001 degrees of longitude)
+        List<String> shared = rows("SELECT line_refs, lines, routes, ways, length_m, first_way_id, last_way_id "
+            + "FROM v_bundle_segment WHERE lines = 2").get(0);
+        assertEquals(List.of("1, 2", "2", "2", "2"), shared.subList(0, 4));
+        assertEquals(140, Double.parseDouble(shared.get(4)), 2);
+        assertEquals(List.of("101", "102"), shared.subList(5, 7));
+
+        List<String> pair = rows("SELECT line, other_line, shared_ways, shared_m, pct_of_line FROM v_line_shared")
+            .get(0);
+        assertEquals(List.of("1", "2", "2"), pair.subList(0, 3));
+        assertEquals(140, Double.parseDouble(pair.get(3)), 2);
+        assertEquals(50, Double.parseDouble(pair.get(4)), 1);
+    }
+
+    /** Test files whose routes have all their ways loaded (map_spoon.osm, a cut-out, has none). */
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"map4.osm", "rdb1_before.osm"})
+    void realNetworkGivesTheModelsSegments(String file) throws Exception {
+        DataSet real;
+        try (java.io.InputStream in = new java.io.FileInputStream("test/data/" + file)) {
+            real = OsmReader.parseDataSet(in, null);
+        }
+        real.allPrimitives().forEach(p -> p.setModified(false));
+        OsmCacheDb.ingest(real.allPrimitives());
+        List<Relation> stored = new java.util.ArrayList<>();
+        for (List<String> row : rows("SELECT relation_id FROM osm_trip_meta")) {
+            stored.add((Relation) real.getPrimitiveById(Long.parseLong(row.get(0)),
+                org.openstreetmap.josm.data.osm.OsmPrimitiveType.RELATION));
+        }
+        assertTrue(stored.size() >= 10, "routes with a stored path: " + stored.size());
+        PtNetwork net = PtNetwork.build(stored);
+        assertEquals(net.segments().size(),
+            Integer.parseInt(rows("SELECT count(*) FROM v_bundle_segment").get(0).get(0)));
+        System.out.println(file + ": " + stored.size() + " routes, " + net.segments().size() + " segments, "
+            + rows("SELECT count(*) FROM v_line_shared").get(0).get(0) + " pairs of lines sharing street");
+    }
 }

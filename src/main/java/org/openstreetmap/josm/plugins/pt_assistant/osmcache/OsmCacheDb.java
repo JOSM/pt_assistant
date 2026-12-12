@@ -1609,6 +1609,9 @@ public final class OsmCacheDb {
         m.put("v_route_missing_stops", "Stops in the GTFS pattern that the OSM route lacks");
         m.put("v_route_extra_stops", "Stops in the OSM route that the GTFS pattern does not serve");
         m.put("v_route_wrong_order", "Stops whose rank differs between OSM route and GTFS pattern");
+        m.put("v_bundle_segment", "Stretches travelled in one direction by the same routes (bundle segments), "
+            + "over all cached routes with a stored path; most lines first");
+        m.put("v_line_shared", "Pairs of lines and the metres of street they share");
         m.put("v_cache_summary", "Number of cached objects");
         REPORT_VIEWS = Collections.unmodifiableMap(m);
     }
@@ -1833,6 +1836,75 @@ public final class OsmCacheDb {
             + "(SELECT count(*) FROM v_route_extra_stops x WHERE x.relation_id = rv.relation_id) AS extra, "
             + "(SELECT count(*) FROM v_route_wrong_order x WHERE x.relation_id = rv.relation_id) AS misordered "
             + "FROM v_route_variant rv) ORDER BY missing + extra + misordered DESC",
+
+        // ---- the network, from the routes' stored paths (osm_trip_way)
+        // the line of a route: its route_master, else ref, operator and network (as PtNetworkBuilder.lineOf)
+        "CREATE OR REPLACE VIEW v_route_line AS "
+            + "SELECT rt.osm_id AS relation_id, rm.osm_id AS route_master_id, COALESCE(rm.ref, rt.ref) AS line_ref, "
+            + "CASE WHEN rm.osm_id IS NOT NULL THEN 'm' || rm.osm_id ELSE 'r:' || COALESCE(rt.ref, 'null') || '|' "
+            + "|| COALESCE(rt.operator, 'null') || '|' || COALESCE(rt.network, 'null') END AS line_key, "
+            + "COALESCE(NULLIF(regexp_extract(rm.tags_json, '\"colour\":\"([^\"]*)\"', 1), ''), "
+            + "NULLIF(regexp_extract(rt.tags_json, '\"colour\":\"([^\"]*)\"', 1), '')) AS colour "
+            + "FROM osm_route rt LEFT JOIN osm_route_master_member mm ON mm.member_type = 'r' "
+            + "AND mm.member_id = rt.osm_id LEFT JOIN osm_route_master rm ON rm.osm_id = mm.relation_id "
+            + "QUALIFY row_number() OVER (PARTITION BY rt.osm_id ORDER BY rm.osm_id NULLS LAST) = 1",
+        // a way as travelled: way, entry and exit node (dkey), and the way before it on the same route
+        "CREATE OR REPLACE VIEW v_trip_way_dir AS "
+            + "SELECT relation_id, seq, way_id, forward, linked, entry_node IS NOT NULL AS known, "
+            + "CAST(way_id AS VARCHAR) || ':' || COALESCE(CAST(entry_node AS VARCHAR), '') || ':' "
+            + "|| COALESCE(CAST(exit_node AS VARCHAR), '') AS dkey, "
+            + "lag(CAST(way_id AS VARCHAR) || ':' || COALESCE(CAST(entry_node AS VARCHAR), '') || ':' "
+            + "|| COALESCE(CAST(exit_node AS VARCHAR), '')) OVER w AS prev_dkey, "
+            + "lag(entry_node IS NOT NULL) OVER w AS prev_known "
+            + "FROM osm_trip_way WINDOW w AS (PARTITION BY relation_id ORDER BY seq)",
+        // every way of every route, numbered by the bundle segment it belongs to along that route. As in
+        // PtNetworkBuilder.joined: a segment goes on while the path is joined, both directions are known, the same
+        // routes use both ways, and every use of the previous way goes on to this one and every use of this one
+        // comes from the previous one
+        "CREATE OR REPLACE VIEW v_trip_segment_way AS "
+            + "WITH u AS (SELECT dkey, list_sort(list(DISTINCT relation_id)) AS routes, count(*) AS uses "
+            + "FROM v_trip_way_dir GROUP BY dkey), "
+            + "p AS (SELECT prev_dkey, dkey, count(*) AS n FROM v_trip_way_dir WHERE seq > 0 AND linked AND known "
+            + "AND prev_known GROUP BY prev_dkey, dkey), "
+            + "s AS (SELECT d.relation_id, d.seq, d.way_id, d.forward, d.dkey, u.routes, "
+            + "CASE WHEN d.seq = 0 OR NOT d.linked OR NOT d.known OR NOT d.prev_known OR u.routes <> up.routes "
+            + "OR COALESCE(p.n, 0) <> up.uses OR COALESCE(p.n, 0) <> u.uses THEN 1 ELSE 0 END AS starts "
+            + "FROM v_trip_way_dir d JOIN u ON u.dkey = d.dkey LEFT JOIN u up ON up.dkey = d.prev_dkey "
+            + "LEFT JOIN p ON p.prev_dkey = d.prev_dkey AND p.dkey = d.dkey) "
+            + "SELECT relation_id, seq, way_id, forward, dkey, routes, "
+            + "sum(starts) OVER (PARTITION BY relation_id ORDER BY seq ROWS UNBOUNDED PRECEDING) AS island FROM s",
+        // the bundle segments of everything cached: stretches travelled in one direction by the same routes
+        "CREATE OR REPLACE VIEW v_bundle_segment AS "
+            + "WITH w AS (SELECT t.*, pw.length_m FROM v_trip_segment_way t "
+            + "LEFT JOIN osm_path_way pw ON pw.way_id = t.way_id), "
+            + "seg AS (SELECT relation_id, island, string_agg(dkey, ',' ORDER BY seq) AS way_key, count(*) AS ways, "
+            + "sum(COALESCE(length_m, 0)) AS length_m, arg_min(way_id, seq) AS first_way_id, "
+            + "arg_max(way_id, seq) AS last_way_id, any_value(routes) AS routes FROM w GROUP BY relation_id, island), "
+            + "uniq AS (SELECT way_key, any_value(ways) AS ways, any_value(length_m) AS length_m, "
+            + "any_value(first_way_id) AS first_way_id, any_value(last_way_id) AS last_way_id, "
+            + "any_value(routes) AS routes FROM seg GROUP BY way_key), "
+            + "lines AS (SELECT u.way_key, count(DISTINCT l.line_key) AS lines, "
+            + "string_agg(DISTINCT l.line_ref, ', ' ORDER BY l.line_ref) AS line_refs "
+            + "FROM uniq u, unnest(u.routes) AS r(relation_id) JOIN v_route_line l ON l.relation_id = r.relation_id "
+            + "GROUP BY u.way_key) "
+            + "SELECT substr(md5(u.way_key), 1, 12) AS segment_id, l.line_refs, l.lines, len(u.routes) AS routes, "
+            + "u.ways, round(u.length_m) AS length_m, u.first_way_id, u.last_way_id "
+            + "FROM uniq u LEFT JOIN lines l ON l.way_key = u.way_key ORDER BY l.lines DESC, u.length_m DESC",
+        // how much street two lines share (either direction), also as a share of each line's own street
+        "CREATE OR REPLACE VIEW v_line_shared AS "
+            + "WITH wl AS (SELECT DISTINCT t.way_id, l.line_key, l.line_ref FROM osm_trip_way t "
+            + "JOIN v_route_line l ON l.relation_id = t.relation_id), "
+            + "len AS (SELECT wl.line_key, sum(pw.length_m) AS total_m FROM wl "
+            + "JOIN osm_path_way pw ON pw.way_id = wl.way_id GROUP BY wl.line_key) "
+            + "SELECT a.line_ref AS line, b.line_ref AS other_line, count(*) AS shared_ways, "
+            + "round(sum(pw.length_m)) AS shared_m, round(100 * sum(pw.length_m) / la.total_m) AS pct_of_line, "
+            + "round(100 * sum(pw.length_m) / lb.total_m) AS pct_of_other_line, a.line_key, "
+            + "b.line_key AS other_line_key "
+            + "FROM wl a JOIN wl b ON a.way_id = b.way_id AND a.line_key < b.line_key "
+            + "JOIN osm_path_way pw ON pw.way_id = a.way_id "
+            + "JOIN len la ON la.line_key = a.line_key JOIN len lb ON lb.line_key = b.line_key "
+            + "GROUP BY a.line_ref, b.line_ref, a.line_key, b.line_key, la.total_m, lb.total_m "
+            + "ORDER BY shared_m DESC",
 
         "CREATE OR REPLACE VIEW v_cache_summary AS "
             + "SELECT 'stops' AS what, count(*) AS n, max(fetched_at) AS newest FROM osm_stop "
