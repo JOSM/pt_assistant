@@ -279,6 +279,11 @@ public class GtfsBrowserDialog extends JFrame {
             + "routes and selects them, for the selected variants"));
         everythingBtn.addActionListener(e -> doEverything(everythingBtn));
 
+        JButton provisionBtn = new JButton(tr("Load cached OSM data"));
+        provisionBtn.setToolTipText(tr("Adds the cached OSM stops, routes, route masters and stop areas of the "
+            + "selected variants to the active data layer. Objects not fetched today get converted_by=<date>."));
+        provisionBtn.addActionListener(e -> provisionFromCache());
+
         JButton cacheBtn = new JButton(tr("OSM cache report…"));
         cacheBtn.setToolTipText(tr("Stops and routes that are out of date or differ from the GTFS data"));
         cacheBtn.addActionListener(e -> new OsmCacheReportDialog(this).setVisible(true));
@@ -291,6 +296,7 @@ public class GtfsBrowserDialog extends JFrame {
         buttons.add(selectOsmBtn);
         buttons.add(applyBtn);
         buttons.add(everythingBtn);
+        buttons.add(provisionBtn);
         buttons.add(cacheBtn);
         buttons.add(closeBtn);
 
@@ -307,6 +313,47 @@ public class GtfsBrowserDialog extends JFrame {
         }
         List<GtfsVariant> variants = rows.stream().map(r -> r.variant).collect(Collectors.toList());
         OsmCacheGtfsSync.syncAsync(currentFeedId, feed, variants);
+    }
+
+    private void provisionFromCache() {
+        List<VariantRow> selected = getSelectedVariantRows();
+        OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
+        if (selected.isEmpty()) {
+            JOptionPane.showMessageDialog(this, tr("Select one or more route variants in the table first."));
+            return;
+        }
+        if (layer == null) {
+            JOptionPane.showMessageDialog(this, tr("Please open or create an OSM data layer first."));
+            return;
+        }
+        Set<String> stopIds = new HashSet<>();
+        Set<String> routeIds = new HashSet<>();
+        for (VariantRow r : selected) {
+            stopIds.addAll(r.variant.getStopIds());
+            routeIds.add(r.variant.getRouteId());
+        }
+        final DataSet ds = layer.getDataSet();
+        statusLabel.setText(tr("OSM cache: loading cached objects into the data layer…"));
+        new SwingWorker<List<org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.CachedObject>, Void>() {
+            @Override
+            protected List<org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.CachedObject>
+                doInBackground() throws Exception {
+                return org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.collect(stopIds, routeIds);
+            }
+
+            @Override
+            protected void done() {
+                try {
+                    get();
+                    int n = org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheProvisioner
+                        .provision(ds, stopIds, routeIds);
+                    statusLabel.setText(tr("OSM cache: added {0} object(s) to the data layer (undoable).", n));
+                } catch (Exception e) {
+                    Logging.warn(e);
+                    statusLabel.setText(tr("OSM cache: could not load cached objects ({0})", e.getMessage()));
+                }
+            }
+        }.execute();
     }
 
     private final java.util.function.Consumer<String> cacheStatusListener = msg -> statusLabel.setText(msg);
