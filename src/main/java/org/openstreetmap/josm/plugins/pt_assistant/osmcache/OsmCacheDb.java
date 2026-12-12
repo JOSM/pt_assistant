@@ -1,6 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -9,20 +10,32 @@ import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
+import java.sql.Types;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
+import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
-import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbGtfsFeed;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.spi.preferences.Config;
 
 import jakarta.json.Json;
@@ -32,56 +45,172 @@ import jakarta.json.JsonObjectBuilder;
  * Persistent DuckDB cache of OSM public-transport objects (stops, route, route_master and stop_area relations),
  * plus a copy of the GTFS stops / stop sequences, and views that compare the two.
  *
- * <p>Stops are matched to GTFS through the "strong" reference keys {@link #STRONG_STOP_KEYS}.
+ * <p>Everything GTFS-related is scoped to a feed: a feed has a bounding box (from its stops) and a list of OSM
+ * tag keys whose values are its stop_ids (see {@link #feedStopKeys}). An OSM stop only matches a feed's stop when
+ * it lies inside the feed's bounding box and carries one of those keys, so that short ids such as "1234" that
+ * other agencies also use do not get mixed up.
  */
 public final class OsmCacheDb {
 
-    /** OSM tag keys whose value is a GTFS stop_id. */
-    public static final List<String> STRONG_STOP_KEYS = List.of("gtfs:stop_id", "ref:De_Lijn");
-    private static final List<String> WEAK_STOP_KEYS = List.of("ref:IFOPT", "local_ref", "ref");
+    /** Bumped whenever the table layout changes; an older cache file is discarded and rebuilt. */
+    static final int SCHEMA_VERSION = 2;
+
     private static final String[] LIFECYCLE_PREFIXES = {"disused:", "abandoned:", "was:", "razed:", "removed:"};
 
     /** Distance in metres beyond which a stop counts as "far" from its GTFS position. */
     public static final int FAR_STOP_METRES = 50;
 
-    /** Tag put on objects that were provisioned from the cache; JOSM discards it on upload. */
+    /** Margin in degrees (about 1 km) added around a feed's stop bounding box. */
+    public static final double BBOX_MARGIN_DEG = 0.01;
+
+    /**
+     * Tag put on provisioned objects that were not fetched today, with the date of their last update. JOSM discards
+     * it on upload. The value is a date, which distinguishes it from the GPX file names that other parts of this
+     * plugin put in {@code converted_by} (see {@link #isCacheDateMarker}).
+     */
     public static final String CONVERTED_BY = "converted_by";
 
+    private static final Pattern DATE_MARKER = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
+
     private static final Object LOCK = new Object();
+    private static Path databaseOverride;
+    private static boolean schemaReady;
+    /** Keys ({@link #key}) of everything in the cache; loaded on first use, guarded by {@link #LOCK}. */
+    private static Set<Long> cachedKeys;
+    /** What was ingested in this session: key to (version << 1 | fresh). Avoids re-writing unchanged objects. */
+    private static final Map<Long, Long> SEEN = new java.util.concurrent.ConcurrentHashMap<>();
 
     private OsmCacheDb() {
     }
 
+    // ---------------------------------------------------------------- connection
+
     public static Path databasePath() {
+        if (databaseOverride != null) {
+            return databaseOverride;
+        }
         return Config.getDirs().getUserDataDirectory(true).toPath().resolve("pt_assistant").resolve("osm_cache.duckdb");
     }
 
-    /** Opens the persistent cache and makes sure tables and views exist. Caller closes the connection. */
+    /** For tests: use another database file and forget all session state. */
+    static void useDatabase(Path file) {
+        synchronized (LOCK) {
+            databaseOverride = file;
+            schemaReady = false;
+            cachedKeys = null;
+            SEEN.clear();
+        }
+    }
+
+    /** Opens the persistent cache and makes sure tables and views exist. Caller holds LOCK and closes. */
     private static Connection open() throws SQLException {
+        Path path = databasePath();
         try {
-            Files.createDirectories(databasePath().getParent());
-        } catch (java.io.IOException e) {
+            Files.createDirectories(path.getParent());
+        } catch (IOException e) {
             throw new SQLException("Cannot create cache directory", e);
         }
-        Connection conn = DuckDbBridge.openFileConnection(databasePath());
-        try (Statement st = conn.createStatement()) {
-            for (String sql : SCHEMA) {
-                st.execute(sql);
+        Connection conn = openFile(path);
+        if (schemaReady) {
+            return conn;
+        }
+        try {
+            if (!hasCurrentSchema(conn)) {
+                if (hasAnyTable(conn)) {
+                    // outdated layout: it is only a cache, so start over
+                    conn.close();
+                    deleteDatabaseFiles(path);
+                    conn = openFile(path);
+                }
+                try (Statement st = conn.createStatement()) {
+                    for (String sql : SCHEMA) {
+                        st.execute(sql);
+                    }
+                    st.execute("INSERT INTO cache_meta VALUES ('schema_version', '" + SCHEMA_VERSION + "')");
+                }
+            } else {
+                // views and macros may have changed without a table change
+                try (Statement st = conn.createStatement()) {
+                    for (String sql : SCHEMA) {
+                        if (!sql.startsWith("CREATE TABLE")) {
+                            st.execute(sql);
+                        }
+                    }
+                }
             }
+            schemaReady = true;
+            return conn;
         } catch (SQLException e) {
             conn.close();
             throw e;
         }
-        return conn;
     }
 
-    // ---------------------------------------------------------------- ingest of OSM data
-
-    /** Counts of what an ingest wrote. */
-    public record IngestResult(int stops, int routes, int routeMasters, int stopAreas) {
-        public int total() {
-            return stops + routes + routeMasters + stopAreas;
+    private static Connection openFile(Path path) throws SQLException {
+        try {
+            return DuckDbBridge.openFileConnection(path);
+        } catch (SQLException e) {
+            String msg = String.valueOf(e.getMessage());
+            if (msg.contains("lock") || msg.contains("Conflicting")) {
+                throw new SQLException("The OSM cache " + path + " is in use by another program "
+                    + "(another JOSM instance?)", e);
+            }
+            throw e;
         }
+    }
+
+    private static boolean hasCurrentSchema(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT count(*) FROM information_schema.tables WHERE table_name = 'cache_meta'")) {
+            rs.next();
+            if (rs.getInt(1) == 0) {
+                return false;
+            }
+        }
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT value FROM cache_meta WHERE key = 'schema_version'")) {
+            return rs.next() && String.valueOf(SCHEMA_VERSION).equals(rs.getString(1));
+        }
+    }
+
+    private static boolean hasAnyTable(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT count(*) FROM information_schema.tables "
+                 + "WHERE table_schema = 'main'")) {
+            rs.next();
+            return rs.getInt(1) > 0;
+        }
+    }
+
+    private static void deleteDatabaseFiles(Path path) throws SQLException {
+        try {
+            Files.deleteIfExists(path);
+            Files.deleteIfExists(path.resolveSibling(path.getFileName() + ".wal"));
+        } catch (IOException e) {
+            throw new SQLException("Cannot replace outdated cache " + path, e);
+        }
+    }
+
+    // ---------------------------------------------------------------- classification
+
+    /** What kind of object the cache stores. */
+    public enum Kind {
+        STOP, ROUTE, ROUTE_MASTER, STOP_AREA
+    }
+
+    /** @return the kind of PT object, or null if the cache does not store this primitive */
+    public static Kind kindOf(OsmPrimitive p) {
+        if (p instanceof Relation) {
+            String type = p.get("type");
+            if ("route".equals(type)) {
+                return Kind.ROUTE;
+            }
+            if ("route_master".equals(type)) {
+                return Kind.ROUTE_MASTER;
+            }
+            return "stop_area".equals(p.get("public_transport")) ? Kind.STOP_AREA : null;
+        }
+        return isStop(p) ? Kind.STOP : null;
     }
 
     /** @return whether this primitive is a public-transport stop that the cache stores */
@@ -99,66 +228,55 @@ public final class OsmCacheDb {
             || "tram_stop".equals(rw) || "halt".equals(rw) || "stop".equals(rw) || "platform".equals(rw);
     }
 
-    private static boolean isRelationOfType(OsmPrimitive p, String type) {
-        return p instanceof Relation && type.equals(p.get("type"));
-    }
-
     /** @return whether this primitive is something the cache stores. */
     public static boolean isRelevant(OsmPrimitive p) {
-        return isStop(p) || isRelationOfType(p, "route") || isRelationOfType(p, "route_master")
-            || (p instanceof Relation && "stop_area".equals(p.get("public_transport")));
-    }
-
-    /** @return whether the primitive reflects server state (not a local edit or new object) */
-    public static boolean isServerState(OsmPrimitive p) {
-        return !p.hasKey(CONVERTED_BY) && !p.isNew() && !p.isModified() && !p.isDeleted() && !p.isIncomplete() && p.isUsable()
-            && p.getUniqueId() > 0;
+        return kindOf(p) != null;
     }
 
     /**
-     * Stores the given primitives. Primitives that are not server state or not PT-related are ignored.
+     * @return whether the primitive is as it was downloaded from the server (not new, not edited locally, not a
+     * provisioned cache copy). Invisible (server-deleted) primitives count too, so that they can be removed.
      */
-    public static IngestResult ingest(Collection<? extends OsmPrimitive> primitives) throws SQLException {
-        List<OsmPrimitive> stops = new ArrayList<>();
-        List<Relation> routes = new ArrayList<>();
-        List<Relation> masters = new ArrayList<>();
-        List<Relation> areas = new ArrayList<>();
-        for (OsmPrimitive p : primitives) {
-            if (!isServerState(p) || !isRelevant(p)) {
-                continue;
-            }
-            if (isStop(p)) {
-                stops.add(p);
-            } else if (isRelationOfType(p, "route")) {
-                routes.add((Relation) p);
-            } else if (isRelationOfType(p, "route_master")) {
-                masters.add((Relation) p);
-            } else {
-                areas.add((Relation) p);
-            }
-        }
-        if (stops.isEmpty() && routes.isEmpty() && masters.isEmpty() && areas.isEmpty()) {
-            return new IngestResult(0, 0, 0, 0);
-        }
-        synchronized (LOCK) {
-            try (Connection conn = open()) {
-                conn.setAutoCommit(false);
-                try {
-                    writeStops(conn, stops);
-                    writeRoutes(conn, routes);
-                    writeRelationGroup(conn, masters, "osm_route_master", "osm_route_master_member", "master_id");
-                    writeRelationGroup(conn, areas, "osm_stop_area", "osm_stop_area_member", "area_id");
-                    conn.commit();
-                } catch (SQLException | RuntimeException e) {
-                    conn.rollback();
-                    throw e;
-                }
-            }
-        }
-        return new IngestResult(stops.size(), routes.size(), masters.size(), areas.size());
+    public static boolean isServerCopy(OsmPrimitive p) {
+        return p.getUniqueId() > 0 && !p.isNew() && !p.isModified() && !p.isDeleted() && !p.isIncomplete()
+            && !p.hasKey(CONVERTED_BY);
     }
 
-    private static String typeCode(OsmPrimitive p) {
+    /** @return whether this primitive is server state the cache should store */
+    public static boolean isServerState(OsmPrimitive p) {
+        return isServerCopy(p) && p.isVisible();
+    }
+
+    /** @return whether a {@code converted_by} value is a date put there by the cache (not a GPX file name) */
+    public static boolean isCacheDateMarker(String value) {
+        return value != null && DATE_MARKER.matcher(value.trim()).matches();
+    }
+
+    /**
+     * @return whether the tag key may hold a stop reference. Every such key is stored, so that the keys a feed
+     * uses can be chosen when comparing ({@link #feedStopKeys}).
+     */
+    static boolean isRefKey(String key) {
+        return key.startsWith("ref") || key.startsWith("gtfs:") || "local_ref".equals(key);
+    }
+
+    /**
+     * The OSM keys whose values are stop_ids of a feed with this profile: the operator's own reference key (if the
+     * profile has one) and {@code gtfs:stop_id}. The first one is the feed's primary key.
+     */
+    public static List<String> feedStopKeys(GtfsOperatorProfile profile) {
+        List<String> keys = new ArrayList<>();
+        String op = profile == null ? "" : profile.getOperatorRefKey();
+        if (op != null && !op.isBlank()) {
+            keys.add(op.trim());
+        }
+        if (!keys.contains("gtfs:stop_id")) {
+            keys.add("gtfs:stop_id");
+        }
+        return keys;
+    }
+
+    static String typeCode(OsmPrimitive p) {
         return p instanceof Node ? "n" : p instanceof Way ? "w" : "r";
     }
 
@@ -166,217 +284,580 @@ public final class OsmCacheDb {
         return m.isNode() ? "n" : m.isWay() ? "w" : "r";
     }
 
-    private static String tagsJson(OsmPrimitive p) {
+    private static long key(String type, long id) {
+        int t = "n".equals(type) ? 0 : "w".equals(type) ? 1 : 2;
+        return (id << 2) | t;
+    }
+
+    private static String tagsJson(Map<String, String> tags) {
         JsonObjectBuilder b = Json.createObjectBuilder();
-        p.getKeys().forEach(b::add);
+        tags.forEach(b::add);
         return b.build().toString();
     }
 
-    private static String lifecycle(OsmPrimitive p) {
-        for (String key : p.keySet()) {
+    private static String lifecycle(Map<String, String> tags) {
+        for (String key : tags.keySet()) {
             for (String prefix : LIFECYCLE_PREFIXES) {
                 if (key.startsWith(prefix) && !key.equals(prefix)) {
                     return prefix.substring(0, prefix.length() - 1);
                 }
             }
         }
-        if ("yes".equals(p.get("disused"))) {
+        if ("yes".equals(tags.get("disused"))) {
             return "disused";
         }
         return null;
     }
 
-    private static void deleteByIds(Connection conn, String table, String typeCol, String idCol,
-        List<? extends OsmPrimitive> prims) throws SQLException {
-        String sql = typeCol == null
-            ? "DELETE FROM " + table + " WHERE " + idCol + " = ?"
-            : "DELETE FROM " + table + " WHERE " + typeCol + " = ? AND " + idCol + " = ?";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            for (OsmPrimitive p : prims) {
-                int i = 1;
-                if (typeCol != null) {
-                    ps.setString(i++, typeCode(p));
-                }
-                ps.setLong(i, p.getUniqueId());
-                ps.addBatch();
-            }
-            ps.executeBatch();
+    // ---------------------------------------------------------------- snapshots
+
+    /** A way node of a cached way stop, with everything needed to recreate it faithfully. */
+    public record WayNodeSnap(long id, int version, double lat, double lon, Map<String, String> tags) {
+    }
+
+    /** Member of a cached relation. */
+    public record CachedMember(String type, long id, String role) {
+    }
+
+    /**
+     * An immutable copy of a primitive, taken while holding the data set's read lock, so that it can be stored from a
+     * background thread while the user keeps editing.
+     */
+    public record Snapshot(Kind kind, String type, long id, int version, double lat, double lon,
+        Map<String, String> tags, List<CachedMember> members, List<WayNodeSnap> wayNodes) {
+
+        long key() {
+            return OsmCacheDb.key(type, id);
         }
     }
 
-    private static void writeStops(Connection conn, List<OsmPrimitive> stops) throws SQLException {
-        if (stops.isEmpty()) {
-            return;
+    /** @return a snapshot of a relevant primitive, or null if the cache does not store it. Call under a read lock. */
+    public static Snapshot snapshot(OsmPrimitive p) {
+        Kind kind = kindOf(p);
+        if (kind == null) {
+            return null;
         }
-        deleteByIds(conn, "osm_stop", "osm_type", "osm_id", stops);
-        deleteByIds(conn, "osm_stop_ref", "osm_type", "osm_id", stops);
-        try (PreparedStatement del = conn.prepareStatement("DELETE FROM osm_way_node WHERE way_id = ?");
-             PreparedStatement wn = conn.prepareStatement("INSERT INTO osm_way_node VALUES (?,?,?,?,?)")) {
-            for (OsmPrimitive p : stops) {
-                if (p instanceof Way w) {
-                    del.setLong(1, w.getUniqueId());
-                    del.addBatch();
-                    int seq = 0;
-                    for (Node n : w.getNodes()) {
-                        wn.setLong(1, w.getUniqueId());
-                        wn.setInt(2, ++seq);
-                        wn.setLong(3, n.getUniqueId());
-                        if (n.isLatLonKnown()) {
-                            wn.setDouble(4, n.lat());
-                            wn.setDouble(5, n.lon());
-                        } else {
-                            wn.setNull(4, java.sql.Types.DOUBLE);
-                            wn.setNull(5, java.sql.Types.DOUBLE);
+        double lat = Double.NaN;
+        double lon = Double.NaN;
+        List<WayNodeSnap> wayNodes = List.of();
+        List<CachedMember> members = List.of();
+        if (p instanceof Node n && n.isLatLonKnown()) {
+            lat = n.lat();
+            lon = n.lon();
+        } else if (p instanceof Way w) {
+            wayNodes = new ArrayList<>(w.getNodesCount());
+            for (Node n : w.getNodes()) {
+                boolean known = n.isLatLonKnown();
+                wayNodes.add(new WayNodeSnap(n.getUniqueId(), n.getVersion(), known ? n.lat() : Double.NaN,
+                    known ? n.lon() : Double.NaN, n.getKeys()));
+            }
+        } else if (p instanceof Relation r) {
+            members = new ArrayList<>(r.getMembersCount());
+            for (RelationMember m : r.getMembers()) {
+                members.add(new CachedMember(typeCode(m), m.getMember().getUniqueId(), m.getRole()));
+            }
+        }
+        if (Double.isNaN(lat) && !(p instanceof Relation) && p.getBBox() != null && p.getBBox().isValid()) {
+            lat = (p.getBBox().getTopLeftLat() + p.getBBox().getBottomRightLat()) / 2;
+            lon = (p.getBBox().getTopLeftLon() + p.getBBox().getBottomRightLon()) / 2;
+        }
+        return new Snapshot(kind, typeCode(p), p.getUniqueId(), p.getVersion(), lat, lon, p.getKeys(), members,
+            wayNodes);
+    }
+
+    /**
+     * @return whether an ingest with this freshness would change anything for the primitive, judging by what was
+     * already ingested in this session. Cheap; meant for filtering under the data set's read lock.
+     */
+    public static boolean needsIngest(OsmPrimitive p, boolean fresh) {
+        Long seen = SEEN.get(key(typeCode(p), p.getUniqueId()));
+        if (seen == null) {
+            return true;
+        }
+        long version = seen >> 1;
+        boolean seenFresh = (seen & 1) == 1;
+        return version != contentVersion(p) || (fresh && !seenFresh);
+    }
+
+    /**
+     * @return a number that changes whenever the cached content changes: the version, and for ways also the
+     * versions of their nodes (moving a platform's node does not change the way's version)
+     */
+    private static long contentVersion(OsmPrimitive p) {
+        long v = p.getVersion();
+        if (p instanceof Way w) {
+            for (Node n : w.getNodes()) {
+                v = v * 31 + n.getVersion();
+            }
+        }
+        return v & 0x3FFF_FFFF_FFFF_FFFFL;
+    }
+
+    private static long contentVersion(Snapshot s) {
+        long v = s.version();
+        for (WayNodeSnap n : s.wayNodes()) {
+            v = v * 31 + n.version();
+        }
+        return v & 0x3FFF_FFFF_FFFF_FFFFL;
+    }
+
+    /** @return the key under which the cache knows this primitive, for {@link #cachedKeysCopy} */
+    public static long key(OsmPrimitive p) {
+        return key(typeCode(p), p.getUniqueId());
+    }
+
+    /**
+     * @return a copy of the keys ({@link #key(OsmPrimitive)}) of everything in the cache. Used to notice cached
+     * objects that no longer qualify (retagged or deleted on the server) without touching the database while a
+     * data set is locked.
+     */
+    public static Set<Long> cachedKeysCopy() throws SQLException {
+        synchronized (LOCK) {
+            if (cachedKeys == null) {
+                try (Connection conn = open()) {
+                    loadCachedKeys(conn);
+                }
+            }
+            return new HashSet<>(cachedKeys);
+        }
+    }
+
+    private static void loadCachedKeys(Connection conn) throws SQLException {
+        Set<Long> keys = new HashSet<>();
+        try (Statement st = conn.createStatement();
+             ResultSet rs = st.executeQuery("SELECT osm_type, osm_id FROM osm_stop UNION ALL "
+                 + "SELECT 'r', osm_id FROM osm_route UNION ALL SELECT 'r', osm_id FROM osm_route_master "
+                 + "UNION ALL SELECT 'r', osm_id FROM osm_stop_area")) {
+            while (rs.next()) {
+                keys.add(key(rs.getString(1), rs.getLong(2)));
+            }
+        }
+        cachedKeys = keys;
+    }
+
+    // ---------------------------------------------------------------- ingest of OSM data
+
+    /** Counts of what an ingest wrote. */
+    public record IngestResult(int stops, int routes, int routeMasters, int stopAreas) {
+        public int total() {
+            return stops + routes + routeMasters + stopAreas;
+        }
+    }
+
+    /** Convenience for data that nobody else edits (e.g. a freshly parsed Overpass result). */
+    public static IngestResult ingest(Collection<? extends OsmPrimitive> primitives) throws SQLException {
+        List<Snapshot> snaps = new ArrayList<>();
+        for (OsmPrimitive p : primitives) {
+            if (isServerState(p)) {
+                Snapshot s = snapshot(p);
+                if (s != null) {
+                    snaps.add(s);
+                }
+            }
+        }
+        return ingestSnapshots(snaps, Instant.now(), true);
+    }
+
+    /**
+     * Stores snapshots. A row is only replaced by a newer version, or by the same version seen more recently; so
+     * opening an old file never overwrites newer cached data or makes it look fresh.
+     *
+     * @param fetchedAt when the data was known to be current on the server
+     * @param fresh whether {@code fetchedAt} is "now" (downloaded in this session)
+     */
+    public static IngestResult ingestSnapshots(List<Snapshot> snaps, Instant fetchedAt, boolean fresh)
+        throws SQLException {
+        if (snaps.isEmpty()) {
+            return new IngestResult(0, 0, 0, 0);
+        }
+        Map<Kind, List<Snapshot>> byKind = new HashMap<>();
+        for (Snapshot s : snaps) {
+            byKind.computeIfAbsent(s.kind(), k -> new ArrayList<>()).add(s);
+        }
+        Timestamp ts = Timestamp.from(fetchedAt);
+        int[] written = new int[Kind.values().length];
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                conn.setAutoCommit(false);
+                try {
+                    written[Kind.STOP.ordinal()] = writeStops(conn, byKind.getOrDefault(Kind.STOP, List.of()), ts);
+                    written[Kind.ROUTE.ordinal()] = writeRoutes(conn, byKind.getOrDefault(Kind.ROUTE, List.of()), ts);
+                    written[Kind.ROUTE_MASTER.ordinal()] = writeRelationGroup(conn,
+                        byKind.getOrDefault(Kind.ROUTE_MASTER, List.of()), "osm_route_master", ts);
+                    written[Kind.STOP_AREA.ordinal()] = writeRelationGroup(conn,
+                        byKind.getOrDefault(Kind.STOP_AREA, List.of()), "osm_stop_area", ts);
+                    conn.commit();
+                } catch (SQLException | RuntimeException e) {
+                    conn.rollback();
+                    throw e;
+                }
+                if (cachedKeys == null) {
+                    loadCachedKeys(conn);
+                }
+            }
+            for (Snapshot s : snaps) {
+                cachedKeys.add(s.key());
+                long mark = (contentVersion(s) << 1) | (fresh ? 1 : 0);
+                SEEN.merge(s.key(), mark, (a, b) -> (a >> 1) == (b >> 1) ? (a | b) : b);
+            }
+        }
+        return new IngestResult(written[0], written[1], written[2], written[3]);
+    }
+
+    /** Removes objects from the cache, e.g. because they were deleted on the server or no longer are PT objects. */
+    public static int remove(Collection<? extends OsmPrimitive> primitives) throws SQLException {
+        if (primitives.isEmpty()) {
+            return 0;
+        }
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                conn.setAutoCommit(false);
+                try (Statement st = conn.createStatement()) {
+                    st.execute("CREATE OR REPLACE TEMP TABLE rm (osm_type VARCHAR, osm_id BIGINT)");
+                    try (PreparedStatement ps = conn.prepareStatement("INSERT INTO rm VALUES (?, ?)")) {
+                        for (OsmPrimitive p : primitives) {
+                            ps.setString(1, typeCode(p));
+                            ps.setLong(2, p.getUniqueId());
+                            ps.addBatch();
                         }
+                        ps.executeBatch();
+                    }
+                    st.execute("DELETE FROM osm_stop USING rm WHERE osm_stop.osm_type = rm.osm_type "
+                        + "AND osm_stop.osm_id = rm.osm_id");
+                    st.execute("DELETE FROM osm_stop_ref USING rm WHERE osm_stop_ref.osm_type = rm.osm_type "
+                        + "AND osm_stop_ref.osm_id = rm.osm_id");
+                    st.execute("DELETE FROM osm_way_node USING rm WHERE rm.osm_type = 'w' "
+                        + "AND osm_way_node.way_id = rm.osm_id");
+                    for (String table : RELATION_TABLES) {
+                        st.execute("DELETE FROM " + table + " USING rm WHERE rm.osm_type = 'r' AND "
+                            + table + ".osm_id = rm.osm_id");
+                        st.execute("DELETE FROM " + table + "_member USING rm WHERE rm.osm_type = 'r' AND "
+                            + table + "_member.relation_id = rm.osm_id");
+                    }
+                    st.execute("DROP TABLE rm");
+                    conn.commit();
+                } catch (SQLException | RuntimeException e) {
+                    conn.rollback();
+                    throw e;
+                }
+            }
+            for (OsmPrimitive p : primitives) {
+                long k = key(typeCode(p), p.getUniqueId());
+                if (cachedKeys != null) {
+                    cachedKeys.remove(k);
+                }
+                SEEN.remove(k);
+            }
+        }
+        return primitives.size();
+    }
+
+    private static final String[] RELATION_TABLES = {"osm_route", "osm_route_master", "osm_stop_area"};
+
+    /**
+     * Set-based replacement of rows: the new rows are put in staging table {@code stg} (same layout as
+     * {@code table}), rows that would not be an improvement are dropped from it, and the rest replace the old rows.
+     */
+    private static void pruneStage(Statement st, String table, String keyJoin) throws SQLException {
+        st.execute("DELETE FROM stg USING " + table + " o WHERE " + keyJoin
+            + " AND (o.version > stg.version OR (o.version = stg.version AND o.fetched_at >= stg.fetched_at))");
+    }
+
+    private static int stageCount(Statement st) throws SQLException {
+        try (ResultSet rs = st.executeQuery("SELECT count(*) FROM stg")) {
+            rs.next();
+            return rs.getInt(1);
+        }
+    }
+
+    private static void setDouble(PreparedStatement ps, int i, double v) throws SQLException {
+        if (Double.isNaN(v)) {
+            ps.setNull(i, Types.DOUBLE);
+        } else {
+            ps.setDouble(i, v);
+        }
+    }
+
+    private static int writeStops(Connection conn, List<Snapshot> stops, Timestamp ts) throws SQLException {
+        if (stops.isEmpty()) {
+            return 0;
+        }
+        try (Statement st = conn.createStatement()) {
+            st.execute("CREATE OR REPLACE TEMP TABLE stg AS SELECT * FROM osm_stop LIMIT 0");
+            st.execute("CREATE OR REPLACE TEMP TABLE stg_ref AS SELECT * FROM osm_stop_ref LIMIT 0");
+            st.execute("CREATE OR REPLACE TEMP TABLE stg_wn AS SELECT * FROM osm_way_node LIMIT 0");
+            try (PreparedStatement ins = conn.prepareStatement("INSERT INTO stg VALUES (?,?,?,?,?,?,?,?,?,?,?)");
+                 PreparedStatement ref = conn.prepareStatement("INSERT INTO stg_ref VALUES (?,?,?,?)");
+                 PreparedStatement wn = conn.prepareStatement("INSERT INTO stg_wn VALUES (?,?,?,?,?,?,?)")) {
+                for (Snapshot s : stops) {
+                    int i = 1;
+                    ins.setString(i++, s.type());
+                    ins.setLong(i++, s.id());
+                    ins.setInt(i++, s.version());
+                    setDouble(ins, i++, s.lat());
+                    setDouble(ins, i++, s.lon());
+                    ins.setString(i++, "stop_position".equals(s.tags().get("public_transport"))
+                        ? "stop_position" : "platform");
+                    ins.setString(i++, s.tags().get("name"));
+                    ins.setString(i++, s.tags().get("ref"));
+                    ins.setString(i++, lifecycle(s.tags()));
+                    ins.setString(i++, tagsJson(s.tags()));
+                    ins.setTimestamp(i, ts);
+                    ins.addBatch();
+                    addRefs(ref, s);
+                    int seq = 0;
+                    for (WayNodeSnap n : s.wayNodes()) {
+                        wn.setLong(1, s.id());
+                        wn.setInt(2, ++seq);
+                        wn.setLong(3, n.id());
+                        wn.setInt(4, n.version());
+                        setDouble(wn, 5, n.lat());
+                        setDouble(wn, 6, n.lon());
+                        wn.setString(7, tagsJson(n.tags()));
                         wn.addBatch();
                     }
                 }
+                ins.executeBatch();
+                ref.executeBatch();
+                wn.executeBatch();
             }
-            del.executeBatch();
-            wn.executeBatch();
-        }
-        try (PreparedStatement ins = conn.prepareStatement(
-                "INSERT INTO osm_stop VALUES (?,?,?,?,?,?,?,?,?,?,?,now())");
-             PreparedStatement ref = conn.prepareStatement("INSERT INTO osm_stop_ref VALUES (?,?,?,?,?)")) {
-            for (OsmPrimitive p : stops) {
-                double lat = Double.NaN;
-                double lon = Double.NaN;
-                if (p instanceof Node n && n.isLatLonKnown()) {
-                    lat = n.lat();
-                    lon = n.lon();
-                } else if (p.getBBox() != null && p.getBBox().isValid()) {
-                    lat = (p.getBBox().getTopLeftLat() + p.getBBox().getBottomRightLat()) / 2;
-                    lon = (p.getBBox().getTopLeftLon() + p.getBBox().getBottomRightLon()) / 2;
-                }
-                String kind = "stop_position".equals(p.get("public_transport")) ? "stop_position" : "platform";
-                int i = 1;
-                ins.setString(i++, typeCode(p));
-                ins.setLong(i++, p.getUniqueId());
-                ins.setInt(i++, p.getVersion());
-                if (Double.isNaN(lat)) {
-                    ins.setNull(i++, java.sql.Types.DOUBLE);
-                    ins.setNull(i++, java.sql.Types.DOUBLE);
-                } else {
-                    ins.setDouble(i++, lat);
-                    ins.setDouble(i++, lon);
-                }
-                ins.setString(i++, kind);
-                ins.setString(i++, p.get("name"));
-                ins.setString(i++, p.get("ref"));
-                ins.setString(i++, p.get("gtfs:stop_id"));
-                ins.setString(i++, lifecycle(p));
-                ins.setString(i, tagsJson(p));
-                ins.addBatch();
-                addRefs(ref, p, STRONG_STOP_KEYS, true);
-                addRefs(ref, p, WEAK_STOP_KEYS, false);
-            }
-            ins.executeBatch();
-            ref.executeBatch();
+            pruneStage(st, "osm_stop", "o.osm_type = stg.osm_type AND o.osm_id = stg.osm_id");
+            int n = stageCount(st);
+            st.execute("DELETE FROM osm_stop USING stg WHERE osm_stop.osm_type = stg.osm_type "
+                + "AND osm_stop.osm_id = stg.osm_id");
+            st.execute("DELETE FROM osm_stop_ref USING stg WHERE osm_stop_ref.osm_type = stg.osm_type "
+                + "AND osm_stop_ref.osm_id = stg.osm_id");
+            st.execute("DELETE FROM osm_way_node USING stg WHERE stg.osm_type = 'w' AND osm_way_node.way_id = stg.osm_id");
+            st.execute("INSERT INTO osm_stop SELECT * FROM stg");
+            st.execute("INSERT INTO osm_stop_ref SELECT r.* FROM stg_ref r WHERE EXISTS (SELECT 1 FROM stg "
+                + "WHERE stg.osm_type = r.osm_type AND stg.osm_id = r.osm_id)");
+            st.execute("INSERT INTO osm_way_node SELECT w.* FROM stg_wn w WHERE EXISTS (SELECT 1 FROM stg "
+                + "WHERE stg.osm_type = 'w' AND stg.osm_id = w.way_id)");
+            st.execute("DROP TABLE stg");
+            st.execute("DROP TABLE stg_ref");
+            st.execute("DROP TABLE stg_wn");
+            return n;
         }
     }
 
-    private static void addRefs(PreparedStatement ref, OsmPrimitive p, List<String> keys, boolean strong)
-        throws SQLException {
-        for (String key : keys) {
-            String value = p.get(key);
-            if (value == null || value.isBlank()) {
+    private static void addRefs(PreparedStatement ref, Snapshot s) throws SQLException {
+        for (Map.Entry<String, String> e : s.tags().entrySet()) {
+            if (!isRefKey(e.getKey()) || e.getValue() == null || e.getValue().isBlank()) {
                 continue;
             }
             // multi-valued refs: "a;b"
-            for (String part : value.split(";")) {
+            for (String part : e.getValue().split(";")) {
                 if (part.isBlank()) {
                     continue;
                 }
-                ref.setString(1, typeCode(p));
-                ref.setLong(2, p.getUniqueId());
-                ref.setString(3, key);
+                ref.setString(1, s.type());
+                ref.setLong(2, s.id());
+                ref.setString(3, e.getKey());
                 ref.setString(4, part.trim());
-                ref.setBoolean(5, strong);
                 ref.addBatch();
             }
         }
     }
 
-    private static void writeRoutes(Connection conn, List<Relation> routes) throws SQLException {
-        if (routes.isEmpty()) {
-            return;
-        }
-        deleteByIds(conn, "osm_route", null, "osm_id", routes);
-        deleteByIds(conn, "osm_route_member", null, "relation_id", routes);
-        try (PreparedStatement ins = conn.prepareStatement(
-                "INSERT INTO osm_route VALUES (?,?,?,?,?,?,?,?,?,?,?,?,now())");
-             PreparedStatement mem = conn.prepareStatement("INSERT INTO osm_route_member VALUES (?,?,?,?,?)")) {
-            for (Relation r : routes) {
-                int i = 1;
-                ins.setLong(i++, r.getUniqueId());
-                ins.setInt(i++, r.getVersion());
-                ins.setString(i++, r.get("name"));
-                ins.setString(i++, r.get("ref"));
-                ins.setString(i++, r.get("route"));
-                ins.setString(i++, r.get("from"));
-                ins.setString(i++, r.get("to"));
-                ins.setString(i++, r.get("operator"));
-                ins.setString(i++, r.get("network"));
-                ins.setString(i++, r.get("gtfs:route_id"));
-                ins.setString(i++, r.get("gtfs:shape_id"));
-                ins.setString(i, tagsJson(r));
-                ins.addBatch();
-                addMembers(mem, r.getUniqueId(), r);
-            }
-            ins.executeBatch();
-            mem.executeBatch();
-        }
-    }
-
-    private static void addMembers(PreparedStatement mem, long relId, Relation r) throws SQLException {
+    private static void stageMembers(PreparedStatement mem, Snapshot s) throws SQLException {
         int seq = 0;
-        for (RelationMember m : r.getMembers()) {
-            mem.setLong(1, relId);
+        for (CachedMember m : s.members()) {
+            mem.setLong(1, s.id());
             mem.setInt(2, ++seq);
-            mem.setString(3, typeCode(m));
-            mem.setLong(4, m.getMember().getUniqueId());
-            mem.setString(5, m.getRole());
+            mem.setString(3, m.type());
+            mem.setLong(4, m.id());
+            mem.setString(5, m.role());
             mem.addBatch();
         }
     }
 
-    private static void writeRelationGroup(Connection conn, List<Relation> rels, String table, String memberTable,
-        String idCol) throws SQLException {
-        if (rels.isEmpty()) {
-            return;
+    /** Moves the pruned staging rows of a relation table (and their members) into place. */
+    private static int commitRelationStage(Statement st, String table) throws SQLException {
+        pruneStage(st, table, "o.osm_id = stg.osm_id");
+        int n = stageCount(st);
+        for (String t : RELATION_TABLES) {
+            // also from the other relation tables, in case the relation changed its type
+            st.execute("DELETE FROM " + t + " USING stg WHERE " + t + ".osm_id = stg.osm_id");
+            st.execute("DELETE FROM " + t + "_member USING stg WHERE " + t + "_member.relation_id = stg.osm_id");
         }
-        deleteByIds(conn, table, null, "osm_id", rels);
-        deleteByIds(conn, memberTable, null, idCol, rels);
-        try (PreparedStatement ins = conn.prepareStatement("INSERT INTO " + table + " VALUES (?,?,?,?,?,?,?,?,now())");
-             PreparedStatement mem = conn.prepareStatement("INSERT INTO " + memberTable + " VALUES (?,?,?,?,?)")) {
-            for (Relation r : rels) {
-                int i = 1;
-                ins.setLong(i++, r.getUniqueId());
-                ins.setInt(i++, r.getVersion());
-                ins.setString(i++, r.get("name"));
-                ins.setString(i++, r.get("ref"));
-                ins.setString(i++, r.get("operator"));
-                ins.setString(i++, r.get("network"));
-                ins.setString(i++, r.get("gtfs:route_id"));
-                ins.setString(i, tagsJson(r));
-                ins.addBatch();
-                addMembers(mem, r.getUniqueId(), r);
+        st.execute("INSERT INTO " + table + " SELECT * FROM stg");
+        st.execute("INSERT INTO " + table + "_member SELECT m.* FROM stg_mem m WHERE EXISTS "
+            + "(SELECT 1 FROM stg WHERE stg.osm_id = m.relation_id)");
+        st.execute("DROP TABLE stg");
+        st.execute("DROP TABLE stg_mem");
+        return n;
+    }
+
+    private static int writeRoutes(Connection conn, List<Snapshot> routes, Timestamp ts) throws SQLException {
+        if (routes.isEmpty()) {
+            return 0;
+        }
+        try (Statement st = conn.createStatement()) {
+            st.execute("CREATE OR REPLACE TEMP TABLE stg AS SELECT * FROM osm_route LIMIT 0");
+            st.execute("CREATE OR REPLACE TEMP TABLE stg_mem AS SELECT * FROM osm_route_member LIMIT 0");
+            try (PreparedStatement ins = conn.prepareStatement("INSERT INTO stg VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+                 PreparedStatement mem = conn.prepareStatement("INSERT INTO stg_mem VALUES (?,?,?,?,?)")) {
+                for (Snapshot r : routes) {
+                    Map<String, String> t = r.tags();
+                    int i = 1;
+                    ins.setLong(i++, r.id());
+                    ins.setInt(i++, r.version());
+                    ins.setString(i++, t.get("name"));
+                    ins.setString(i++, t.get("ref"));
+                    ins.setString(i++, t.get("route"));
+                    ins.setString(i++, t.get("from"));
+                    ins.setString(i++, t.get("to"));
+                    ins.setString(i++, t.get("operator"));
+                    ins.setString(i++, t.get("network"));
+                    ins.setString(i++, t.get("gtfs:route_id"));
+                    ins.setString(i++, t.get("gtfs:shape_id"));
+                    ins.setString(i++, tagsJson(t));
+                    ins.setTimestamp(i, ts);
+                    ins.addBatch();
+                    stageMembers(mem, r);
+                }
+                ins.executeBatch();
+                mem.executeBatch();
             }
-            ins.executeBatch();
-            mem.executeBatch();
+            return commitRelationStage(st, "osm_route");
+        }
+    }
+
+    private static int writeRelationGroup(Connection conn, List<Snapshot> rels, String table, Timestamp ts)
+        throws SQLException {
+        if (rels.isEmpty()) {
+            return 0;
+        }
+        try (Statement st = conn.createStatement()) {
+            st.execute("CREATE OR REPLACE TEMP TABLE stg AS SELECT * FROM " + table + " LIMIT 0");
+            st.execute("CREATE OR REPLACE TEMP TABLE stg_mem AS SELECT * FROM " + table + "_member LIMIT 0");
+            try (PreparedStatement ins = conn.prepareStatement("INSERT INTO stg VALUES (?,?,?,?,?,?,?,?,?)");
+                 PreparedStatement mem = conn.prepareStatement("INSERT INTO stg_mem VALUES (?,?,?,?,?)")) {
+                for (Snapshot r : rels) {
+                    Map<String, String> t = r.tags();
+                    int i = 1;
+                    ins.setLong(i++, r.id());
+                    ins.setInt(i++, r.version());
+                    ins.setString(i++, t.get("name"));
+                    ins.setString(i++, t.get("ref"));
+                    ins.setString(i++, t.get("operator"));
+                    ins.setString(i++, t.get("network"));
+                    ins.setString(i++, t.get("gtfs:route_id"));
+                    ins.setString(i++, tagsJson(t));
+                    ins.setTimestamp(i, ts);
+                    ins.addBatch();
+                    stageMembers(mem, r);
+                }
+                ins.executeBatch();
+                mem.executeBatch();
+            }
+            return commitRelationStage(st, table);
         }
     }
 
     // ---------------------------------------------------------------- GTFS side
 
-    /** Replaces the cached copy of all stops of a feed. */
-    public static int syncGtfsStops(String feedId, DuckDbGtfsFeed feed) throws SQLException {
+    /** Bounding box of a feed's stops, without margin. */
+    public record BBox(double minLat, double minLon, double maxLat, double maxLon) {
+        /** @return this box grown by {@code deg} degrees on every side, clamped to valid coordinates */
+        public BBox grow(double deg) {
+            return new BBox(Math.max(-90, minLat - deg), Math.max(-180, minLon - deg),
+                Math.min(90, maxLat + deg), Math.min(180, maxLon + deg));
+        }
+    }
+
+    /**
+     * Replaces the cached copy of all stops of a feed and recomputes its bounding box, in one transaction.
+     *
+     * @return the feed's bounding box, or null if it has no stops with valid coordinates
+     */
+    public static BBox syncGtfsStops(String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile)
+        throws SQLException {
+        String src = feed.sqlTableExpr("stops");
+        return syncGtfsStops(feedId, "SELECT CAST(stop_id AS VARCHAR), CAST(stop_name AS VARCHAR), "
+            + "TRY_CAST(stop_lat AS DOUBLE), TRY_CAST(stop_lon AS DOUBLE) FROM " + src, feedStopKeys(profile));
+    }
+
+    /** @param stopsSelect a query returning (stop_id, stop_name, lat, lon) */
+    static BBox syncGtfsStops(String feedId, String stopsSelect, List<String> stopKeys) throws SQLException {
         synchronized (LOCK) {
-            try (Connection conn = open(); Statement st = conn.createStatement()) {
-                st.execute("DELETE FROM gtfs_stop WHERE feed_id = '" + DuckDbBridge.escapeSqlString(feedId) + "'");
-                return st.executeUpdate("INSERT INTO gtfs_stop SELECT '" + DuckDbBridge.escapeSqlString(feedId)
-                    + "', CAST(stop_id AS VARCHAR), CAST(stop_name AS VARCHAR), TRY_CAST(stop_lat AS DOUBLE), "
-                    + "TRY_CAST(stop_lon AS DOUBLE) FROM " + feed.sqlTableExpr("stops"));
+            try (Connection conn = open()) {
+                conn.setAutoCommit(false);
+                try (Statement st = conn.createStatement()) {
+                    execute(conn, "DELETE FROM gtfs_stop WHERE feed_id = ?", feedId);
+                    // stopsSelect is built by this plugin from the feed's own file path (DuckDbGtfsFeed)
+                    execute(conn, "INSERT INTO gtfs_stop SELECT ?, * FROM (" + stopsSelect + ")", feedId); // compliance-ignore: SEC-SQLI internal table expression, path escaped by DuckDbGtfsFeed
+                    execute(conn, "DELETE FROM gtfs_feed WHERE feed_id = ?", feedId);
+                    // stops at (0,0) or outside the valid range are data errors and must not blow up the box
+                    execute(conn, "INSERT INTO gtfs_feed SELECT ?, min(lat), min(lon), max(lat), max(lon), now() "
+                        + "FROM gtfs_stop WHERE feed_id = ? AND lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180 "
+                        + "AND NOT (abs(lat) < 1e-6 AND abs(lon) < 1e-6)", feedId, feedId);
+                    writeFeedKeys(conn, feedId, stopKeys);
+                    conn.commit();
+                } catch (SQLException | RuntimeException e) {
+                    conn.rollback();
+                    throw e;
+                }
+                return feedBBox(conn, feedId);
+            }
+        }
+    }
+
+    /** Sets the OSM keys whose values are stop_ids of this feed (they depend on the chosen operator profile). */
+    public static void setFeedStopKeys(String feedId, List<String> stopKeys) throws SQLException {
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                conn.setAutoCommit(false);
+                try {
+                    writeFeedKeys(conn, feedId, stopKeys);
+                    conn.commit();
+                } catch (SQLException | RuntimeException e) {
+                    conn.rollback();
+                    throw e;
+                }
+            }
+        }
+    }
+
+    private static void writeFeedKeys(Connection conn, String feedId, List<String> stopKeys) throws SQLException {
+        try (PreparedStatement del = conn.prepareStatement("DELETE FROM gtfs_feed_key WHERE feed_id = ?");
+             PreparedStatement ins = conn.prepareStatement("INSERT INTO gtfs_feed_key VALUES (?, ?, ?)")) {
+            del.setString(1, feedId);
+            del.execute();
+            boolean first = true;
+            for (String k : stopKeys) {
+                ins.setString(1, feedId);
+                ins.setString(2, k);
+                ins.setBoolean(3, first);
+                ins.addBatch();
+                first = false;
+            }
+            ins.executeBatch();
+        }
+    }
+
+    /** @return the bounding box of the feed's stops (without margin), or null if unknown */
+    public static BBox feedBBox(String feedId) throws SQLException {
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                return feedBBox(conn, feedId);
+            }
+        }
+    }
+
+    private static BBox feedBBox(Connection conn, String feedId) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT min_lat, min_lon, max_lat, max_lon FROM gtfs_feed WHERE feed_id = ?")) {
+            ps.setString(1, feedId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    return null;
+                }
+                double minLat = rs.getDouble(1);
+                if (rs.wasNull()) {
+                    return null;
+                }
+                return new BBox(minLat, rs.getDouble(2), rs.getDouble(3), rs.getDouble(4));
             }
         }
     }
@@ -389,18 +870,10 @@ public final class OsmCacheDb {
         synchronized (LOCK) {
             try (Connection conn = open()) {
                 conn.setAutoCommit(false);
-                try (PreparedStatement del = conn.prepareStatement(
-                        "DELETE FROM gtfs_variant_stop WHERE feed_id = ? AND route_id = ? AND shape_id = ?");
-                     PreparedStatement ins = conn.prepareStatement(
-                        "INSERT INTO gtfs_variant_stop VALUES (?,?,?,?,?)")) {
-                    for (GtfsVariant v : variants) {
-                        String shape = v.getShapeId() == null ? "" : v.getShapeId();
-                        del.setString(1, feedId);
-                        del.setString(2, v.getRouteId());
-                        del.setString(3, shape);
-                        del.addBatch();
-                    }
-                    del.executeBatch();
+                try (Statement st = conn.createStatement();
+                     PreparedStatement ins = prepareAfter(conn, st,
+                        "CREATE OR REPLACE TEMP TABLE stg_v AS SELECT * FROM gtfs_variant_stop LIMIT 0",
+                        "INSERT INTO stg_v VALUES (?,?,?,?,?)")) {
                     Set<String> done = new HashSet<>();
                     for (GtfsVariant v : variants) {
                         String shape = v.getShapeId() == null ? "" : v.getShapeId();
@@ -419,6 +892,11 @@ public final class OsmCacheDb {
                         }
                     }
                     ins.executeBatch();
+                    st.execute("DELETE FROM gtfs_variant_stop USING (SELECT DISTINCT feed_id, route_id, shape_id "
+                        + "FROM stg_v) s WHERE gtfs_variant_stop.feed_id = s.feed_id "
+                        + "AND gtfs_variant_stop.route_id = s.route_id AND gtfs_variant_stop.shape_id = s.shape_id");
+                    st.execute("INSERT INTO gtfs_variant_stop SELECT * FROM stg_v");
+                    st.execute("DROP TABLE stg_v");
                     conn.commit();
                 } catch (SQLException | RuntimeException e) {
                     conn.rollback();
@@ -430,33 +908,42 @@ public final class OsmCacheDb {
 
     // ---------------------------------------------------------------- what is missing?
 
-    /** @return the subset of the given GTFS stop ids that are neither cached nor recently searched for */
-    public static Set<String> missingStopIds(Collection<String> gtfsStopIds) throws SQLException {
-        return missing(gtfsStopIds, "SELECT DISTINCT ref_value FROM osm_stop_ref WHERE strong", "stop");
+    /** @return the subset of the feed's stop ids with no matching cached OSM stop and no recent search */
+    public static Set<String> missingStopIds(String feedId, Collection<String> gtfsStopIds) throws SQLException {
+        return missing(feedId, gtfsStopIds,
+            "SELECT DISTINCT ref_value FROM v_feed_stop_ref WHERE feed_id = ?", "stop");
     }
 
-    /** @return the subset of the given GTFS route ids with no cached OSM route relation and no recent search */
-    public static Set<String> missingRouteIds(Collection<String> gtfsRouteIds) throws SQLException {
-        return missing(gtfsRouteIds, "SELECT DISTINCT gtfs_route_id FROM osm_route WHERE gtfs_route_id IS NOT NULL",
-            "route");
+    /** @return the subset of the feed's route ids with no cached OSM route relation in its area and no recent search */
+    public static Set<String> missingRouteIds(String feedId, Collection<String> gtfsRouteIds) throws SQLException {
+        return missing(feedId, gtfsRouteIds, "SELECT DISTINCT rt.gtfs_route_id FROM osm_route rt "
+            + "JOIN v_route_in_feed rf ON rf.relation_id = rt.osm_id WHERE rf.feed_id = ?", "route");
     }
 
-    private static Set<String> missing(Collection<String> wanted, String knownSql, String kind) throws SQLException {
-        Set<String> result = new HashSet<>(wanted);
+    private static Set<String> missing(String feedId, Collection<String> wanted, String knownSql, String kind)
+        throws SQLException {
+        Set<String> result = new LinkedHashSet<>(wanted);
         if (result.isEmpty()) {
             return result;
         }
         synchronized (LOCK) {
-            try (Connection conn = open(); Statement st = conn.createStatement()) {
-                try (ResultSet rs = st.executeQuery(knownSql)) {
-                    while (rs.next()) {
-                        result.remove(rs.getString(1));
+            try (Connection conn = open()) {
+                try (PreparedStatement ps = conn.prepareStatement(knownSql)) {
+                    ps.setString(1, feedId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            result.remove(rs.getString(1));
+                        }
                     }
                 }
-                try (ResultSet rs = st.executeQuery("SELECT key FROM osm_fetch_attempt WHERE kind = '" + kind
-                    + "' AND attempted_at > now() - INTERVAL 7 DAY")) {
-                    while (rs.next()) {
-                        result.remove(rs.getString(1));
+                try (PreparedStatement ps = conn.prepareStatement("SELECT key FROM osm_fetch_attempt "
+                    + "WHERE feed_id = ? AND kind = ? AND attempted_at > now() - INTERVAL 7 DAY")) {
+                    ps.setString(1, feedId);
+                    ps.setString(2, kind);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            result.remove(rs.getString(1));
+                        }
                     }
                 }
             }
@@ -464,165 +951,224 @@ public final class OsmCacheDb {
         return result;
     }
 
-    /** Remembers that we asked Overpass for these keys, so that unfindable ones are not asked again for a week. */
-    public static void recordFetchAttempt(String kind, Collection<String> keys) throws SQLException {
+    /**
+     * Remembers that we asked Overpass (successfully, with a complete answer) for these keys, so that unfindable
+     * ones are not asked again for a week.
+     */
+    public static void recordFetchAttempt(String feedId, String kind, Collection<String> keys) throws SQLException {
+        if (keys.isEmpty()) {
+            return;
+        }
         synchronized (LOCK) {
             try (Connection conn = open()) {
-                try (PreparedStatement del = conn.prepareStatement(
-                        "DELETE FROM osm_fetch_attempt WHERE kind = ? AND key = ?");
-                     PreparedStatement ins = conn.prepareStatement(
-                        "INSERT INTO osm_fetch_attempt VALUES (?, ?, now())")) {
+                conn.setAutoCommit(false);
+                try (Statement st = conn.createStatement();
+                     PreparedStatement ins = prepareAfter(conn, st,
+                        "CREATE OR REPLACE TEMP TABLE stg_fa AS SELECT * FROM osm_fetch_attempt LIMIT 0",
+                        "INSERT INTO stg_fa VALUES (?, ?, ?, now())")) {
                     for (String k : keys) {
-                        del.setString(1, kind);
-                        del.setString(2, k);
-                        del.addBatch();
-                        ins.setString(1, kind);
-                        ins.setString(2, k);
+                        ins.setString(1, feedId);
+                        ins.setString(2, kind);
+                        ins.setString(3, k);
                         ins.addBatch();
                     }
-                    del.executeBatch();
                     ins.executeBatch();
+                    st.execute("DELETE FROM osm_fetch_attempt USING stg_fa WHERE osm_fetch_attempt.feed_id = "
+                        + "stg_fa.feed_id AND osm_fetch_attempt.kind = stg_fa.kind AND osm_fetch_attempt.key = stg_fa.key");
+                    st.execute("INSERT INTO osm_fetch_attempt SELECT * FROM stg_fa");
+                    st.execute("DROP TABLE stg_fa");
+                    conn.commit();
+                } catch (SQLException | RuntimeException e) {
+                    conn.rollback();
+                    throw e;
                 }
             }
         }
     }
-
 
     // ---------------------------------------------------------------- provisioning
 
     /** One cached object, ready to be turned into a JOSM primitive. */
     public record CachedObject(String type, long id, int version, double lat, double lon, String tagsJson,
-        java.time.LocalDate fetched, List<CachedMember> members, List<long[]> wayNodes) {
+        LocalDate fetched, List<CachedMember> members, List<WayNodeSnap> wayNodes) {
     }
 
-    /** Member of a cached relation. */
-    public record CachedMember(String type, long id, String role) {
-    }
-
-    private static String idList(Collection<Long> ids) {
-        return ids.isEmpty() ? "NULL" : ids.stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
-    }
-
-    private static String strList(Collection<String> values) {
-        return values.isEmpty() ? "NULL" : values.stream().map(v -> "'" + DuckDbBridge.escapeSqlString(v) + "'")
-            .collect(java.util.stream.Collectors.joining(","));
-    }
-
-    private static java.time.LocalDate date(ResultSet rs, int col) throws SQLException {
-        java.sql.Timestamp t = rs.getTimestamp(col);
-        return t == null ? java.time.LocalDate.now() : t.toLocalDateTime().toLocalDate();
-    }
-
-    private static List<CachedMember> members(Statement st, String table, String idCol, long id)
+    /** Runs {@code ddl} (e.g. creating a staging table), then prepares {@code sql}, which may refer to it. */
+    private static PreparedStatement prepareAfter(Connection conn, Statement st, String ddl, String sql)
         throws SQLException {
-        List<CachedMember> list = new ArrayList<>();
-        try (ResultSet rs = st.executeQuery("SELECT member_type, member_id, role FROM " + table + " WHERE " + idCol
-            + " = " + id + " ORDER BY seq")) {
+        st.execute(ddl);
+        return conn.prepareStatement(sql);
+    }
+
+    /** Runs a statement with string parameters. */
+    private static void execute(Connection conn, String sql, String... params) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            for (int i = 0; i < params.length; i++) {
+                ps.setString(i + 1, params[i]);
+            }
+            ps.execute();
+        }
+    }
+
+    /** Fills a one-column temp table {@code name(v)} with the values, so that queries can join it. */
+    private static void tempStrings(Connection conn, String name, Collection<String> values) throws SQLException {
+        try (Statement st = conn.createStatement()) {
+            st.execute("CREATE OR REPLACE TEMP TABLE " + name + " (v VARCHAR)");
+        }
+        if (values.isEmpty()) {
+            return;
+        }
+        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO " + name + " VALUES (?)")) {
+            for (String v : values) {
+                ps.setString(1, v);
+                ps.addBatch();
+            }
+            ps.executeBatch();
+        }
+    }
+
+    private static Set<Long> longs(PreparedStatement ps) throws SQLException {
+        Set<Long> out = new LinkedHashSet<>();
+        try (ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
-                list.add(new CachedMember(rs.getString(1), rs.getLong(2), rs.getString(3)));
+                out.add(rs.getLong(1));
             }
         }
-        return list;
+        return out;
+    }
+
+    private static LocalDate date(ResultSet rs, int col) throws SQLException {
+        Timestamp t = rs.getTimestamp(col);
+        // unknown: treat as old, so the object gets the "check me" marker
+        return t == null ? LocalDate.EPOCH : t.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
+    }
+
+    /** @return the column as double, NaN for SQL NULL (getDouble alone would return 0) */
+    private static double dbl(ResultSet rs, int col) throws SQLException {
+        double v = rs.getDouble(col);
+        return rs.wasNull() ? Double.NaN : v;
+    }
+
+    private static Map<String, String> parseTags(String json) {
+        Map<String, String> tags = new LinkedHashMap<>();
+        if (json == null) {
+            return tags;
+        }
+        try (jakarta.json.JsonReader reader = Json.createReader(new java.io.StringReader(json))) {
+            jakarta.json.JsonObject obj = reader.readObject();
+            obj.forEach((k, v) -> tags.put(k, obj.getString(k)));
+        }
+        return tags;
     }
 
     /**
-     * Collects what the cache knows about the given GTFS stops and routes: the stops and routes, the stops that
-     * the routes use, their route_masters and the stop_areas of the stops.
+     * Collects what the cache knows about the given GTFS stops and routes of a feed: the stops and routes, the
+     * stops that the routes use, their route_masters and the stop_areas of the stops. Only objects in the feed's
+     * area are considered.
      */
-    public static List<CachedObject> collect(Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds)
-        throws SQLException {
+    public static List<CachedObject> collect(String feedId, Collection<String> gtfsStopIds,
+        Collection<String> gtfsRouteIds) throws SQLException {
         synchronized (LOCK) {
-            try (Connection conn = open(); Statement st = conn.createStatement()) {
+            try (Connection conn = open()) {
+                tempStrings(conn, "want_stop", gtfsStopIds);
+                tempStrings(conn, "want_route", gtfsRouteIds);
+                try (Statement st = conn.createStatement()) {
+                    st.execute("CREATE OR REPLACE TEMP TABLE sel_route (osm_id BIGINT)");
+                    st.execute("CREATE OR REPLACE TEMP TABLE sel_stop (osm_type VARCHAR, osm_id BIGINT)");
+                }
+                execute(conn, "INSERT INTO sel_route SELECT DISTINCT rt.osm_id FROM osm_route rt "
+                    + "JOIN v_route_in_feed rf ON rf.relation_id = rt.osm_id AND rf.feed_id = ? "
+                    + "JOIN want_route w ON w.v = rt.gtfs_route_id", feedId);
+                // stops: by GTFS id, or used by those routes
+                execute(conn, "INSERT INTO sel_stop SELECT DISTINCT fr.osm_type, fr.osm_id FROM v_feed_stop_ref fr "
+                    + "JOIN want_stop w ON w.v = fr.ref_value WHERE fr.feed_id = ? "
+                    + "UNION SELECT m.member_type, m.member_id FROM osm_route_member m JOIN sel_route r "
+                    + "ON r.osm_id = m.relation_id JOIN osm_stop s ON s.osm_type = m.member_type "
+                    + "AND s.osm_id = m.member_id", feedId);
+
                 List<CachedObject> out = new ArrayList<>();
-                Set<Long> routeIds = new java.util.LinkedHashSet<>();
-                try (ResultSet rs = st.executeQuery("SELECT osm_id FROM osm_route WHERE gtfs_route_id IN ("
-                    + strList(gtfsRouteIds) + ")")) {
+                Map<Long, List<WayNodeSnap>> wayNodes = new HashMap<>();
+                try (PreparedStatement ps = conn.prepareStatement("SELECT w.way_id, w.node_id, w.node_version, "
+                        + "w.lat, w.lon, w.tags_json FROM osm_way_node w JOIN sel_stop s ON s.osm_type = 'w' "
+                        + "AND s.osm_id = w.way_id ORDER BY w.way_id, w.seq");
+                     ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        routeIds.add(rs.getLong(1));
+                        wayNodes.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new WayNodeSnap(
+                            rs.getLong(2), rs.getInt(3), dbl(rs, 4), dbl(rs, 5), parseTags(rs.getString(6))));
                     }
                 }
-                // stops: by GTFS id or used by those routes
-                Set<String> stopKeys = new java.util.LinkedHashSet<>();
-                try (ResultSet rs = st.executeQuery("SELECT DISTINCT osm_type || ':' || osm_id FROM osm_stop_ref "
-                    + "WHERE strong AND ref_value IN (" + strList(gtfsStopIds) + ") UNION SELECT DISTINCT "
-                    + "m.member_type || ':' || m.member_id FROM osm_route_member m JOIN osm_stop s "
-                    + "ON s.osm_type = m.member_type AND s.osm_id = m.member_id WHERE m.relation_id IN ("
-                    + idList(routeIds) + ")")) {
+                try (PreparedStatement ps = conn.prepareStatement("SELECT o.osm_type, o.osm_id, o.version, o.lat, "
+                        + "o.lon, o.tags_json, o.fetched_at FROM osm_stop o JOIN sel_stop s "
+                        + "ON s.osm_type = o.osm_type AND s.osm_id = o.osm_id");
+                     ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        stopKeys.add(rs.getString(1));
+                        String type = rs.getString(1);
+                        long id = rs.getLong(2);
+                        out.add(new CachedObject(type, id, rs.getInt(3), dbl(rs, 4), dbl(rs, 5), rs.getString(6),
+                            date(rs, 7), List.of(), "w".equals(type)
+                                ? wayNodes.getOrDefault(id, List.of()) : List.of()));
                     }
                 }
-                List<long[]> stopIdsByType = new ArrayList<>();
-                try (ResultSet rs = st.executeQuery("SELECT osm_type, osm_id, version, lat, lon, tags_json, "
-                    + "fetched_at FROM osm_stop WHERE osm_type || ':' || osm_id IN (" + strList(stopKeys) + ")")) {
-                    List<Object[]> rows = new ArrayList<>();
-                    while (rs.next()) {
-                        rows.add(new Object[] {rs.getString(1), rs.getLong(2), rs.getInt(3), rs.getDouble(4),
-                            rs.getDouble(5), rs.getString(6), date(rs, 7)});
-                    }
-                    for (Object[] r : rows) {
-                        List<long[]> wayNodes = new ArrayList<>();
-                        if ("w".equals(r[0])) {
-                            try (ResultSet w = st.executeQuery("SELECT node_id, lat, lon FROM osm_way_node "
-                                + "WHERE way_id = " + r[1] + " ORDER BY seq")) {
-                                while (w.next()) {
-                                    wayNodes.add(new long[] {w.getLong(1),
-                                        Double.doubleToLongBits(w.getDouble(2)),
-                                        Double.doubleToLongBits(w.getDouble(3))});
-                                }
-                            }
-                        }
-                        out.add(new CachedObject((String) r[0], (Long) r[1], (Integer) r[2], (Double) r[3],
-                            (Double) r[4], (String) r[5], (java.time.LocalDate) r[6], List.of(), wayNodes));
+                try (PreparedStatement ps = conn.prepareStatement("SELECT osm_id FROM sel_route")) {
+                    collectRelations(conn, out, "osm_route", longs(ps));
+                }
+                try (PreparedStatement ps = conn.prepareStatement("SELECT DISTINCT m.relation_id "
+                        + "FROM osm_route_master_member m JOIN sel_route r ON m.member_type = 'r' "
+                        + "AND m.member_id = r.osm_id")) {
+                    collectRelations(conn, out, "osm_route_master", longs(ps));
+                }
+                try (PreparedStatement ps = conn.prepareStatement("SELECT DISTINCT m.relation_id "
+                        + "FROM osm_stop_area_member m JOIN sel_stop s ON s.osm_type = m.member_type "
+                        + "AND s.osm_id = m.member_id")) {
+                    collectRelations(conn, out, "osm_stop_area", longs(ps));
+                }
+                try (Statement st = conn.createStatement()) {
+                    for (String t : new String[] {"want_stop", "want_route", "sel_route", "sel_stop"}) {
+                        st.execute("DROP TABLE " + t);
                     }
                 }
-                collectRelations(st, out, "osm_route", "osm_route_member", "relation_id", routeIds);
-                Set<Long> masterIds = new java.util.LinkedHashSet<>();
-                try (ResultSet rs = st.executeQuery("SELECT DISTINCT master_id FROM osm_route_master_member "
-                    + "WHERE member_type = 'r' AND member_id IN (" + idList(routeIds) + ")")) {
-                    while (rs.next()) {
-                        masterIds.add(rs.getLong(1));
-                    }
-                }
-                collectRelations(st, out, "osm_route_master", "osm_route_master_member", "master_id", masterIds);
-                Set<Long> areaIds = new java.util.LinkedHashSet<>();
-                try (ResultSet rs = st.executeQuery("SELECT DISTINCT area_id FROM osm_stop_area_member "
-                    + "WHERE member_type || ':' || member_id IN (" + strList(stopKeys) + ")")) {
-                    while (rs.next()) {
-                        areaIds.add(rs.getLong(1));
-                    }
-                }
-                collectRelations(st, out, "osm_stop_area", "osm_stop_area_member", "area_id", areaIds);
                 return out;
             }
         }
     }
 
-    private static void collectRelations(Statement st, List<CachedObject> out, String table, String memberTable,
-        String idCol, Set<Long> ids) throws SQLException {
+    /** @param table one of {@link #RELATION_TABLES} */
+    private static void collectRelations(Connection conn, List<CachedObject> out, String table, Set<Long> ids)
+        throws SQLException {
         if (ids.isEmpty()) {
             return;
         }
-        List<Object[]> rows = new ArrayList<>();
-        try (ResultSet rs = st.executeQuery("SELECT osm_id, version, tags_json, fetched_at FROM " + table
-            + " WHERE osm_id IN (" + idList(ids) + ")")) {
-            while (rs.next()) {
-                rows.add(new Object[] {rs.getLong(1), rs.getInt(2), rs.getString(3), date(rs, 4)});
+        try (PreparedStatement mem = conn.prepareStatement("SELECT member_type, member_id, role FROM " + table
+                + "_member WHERE relation_id = ? ORDER BY seq");
+             PreparedStatement rel = conn.prepareStatement("SELECT version, tags_json, fetched_at FROM " + table
+                + " WHERE osm_id = ?")) {
+            for (long id : ids) {
+                rel.setLong(1, id);
+                try (ResultSet rs = rel.executeQuery()) {
+                    if (!rs.next()) {
+                        continue;
+                    }
+                    List<CachedMember> members = new ArrayList<>();
+                    mem.setLong(1, id);
+                    try (ResultSet m = mem.executeQuery()) {
+                        while (m.next()) {
+                            members.add(new CachedMember(m.getString(1), m.getLong(2), m.getString(3)));
+                        }
+                    }
+                    out.add(new CachedObject("r", id, rs.getInt(1), Double.NaN, Double.NaN, rs.getString(2),
+                        date(rs, 3), members, List.of()));
+                }
             }
-        }
-        for (Object[] r : rows) {
-            out.add(new CachedObject("r", (Long) r[0], (Integer) r[1], Double.NaN, Double.NaN, (String) r[2],
-                (java.time.LocalDate) r[3], members(st, memberTable, idCol, (Long) r[0]), List.of()));
         }
     }
 
     // ---------------------------------------------------------------- reporting
 
     /** The comparison views offered to the user: view name to description. */
-    public static final java.util.Map<String, String> REPORT_VIEWS;
+    public static final Map<String, String> REPORT_VIEWS;
     static {
-        java.util.Map<String, String> m = new java.util.LinkedHashMap<>();
-        m.put("v_osm_stop_not_current", "OSM stops that are disused, or whose GTFS stop id no longer exists");
+        Map<String, String> m = new LinkedHashMap<>();
+        m.put("v_osm_stop_not_current", "OSM stops in a feed's area that are disused, or whose stop id is not in the feed");
         m.put("v_osm_stop_far", "OSM stops drawn more than " + FAR_STOP_METRES + " m from their GTFS position");
         m.put("v_gtfs_stop_not_in_osm", "GTFS stops without an OSM stop in the cache");
         m.put("v_route_stop_issues", "Route relations: number of missing / extra / misordered stops");
@@ -630,7 +1176,7 @@ public final class OsmCacheDb {
         m.put("v_route_extra_stops", "Stops in the OSM route that the GTFS pattern does not serve");
         m.put("v_route_wrong_order", "Stops whose rank differs between OSM route and GTFS pattern");
         m.put("v_cache_summary", "Number of cached objects");
-        REPORT_VIEWS = java.util.Collections.unmodifiableMap(m);
+        REPORT_VIEWS = Collections.unmodifiableMap(m);
     }
 
     /** Result of a query, as strings. */
@@ -669,18 +1215,25 @@ public final class OsmCacheDb {
     private static final String HAVERSINE = "2 * 6371000 * asin(sqrt(pow(sin(radians((lat2 - lat1) / 2)), 2) "
         + "+ cos(radians(lat1)) * cos(radians(lat2)) * pow(sin(radians((lon2 - lon1) / 2)), 2)))";
 
+    /** SQL condition: stop {@code s} lies in the (grown) box of feed {@code f}. */
+    private static final String IN_FEED = " s.lat BETWEEN f.min_lat - " + BBOX_MARGIN_DEG + " AND f.max_lat + "
+        + BBOX_MARGIN_DEG + " AND s.lon BETWEEN f.min_lon - " + BBOX_MARGIN_DEG + " AND f.max_lon + "
+        + BBOX_MARGIN_DEG + " ";
+
     private static final String VARIANT_JOIN = "gv.feed_id = rv.feed_id AND gv.route_id = rv.route_id "
         + "AND gv.shape_id = rv.shape_id";
 
     private static final String[] SCHEMA = {
+        "CREATE TABLE IF NOT EXISTS cache_meta (key VARCHAR, value VARCHAR)",
         // OSM side. osm_type is 'n', 'w' or 'r'.
         "CREATE TABLE IF NOT EXISTS osm_stop (osm_type VARCHAR, osm_id BIGINT, version INTEGER, lat DOUBLE, "
-            + "lon DOUBLE, kind VARCHAR, name VARCHAR, ref VARCHAR, gtfs_stop_id VARCHAR, lifecycle VARCHAR, "
-            + "tags_json VARCHAR, fetched_at TIMESTAMP)",
-        "CREATE TABLE IF NOT EXISTS osm_way_node (way_id BIGINT, seq INTEGER, node_id BIGINT, lat DOUBLE, "
-            + "lon DOUBLE)",
+            + "lon DOUBLE, kind VARCHAR, name VARCHAR, ref VARCHAR, lifecycle VARCHAR, tags_json VARCHAR, "
+            + "fetched_at TIMESTAMP)",
+        "CREATE TABLE IF NOT EXISTS osm_way_node (way_id BIGINT, seq INTEGER, node_id BIGINT, node_version INTEGER, "
+            + "lat DOUBLE, lon DOUBLE, tags_json VARCHAR)",
+        // every ref-like tag of a stop (see isRefKey); which keys count depends on the feed (gtfs_feed_key)
         "CREATE TABLE IF NOT EXISTS osm_stop_ref (osm_type VARCHAR, osm_id BIGINT, ref_key VARCHAR, "
-            + "ref_value VARCHAR, strong BOOLEAN)",
+            + "ref_value VARCHAR)",
         "CREATE TABLE IF NOT EXISTS osm_route (osm_id BIGINT, version INTEGER, name VARCHAR, ref VARCHAR, "
             + "route VARCHAR, from_tag VARCHAR, to_tag VARCHAR, operator VARCHAR, network VARCHAR, "
             + "gtfs_route_id VARCHAR, gtfs_shape_id VARCHAR, tags_json VARCHAR, fetched_at TIMESTAMP)",
@@ -688,42 +1241,63 @@ public final class OsmCacheDb {
             + "member_id BIGINT, role VARCHAR)",
         "CREATE TABLE IF NOT EXISTS osm_route_master (osm_id BIGINT, version INTEGER, name VARCHAR, ref VARCHAR, "
             + "operator VARCHAR, network VARCHAR, gtfs_route_id VARCHAR, tags_json VARCHAR, fetched_at TIMESTAMP)",
-        "CREATE TABLE IF NOT EXISTS osm_route_master_member (master_id BIGINT, seq INTEGER, member_type VARCHAR, "
+        "CREATE TABLE IF NOT EXISTS osm_route_master_member (relation_id BIGINT, seq INTEGER, member_type VARCHAR, "
             + "member_id BIGINT, role VARCHAR)",
         "CREATE TABLE IF NOT EXISTS osm_stop_area (osm_id BIGINT, version INTEGER, name VARCHAR, ref VARCHAR, "
             + "operator VARCHAR, network VARCHAR, gtfs_route_id VARCHAR, tags_json VARCHAR, fetched_at TIMESTAMP)",
-        "CREATE TABLE IF NOT EXISTS osm_stop_area_member (area_id BIGINT, seq INTEGER, member_type VARCHAR, "
+        "CREATE TABLE IF NOT EXISTS osm_stop_area_member (relation_id BIGINT, seq INTEGER, member_type VARCHAR, "
             + "member_id BIGINT, role VARCHAR)",
         // GTFS side
+        "CREATE TABLE IF NOT EXISTS gtfs_feed (feed_id VARCHAR, min_lat DOUBLE, min_lon DOUBLE, max_lat DOUBLE, "
+            + "max_lon DOUBLE, synced_at TIMESTAMP)",
+        "CREATE TABLE IF NOT EXISTS gtfs_feed_key (feed_id VARCHAR, ref_key VARCHAR, is_primary BOOLEAN)",
         "CREATE TABLE IF NOT EXISTS gtfs_stop (feed_id VARCHAR, stop_id VARCHAR, stop_name VARCHAR, lat DOUBLE, "
             + "lon DOUBLE)",
         "CREATE TABLE IF NOT EXISTS gtfs_variant_stop (feed_id VARCHAR, route_id VARCHAR, shape_id VARCHAR, "
             + "seq INTEGER, stop_id VARCHAR)",
-        "CREATE TABLE IF NOT EXISTS osm_fetch_attempt (kind VARCHAR, key VARCHAR, attempted_at TIMESTAMP)",
+        "CREATE TABLE IF NOT EXISTS osm_fetch_attempt (feed_id VARCHAR, kind VARCHAR, key VARCHAR, "
+            + "attempted_at TIMESTAMP)",
 
         "CREATE OR REPLACE MACRO haversine_m(lat1, lon1, lat2, lon2) AS " + HAVERSINE,
 
+        // OSM stop references that count for a feed: a key of the feed, on a stop inside the feed's area
+        "CREATE OR REPLACE VIEW v_feed_stop_ref AS "
+            + "SELECT f.feed_id, r.osm_type, r.osm_id, r.ref_key, r.ref_value, k.is_primary "
+            + "FROM gtfs_feed f JOIN gtfs_feed_key k ON k.feed_id = f.feed_id "
+            + "JOIN osm_stop_ref r ON r.ref_key = k.ref_key "
+            + "JOIN osm_stop s ON s.osm_type = r.osm_type AND s.osm_id = r.osm_id WHERE" + IN_FEED,
+
         // stops
         "CREATE OR REPLACE VIEW v_osm_stop_gtfs_match AS "
-            + "SELECT s.osm_type, s.osm_id, s.name AS osm_name, s.lat AS osm_lat, s.lon AS osm_lon, s.lifecycle, "
-            + "r.ref_key, g.feed_id, g.stop_id AS gtfs_stop_id, g.stop_name AS gtfs_name, g.lat AS gtfs_lat, "
+            + "SELECT fr.feed_id, s.osm_type, s.osm_id, s.name AS osm_name, s.lat AS osm_lat, s.lon AS osm_lon, "
+            + "s.lifecycle, fr.ref_key, g.stop_id AS gtfs_stop_id, g.stop_name AS gtfs_name, g.lat AS gtfs_lat, "
             + "g.lon AS gtfs_lon, round(haversine_m(s.lat, s.lon, g.lat, g.lon)) AS distance_m "
-            + "FROM osm_stop s JOIN osm_stop_ref r ON r.osm_type = s.osm_type AND r.osm_id = s.osm_id AND r.strong "
-            + "JOIN gtfs_stop g ON g.stop_id = r.ref_value",
+            + "FROM v_feed_stop_ref fr JOIN osm_stop s ON s.osm_type = fr.osm_type AND s.osm_id = fr.osm_id "
+            + "JOIN gtfs_stop g ON g.feed_id = fr.feed_id AND g.stop_id = fr.ref_value "
+            + "QUALIFY row_number() OVER (PARTITION BY fr.feed_id, s.osm_type, s.osm_id, g.stop_id "
+            + "ORDER BY fr.is_primary DESC, fr.ref_key) = 1",
         "CREATE OR REPLACE VIEW v_osm_stop_far AS SELECT * FROM v_osm_stop_gtfs_match "
             + "WHERE distance_m > " + FAR_STOP_METRES + " ORDER BY distance_m DESC",
         "CREATE OR REPLACE VIEW v_osm_stop_not_current AS "
-            + "SELECT s.osm_type, s.osm_id, s.name, 'lifecycle tag: ' || s.lifecycle AS reason, "
-            + "CAST(NULL AS VARCHAR) AS gtfs_stop_id FROM osm_stop s WHERE s.lifecycle IS NOT NULL "
+            + "SELECT f.feed_id, s.osm_type, s.osm_id, s.name, 'lifecycle tag: ' || s.lifecycle AS reason, "
+            + "CAST(NULL AS VARCHAR) AS stop_ref FROM osm_stop s JOIN gtfs_feed f ON" + IN_FEED
+            + "WHERE s.lifecycle IS NOT NULL "
             + "UNION ALL "
-            + "SELECT s.osm_type, s.osm_id, s.name, 'GTFS stop id not in any loaded feed', r.ref_value "
-            + "FROM osm_stop s JOIN osm_stop_ref r ON r.osm_type = s.osm_type AND r.osm_id = s.osm_id AND r.strong "
-            + "WHERE EXISTS (SELECT 1 FROM gtfs_stop) "
-            + "AND NOT EXISTS (SELECT 1 FROM gtfs_stop g WHERE g.stop_id = r.ref_value)",
+            // only the feed's primary key: other keys (e.g. gtfs:stop_id) may belong to another operator's feed
+            + "SELECT fr.feed_id, s.osm_type, s.osm_id, s.name, fr.ref_key || ' not in the GTFS feed', fr.ref_value "
+            + "FROM v_feed_stop_ref fr JOIN osm_stop s ON s.osm_type = fr.osm_type AND s.osm_id = fr.osm_id "
+            + "WHERE fr.is_primary AND s.lifecycle IS NULL "
+            + "AND NOT EXISTS (SELECT 1 FROM gtfs_stop g WHERE g.feed_id = fr.feed_id AND g.stop_id = fr.ref_value)",
         "CREATE OR REPLACE VIEW v_gtfs_stop_not_in_osm AS SELECT g.* FROM gtfs_stop g WHERE NOT EXISTS "
-            + "(SELECT 1 FROM osm_stop_ref r WHERE r.strong AND r.ref_value = g.stop_id)",
+            + "(SELECT 1 FROM v_feed_stop_ref fr WHERE fr.feed_id = g.feed_id AND fr.ref_value = g.stop_id)",
 
-        // routes
+        // routes. A route belongs to a feed's area if one of its cached stops lies in it, or if none is cached.
+        "CREATE OR REPLACE VIEW v_route_in_feed AS "
+            + "WITH rs AS (SELECT m.relation_id, s.lat, s.lon FROM osm_route_member m JOIN osm_stop s "
+            + "ON s.osm_type = m.member_type AND s.osm_id = m.member_id) "
+            + "SELECT f.feed_id, rt.osm_id AS relation_id FROM osm_route rt CROSS JOIN gtfs_feed f "
+            + "WHERE EXISTS (SELECT 1 FROM rs s WHERE s.relation_id = rt.osm_id AND" + IN_FEED + ") "
+            + "OR NOT EXISTS (SELECT 1 FROM rs WHERE rs.relation_id = rt.osm_id)",
         "CREATE OR REPLACE VIEW v_osm_route_stop_members AS "
             + "WITH m AS (SELECT relation_id, seq, member_type, member_id, role, "
             + "CASE WHEN role LIKE 'platform%' THEN 'platform' ELSE 'stop' END AS kind FROM osm_route_member "
@@ -733,41 +1307,59 @@ public final class OsmCacheDb {
             + "SELECT m.relation_id, row_number() OVER (PARTITION BY m.relation_id ORDER BY m.seq) AS pos, "
             + "m.member_type, m.member_id, m.role FROM m JOIN pref ON pref.relation_id = m.relation_id "
             + "AND pref.kind = m.kind",
+        // GTFS stop ids of the stop members, per feed (a member can have several, under different keys)
         "CREATE OR REPLACE VIEW v_osm_route_stop_ids AS "
-            + "SELECT sm.relation_id, sm.pos, sm.member_type, sm.member_id, r.ref_value AS gtfs_stop_id "
-            + "FROM v_osm_route_stop_members sm LEFT JOIN osm_stop_ref r ON r.osm_type = sm.member_type "
-            + "AND r.osm_id = sm.member_id AND r.strong",
+            + "SELECT DISTINCT fr.feed_id, sm.relation_id, sm.pos, sm.member_type, sm.member_id, "
+            + "fr.ref_value AS gtfs_stop_id FROM v_osm_route_stop_members sm JOIN v_feed_stop_ref fr "
+            + "ON fr.osm_type = sm.member_type AND fr.osm_id = sm.member_id",
+        // the GTFS variant an OSM route is compared with: same route_id; the variant named by gtfs:shape_id if
+        // there is one, otherwise the one sharing most stops with the OSM route
         "CREATE OR REPLACE VIEW v_route_variant AS "
-            + "SELECT rt.osm_id AS relation_id, rt.name, rt.ref, v.feed_id, v.route_id, v.shape_id "
-            + "FROM osm_route rt JOIN (SELECT DISTINCT feed_id, route_id, shape_id FROM gtfs_variant_stop) v "
-            + "ON v.route_id = rt.gtfs_route_id AND v.shape_id = COALESCE(rt.gtfs_shape_id, '')",
+            + "WITH cand AS (SELECT rt.osm_id AS relation_id, rt.name, rt.ref, rt.gtfs_shape_id, v.feed_id, "
+            + "v.route_id, v.shape_id FROM osm_route rt JOIN v_route_in_feed rf ON rf.relation_id = rt.osm_id "
+            + "JOIN (SELECT DISTINCT feed_id, route_id, shape_id FROM gtfs_variant_stop) v "
+            + "ON v.feed_id = rf.feed_id AND v.route_id = rt.gtfs_route_id), "
+            + "scored AS (SELECT c.*, COALESCE(c.gtfs_shape_id = c.shape_id, false) AS shape_match, "
+            + "(SELECT count(DISTINCT gv.stop_id) FROM gtfs_variant_stop gv JOIN v_osm_route_stop_ids o "
+            + "ON o.feed_id = gv.feed_id AND o.gtfs_stop_id = gv.stop_id WHERE o.relation_id = c.relation_id "
+            + "AND gv.feed_id = c.feed_id AND gv.route_id = c.route_id AND gv.shape_id = c.shape_id) AS overlap "
+            + "FROM cand c) "
+            + "SELECT relation_id, name, ref, feed_id, route_id, shape_id, "
+            + "CASE WHEN shape_match THEN 'gtfs:shape_id' ELSE 'most shared stops' END AS matched_by, overlap "
+            + "FROM scored QUALIFY row_number() OVER (PARTITION BY relation_id "
+            + "ORDER BY shape_match DESC, overlap DESC, feed_id, shape_id) = 1",
         "CREATE OR REPLACE VIEW v_route_missing_stops AS "
             + "SELECT rv.relation_id, rv.name, rv.ref, gv.seq AS gtfs_seq, gv.stop_id AS gtfs_stop_id, "
             + "gs.stop_name FROM v_route_variant rv JOIN gtfs_variant_stop gv ON " + VARIANT_JOIN + " "
             + "LEFT JOIN gtfs_stop gs ON gs.feed_id = gv.feed_id AND gs.stop_id = gv.stop_id "
-            + "WHERE NOT EXISTS (SELECT 1 FROM v_osm_route_stop_ids o WHERE o.relation_id = rv.relation_id "
-            + "AND o.gtfs_stop_id = gv.stop_id) ORDER BY rv.relation_id, gv.seq",
+            + "WHERE NOT EXISTS (SELECT 1 FROM v_osm_route_stop_ids o WHERE o.feed_id = rv.feed_id "
+            + "AND o.relation_id = rv.relation_id AND o.gtfs_stop_id = gv.stop_id) ORDER BY rv.relation_id, gv.seq",
         "CREATE OR REPLACE VIEW v_route_extra_stops AS "
-            + "SELECT rv.relation_id, rv.name, rv.ref, o.pos AS osm_pos, o.member_type, o.member_id, "
-            + "o.gtfs_stop_id, st.name AS stop_name, CASE WHEN o.gtfs_stop_id IS NULL "
-            + "THEN 'member has no GTFS stop id (or is not in the cache)' "
+            + "SELECT rv.relation_id, rv.name, rv.ref, sm.pos AS osm_pos, sm.member_type, sm.member_id, "
+            + "(SELECT min(o.gtfs_stop_id) FROM v_osm_route_stop_ids o WHERE o.feed_id = rv.feed_id "
+            + "AND o.relation_id = sm.relation_id AND o.pos = sm.pos) AS gtfs_stop_id, st.name AS stop_name, "
+            + "CASE WHEN NOT EXISTS (SELECT 1 FROM v_osm_route_stop_ids o WHERE o.feed_id = rv.feed_id "
+            + "AND o.relation_id = sm.relation_id AND o.pos = sm.pos) "
+            + "THEN 'member has no stop id of this feed (or is not in the cache)' "
             + "ELSE 'stop not served by the GTFS pattern' END AS reason "
-            + "FROM v_route_variant rv JOIN v_osm_route_stop_ids o ON o.relation_id = rv.relation_id "
-            + "LEFT JOIN osm_stop st ON st.osm_type = o.member_type AND st.osm_id = o.member_id "
-            + "WHERE NOT EXISTS (SELECT 1 FROM gtfs_variant_stop gv WHERE " + VARIANT_JOIN
-            + " AND gv.stop_id = o.gtfs_stop_id) ORDER BY rv.relation_id, o.pos",
+            + "FROM v_route_variant rv JOIN v_osm_route_stop_members sm ON sm.relation_id = rv.relation_id "
+            + "LEFT JOIN osm_stop st ON st.osm_type = sm.member_type AND st.osm_id = sm.member_id "
+            + "WHERE NOT EXISTS (SELECT 1 FROM v_osm_route_stop_ids o JOIN gtfs_variant_stop gv "
+            + "ON gv.feed_id = o.feed_id AND gv.stop_id = o.gtfs_stop_id WHERE " + VARIANT_JOIN
+            + " AND o.relation_id = sm.relation_id AND o.pos = sm.pos) ORDER BY rv.relation_id, sm.pos",
         "CREATE OR REPLACE VIEW v_route_wrong_order AS "
-            + "WITH o AS (SELECT relation_id, gtfs_stop_id, MIN(pos) AS pos FROM v_osm_route_stop_ids "
-            + "WHERE gtfs_stop_id IS NOT NULL GROUP BY relation_id, gtfs_stop_id), "
-            + "g AS (SELECT rv.relation_id, gv.stop_id, MIN(gv.seq) AS seq FROM v_route_variant rv "
-            + "JOIN gtfs_variant_stop gv ON " + VARIANT_JOIN + " GROUP BY rv.relation_id, gv.stop_id), "
+            + "WITH o AS (SELECT feed_id, relation_id, gtfs_stop_id, MIN(pos) AS pos FROM v_osm_route_stop_ids "
+            + "GROUP BY feed_id, relation_id, gtfs_stop_id), "
+            + "g AS (SELECT rv.relation_id, rv.feed_id, gv.stop_id, MIN(gv.seq) AS seq FROM v_route_variant rv "
+            + "JOIN gtfs_variant_stop gv ON " + VARIANT_JOIN + " GROUP BY rv.relation_id, rv.feed_id, gv.stop_id), "
             + "j AS (SELECT o.relation_id, o.gtfs_stop_id, o.pos, g.seq FROM o JOIN g "
-            + "ON g.relation_id = o.relation_id AND g.stop_id = o.gtfs_stop_id), "
+            + "ON g.relation_id = o.relation_id AND g.feed_id = o.feed_id AND g.stop_id = o.gtfs_stop_id), "
             + "r AS (SELECT *, row_number() OVER (PARTITION BY relation_id ORDER BY pos) AS osm_rank, "
             + "row_number() OVER (PARTITION BY relation_id ORDER BY seq) AS gtfs_rank FROM j) "
             + "SELECT relation_id, gtfs_stop_id, pos AS osm_pos, seq AS gtfs_seq, osm_rank, gtfs_rank FROM r "
             + "WHERE osm_rank <> gtfs_rank ORDER BY relation_id, osm_pos",
-        "CREATE OR REPLACE VIEW v_route_stop_issues AS SELECT * FROM (SELECT rv.relation_id, rv.name, rv.ref, rv.route_id AS gtfs_route_id, rv.shape_id AS gtfs_shape_id, "
+        "CREATE OR REPLACE VIEW v_route_stop_issues AS SELECT * FROM (SELECT rv.relation_id, rv.name, rv.ref, "
+            + "rv.feed_id, rv.route_id AS gtfs_route_id, rv.shape_id AS gtfs_shape_id, rv.matched_by, "
             + "(SELECT count(*) FROM v_route_missing_stops x WHERE x.relation_id = rv.relation_id) AS missing, "
             + "(SELECT count(*) FROM v_route_extra_stops x WHERE x.relation_id = rv.relation_id) AS extra, "
             + "(SELECT count(*) FROM v_route_wrong_order x WHERE x.relation_id = rv.relation_id) AS misordered "
@@ -778,6 +1370,7 @@ public final class OsmCacheDb {
             + "UNION ALL SELECT 'route relations', count(*), max(fetched_at) FROM osm_route "
             + "UNION ALL SELECT 'route_master relations', count(*), max(fetched_at) FROM osm_route_master "
             + "UNION ALL SELECT 'stop_area relations', count(*), max(fetched_at) FROM osm_stop_area "
+            + "UNION ALL SELECT 'GTFS feeds', count(*), max(synced_at) FROM gtfs_feed "
             + "UNION ALL SELECT 'GTFS stops', count(*), NULL FROM gtfs_stop",
     };
 }

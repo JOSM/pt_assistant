@@ -3,57 +3,55 @@ package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
 
-import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbGtfsFeed;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
-import org.openstreetmap.josm.tools.Logging;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 
 /** Pushes the inspected GTFS data into the cache and completes the OSM side from Overpass. */
 public final class OsmCacheGtfsSync {
 
-    private static final java.util.Set<String> SYNCED_FEEDS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final Set<String> SYNCED_FEEDS = ConcurrentHashMap.newKeySet();
 
     private OsmCacheGtfsSync() {
     }
 
     /**
-     * Runs in a new background thread: copies GTFS stops (once per feed) and the variants' stop sequences into the
-     * cache, ingests the loaded data layers, then fetches unknown stops and routes from Overpass in one query.
-     * Progress is reported through {@link OsmCacheStatus}.
+     * Queues on the cache thread: copies the feed's stops and bounding box (once per feed and session) and the
+     * variants' stop sequences into the cache, ingests the loaded data layers, then fetches unknown stops and routes
+     * from Overpass within the feed's bounding box. Progress is reported through {@link OsmCacheStatus}.
      */
-    public static void syncAsync(String feedId, DuckDbGtfsFeed feed, List<GtfsVariant> variants) {
-        Thread t = new Thread(() -> {
-            try {
-                if (SYNCED_FEEDS.add(feedId)) {
-                    OsmCacheStatus.set(tr("OSM cache: copying GTFS stops…"));
-                    OsmCacheDb.syncGtfsStops(feedId, feed);
+    public static void syncAsync(String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile,
+        List<GtfsVariant> variants) {
+        OsmCacheUpdater.register();
+        List<String> stopKeys = OsmCacheDb.feedStopKeys(profile);
+        Set<String> stopIds = new LinkedHashSet<>();
+        Set<String> routeIds = new LinkedHashSet<>();
+        for (GtfsVariant v : variants) {
+            stopIds.addAll(v.getStopIds());
+            routeIds.add(v.getRouteId());
+        }
+        OsmCacheUpdater.submit(() -> {
+            if (SYNCED_FEEDS.add(feedId)) {
+                OsmCacheStatus.set(tr("OSM cache: copying GTFS stops…"));
+                try {
+                    OsmCacheDb.syncGtfsStops(feedId, feed, profile);
+                } catch (Exception e) {
+                    SYNCED_FEEDS.remove(feedId);
+                    throw e;
                 }
-                OsmCacheDb.syncGtfsVariants(feedId, variants);
-                OsmCacheUpdater.scheduleRescan();
-                Set<String> stopIds = new LinkedHashSet<>();
-                Set<String> routeIds = new LinkedHashSet<>();
-                for (GtfsVariant v : variants) {
-                    stopIds.addAll(v.getStopIds());
-                    routeIds.add(v.getRouteId());
-                }
-                fetchMissing(stopIds, routeIds);
-            } catch (Exception e) {
-                Logging.warn(e);
-                SYNCED_FEEDS.remove(feedId);
-                OsmCacheStatus.set(tr("OSM cache: update failed ({0})", e.getMessage()));
+            } else {
+                // the profile (and so the stop keys) may have been changed in the dialog
+                OsmCacheDb.setFeedStopKeys(feedId, stopKeys);
             }
-        }, "pt_assistant-osm-cache-gtfs");
-        t.setDaemon(true);
-        t.start();
-    }
-
-    private static void fetchMissing(Collection<String> stopIds, Collection<String> routeIds) throws Exception {
-        // let the layer rescan finish first so that already loaded objects are not downloaded again
-        Thread.sleep(500);
-        OsmCacheUpdater.fetchMissing(stopIds, routeIds);
+            OsmCacheDb.syncGtfsVariants(feedId, variants);
+            // same thread: the layers are stored before deciding what is missing
+            OsmCacheUpdater.rescanLayers();
+            OsmCacheUpdater.fetchMissing(feedId, stopKeys, stopIds, routeIds);
+        });
     }
 }

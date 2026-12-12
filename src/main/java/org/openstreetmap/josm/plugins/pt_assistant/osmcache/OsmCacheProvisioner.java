@@ -4,10 +4,8 @@ package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.io.StringReader;
-import java.sql.SQLException;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,6 +32,10 @@ import jakarta.json.JsonReader;
  * Puts cached OSM objects into a data layer as a starting point. Objects that were not fetched today get a
  * {@code converted_by=yyyy-mm-dd} tag with the date of their last update; JOSM drops that tag on upload, and it
  * tells later steps that the object should be re-checked against the OSM server.
+ *
+ * <p>Every object is recreated with its real version, tags and coordinates as they were cached, so that an upload
+ * of a stale copy fails with a version conflict instead of overwriting newer data. What is not known is added as
+ * an incomplete placeholder.
  */
 public final class OsmCacheProvisioner {
 
@@ -41,13 +43,12 @@ public final class OsmCacheProvisioner {
     }
 
     /**
-     * Adds the cached objects for the given GTFS stops and routes that are not in the data set yet.
+     * Adds the given cached objects (from {@link OsmCacheDb#collect}) that are not in the data set yet. Call on the
+     * EDT; does no database access.
      *
      * @return the number of objects added (including incomplete placeholders for unknown relation members)
      */
-    public static int provision(DataSet ds, Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds)
-        throws SQLException {
-        List<OsmCacheDb.CachedObject> cached = OsmCacheDb.collect(gtfsStopIds, gtfsRouteIds);
+    public static int provision(DataSet ds, List<OsmCacheDb.CachedObject> cached) {
         Map<String, PrimitiveData> toAdd = new LinkedHashMap<>();
         Map<String, PrimitiveData> placeholders = new HashMap<>();
         LocalDate today = LocalDate.now();
@@ -60,7 +61,9 @@ public final class OsmCacheProvisioner {
             switch (o.type()) {
                 case "n" -> {
                     NodeData n = new NodeData(o.id());
-                    if (!Double.isNaN(o.lat())) {
+                    if (Double.isNaN(o.lat()) || Double.isNaN(o.lon())) {
+                        n.setIncomplete(true);
+                    } else {
                         n.setCoor(new LatLon(o.lat(), o.lon()));
                     }
                     data = n;
@@ -68,14 +71,22 @@ public final class OsmCacheProvisioner {
                 case "w" -> {
                     WayData w = new WayData(o.id());
                     List<Long> nodeIds = new ArrayList<>();
-                    for (long[] wn : o.wayNodes()) {
-                        nodeIds.add(wn[0]);
-                        String key = "n" + wn[0];
-                        if (!toAdd.containsKey(key)
-                            && ds.getPrimitiveById(new SimplePrimitiveId(wn[0], OsmPrimitiveType.NODE)) == null) {
-                            NodeData n = new NodeData(wn[0]);
-                            n.setCoor(new LatLon(Double.longBitsToDouble(wn[1]), Double.longBitsToDouble(wn[2])));
-                            n.setVersion(1);
+                    for (OsmCacheDb.WayNodeSnap wn : o.wayNodes()) {
+                        nodeIds.add(wn.id());
+                        String key = "n" + wn.id();
+                        if (toAdd.containsKey(key) || placeholders.containsKey(key)
+                            || ds.getPrimitiveById(new SimplePrimitiveId(wn.id(), OsmPrimitiveType.NODE)) != null) {
+                            continue;
+                        }
+                        NodeData n = new NodeData(wn.id());
+                        if (wn.version() <= 0 || Double.isNaN(wn.lat()) || Double.isNaN(wn.lon())) {
+                            // not enough known to recreate it faithfully
+                            n.setIncomplete(true);
+                            placeholders.put(key, n);
+                        } else {
+                            n.setCoor(new LatLon(wn.lat(), wn.lon()));
+                            n.setVersion(wn.version());
+                            n.setKeys(wn.tags());
                             toAdd.put(key, n);
                         }
                     }
@@ -92,13 +103,17 @@ public final class OsmCacheProvisioner {
                     data = r;
                 }
             }
-            data.setVersion(Math.max(1, o.version()));
-            Map<String, String> tags = parseTags(o.tagsJson());
-            if (o.fetched().isBefore(today)) {
-                tags.put(OsmCacheDb.CONVERTED_BY, o.fetched().toString());
+            if (!data.isIncomplete()) {
+                data.setVersion(Math.max(1, o.version()));
+                Map<String, String> tags = parseTags(o.tagsJson());
+                if (o.fetched().isBefore(today)) {
+                    tags.put(OsmCacheDb.CONVERTED_BY, o.fetched().toString());
+                }
+                data.setKeys(tags);
             }
-            data.setKeys(tags);
-            toAdd.put(o.type() + o.id(), data);
+            String key = o.type() + o.id();
+            placeholders.remove(key);
+            toAdd.put(key, data);
         }
         // placeholders for relation members that are neither cached nor already loaded
         for (OsmCacheDb.CachedObject o : cached) {

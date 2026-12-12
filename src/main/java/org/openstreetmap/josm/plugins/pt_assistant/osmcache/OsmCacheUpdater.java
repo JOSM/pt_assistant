@@ -3,43 +3,62 @@ package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
 
+import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.event.AbstractDatasetChangedEvent;
 import org.openstreetmap.josm.data.osm.event.DataChangedEvent;
+import org.openstreetmap.josm.data.osm.event.DataSetListenerAdapter;
 import org.openstreetmap.josm.data.osm.event.DatasetEventManager;
 import org.openstreetmap.josm.data.osm.event.DatasetEventManager.FireMode;
-import org.openstreetmap.josm.data.osm.event.DataSetListenerAdapter;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.layer.LayerManager.LayerAddEvent;
+import org.openstreetmap.josm.gui.layer.LayerManager.LayerChangeListener;
+import org.openstreetmap.josm.gui.layer.LayerManager.LayerOrderChangeEvent;
+import org.openstreetmap.josm.gui.layer.LayerManager.LayerRemoveEvent;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.progress.NullProgressMonitor;
 import org.openstreetmap.josm.io.IllegalDataException;
 import org.openstreetmap.josm.io.OsmReader;
 import org.openstreetmap.josm.io.OverpassDownloadReader;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
 import org.openstreetmap.josm.tools.HttpClient;
 import org.openstreetmap.josm.tools.Logging;
 
 /**
  * Keeps {@link OsmCacheDb} up to date: ingests whatever is in the loaded OSM layers (initially and whenever
- * data is downloaded), and fetches stops and routes that are not known yet from Overpass in one query.
+ * data is downloaded), and fetches stops and routes that are not known yet from Overpass, limited to the
+ * bounding box of the GTFS feed.
+ *
+ * <p>All cache work runs, one job at a time, on a single background thread ({@link #submit}).
  */
 public final class OsmCacheUpdater {
+
+    /** Above this many missing stop ids, all tagged stops in the feed's box are fetched instead of a long regex. */
+    static final int MAX_LISTED_STOPS = 2000;
+    /** Ids per regex in the Overpass query; keeps each regex a manageable size. */
+    static final int IDS_PER_REGEX = 300;
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "pt_assistant-osm-cache");
@@ -52,32 +71,52 @@ public final class OsmCacheUpdater {
     private OsmCacheUpdater() {
     }
 
-    /** Starts following data changes in all OSM layers. Safe to call more than once. */
+    /** A unit of cache work. */
+    @FunctionalInterface
+    public interface Job {
+        void run() throws Exception;
+    }
+
+    /** Runs a job on the cache thread, after the jobs submitted before it. Failures are logged and shown. */
+    public static void submit(Job job) {
+        WORKER.submit(() -> {
+            try {
+                job.run();
+            } catch (Exception e) {
+                Logging.warn(e);
+                OsmCacheStatus.set(tr("OSM cache: update failed ({0})", e.getMessage()));
+            }
+        });
+    }
+
+    /**
+     * Starts following data changes in all OSM layers. Safe to call more than once; if DuckDB is not available yet
+     * (e.g. its plugin loads later) a later call registers.
+     */
     public static synchronized void register() {
-        if (listener != null || !org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge.isAvailable()) {
+        if (listener != null || !DuckDbBridge.isAvailable()) {
             return;
         }
-        listener = new DataSetListenerAdapter(e -> onDataEvent(e));
+        listener = new DataSetListenerAdapter(OsmCacheUpdater::onDataEvent);
         DatasetEventManager.getInstance().addDatasetListener(listener, FireMode.IN_EDT_CONSOLIDATED);
-        MainApplication.getLayerManager().addLayerChangeListener(
-            new org.openstreetmap.josm.gui.layer.LayerManager.LayerChangeListener() {
-                @Override
-                public void layerAdded(org.openstreetmap.josm.gui.layer.LayerManager.LayerAddEvent e) {
-                    if (e.getAddedLayer() instanceof OsmDataLayer) {
-                        scheduleRescan();
-                    }
+        MainApplication.getLayerManager().addLayerChangeListener(new LayerChangeListener() {
+            @Override
+            public void layerAdded(LayerAddEvent e) {
+                if (e.getAddedLayer() instanceof OsmDataLayer) {
+                    scheduleRescan();
                 }
+            }
 
-                @Override
-                public void layerRemoving(org.openstreetmap.josm.gui.layer.LayerManager.LayerRemoveEvent e) {
-                    // nothing to do: the cache keeps what was downloaded
-                }
+            @Override
+            public void layerRemoving(LayerRemoveEvent e) {
+                // nothing to do: the cache keeps what was downloaded
+            }
 
-                @Override
-                public void layerOrderChanged(org.openstreetmap.josm.gui.layer.LayerManager.LayerOrderChangeEvent e) {
-                    // nothing to do
-                }
-            });
+            @Override
+            public void layerOrderChanged(LayerOrderChangeEvent e) {
+                // nothing to do
+            }
+        });
         scheduleRescan();
     }
 
@@ -88,9 +127,7 @@ public final class OsmCacheUpdater {
             return;
         }
         Collection<? extends OsmPrimitive> changed = event.getPrimitives();
-        if (changed == null) {
-            scheduleRescan();
-        } else if (changed.stream().anyMatch(p -> OsmCacheDb.isServerState(p) && OsmCacheDb.isRelevant(p))) {
+        if (changed == null || changed.stream().anyMatch(p -> OsmCacheDb.isServerCopy(p))) {
             scheduleRescan();
         }
     }
@@ -100,101 +137,200 @@ public final class OsmCacheUpdater {
         if (!RESCAN_QUEUED.compareAndSet(false, true)) {
             return;
         }
-        WORKER.submit(() -> {
+        submit(() -> {
             RESCAN_QUEUED.set(false);
-            try {
-                rescanLayers();
-            } catch (Exception e) {
-                Logging.warn(e);
-                OsmCacheStatus.set(tr("OSM cache: update failed ({0})", e.getMessage()));
-            }
+            rescanLayers();
         });
     }
 
-    private static void rescanLayers() throws SQLException {
-        List<OsmPrimitive> prims = new ArrayList<>();
+    /**
+     * Ingests all loaded OSM layers. Call on the cache thread. Only objects that changed since they were last
+     * ingested in this session are written; cached objects that were deleted on the server or are no longer PT
+     * objects are removed.
+     */
+    static void rescanLayers() throws SQLException {
+        int stops = 0;
+        int routes = 0;
+        int masters = 0;
+        int areas = 0;
+        int removed = 0;
+        boolean any = false;
         for (OsmDataLayer layer : MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class)) {
+            File file = layer.getAssociatedFile();
+            // data from a file is only as current as the file; data downloaded in this session is current now
+            boolean fresh = file == null;
+            Instant fetchedAt = fresh ? Instant.now()
+                : file.lastModified() > 0 ? Instant.ofEpochMilli(file.lastModified()) : Instant.EPOCH;
+            List<OsmCacheDb.Snapshot> snaps = new ArrayList<>();
+            List<OsmPrimitive> gone = new ArrayList<>();
+            Set<Long> cached = OsmCacheDb.cachedKeysCopy();
             DataSet ds = layer.getDataSet();
             ds.getReadLock().lock();
             try {
                 for (OsmPrimitive p : ds.allPrimitives()) {
-                    if (OsmCacheDb.isServerState(p) && OsmCacheDb.isRelevant(p)) {
-                        prims.add(p);
+                    if (!OsmCacheDb.isServerCopy(p)) {
+                        continue;
+                    }
+                    if (p.isVisible() && OsmCacheDb.isRelevant(p)) {
+                        if (OsmCacheDb.needsIngest(p, fresh)) {
+                            snaps.add(OsmCacheDb.snapshot(p));
+                        }
+                    } else if (cached.contains(OsmCacheDb.key(p))) {
+                        gone.add(p);
                     }
                 }
             } finally {
                 ds.getReadLock().unlock();
             }
+            if (snaps.isEmpty() && gone.isEmpty()) {
+                continue;
+            }
+            if (!any) {
+                OsmCacheStatus.set(tr("OSM cache: updating from loaded data layers…"));
+                any = true;
+            }
+            OsmCacheDb.IngestResult r = OsmCacheDb.ingestSnapshots(snaps, fetchedAt, fresh);
+            stops += r.stops();
+            routes += r.routes();
+            masters += r.routeMasters();
+            areas += r.stopAreas();
+            removed += OsmCacheDb.remove(gone);
         }
-        if (prims.isEmpty()) {
-            return;
+        if (any) {
+            OsmCacheStatus.set(tr("OSM cache up to date: stored {0} stops, {1} routes, {2} route masters, "
+                + "{3} stop areas from the data layers; removed {4}.", stops, routes, masters, areas, removed));
         }
-        OsmCacheStatus.set(tr("OSM cache: updating from loaded data layers…"));
-        OsmCacheDb.IngestResult r = OsmCacheDb.ingest(prims);
-        OsmCacheStatus.set(tr("OSM cache up to date: {0} stops, {1} routes, {2} route masters, {3} stop areas "
-            + "from the data layers.", r.stops(), r.routes(), r.routeMasters(), r.stopAreas()));
     }
 
     // ------------------------------------------------------------ Overpass
 
     /**
-     * Blocking: fetches the GTFS stops and route ids that are not cached yet with a single Overpass query and
-     * stores the result. Call from a background thread; status updates are published through
-     * {@link OsmCacheStatus}.
+     * Blocking: fetches the feed's stops and routes that are not cached yet from Overpass, limited to the feed's
+     * bounding box, and stores the result. Call on the cache thread.
      *
+     * @param stopKeys the OSM keys holding the feed's stop ids ({@link OsmCacheDb#feedStopKeys})
      * @return the ingest result, or null if there was nothing to fetch
      */
-    public static OsmCacheDb.IngestResult fetchMissing(Collection<String> gtfsStopIds,
-        Collection<String> gtfsRouteIds) throws SQLException, IOException, IllegalDataException {
-        Set<String> stops = OsmCacheDb.missingStopIds(gtfsStopIds);
-        Set<String> routes = OsmCacheDb.missingRouteIds(gtfsRouteIds);
+    public static OsmCacheDb.IngestResult fetchMissing(String feedId, List<String> stopKeys,
+        Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds)
+        throws SQLException, IOException, IllegalDataException {
+        OsmCacheDb.BBox bbox = OsmCacheDb.feedBBox(feedId);
+        if (bbox == null) {
+            OsmCacheStatus.set(tr("OSM cache: the GTFS feed has no stops with coordinates; not querying Overpass."));
+            return null;
+        }
+        Set<String> stops = OsmCacheDb.missingStopIds(feedId, gtfsStopIds);
+        Set<String> routes = OsmCacheDb.missingRouteIds(feedId, gtfsRouteIds);
         if (stops.isEmpty() && routes.isEmpty()) {
             OsmCacheStatus.set(tr("OSM cache: nothing missing for these GTFS stops and routes."));
             return null;
         }
-        OsmCacheStatus.set(tr("OSM cache: fetching {0} stop(s) and {1} route(s) from Overpass…",
-            stops.size(), routes.size()));
-        String query = buildQuery(stops, routes);
+        boolean allStops = stops.size() > MAX_LISTED_STOPS;
+        OsmCacheStatus.set(allStops
+            ? tr("OSM cache: fetching all stops of the feed''s area and {0} route(s) from Overpass…", routes.size())
+            : tr("OSM cache: fetching {0} stop(s) and {1} route(s) from Overpass…", stops.size(), routes.size()));
+        String query = buildQuery(bbox.grow(OsmCacheDb.BBOX_MARGIN_DEG), stopKeys, stops, routes, allStops);
         Logging.debug(query);
-        DataSet ds;
+
+        OverpassResult result;
         try {
-            String server = OverpassDownloadReader.OVERPASS_SERVER.get();
-            if (!server.endsWith("/")) {
-                server += "/";
-            }
-            HttpClient client = HttpClient.create(new URL(server + "interpreter"), "POST")
-                .setHeader("Content-Type", "application/x-www-form-urlencoded")
-                .setRequestBody(("data=" + URLEncoder.encode(query, StandardCharsets.UTF_8))
-                    .getBytes(StandardCharsets.UTF_8));
-            HttpClient.Response response = client.connect();
-            try (InputStream in = response.getContent()) {
-                ds = OsmReader.parseDataSet(in, NullProgressMonitor.INSTANCE);
-            } finally {
-                response.disconnect();
-            }
+            result = runOverpass(query);
         } catch (IOException | IllegalDataException e) {
             OsmCacheStatus.set(tr("OSM cache: Overpass request failed ({0})", e.getMessage()));
             throw e;
         }
+        DataSet ds = result.dataSet();
         OsmCacheStatus.set(tr("OSM cache: storing {0} downloaded objects…", ds.allPrimitives().size()));
-        OsmCacheDb.IngestResult result = OsmCacheDb.ingest(ds.allPrimitives());
-        OsmCacheDb.recordFetchAttempt("stop", stops);
-        OsmCacheDb.recordFetchAttempt("route", routes);
+        OsmCacheDb.IngestResult stored = OsmCacheDb.ingest(ds.allPrimitives());
+        if (result.error() != null) {
+            // the answer is incomplete: keep what came, but ask again next time
+            OsmCacheStatus.set(tr("OSM cache: Overpass answered only partly ({0}); stored {1} stops, {2} routes. "
+                + "The rest will be asked for again later.", result.error(), stored.stops(), stored.routes()));
+            return stored;
+        }
+        OsmCacheDb.recordFetchAttempt(feedId, "stop", stops);
+        OsmCacheDb.recordFetchAttempt(feedId, "route", routes);
         OsmCacheStatus.set(tr("OSM cache up to date: fetched {0} stops, {1} routes, {2} route masters, "
-            + "{3} stop areas from Overpass.", result.stops(), result.routes(), result.routeMasters(),
-            result.stopAreas()));
-        return result;
+            + "{3} stop areas from Overpass.", stored.stops(), stored.routes(), stored.routeMasters(),
+            stored.stopAreas()));
+        return stored;
     }
 
-    /** Builds one Overpass query that returns everything needed for the given GTFS stop and route ids. */
-    static String buildQuery(Collection<String> stopIds, Collection<String> routeIds) {
-        StringBuilder q = new StringBuilder("[out:xml][timeout:180];\n");
+    /** Parsed Overpass answer; {@code error} is set when Overpass reported a (runtime) error in a remark. */
+    record OverpassResult(DataSet dataSet, String error) {
+    }
+
+    private static OverpassResult runOverpass(String query) throws IOException, IllegalDataException {
+        String server = OverpassDownloadReader.OVERPASS_SERVER.get();
+        if (!server.endsWith("/")) {
+            server += "/";
+        }
+        HttpClient client = HttpClient.create(new URL(server + "interpreter"), "POST")
+            .setHeader("Content-Type", "application/x-www-form-urlencoded")
+            .setRequestBody(("data=" + URLEncoder.encode(query, StandardCharsets.UTF_8))
+                .getBytes(StandardCharsets.UTF_8));
+        HttpClient.Response response = client.connect();
+        byte[] body;
+        try {
+            int code = response.getResponseCode();
+            if (code != 200) {
+                String hint = code == 429 ? tr("too many requests, try again later")
+                    : code == 504 ? tr("server busy or query too slow") : response.getResponseMessage();
+                throw new IOException(tr("HTTP {0}: {1}", code, hint));
+            }
+            try (InputStream in = response.getContent()) {
+                body = in.readAllBytes();
+            }
+        } finally {
+            response.disconnect();
+        }
+        String error = remarkError(new String(body, StandardCharsets.UTF_8));
+        DataSet ds = OsmReader.parseDataSet(new ByteArrayInputStream(body), NullProgressMonitor.INSTANCE);
+        return new OverpassResult(ds, error);
+    }
+
+    private static final Pattern REMARK = Pattern.compile("<remark>(.*?)</remark>", Pattern.DOTALL);
+
+    /**
+     * Overpass answers HTTP 200 even when the query timed out or ran out of memory; it then puts the error in a
+     * {@code <remark>} element and the data is incomplete.
+     *
+     * @return the error text, or null if the answer is complete
+     */
+    static String remarkError(String xml) {
+        Matcher m = REMARK.matcher(xml);
+        while (m.find()) {
+            String text = m.group(1).trim();
+            if (text.toLowerCase(Locale.ROOT).contains("error")) {
+                return text;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Builds one Overpass query that returns everything needed for the given GTFS stop and route ids, inside the
+     * given box. Id lists are split into several regexes.
+     *
+     * @param allStops fetch every object with one of the stop keys in the box instead of listing the ids
+     */
+    static String buildQuery(OsmCacheDb.BBox bbox, List<String> stopKeys, Collection<String> stopIds,
+        Collection<String> routeIds, boolean allStops) {
+        StringBuilder q = new StringBuilder(String.format(Locale.ROOT,
+            "[out:xml][timeout:180][bbox:%.6f,%.6f,%.6f,%.6f];%n",
+            bbox.minLat(), bbox.minLon(), bbox.maxLat(), bbox.maxLon()));
         List<String> sets = new ArrayList<>();
         if (!stopIds.isEmpty()) {
-            String re = regexAlternatives(stopIds);
             q.append("(\n");
-            for (String key : OsmCacheDb.STRONG_STOP_KEYS) {
-                q.append("  nwr[\"").append(key).append("\"~\"^(").append(re).append(")$\"];\n");
+            for (String key : stopKeys) {
+                String k = escapeForOverpassString(key);
+                if (allStops) {
+                    q.append("  nwr[\"").append(k).append("\"];\n");
+                } else {
+                    for (String re : regexChunks(stopIds)) {
+                        q.append("  nwr[\"").append(k).append("\"~\"^(").append(re).append(")$\"];\n");
+                    }
+                }
             }
             q.append(")->.stops;\n");
             q.append("(rel(bn.stops)[\"public_transport\"=\"stop_area\"];"
@@ -203,8 +339,11 @@ public final class OsmCacheUpdater {
             sets.add(".areas;");
         }
         if (!routeIds.isEmpty()) {
-            q.append("rel[\"type\"=\"route\"][\"gtfs:route_id\"~\"^(").append(regexAlternatives(routeIds))
-                .append(")$\"]->.routes;\n");
+            q.append("(\n");
+            for (String re : regexChunks(routeIds)) {
+                q.append("  rel[\"type\"=\"route\"][\"gtfs:route_id\"~\"^(").append(re).append(")$\"];\n");
+            }
+            q.append(")->.routes;\n");
             q.append("rel(br.routes)[\"type\"=\"route_master\"]->.masters;\n");
             q.append("node(r.routes)->.routenodes;\n");
             q.append("way(r.routes)[\"public_transport\"]->.routeplatforms;\n");
@@ -219,9 +358,15 @@ public final class OsmCacheUpdater {
         return q.toString();
     }
 
-    private static String regexAlternatives(Collection<String> values) {
-        return new TreeSet<>(values).stream().map(OsmCacheUpdater::escapeForOverpassRegex)
-            .collect(Collectors.joining("|"));
+    /** @return the escaped, sorted values joined with "|", in chunks of {@link #IDS_PER_REGEX} */
+    static List<String> regexChunks(Collection<String> values) {
+        List<String> sorted = new ArrayList<>(new TreeSet<>(values));
+        List<String> chunks = new ArrayList<>();
+        for (int i = 0; i < sorted.size(); i += IDS_PER_REGEX) {
+            chunks.add(sorted.subList(i, Math.min(sorted.size(), i + IDS_PER_REGEX)).stream()
+                .map(OsmCacheUpdater::escapeForOverpassRegex).collect(Collectors.joining("|")));
+        }
+        return chunks;
     }
 
     /** Escapes a literal for an Overpass regex inside a double-quoted string. */
@@ -236,5 +381,10 @@ public final class OsmCacheUpdater {
             sb.append(c);
         }
         return sb.toString();
+    }
+
+    /** Escapes a literal for a double-quoted Overpass string. */
+    static String escapeForOverpassString(String value) {
+        return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 }

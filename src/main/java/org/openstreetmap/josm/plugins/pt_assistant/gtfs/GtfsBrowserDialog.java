@@ -9,6 +9,7 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.GraphicsEnvironment;
+import java.awt.GridLayout;
 import java.awt.Rectangle;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -76,7 +77,9 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsScheduleHeatmapPanel
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsServiceTimelinePanel.TimelineRowData;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopAligner.AlignedGroup;
 import org.openstreetmap.josm.spi.preferences.Config;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheGtfsSync;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheProvisioner;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheReportDialog;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheStatus;
 import org.openstreetmap.josm.tools.Logging;
@@ -300,24 +303,35 @@ public class GtfsBrowserDialog extends JFrame {
         buttons.add(cacheBtn);
         buttons.add(closeBtn);
 
+        // the cache reports on its own line, so that it does not overwrite the browser's messages
+        cacheStatusLabel.setText(OsmCacheStatus.get());
         OsmCacheStatus.addListener(cacheStatusListener);
-        bottom.add(statusLabel, BorderLayout.WEST);
+        JPanel labels = new JPanel(new GridLayout(2, 1));
+        labels.add(statusLabel);
+        labels.add(cacheStatusLabel);
+        bottom.add(labels, BorderLayout.WEST);
         bottom.add(buttons, BorderLayout.EAST);
         return bottom;
     }
 
     /** Copies the inspected GTFS data to the OSM cache and fills the cache's gaps from Overpass. */
-    private void syncOsmCache(DuckDbGtfsFeed feed, List<VariantRow> rows) {
-        if (!DuckDbBridge.isAvailable() || currentFeedId == null) {
+    private static void syncOsmCache(String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile,
+        List<VariantRow> rows) {
+        if (!DuckDbBridge.isAvailable() || feedId == null) {
             return;
         }
         List<GtfsVariant> variants = rows.stream().map(r -> r.variant).collect(Collectors.toList());
-        OsmCacheGtfsSync.syncAsync(currentFeedId, feed, variants);
+        OsmCacheGtfsSync.syncAsync(feedId, feed, profile, variants);
     }
 
     private void provisionFromCache() {
         List<VariantRow> selected = getSelectedVariantRows();
         OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
+        final String feedId = currentFeedId;
+        if (feedId == null) {
+            JOptionPane.showMessageDialog(this, tr("Open a GTFS feed first."));
+            return;
+        }
         if (selected.isEmpty()) {
             JOptionPane.showMessageDialog(this, tr("Select one or more route variants in the table first."));
             return;
@@ -333,30 +347,29 @@ public class GtfsBrowserDialog extends JFrame {
             routeIds.add(r.variant.getRouteId());
         }
         final DataSet ds = layer.getDataSet();
-        statusLabel.setText(tr("OSM cache: loading cached objects into the data layer…"));
-        new SwingWorker<List<org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.CachedObject>, Void>() {
+        cacheStatusLabel.setText(tr("OSM cache: loading cached objects into the data layer…"));
+        // database work in the background, data set changes on the EDT
+        new SwingWorker<List<OsmCacheDb.CachedObject>, Void>() {
             @Override
-            protected List<org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.CachedObject>
-                doInBackground() throws Exception {
-                return org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.collect(stopIds, routeIds);
+            protected List<OsmCacheDb.CachedObject> doInBackground() throws Exception {
+                return OsmCacheDb.collect(feedId, stopIds, routeIds);
             }
 
             @Override
             protected void done() {
                 try {
-                    get();
-                    int n = org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheProvisioner
-                        .provision(ds, stopIds, routeIds);
-                    statusLabel.setText(tr("OSM cache: added {0} object(s) to the data layer (undoable).", n));
+                    int n = OsmCacheProvisioner.provision(ds, get());
+                    cacheStatusLabel.setText(tr("OSM cache: added {0} object(s) to the data layer (undoable).", n));
                 } catch (Exception e) {
                     Logging.warn(e);
-                    statusLabel.setText(tr("OSM cache: could not load cached objects ({0})", e.getMessage()));
+                    cacheStatusLabel.setText(tr("OSM cache: could not load cached objects ({0})", e.getMessage()));
                 }
             }
         }.execute();
     }
 
-    private final java.util.function.Consumer<String> cacheStatusListener = msg -> statusLabel.setText(msg);
+    private final JLabel cacheStatusLabel = new JLabel(" ");
+    private final java.util.function.Consumer<String> cacheStatusListener = cacheStatusLabel::setText;
 
     @Override
     public void dispose() {
@@ -589,6 +602,7 @@ public class GtfsBrowserDialog extends JFrame {
         final long myFeedGen = feedGeneration;
         final long myInspectGen = ++inspectionGeneration;
         final DuckDbGtfsFeed feedSnapshot = currentFeed;
+        final String feedIdSnapshot = currentFeedId;
         final Map<String, GtfsRoute> routeByIdSnapshot = new HashMap<>(routeById);
         final GtfsOperatorProfile profileSnapshot = selectedProfile();
         List<String> routeIds = selected.stream()
@@ -649,7 +663,7 @@ public class GtfsBrowserDialog extends JFrame {
                     LoadedRouteData data = get();
                     currentRows = data.rows;
                     currentStops = data.stops;
-                    syncOsmCache(feedSnapshot, data.rows);
+                    syncOsmCache(feedIdSnapshot, feedSnapshot, profileSnapshot, data.rows);
                     inspectedDataSet = data.dataSet;
                     applyTableFilter();
                     long matchedCount = currentRows.stream().filter(r -> r.matchedRelation != null).count();
