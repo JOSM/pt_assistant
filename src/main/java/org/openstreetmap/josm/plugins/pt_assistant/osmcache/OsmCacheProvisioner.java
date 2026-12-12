@@ -46,15 +46,18 @@ public final class OsmCacheProvisioner {
      * Adds the given cached objects (from {@link OsmCacheDb#collect}) that are not in the data set yet. Call on the
      * EDT; does no database access.
      *
-     * @return the number of objects added (including incomplete placeholders for unknown relation members)
+     * @return what was added
      */
-    public static int provision(DataSet ds, List<OsmCacheDb.CachedObject> cached) {
+    public static Result provision(DataSet ds, List<OsmCacheDb.CachedObject> cached) {
+        int existing = 0;
+        int stale = 0;
         Map<String, PrimitiveData> toAdd = new LinkedHashMap<>();
         Map<String, PrimitiveData> placeholders = new HashMap<>();
         LocalDate today = LocalDate.now();
 
         for (OsmCacheDb.CachedObject o : cached) {
             if (ds.getPrimitiveById(new SimplePrimitiveId(o.id(), type(o.type()))) != null) {
+                existing++;
                 continue;
             }
             PrimitiveData data;
@@ -108,6 +111,7 @@ public final class OsmCacheProvisioner {
                 Map<String, String> tags = parseTags(o.tagsJson());
                 if (o.fetched().isBefore(today)) {
                     tags.put(OsmCacheDb.MARKER_KEY, o.fetched().toString());
+                    stale++;
                 }
                 data.setKeys(tags);
             }
@@ -134,12 +138,25 @@ public final class OsmCacheProvisioner {
         }
         List<PrimitiveData> all = new ArrayList<>(toAdd.values());
         all.addAll(placeholders.values());
+        Result result = new Result(cached.size(), all.size(), existing, stale, placeholders.size());
         if (all.isEmpty()) {
-            return 0;
+            return result;
         }
         UndoRedoHandler.getInstance().add(new AddPrimitivesCommand(all, ds));
         Logging.info("PT cache: provisioned " + all.size() + " objects");
-        return all.size();
+        return result;
+    }
+
+    /**
+     * What {@link #provision} did.
+     *
+     * @param found cached objects found for the request
+     * @param added objects added to the data set (one undoable command), including way nodes and placeholders
+     * @param alreadyThere found objects that were in the data set already and were left alone
+     * @param stale added objects not confirmed today, marked with {@link OsmCacheDb#MARKER_KEY}
+     * @param placeholders incomplete members added because the cache does not know them
+     */
+    public record Result(int found, int added, int alreadyThere, int stale, int placeholders) {
     }
 
     private static OsmPrimitiveType type(String code) {

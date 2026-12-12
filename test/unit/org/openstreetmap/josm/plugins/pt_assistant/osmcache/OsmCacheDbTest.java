@@ -229,8 +229,15 @@ class OsmCacheDbTest {
         assertFalse(ids.contains("n3"), "stop of another area must not be collected");
 
         DataSet target = new DataSet();
-        int added = OsmCacheProvisioner.provision(target, objs);
-        assertTrue(added >= 6);
+        OsmCacheProvisioner.Result result = OsmCacheProvisioner.provision(target, objs);
+        assertTrue(result.added() >= 6, result.toString());
+        assertEquals(objs.size(), result.found());
+        assertEquals(0, result.alreadyThere());
+        assertEquals(0, result.stale());
+        // a second load adds nothing and reports everything as already there
+        OsmCacheProvisioner.Result again = OsmCacheProvisioner.provision(target, objs);
+        assertEquals(0, again.added());
+        assertEquals(objs.size(), again.alreadyThere());
         Node na = (Node) target.getPrimitiveById(20, org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE);
         assertEquals(1, na.getVersion());
         assertEquals("yes", na.get("entrance"));

@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
@@ -233,28 +234,83 @@ public final class OsmCacheUpdater {
         String query = buildQuery(bbox.grow(OsmCacheDb.BBOX_MARGIN_DEG), stopKeys, stops, routes, allStops);
         Logging.debug(query);
 
-        OverpassResult result;
+        String overpassProblem = null;
+        OsmCacheDb.IngestResult stored = null;
         try {
-            result = runOverpass(query);
+            OverpassResult result = runOverpass(query);
+            OsmCacheStatus.set(tr("OSM cache: storing {0} downloaded objects…", result.dataSet().allPrimitives().size()));
+            // keep whatever came, even from an incomplete answer
+            stored = OsmCacheDb.ingest(result.dataSet().allPrimitives());
+            overpassProblem = result.error();
         } catch (IOException | IllegalDataException e) {
-            OsmCacheStatus.set(tr("OSM cache: Overpass request failed ({0})", e.getMessage()));
-            throw e;
+            Logging.warn(e);
+            overpassProblem = e.getMessage();
         }
-        DataSet ds = result.dataSet();
-        OsmCacheStatus.set(tr("OSM cache: storing {0} downloaded objects…", ds.allPrimitives().size()));
-        OsmCacheDb.IngestResult stored = OsmCacheDb.ingest(ds.allPrimitives());
-        if (result.error() != null) {
-            // the answer is incomplete: keep what came, but ask again next time
-            OsmCacheStatus.set(tr("OSM cache: Overpass answered only partly ({0}); stored {1} stops, {2} routes. "
-                + "The rest will be asked for again later.", result.error(), stored.stops(), stored.routes()));
+        if (overpassProblem == null) {
+            OsmCacheDb.recordFetchAttempt(feedId, "stop", stops);
+            OsmCacheDb.recordFetchAttempt(feedId, "route", routes);
+            OsmCacheStatus.set(tr("OSM cache up to date: fetched {0} stops, {1} routes, {2} route masters, "
+                + "{3} stop areas from Overpass.", stored.stops(), stored.routes(), stored.routeMasters(),
+                stored.stopAreas()));
             return stored;
         }
-        OsmCacheDb.recordFetchAttempt(feedId, "stop", stops);
-        OsmCacheDb.recordFetchAttempt(feedId, "route", routes);
-        OsmCacheStatus.set(tr("OSM cache up to date: fetched {0} stops, {1} routes, {2} route masters, "
-            + "{3} stop areas from Overpass.", stored.stops(), stored.routes(), stored.routeMasters(),
-            stored.stopAreas()));
-        return stored;
+
+        // Overpass failed or answered only partly: the main API, around the stops (it cannot search by tag).
+        // For missing routes, the stops of their variants are used: the API returns the routes of those stops.
+        Set<String> aroundStops = new LinkedHashSet<>(stops);
+        if (!routes.isEmpty()) {
+            aroundStops.addAll(gtfsStopIds);
+        }
+        List<double[]> coords = OsmCacheDb.gtfsStopCoords(feedId, aroundStops);
+        OsmCacheStatus.set(tr("OSM cache: Overpass failed ({0}); downloading the areas around {1} stop(s) from the "
+            + "OSM API instead…", overpassProblem, coords.size()));
+        OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(coords, routes, OsmCacheStatus::set);
+        if (d.boxes() > 0 && d.failedBoxes() == d.boxes()) {
+            String msg = tr("Overpass failed ({0}) and so did the OSM API ({1}).", overpassProblem, d.lastError());
+            OsmCacheStatus.set(tr("OSM cache: {0}", msg));
+            throw new IOException(msg);
+        }
+        OsmCacheStatus.set(tr("OSM cache: storing {0} downloaded objects…", d.dataSet().allPrimitives().size()));
+        OsmCacheDb.IngestResult api = OsmCacheDb.ingest(d.dataSet().allPrimitives());
+        if (d.complete()) {
+            OsmCacheDb.recordFetchAttempt(feedId, "stop", stops);
+            OsmCacheDb.recordFetchAttempt(feedId, "route", routes);
+            OsmCacheStatus.set(tr("OSM cache up to date: fetched {0} stops, {1} routes, {2} route masters, "
+                + "{3} stop areas from the OSM API ({4} areas).", api.stops(), api.routes(), api.routeMasters(),
+                api.stopAreas(), d.boxes()));
+        } else {
+            OsmCacheStatus.set(tr("OSM cache: fetched {0} stops and {1} routes from the OSM API, but {2} of {3} "
+                + "areas could not be downloaded ({4}); they will be asked for again later.", api.stops(),
+                api.routes(), d.failedBoxes() + d.skippedBoxes(), d.boxes() + d.skippedBoxes(), d.lastError()));
+        }
+        return api;
+    }
+
+    /**
+     * Gets objects by id: from Overpass, or, if that fails or answers only partly, from the main OSM API.
+     *
+     * @throws IOException if both fail
+     */
+    private static DataSet fetchByIds(List<OsmCacheDb.ObjRef> refs) throws IOException {
+        String overpassProblem;
+        try {
+            OverpassResult result = runOverpass(buildRefreshQuery(refs));
+            if (result.error() == null) {
+                return result.dataSet();
+            }
+            overpassProblem = result.error();
+        } catch (IOException | IllegalDataException e) {
+            Logging.warn(e);
+            overpassProblem = e.getMessage();
+        }
+        OsmCacheStatus.set(tr("OSM cache: Overpass failed ({0}); asking the OSM API for {1} object(s) instead…",
+            overpassProblem, refs.size()));
+        try {
+            return OsmApiFallback.fetchByIds(refs);
+        } catch (org.openstreetmap.josm.io.OsmTransferException e) {
+            throw new IOException(tr("Overpass failed ({0}) and so did the OSM API ({1}).", overpassProblem,
+                e.getMessage()), e);
+        }
     }
 
     /** Cached objects not confirmed for this long are checked against the server again. */
@@ -266,37 +322,63 @@ public final class OsmCacheUpdater {
 
     /**
      * Blocking: checks the feed's cached objects that were not confirmed for {@link #REFRESH_AFTER} against
-     * Overpass. Objects that still exist are refreshed; objects that were deleted on the server or are no longer PT
-     * objects are removed from the cache. Only old objects are checked, so that Overpass lagging behind a recent
-     * upload cannot remove anything. Call on the cache thread.
+     * the server (Overpass, or the OSM API if Overpass fails). Objects that still exist are refreshed; objects that
+     * were deleted on the server or are no longer PT objects are removed from the cache. Only old objects are
+     * checked, so that Overpass lagging behind a recent upload cannot remove anything. Call on the cache thread.
      *
      * @return the number of objects removed
      */
-    public static int refreshStale(String feedId) throws SQLException, IOException, IllegalDataException {
+    public static int refreshStale(String feedId) throws SQLException, IOException {
         List<OsmCacheDb.ObjRef> stale = OsmCacheDb.staleObjects(feedId, Instant.now().minus(REFRESH_AFTER),
             MAX_REFRESH);
         if (stale.isEmpty()) {
             return 0;
         }
-        OsmCacheStatus.set(tr("OSM cache: checking {0} cached object(s) older than {1} days against Overpass…",
+        OsmCacheStatus.set(tr("OSM cache: checking {0} cached object(s) older than {1} days against the server…",
             stale.size(), REFRESH_AFTER.toDays()));
-        OverpassResult result;
+        DataSet answer;
         try {
-            result = runOverpass(buildRefreshQuery(stale));
-        } catch (IOException | IllegalDataException e) {
-            OsmCacheStatus.set(tr("OSM cache: Overpass request failed ({0})", e.getMessage()));
+            answer = fetchByIds(stale);
+        } catch (IOException e) {
+            OsmCacheStatus.set(tr("OSM cache: {0} Nothing removed.", e.getMessage()));
             throw e;
         }
-        if (result.error() != null) {
-            // an incomplete answer must not be read as "deleted"
-            OsmCacheStatus.set(tr("OSM cache: Overpass answered only partly ({0}); nothing removed.",
-                result.error()));
-            return 0;
-        }
-        int removed = applyRefresh(stale, result.dataSet());
+        int removed = applyRefresh(stale, answer);
         OsmCacheStatus.set(tr("OSM cache: checked {0} old object(s); {1} were deleted or retagged on the server "
             + "and were removed.", stale.size(), removed));
         return removed;
+    }
+
+    /**
+     * Blocking: re-fetches the cached objects of these GTFS stops and routes (as {@link OsmCacheDb#collect} finds
+     * them) that were not confirmed today, from Overpass or, if that fails, the OSM API, so that they can be put in a
+     * layer as current server data. Call on the cache thread.
+     *
+     * @return the number of objects that were checked
+     * @throws IOException if neither Overpass nor the OSM API answered
+     */
+    public static int freshen(String feedId, Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds)
+        throws SQLException, IOException {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        List<OsmCacheDb.ObjRef> old = OsmCacheDb.collect(feedId, gtfsStopIds, gtfsRouteIds).stream()
+            .filter(o -> o.fetched().isBefore(today))
+            .map(o -> new OsmCacheDb.ObjRef(o.type(), o.id()))
+            .toList();
+        if (old.isEmpty()) {
+            return 0;
+        }
+        OsmCacheStatus.set(tr("OSM cache: getting the current state of {0} cached object(s)…", old.size()));
+        DataSet answer;
+        try {
+            answer = fetchByIds(old);
+        } catch (IOException e) {
+            OsmCacheStatus.set(tr("OSM cache: {0}", e.getMessage()));
+            throw e;
+        }
+        int removed = applyRefresh(old, answer);
+        OsmCacheStatus.set(tr("OSM cache: {0} object(s) brought up to date; {1} no longer exist(s) on the server.",
+            old.size() - removed, removed));
+        return old.size();
     }
 
     /**

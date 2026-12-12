@@ -965,6 +965,33 @@ public final class OsmCacheDb {
         }
     }
 
+    /** @return {lat, lon} of these GTFS stops of the feed, for those with valid coordinates */
+    public static List<double[]> gtfsStopCoords(String feedId, Collection<String> stopIds) throws SQLException {
+        List<double[]> out = new ArrayList<>();
+        if (stopIds.isEmpty()) {
+            return out;
+        }
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                tempStrings(conn, "want_stop", stopIds);
+                try (PreparedStatement ps = conn.prepareStatement("SELECT DISTINCT g.lat, g.lon FROM gtfs_stop g "
+                    + "JOIN want_stop w ON w.v = g.stop_id WHERE g.feed_id = ? AND g.lat BETWEEN -90 AND 90 "
+                    + "AND g.lon BETWEEN -180 AND 180 AND NOT (abs(g.lat) < 1e-6 AND abs(g.lon) < 1e-6)")) {
+                    ps.setString(1, feedId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            out.add(new double[] {rs.getDouble(1), rs.getDouble(2)});
+                        }
+                    }
+                }
+                try (Statement st = conn.createStatement()) {
+                    st.execute("DROP TABLE want_stop");
+                }
+            }
+        }
+        return out;
+    }
+
     /** Stores the stop sequences of variants; replaces earlier rows for the same feed and routes. */
     public static void syncGtfsVariants(String feedId, Collection<GtfsVariant> variants) throws SQLException {
         if (variants.isEmpty()) {

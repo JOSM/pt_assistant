@@ -1,0 +1,112 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.Bounds;
+import org.openstreetmap.josm.data.Preferences;
+import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.projection.ProjectionRegistry;
+import org.openstreetmap.josm.data.projection.Projections;
+import org.openstreetmap.josm.io.OsmApiException;
+import org.openstreetmap.josm.spi.preferences.Config;
+
+class OsmApiFallbackTest {
+
+    private OsmApiFallback.BoxReader saved;
+    private final List<Bounds> requests = new ArrayList<>();
+
+    @BeforeAll
+    static void initJosm() {
+        Config.setPreferencesInstance(new Preferences());
+        Config.setUrlsProvider(org.openstreetmap.josm.data.preferences.JosmUrls.getInstance());
+        ProjectionRegistry.setProjection(Projections.getProjectionByCode("EPSG:3857"));
+    }
+
+    @BeforeEach
+    void save() {
+        saved = OsmApiFallback.boxReader;
+    }
+
+    @AfterEach
+    void restore() {
+        OsmApiFallback.boxReader = saved;
+    }
+
+    /** A fake API: one stop node in the middle of every requested area; refuses areas larger than {@code max}. */
+    private void fakeApi(double max) {
+        AtomicInteger ids = new AtomicInteger(1);
+        OsmApiFallback.boxReader = b -> {
+            requests.add(b);
+            if (b.getHeight() > max || b.getWidth() > max) {
+                throw new OsmApiException(400, "You requested too many nodes (limit is 50000)", null);
+            }
+            DataSet ds = new DataSet();
+            Node n = new Node(ids.getAndIncrement(), 1);
+            n.setCoor(b.getCenter());
+            n.put("highway", "bus_stop");
+            ds.addPrimitive(n);
+            return ds;
+        };
+    }
+
+    @Test
+    void stopsAreGroupedPerCell() {
+        List<OsmCacheDb.BBox> boxes = OsmApiFallback.boxesAround(List.of(
+            new double[] {51.0001, 4.0001}, new double[] {51.0005, 4.0007}, // same cell
+            new double[] {51.0501, 4.0501}));                                 // another cell
+        assertEquals(2, boxes.size());
+        OsmCacheDb.BBox first = boxes.get(0);
+        assertEquals(51.0001 - OsmApiFallback.PAD_DEG, first.minLat(), 1e-9);
+        assertEquals(4.0007 + OsmApiFallback.PAD_DEG, first.maxLon(), 1e-9);
+    }
+
+    @Test
+    void tooBigAreasAreSplit() throws Exception {
+        fakeApi(0.003);
+        OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(List.of(new double[] {51.0005, 4.0005}),
+            Set.of(), s -> { });
+        assertTrue(d.complete());
+        assertEquals(1, d.boxes());
+        // the 0.0044° box was refused once, then fetched as four quarters
+        assertEquals(5, requests.size());
+        assertEquals(4, d.dataSet().getNodes().size());
+    }
+
+    @Test
+    void failuresAreCountedNotHidden() {
+        OsmApiFallback.boxReader = b -> {
+            throw new OsmApiException(500, "Internal Server Error", null);
+        };
+        OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(List.of(new double[] {51.0, 4.0},
+            new double[] {52.0, 5.0}), Set.of(), s -> { });
+        assertFalse(d.complete());
+        assertEquals(2, d.boxes());
+        assertEquals(2, d.failedBoxes());
+        assertTrue(d.lastError().contains("500") || d.lastError().contains("Internal"), d.lastError());
+    }
+
+    @Test
+    void downloadedStopsAreRecognised() throws Exception {
+        fakeApi(1);
+        OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(List.of(new double[] {51.0, 4.0}), Set.of(),
+            s -> { });
+        Node n = d.dataSet().getNodes().iterator().next();
+        assertTrue(OsmCacheDb.isServerState(n));
+        assertTrue(OsmCacheDb.isStop(n));
+        assertTrue(new LatLon(51.0, 4.0).greatCircleDistance(n.getCoor()) < 10);
+    }
+}
