@@ -404,9 +404,7 @@ public final class GpxRouteComparison {
             }
         }
         String convertedBy = relation.get("converted_by");
-        // a date value is the OSM cache's "check me" marker (OsmCacheProvisioner), not a GPX file name
-        if (convertedBy != null && !convertedBy.isBlank()
-            && !org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.isCacheDateMarker(convertedBy)) {
+        if (convertedBy != null && !convertedBy.isBlank()) {
             String trimmed = convertedBy.trim().toLowerCase(Locale.ROOT);
             String base = trimmed.endsWith(".gpx") ? trimmed.substring(0, trimmed.length() - 4) : trimmed;
             for (TrackEntry t : tracks) {

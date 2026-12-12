@@ -155,6 +155,8 @@ public final class OsmCacheUpdater {
         int areas = 0;
         int removed = 0;
         boolean any = false;
+        // re-read: another JOSM instance may have changed the cache
+        Set<Long> cached = OsmCacheDb.cachedKeysCopy(true);
         for (OsmDataLayer layer : MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class)) {
             File file = layer.getAssociatedFile();
             // data from a file is only as current as the file; data downloaded in this session is current now
@@ -163,7 +165,6 @@ public final class OsmCacheUpdater {
                 : file.lastModified() > 0 ? Instant.ofEpochMilli(file.lastModified()) : Instant.EPOCH;
             List<OsmCacheDb.Snapshot> snaps = new ArrayList<>();
             List<OsmPrimitive> gone = new ArrayList<>();
-            Set<Long> cached = OsmCacheDb.cachedKeysCopy();
             DataSet ds = layer.getDataSet();
             ds.getReadLock().lock();
             try {
@@ -254,6 +255,86 @@ public final class OsmCacheUpdater {
             + "{3} stop areas from Overpass.", stored.stops(), stored.routes(), stored.routeMasters(),
             stored.stopAreas()));
         return stored;
+    }
+
+    /** Cached objects not confirmed for this long are checked against the server again. */
+    static final java.time.Duration REFRESH_AFTER = java.time.Duration.ofDays(7);
+    /** At most this many objects are checked per feed sync, oldest first. */
+    static final int MAX_REFRESH = 5000;
+    /** Ids per {@code node(id:...)} statement. */
+    static final int IDS_PER_STATEMENT = 1000;
+
+    /**
+     * Blocking: checks the feed's cached objects that were not confirmed for {@link #REFRESH_AFTER} against
+     * Overpass. Objects that still exist are refreshed; objects that were deleted on the server or are no longer PT
+     * objects are removed from the cache. Only old objects are checked, so that Overpass lagging behind a recent
+     * upload cannot remove anything. Call on the cache thread.
+     *
+     * @return the number of objects removed
+     */
+    public static int refreshStale(String feedId) throws SQLException, IOException, IllegalDataException {
+        List<OsmCacheDb.ObjRef> stale = OsmCacheDb.staleObjects(feedId, Instant.now().minus(REFRESH_AFTER),
+            MAX_REFRESH);
+        if (stale.isEmpty()) {
+            return 0;
+        }
+        OsmCacheStatus.set(tr("OSM cache: checking {0} cached object(s) older than {1} days against Overpass…",
+            stale.size(), REFRESH_AFTER.toDays()));
+        OverpassResult result;
+        try {
+            result = runOverpass(buildRefreshQuery(stale));
+        } catch (IOException | IllegalDataException e) {
+            OsmCacheStatus.set(tr("OSM cache: Overpass request failed ({0})", e.getMessage()));
+            throw e;
+        }
+        if (result.error() != null) {
+            // an incomplete answer must not be read as "deleted"
+            OsmCacheStatus.set(tr("OSM cache: Overpass answered only partly ({0}); nothing removed.",
+                result.error()));
+            return 0;
+        }
+        int removed = applyRefresh(stale, result.dataSet());
+        OsmCacheStatus.set(tr("OSM cache: checked {0} old object(s); {1} were deleted or retagged on the server "
+            + "and were removed.", stale.size(), removed));
+        return removed;
+    }
+
+    /**
+     * Stores a complete Overpass answer to a by-id query and removes the requested objects that are missing from it
+     * (deleted on the server) or that are no longer PT objects.
+     *
+     * @return the number of objects removed
+     */
+    static int applyRefresh(List<OsmCacheDb.ObjRef> requested, DataSet answer) throws SQLException {
+        OsmCacheDb.ingest(answer.allPrimitives());
+        List<OsmCacheDb.ObjRef> gone = new ArrayList<>();
+        for (OsmCacheDb.ObjRef r : requested) {
+            OsmPrimitive p = answer.getPrimitiveById(r.id(), switch (r.type()) {
+                case "n" -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE;
+                case "w" -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.WAY;
+                default -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.RELATION;
+            });
+            if (p == null || p.isIncomplete() || !p.isVisible() || !OsmCacheDb.isRelevant(p)) {
+                gone.add(r);
+            }
+        }
+        return OsmCacheDb.removeRefs(gone);
+    }
+
+    /** Builds an Overpass query for objects by id (no bounding box: an object may have moved). */
+    static String buildRefreshQuery(List<OsmCacheDb.ObjRef> refs) {
+        StringBuilder q = new StringBuilder("[out:xml][timeout:180];\n(\n");
+        for (String type : List.of("n", "w", "r")) {
+            List<Long> ids = refs.stream().filter(r -> r.type().equals(type)).map(OsmCacheDb.ObjRef::id).toList();
+            String stmt = "n".equals(type) ? "node" : "w".equals(type) ? "way" : "rel";
+            for (int i = 0; i < ids.size(); i += IDS_PER_STATEMENT) {
+                q.append("  ").append(stmt).append("(id:").append(ids.subList(i, Math.min(ids.size(),
+                    i + IDS_PER_STATEMENT)).stream().map(String::valueOf).collect(Collectors.joining(",")))
+                    .append(");\n");
+            }
+        }
+        q.append(")->.all;\n.all out meta;\nway.all->.allways;\nnode(w.allways);\nout meta qt;\n");
+        return q.toString();
     }
 
     /** Parsed Overpass answer; {@code error} is set when Overpass reported a (runtime) error in a remark. */

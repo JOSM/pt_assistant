@@ -30,7 +30,7 @@ import jakarta.json.JsonReader;
 
 /**
  * Puts cached OSM objects into a data layer as a starting point. Objects that were not fetched today get a
- * {@code converted_by=yyyy-mm-dd} tag with the date of their last update; JOSM drops that tag on upload, and it
+ * {@code fid=yyyy-mm-dd} tag with the date of their last update; JOSM drops that tag on upload, and it
  * tells later steps that the object should be re-checked against the OSM server.
  *
  * <p>Every object is recreated with its real version, tags and coordinates as they were cached, so that an upload
@@ -107,7 +107,7 @@ public final class OsmCacheProvisioner {
                 data.setVersion(Math.max(1, o.version()));
                 Map<String, String> tags = parseTags(o.tagsJson());
                 if (o.fetched().isBefore(today)) {
-                    tags.put(OsmCacheDb.CONVERTED_BY, o.fetched().toString());
+                    tags.put(OsmCacheDb.MARKER_KEY, o.fetched().toString());
                 }
                 data.setKeys(tags);
             }

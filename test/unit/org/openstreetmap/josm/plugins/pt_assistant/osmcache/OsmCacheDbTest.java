@@ -200,7 +200,7 @@ class OsmCacheDbTest {
         DataSet target = new DataSet();
         OsmCacheProvisioner.provision(target, objs);
         Node n1 = (Node) target.getPrimitiveById(1, org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE);
-        assertTrue(OsmCacheDb.isCacheDateMarker(n1.get(OsmCacheDb.CONVERTED_BY)));
+        assertTrue(OsmCacheDb.isCacheDateMarker(n1.get(OsmCacheDb.MARKER_KEY)));
         assertFalse(OsmCacheDb.isServerState(n1));
     }
 
@@ -238,7 +238,7 @@ class OsmCacheDbTest {
         assertEquals(4, nb.getVersion());
         // fetched today: no marker
         assertNull(target.getPrimitiveById(1, org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE)
-            .get(OsmCacheDb.CONVERTED_BY));
+            .get(OsmCacheDb.MARKER_KEY));
     }
 
     @Test
@@ -274,10 +274,68 @@ class OsmCacheDbTest {
         assertFalse(rows("v_osm_stop_far").isEmpty());
     }
 
+    private static void ingestAged(DataSet ds, int daysAgo) throws Exception {
+        List<OsmCacheDb.Snapshot> snaps = new ArrayList<>();
+        for (OsmPrimitive p : ds.allPrimitives()) {
+            OsmCacheDb.Snapshot s = OsmCacheDb.snapshot(p);
+            if (s != null) {
+                snaps.add(s);
+            }
+        }
+        OsmCacheDb.ingestSnapshots(snaps, Instant.now().minus(daysAgo, ChronoUnit.DAYS), false);
+    }
+
+    @Test
+    void staleObjectsAreTheOldOnesInTheFeedArea() throws Exception {
+        syncFeed();
+        ingestAged(sampleOsm(), 30);
+        Set<String> stale = OsmCacheDb.staleObjects(FEED, Instant.now().minus(7, ChronoUnit.DAYS), 100).stream()
+            .map(r -> r.type() + r.id()).collect(Collectors.toSet());
+        // n3 is outside the feed's area
+        assertEquals(Set.of("n1", "n2", "n4", "r10"), stale);
+        // recently confirmed objects are not checked (Overpass may lag behind a recent upload)
+        assertTrue(OsmCacheDb.staleObjects(FEED, Instant.now().minus(60, ChronoUnit.DAYS), 100).isEmpty());
+        assertEquals(2, OsmCacheDb.staleObjects(FEED, Instant.now(), 2).size());
+    }
+
+    @Test
+    void refreshRemovesDeletedAndRetaggedObjects() throws Exception {
+        syncFeed();
+        ingestAged(sampleOsm(), 30);
+        List<OsmCacheDb.ObjRef> stale = OsmCacheDb.staleObjects(FEED, Instant.now().minus(7, ChronoUnit.DAYS), 100);
+
+        // Overpass answer: n1 unchanged, n2 retagged (no longer a stop), n4 and r10 deleted (absent)
+        DataSet answer = new DataSet();
+        stop(answer, 1, 3, 51.0, 4.0, "ref:De_Lijn", "s1", "name", "One");
+        Node n2 = new Node(2, 2);
+        n2.setCoor(new LatLon(51.0015, 4.001));
+        n2.put("amenity", "bench");
+        answer.addPrimitive(n2);
+
+        assertEquals(3, OsmCacheUpdater.applyRefresh(stale, answer));
+        Set<Long> cached = OsmCacheDb.cachedKeysCopy(true);
+        assertTrue(cached.contains(OsmCacheDb.key(answer.getPrimitiveById(1,
+            org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE))));
+        assertFalse(cached.contains(OsmCacheDb.key(n2)));
+        assertTrue(rows("v_route_stop_issues").isEmpty());
+        // n1 was confirmed just now, so it is no longer stale
+        assertTrue(OsmCacheDb.staleObjects(FEED, Instant.now().minus(7, ChronoUnit.DAYS), 100).isEmpty());
+    }
+
     @Test
     void dateMarker() {
         assertTrue(OsmCacheDb.isCacheDateMarker("2026-12-01"));
         assertFalse(OsmCacheDb.isCacheDateMarker("route_12.gpx"));
         assertFalse(OsmCacheDb.isCacheDateMarker(null));
+        // the marker must never be uploaded
+        assertTrue(org.openstreetmap.josm.data.osm.AbstractPrimitive.getDiscardableKeys()
+            .contains(OsmCacheDb.MARKER_KEY));
+        // an fid that is not a date (e.g. from an import) does not hide a server object from the cache
+        Node n = new Node(5, 1);
+        n.setCoor(new LatLon(51.0, 4.0));
+        n.put(OsmCacheDb.MARKER_KEY, "12345");
+        assertTrue(OsmCacheDb.isServerCopy(n));
+        n.put(OsmCacheDb.MARKER_KEY, "2026-01-02");
+        assertFalse(OsmCacheDb.isServerCopy(n));
     }
 }

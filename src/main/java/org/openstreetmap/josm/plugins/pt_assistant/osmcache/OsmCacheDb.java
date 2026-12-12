@@ -64,11 +64,12 @@ public final class OsmCacheDb {
     public static final double BBOX_MARGIN_DEG = 0.01;
 
     /**
-     * Tag put on provisioned objects that were not fetched today, with the date of their last update. JOSM discards
-     * it on upload. The value is a date, which distinguishes it from the GPX file names that other parts of this
-     * plugin put in {@code converted_by} (see {@link #isCacheDateMarker}).
+     * Tag put on provisioned objects that were not fetched today, with the date of their last update. {@code fid} is
+     * one of JOSM's discardable keys ({@code AbstractPrimitive.getDiscardableKeys()}), so it never reaches the OSM
+     * server. ({@code converted_by} is not on that list.) Only a date value counts as the marker
+     * ({@link #isCacheDateMarker}), since imported data may carry a {@code fid} of its own.
      */
-    public static final String CONVERTED_BY = "converted_by";
+    public static final String MARKER_KEY = "fid";
 
     private static final Pattern DATE_MARKER = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
@@ -146,16 +147,45 @@ public final class OsmCacheDb {
         }
     }
 
-    private static Connection openFile(Path path) throws SQLException {
-        try {
-            return DuckDbBridge.openFileConnection(path);
-        } catch (SQLException e) {
-            String msg = String.valueOf(e.getMessage());
-            if (msg.contains("lock") || msg.contains("Conflicting")) {
-                throw new SQLException("The OSM cache " + path + " is in use by another program "
-                    + "(another JOSM instance?)", e);
+    /**
+     * How long to wait for another process (e.g. a second JOSM instance) to release the cache file. DuckDB lets only
+     * one process open a database file for writing; every cache operation opens and closes the file, so instances
+     * take turns.
+     */
+    static long lockWaitMillis = 30_000;
+
+    private static boolean isLockConflict(SQLException e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            String msg = String.valueOf(t.getMessage());
+            if (msg.contains("Could not set lock") || msg.contains("Conflicting lock")) {
+                return true;
             }
-            throw e;
+        }
+        return false;
+    }
+
+    private static Connection openFile(Path path) throws SQLException {
+        long deadline = System.currentTimeMillis() + lockWaitMillis;
+        long pause = 50;
+        while (true) {
+            try {
+                return DuckDbBridge.openFileConnection(path);
+            } catch (SQLException e) {
+                if (!isLockConflict(e)) {
+                    throw e;
+                }
+                if (System.currentTimeMillis() + pause > deadline) {
+                    throw new SQLException("The OSM cache " + path + " stayed in use by another program "
+                        + "(another JOSM instance?) for " + (lockWaitMillis / 1000) + " s", e);
+                }
+                try {
+                    Thread.sleep(pause);
+                } catch (InterruptedException ie) {
+                    Thread.currentThread().interrupt();
+                    throw new SQLException("Interrupted while waiting for the OSM cache", ie);
+                }
+                pause = Math.min(1000, pause * 2);
+            }
         }
     }
 
@@ -239,7 +269,7 @@ public final class OsmCacheDb {
      */
     public static boolean isServerCopy(OsmPrimitive p) {
         return p.getUniqueId() > 0 && !p.isNew() && !p.isModified() && !p.isDeleted() && !p.isIncomplete()
-            && !p.hasKey(CONVERTED_BY);
+            && !isCacheDateMarker(p.get(MARKER_KEY));
     }
 
     /** @return whether this primitive is server state the cache should store */
@@ -247,7 +277,7 @@ public final class OsmCacheDb {
         return isServerCopy(p) && p.isVisible();
     }
 
-    /** @return whether a {@code converted_by} value is a date put there by the cache (not a GPX file name) */
+    /** @return whether a {@link #MARKER_KEY} value is a date put there by the cache */
     public static boolean isCacheDateMarker(String value) {
         return value != null && DATE_MARKER.matcher(value.trim()).matches();
     }
@@ -412,8 +442,13 @@ public final class OsmCacheDb {
      * data set is locked.
      */
     public static Set<Long> cachedKeysCopy() throws SQLException {
+        return cachedKeysCopy(false);
+    }
+
+    /** @param reload re-read the keys from the file, because another JOSM instance may have changed it */
+    public static Set<Long> cachedKeysCopy(boolean reload) throws SQLException {
         synchronized (LOCK) {
-            if (cachedKeys == null) {
+            if (cachedKeys == null || reload) {
                 try (Connection conn = open()) {
                     loadCachedKeys(conn);
                 }
@@ -467,6 +502,22 @@ public final class OsmCacheDb {
      */
     public static IngestResult ingestSnapshots(List<Snapshot> snaps, Instant fetchedAt, boolean fresh)
         throws SQLException {
+        // in chunks, each in its own short transaction, so that another JOSM instance gets its turn in between
+        int[] sum = new int[4];
+        for (int i = 0; i < snaps.size(); i += INGEST_CHUNK) {
+            IngestResult r = ingestChunk(snaps.subList(i, Math.min(snaps.size(), i + INGEST_CHUNK)), fetchedAt, fresh);
+            sum[0] += r.stops();
+            sum[1] += r.routes();
+            sum[2] += r.routeMasters();
+            sum[3] += r.stopAreas();
+        }
+        return new IngestResult(sum[0], sum[1], sum[2], sum[3]);
+    }
+
+    private static final int INGEST_CHUNK = 5000;
+
+    private static IngestResult ingestChunk(List<Snapshot> snaps, Instant fetchedAt, boolean fresh)
+        throws SQLException {
         if (snaps.isEmpty()) {
             return new IngestResult(0, 0, 0, 0);
         }
@@ -504,9 +555,25 @@ public final class OsmCacheDb {
         return new IngestResult(written[0], written[1], written[2], written[3]);
     }
 
+    /** Type ('n', 'w', 'r') and id of a cached object. */
+    public record ObjRef(String type, long id) {
+        long key() {
+            return OsmCacheDb.key(type, id);
+        }
+    }
+
     /** Removes objects from the cache, e.g. because they were deleted on the server or no longer are PT objects. */
     public static int remove(Collection<? extends OsmPrimitive> primitives) throws SQLException {
-        if (primitives.isEmpty()) {
+        List<ObjRef> refs = new ArrayList<>(primitives.size());
+        for (OsmPrimitive p : primitives) {
+            refs.add(new ObjRef(typeCode(p), p.getUniqueId()));
+        }
+        return removeRefs(refs);
+    }
+
+    /** Removes objects from the cache by type and id. */
+    public static int removeRefs(Collection<ObjRef> refs) throws SQLException {
+        if (refs.isEmpty()) {
             return 0;
         }
         synchronized (LOCK) {
@@ -515,9 +582,9 @@ public final class OsmCacheDb {
                 try (Statement st = conn.createStatement()) {
                     st.execute("CREATE OR REPLACE TEMP TABLE rm (osm_type VARCHAR, osm_id BIGINT)");
                     try (PreparedStatement ps = conn.prepareStatement("INSERT INTO rm VALUES (?, ?)")) {
-                        for (OsmPrimitive p : primitives) {
-                            ps.setString(1, typeCode(p));
-                            ps.setLong(2, p.getUniqueId());
+                        for (ObjRef r : refs) {
+                            ps.setString(1, r.type());
+                            ps.setLong(2, r.id());
                             ps.addBatch();
                         }
                         ps.executeBatch();
@@ -541,15 +608,51 @@ public final class OsmCacheDb {
                     throw e;
                 }
             }
-            for (OsmPrimitive p : primitives) {
-                long k = key(typeCode(p), p.getUniqueId());
+            for (ObjRef r : refs) {
                 if (cachedKeys != null) {
-                    cachedKeys.remove(k);
+                    cachedKeys.remove(r.key());
                 }
-                SEEN.remove(k);
+                SEEN.remove(r.key());
             }
         }
-        return primitives.size();
+        return refs.size();
+    }
+
+    /**
+     * @return the cached objects that belong to the feed's area (its stops, its routes, their route masters and the
+     * stop areas of its stops) and were last confirmed before {@code before}; oldest first, at most {@code limit}
+     */
+    public static List<ObjRef> staleObjects(String feedId, Instant before, int limit) throws SQLException {
+        String inFeed = IN_FEED.replace("s.lat", "st.lat").replace("s.lon", "st.lon");
+        String sql = "SELECT osm_type, osm_id FROM ("
+            + "SELECT st.osm_type, st.osm_id, st.fetched_at FROM osm_stop st JOIN gtfs_feed f ON" + inFeed // compliance-ignore: SEC-SQLI only constant SQL fragments are concatenated; values are bound parameters
+            + "WHERE f.feed_id = ? "
+            + "UNION ALL SELECT 'r', rt.osm_id, rt.fetched_at FROM osm_route rt JOIN v_route_in_feed rf "
+            + "ON rf.relation_id = rt.osm_id WHERE rf.feed_id = ? "
+            + "UNION ALL SELECT 'r', m.osm_id, m.fetched_at FROM osm_route_master m WHERE EXISTS (SELECT 1 "
+            + "FROM osm_route_master_member mm JOIN v_route_in_feed rf ON mm.member_type = 'r' "
+            + "AND mm.member_id = rf.relation_id WHERE mm.relation_id = m.osm_id AND rf.feed_id = ?) "
+            + "UNION ALL SELECT 'r', a.osm_id, a.fetched_at FROM osm_stop_area a WHERE EXISTS (SELECT 1 "
+            + "FROM osm_stop_area_member am JOIN osm_stop st ON st.osm_type = am.member_type "
+            + "AND st.osm_id = am.member_id JOIN gtfs_feed f ON" + inFeed
+            + "WHERE am.relation_id = a.osm_id AND f.feed_id = ?)"
+            + ") WHERE fetched_at < ? ORDER BY fetched_at LIMIT ?";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                for (int i = 1; i <= 4; i++) {
+                    ps.setString(i, feedId);
+                }
+                ps.setTimestamp(5, Timestamp.from(before));
+                ps.setInt(6, limit);
+                List<ObjRef> out = new ArrayList<>();
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(new ObjRef(rs.getString(1), rs.getLong(2)));
+                    }
+                }
+                return out;
+            }
+        }
     }
 
     private static final String[] RELATION_TABLES = {"osm_route", "osm_route_master", "osm_stop_area"};

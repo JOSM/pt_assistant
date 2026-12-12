@@ -284,7 +284,7 @@ public class GtfsBrowserDialog extends JFrame {
 
         JButton provisionBtn = new JButton(tr("Load cached OSM data"));
         provisionBtn.setToolTipText(tr("Adds the cached OSM stops, routes, route masters and stop areas of the "
-            + "selected variants to the active data layer. Objects not fetched today get converted_by=<date>."));
+            + "selected variants to the active data layer. Objects not fetched today get fid=<date>, which JOSM drops on upload."));
         provisionBtn.addActionListener(e -> provisionFromCache());
 
         JButton cacheBtn = new JButton(tr("OSM cache report…"));

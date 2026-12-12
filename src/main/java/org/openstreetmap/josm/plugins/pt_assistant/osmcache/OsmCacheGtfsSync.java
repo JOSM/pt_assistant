@@ -52,6 +52,8 @@ public final class OsmCacheGtfsSync {
             // same thread: the layers are stored before deciding what is missing
             OsmCacheUpdater.rescanLayers();
             OsmCacheUpdater.fetchMissing(feedId, stopKeys, stopIds, routeIds);
+            // drop what was deleted or retagged on the server meanwhile
+            OsmCacheUpdater.refreshStale(feedId);
         });
     }
 }

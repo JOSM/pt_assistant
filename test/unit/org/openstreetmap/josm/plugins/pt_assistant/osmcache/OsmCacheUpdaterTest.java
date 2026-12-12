@@ -44,6 +44,22 @@ class OsmCacheUpdaterTest {
     }
 
     @Test
+    void refreshQueryAsksByIdWithoutBox() {
+        List<OsmCacheDb.ObjRef> refs = new ArrayList<>();
+        for (long i = 1; i <= OsmCacheUpdater.IDS_PER_STATEMENT + 1; i++) {
+            refs.add(new OsmCacheDb.ObjRef("n", i));
+        }
+        refs.add(new OsmCacheDb.ObjRef("w", 7));
+        refs.add(new OsmCacheDb.ObjRef("r", 9));
+        String q = OsmCacheUpdater.buildRefreshQuery(refs);
+        assertFalse(q.contains("bbox"), q);
+        assertEquals(2, q.split("node\\(id:", -1).length - 1, "node ids split into two statements");
+        assertTrue(q.contains("way(id:7);"), q);
+        assertTrue(q.contains("rel(id:9);"), q);
+        assertTrue(q.contains("node(w.allways);"), q);
+    }
+
+    @Test
     void escaping() {
         assertEquals("a\\\\.b", OsmCacheUpdater.escapeForOverpassRegex("a.b"));
         assertEquals("a\\\"b", OsmCacheUpdater.escapeForOverpassRegex("a\"b"));
