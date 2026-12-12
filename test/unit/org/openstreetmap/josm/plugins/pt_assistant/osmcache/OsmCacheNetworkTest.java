@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -262,5 +263,73 @@ class OsmCacheNetworkTest {
             Integer.parseInt(rows("SELECT count(*) FROM v_bundle_segment").get(0).get(0)));
         System.out.println(file + ": " + stored.size() + " routes, " + net.segments().size() + " segments, "
             + rows("SELECT count(*) FROM v_line_shared").get(0).get(0) + " pairs of lines sharing street");
+    }
+    private static Map<String, String> row(String view, String where) throws Exception {
+        OsmCacheDb.Table t = OsmCacheDb.select("SELECT * FROM " + view + " WHERE " + where);
+        assertEquals(1, t.rows().size(), view + " where " + where + ": " + t.rows());
+        Map<String, String> m = new java.util.LinkedHashMap<>();
+        for (int i = 0; i < t.columns().size(); i++) {
+            m.put(t.columns().get(i), t.rows().get(0).get(i));
+        }
+        return m;
+    }
+
+    /**
+     * GTFS route R1 calls at s1 s2 s3, R2 at s1 s2. In OSM, route 1 (R1) skips s2: s1 -> s3; route 2 (R2) runs
+     * s1 -> s2.
+     */
+    @Test
+    void hopsAreComparedWithGtfs() throws Exception {
+        OsmCacheDb.syncGtfsStops("feed", "SELECT * FROM (VALUES ('s1', 'One', 51.0, 4.0, 's1'), "
+            + "('s2', 'Two', 51.0, 4.001, 's2'), ('s3', 'Three', 51.0, 4.002, 's3')) "
+            + "t(stop_id, stop_name, lat, lon, stop_ref)", List.of("ref:De_Lijn"));
+        OsmCacheDb.syncGtfsVariants("feed", List.of(
+            new org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant("R1",
+                List.of("s1", "s2", "s3"), 10, "sh1", "Three"),
+            new org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant("R2",
+                List.of("s1", "s2"), 5, "sh2", "Two")));
+
+        DataSet ds = new DataSet();
+        Node n0 = node(ds, 1, 0, "public_transport", "stop_position", "bus", "yes", "name", "One", "ref:De_Lijn", "s1");
+        Node n1 = node(ds, 2, 0.001, "public_transport", "stop_position", "bus", "yes", "name", "Two",
+            "ref:De_Lijn", "s2");
+        Node n2 = node(ds, 3, 0.002, "public_transport", "stop_position", "bus", "yes", "name", "Three",
+            "ref:De_Lijn", "s3");
+        Way w01 = w(ds, 100, n0, n1);
+        Way w12 = w(ds, 101, n1, n2);
+        Relation one = plainRoute(ds, 10, "1", w01, w12);
+        one.put("gtfs:route_id", "R1");
+        one.setMembers(prepend(one, new RelationMember("stop", n0), new RelationMember("stop", n2)));
+        Relation two = plainRoute(ds, 11, "2", w01);
+        two.put("gtfs:route_id", "R2");
+        two.setMembers(prepend(two, new RelationMember("stop", n0), new RelationMember("stop", n1)));
+        OsmCacheDb.ingest(ds.allPrimitives());
+
+        List<List<String>> missing = rows("SELECT from_stop_id, to_stop_id, run_by_osm_lines "
+            + "FROM v_gtfs_hop_not_in_osm ORDER BY from_stop_id");
+        assertEquals(2, missing.size(), missing.toString());
+        assertEquals(List.of("s1", "s2", "2"), missing.get(0));
+        assertEquals(List.of("s2", "s3", ""), missing.get(1));
+
+        Map<String, String> extra = row("v_osm_hop_not_in_gtfs", "true");
+        assertEquals("10", extra.get("relation_id"));
+        assertEquals("s1", extra.get("from_stop_id"));
+        assertEquals("s3", extra.get("to_stop_id"));
+        assertEquals(140, Double.parseDouble(extra.get("length_m")), 2);
+
+        Map<String, String> health = row("v_route_health", "relation_id = 10");
+        assertEquals("2", health.get("stops"));
+        assertEquals("0", health.get("unplaced"));
+        assertEquals("0", health.get("gaps"));
+        assertEquals("1", health.get("missing"));
+        assertEquals("1", health.get("hops_not_in_gtfs"));
+        assertEquals("3", health.get("gtfs_stops"));
+        assertEquals("0", row("v_route_health", "relation_id = 11").get("problems"));
+    }
+
+    private static List<RelationMember> prepend(Relation r, RelationMember... stops) {
+        List<RelationMember> out = new java.util.ArrayList<>(List.of(stops));
+        out.addAll(r.getMembers());
+        return out;
     }
 }

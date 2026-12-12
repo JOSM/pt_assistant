@@ -1609,6 +1609,11 @@ public final class OsmCacheDb {
         m.put("v_route_missing_stops", "Stops in the GTFS pattern that the OSM route lacks");
         m.put("v_route_extra_stops", "Stops in the OSM route that the GTFS pattern does not serve");
         m.put("v_route_wrong_order", "Stops whose rank differs between OSM route and GTFS pattern");
+        m.put("v_route_health", "Route relations with a stored path: unplaced stops, gaps, ways against oneway, "
+            + "stop differences with GTFS; worst first");
+        m.put("v_gtfs_hop_not_in_osm", "Stop-to-stop hops of a GTFS route that its OSM routes do not run, and the "
+            + "OSM lines that do");
+        m.put("v_osm_hop_not_in_gtfs", "Stop-to-stop hops of an OSM route that no pattern of its GTFS route has");
         m.put("v_bundle_segment", "Stretches travelled in one direction by the same routes (bundle segments), "
             + "over all cached routes with a stored path; most lines first");
         m.put("v_line_shared", "Pairs of lines and the metres of street they share");
@@ -1905,6 +1910,86 @@ public final class OsmCacheDb {
             + "JOIN len la ON la.line_key = a.line_key JOIN len lb ON lb.line_key = b.line_key "
             + "GROUP BY a.line_ref, b.line_ref, a.line_key, b.line_key, la.total_m, lb.total_m "
             + "ORDER BY shared_m DESC",
+
+        // ---- stop-to-stop hops: OSM (consecutive stops of a stored trip) against GTFS (consecutive pattern stops)
+        // the GTFS stop ids of each stop of a stored trip, through its platform or its stop_position
+        "CREATE OR REPLACE VIEW v_trip_stop_gtfs AS "
+            + "SELECT DISTINCT fr.feed_id, s.relation_id, s.pos, fr.ref_value AS gtfs_stop_id FROM osm_trip_stop s "
+            + "JOIN v_feed_stop_ref fr ON fr.osm_type = s.platform_type AND fr.osm_id = s.platform_id "
+            + "UNION SELECT fr.feed_id, s.relation_id, s.pos, fr.ref_value FROM osm_trip_stop s "
+            + "JOIN v_feed_stop_ref fr ON fr.osm_type = 'n' AND fr.osm_id = s.stop_position_id",
+        "CREATE OR REPLACE VIEW v_osm_hop AS "
+            + "WITH h AS (SELECT relation_id, pos AS from_pos, lead(pos) OVER (PARTITION BY relation_id ORDER BY pos) "
+            + "AS to_pos FROM osm_trip_stop) "
+            + "SELECT a.feed_id, h.relation_id, h.from_pos, h.to_pos, a.gtfs_stop_id AS from_stop_id, "
+            + "b.gtfs_stop_id AS to_stop_id FROM h "
+            + "JOIN v_trip_stop_gtfs a ON a.relation_id = h.relation_id AND a.pos = h.from_pos "
+            + "JOIN v_trip_stop_gtfs b ON b.relation_id = h.relation_id AND b.pos = h.to_pos AND b.feed_id = a.feed_id "
+            + "WHERE h.to_pos IS NOT NULL",
+        "CREATE OR REPLACE VIEW v_gtfs_hop AS "
+            + "SELECT * FROM (SELECT feed_id, route_id, shape_id, seq, stop_id AS from_stop_id, "
+            + "lead(stop_id) OVER (PARTITION BY feed_id, route_id, shape_id ORDER BY seq) AS to_stop_id "
+            + "FROM gtfs_variant_stop) WHERE to_stop_id IS NOT NULL AND to_stop_id <> from_stop_id",
+        // hops of a GTFS route that its OSM routes do not run (both stops are in OSM, the line is cached), with the
+        // OSM lines that do run them
+        "CREATE OR REPLACE VIEW v_gtfs_hop_not_in_osm AS "
+            + "WITH mapped AS (SELECT DISTINCT feed_id, route_id, ref FROM v_route_variant), "
+            + "own AS (SELECT DISTINCT rv.feed_id, rv.route_id, o.from_stop_id, o.to_stop_id FROM v_osm_hop o "
+            + "JOIN v_route_variant rv ON rv.relation_id = o.relation_id AND rv.feed_id = o.feed_id), "
+            + "hop AS (SELECT feed_id, route_id, from_stop_id, to_stop_id, count(DISTINCT shape_id) AS variants "
+            + "FROM v_gtfs_hop GROUP BY ALL), "
+            + "in_osm AS (SELECT DISTINCT feed_id, ref_value AS stop_id FROM v_feed_stop_ref) "
+            + "SELECT h.feed_id, h.route_id AS gtfs_route_id, any_value(m.ref) AS ref, h.from_stop_id, "
+            + "any_value(gf.stop_name) AS from_name, h.to_stop_id, any_value(gt.stop_name) AS to_name, "
+            + "any_value(h.variants) AS variants, "
+            + "(SELECT string_agg(DISTINCT l.line_ref, ', ' ORDER BY l.line_ref) FROM v_osm_hop o "
+            + "JOIN v_route_line l ON l.relation_id = o.relation_id WHERE o.feed_id = h.feed_id "
+            + "AND o.from_stop_id = h.from_stop_id AND o.to_stop_id = h.to_stop_id) AS run_by_osm_lines "
+            + "FROM hop h JOIN mapped m ON m.feed_id = h.feed_id AND m.route_id = h.route_id "
+            + "JOIN in_osm a ON a.feed_id = h.feed_id AND a.stop_id = h.from_stop_id "
+            + "JOIN in_osm b ON b.feed_id = h.feed_id AND b.stop_id = h.to_stop_id "
+            + "LEFT JOIN gtfs_stop gf ON gf.feed_id = h.feed_id AND gf.stop_id = h.from_stop_id "
+            + "LEFT JOIN gtfs_stop gt ON gt.feed_id = h.feed_id AND gt.stop_id = h.to_stop_id "
+            + "WHERE NOT EXISTS (SELECT 1 FROM own WHERE own.feed_id = h.feed_id AND own.route_id = h.route_id "
+            + "AND own.from_stop_id = h.from_stop_id AND own.to_stop_id = h.to_stop_id) "
+            + "GROUP BY h.feed_id, h.route_id, h.from_stop_id, h.to_stop_id "
+            + "ORDER BY h.feed_id, ref, h.route_id, h.from_stop_id",
+        // hops of an OSM route that no pattern of its GTFS route has (whatever stop ids its stops carry)
+        "CREATE OR REPLACE VIEW v_osm_hop_not_in_gtfs AS "
+            + "WITH pair AS (SELECT o.relation_id, o.from_pos, o.to_pos, rv.feed_id, rv.route_id, "
+            + "bool_or(EXISTS (SELECT 1 FROM v_gtfs_hop g WHERE g.feed_id = o.feed_id AND g.route_id = rv.route_id "
+            + "AND g.from_stop_id = o.from_stop_id AND g.to_stop_id = o.to_stop_id)) AS in_gtfs, "
+            + "min(o.from_stop_id) AS from_stop_id, min(o.to_stop_id) AS to_stop_id FROM v_osm_hop o "
+            + "JOIN v_route_variant rv ON rv.relation_id = o.relation_id AND rv.feed_id = o.feed_id GROUP BY ALL) "
+            + "SELECT p.relation_id, rt.name, rt.ref, p.route_id AS gtfs_route_id, p.from_pos, sf.name AS from_name, "
+            + "p.from_stop_id, p.to_pos, st.name AS to_name, p.to_stop_id, round(l.length_m) AS length_m "
+            + "FROM pair p JOIN osm_route rt ON rt.osm_id = p.relation_id "
+            + "JOIN osm_trip_stop sf ON sf.relation_id = p.relation_id AND sf.pos = p.from_pos "
+            + "JOIN osm_trip_stop st ON st.relation_id = p.relation_id AND st.pos = p.to_pos "
+            + "LEFT JOIN osm_trip_leg l ON l.relation_id = p.relation_id AND l.from_pos = p.from_pos "
+            + "AND l.to_pos = p.to_pos WHERE NOT p.in_gtfs ORDER BY p.relation_id, p.from_pos",
+        // one row per route with a stored path: what is wrong with it, worst first
+        "CREATE OR REPLACE VIEW v_route_health AS "
+            + "WITH s AS (SELECT relation_id, count(*) AS stops, count(*) FILTER (WHERE way_seq < 0) AS unplaced "
+            + "FROM osm_trip_stop GROUP BY relation_id), "
+            + "w AS (SELECT t.relation_id, count(*) AS ways, count(*) FILTER (WHERE t.seq > 0 AND NOT t.linked) AS gaps, "
+            + "count(*) FILTER (WHERE t.against_oneway) AS against_oneway, sum(pw.length_m) AS path_m "
+            + "FROM osm_trip_way t LEFT JOIN osm_path_way pw ON pw.way_id = t.way_id GROUP BY t.relation_id), "
+            + "l AS (SELECT relation_id, count(*) AS legs, count(*) FILTER (WHERE gap) AS legs_with_gap "
+            + "FROM osm_trip_leg GROUP BY relation_id), "
+            + "g AS (SELECT rv.relation_id, count(*) AS gtfs_stops FROM v_route_variant rv "
+            + "JOIN gtfs_variant_stop gv ON " + VARIANT_JOIN + " GROUP BY rv.relation_id), "
+            + "x AS (SELECT relation_id, count(*) AS hops_not_in_gtfs FROM v_osm_hop_not_in_gtfs GROUP BY relation_id) "
+            + "SELECT m.relation_id, rt.name, rt.ref, s.stops, s.unplaced, w.ways, w.gaps, w.against_oneway, l.legs, "
+            + "l.legs_with_gap, round(w.path_m) AS path_m, g.gtfs_stops, i.missing, i.extra, i.misordered, "
+            + "COALESCE(x.hops_not_in_gtfs, 0) AS hops_not_in_gtfs, "
+            + "s.unplaced + w.gaps + w.against_oneway + COALESCE(i.missing, 0) + COALESCE(i.extra, 0) "
+            + "+ COALESCE(i.misordered, 0) + COALESCE(x.hops_not_in_gtfs, 0) AS problems, rt.fetched_at "
+            + "FROM osm_trip_meta m JOIN osm_route rt ON rt.osm_id = m.relation_id "
+            + "LEFT JOIN s ON s.relation_id = m.relation_id LEFT JOIN w ON w.relation_id = m.relation_id "
+            + "LEFT JOIN l ON l.relation_id = m.relation_id LEFT JOIN g ON g.relation_id = m.relation_id "
+            + "LEFT JOIN v_route_stop_issues i ON i.relation_id = m.relation_id "
+            + "LEFT JOIN x ON x.relation_id = m.relation_id ORDER BY problems DESC, rt.ref, m.relation_id",
 
         "CREATE OR REPLACE VIEW v_cache_summary AS "
             + "SELECT 'stops' AS what, count(*) AS n, max(fetched_at) AS newest FROM osm_stop "
