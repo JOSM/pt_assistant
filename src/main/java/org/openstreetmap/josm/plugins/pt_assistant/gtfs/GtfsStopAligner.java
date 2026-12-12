@@ -308,7 +308,7 @@ public final class GtfsStopAligner {
                 }
                 String sref = stop.getEffectiveRef();
                 String displayName = activeProfile.normalizeStopName(stop);
-                OsmPrimitive platform = hasOsm ? GtfsOsmIntegrator.findMatchingPlatform(stop, platformsByRef, dataSet) : null;
+                OsmPrimitive platform = hasOsm ? GtfsOsmIntegrator.findMatchingPlatform(stop, platformsByRef, dataSet, activeProfile) : null;
                 if (platform != null) {
                     String key = platform.getType().getAPIName() + "/" + platform.getUniqueId();
                     seq.add(new StopCell(key, displayName, sref, platform, false));
