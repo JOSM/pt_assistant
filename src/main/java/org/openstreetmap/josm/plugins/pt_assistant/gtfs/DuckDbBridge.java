@@ -113,6 +113,45 @@ public final class DuckDbBridge {
         }
     }
 
+    /**
+     * Opens a connection to a persistent DuckDB database file (created if missing).
+     */
+    public static Connection openFileConnection(java.nio.file.Path file) throws SQLException {
+        ClassLoader cl = findPluginClassLoader();
+        if (cl == null && canLoad(SERVICE_CLASS, DuckDbBridge.class.getClassLoader())) {
+            cl = DuckDbBridge.class.getClassLoader();
+        }
+        if (cl != null) {
+            try {
+                Class<?> serviceClass = Class.forName(SERVICE_CLASS, true, cl);
+                Object service = serviceClass.getMethod("getInstance").invoke(null);
+                return (Connection) serviceClass.getMethod("openFile", java.nio.file.Path.class)
+                    .invoke(service, file);
+            } catch (Exception e) {
+                Throwable cause = e.getCause() != null ? e.getCause() : e;
+                if (cause instanceof SQLException sqlEx) {
+                    throw sqlEx;
+                }
+                throw new SQLException("Failed to open DuckDB file " + file, cause);
+            }
+        }
+        ClassLoader localCl = DuckDbBridge.class.getClassLoader();
+        if (canLoad(DRIVER_CLASS, localCl)) {
+            try {
+                Class<?> driverClass = Class.forName(DRIVER_CLASS, true, localCl);
+                Driver driver = (Driver) driverClass.getDeclaredConstructor().newInstance();
+                Connection conn = driver.connect("jdbc:duckdb:" + file.toAbsolutePath(), new Properties());
+                if (conn != null) {
+                    return conn;
+                }
+            } catch (Exception e) {
+                throw new SQLException("Failed to open DuckDB file " + file, e);
+            }
+        }
+        throw new SQLException(
+            "DuckDB is not available. Please install and enable the 'duckdb-geoparquet' JOSM plugin.");
+    }
+
     public static String escapeSqlString(String value) {
         return value.replace("'", "''");
     }

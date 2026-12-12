@@ -75,6 +75,11 @@ public class DuckDbGtfsFeed {
         return null;
     }
 
+    /** @return a SQL table expression (read_parquet/read_csv_auto) for a GTFS table in this feed. */
+    public String sqlTableExpr(String tableName) throws SQLException {
+        return tableExpr(tableName);
+    }
+
     private String tableExpr(String tableName) throws SQLException {
         Path path = resolveTablePath(tableName);
         if (path == null) {

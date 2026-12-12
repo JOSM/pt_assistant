@@ -76,6 +76,9 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsScheduleHeatmapPanel
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsServiceTimelinePanel.TimelineRowData;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopAligner.AlignedGroup;
 import org.openstreetmap.josm.spi.preferences.Config;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheGtfsSync;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheReportDialog;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheStatus;
 import org.openstreetmap.josm.tools.Logging;
 
 /**
@@ -276,6 +279,10 @@ public class GtfsBrowserDialog extends JFrame {
             + "routes and selects them, for the selected variants"));
         everythingBtn.addActionListener(e -> doEverything(everythingBtn));
 
+        JButton cacheBtn = new JButton(tr("OSM cache report…"));
+        cacheBtn.setToolTipText(tr("Stops and routes that are out of date or differ from the GTFS data"));
+        cacheBtn.addActionListener(e -> new OsmCacheReportDialog(this).setVisible(true));
+
         JButton closeBtn = new JButton(tr("Close"));
         closeBtn.addActionListener(e -> dispose());
 
@@ -284,11 +291,30 @@ public class GtfsBrowserDialog extends JFrame {
         buttons.add(selectOsmBtn);
         buttons.add(applyBtn);
         buttons.add(everythingBtn);
+        buttons.add(cacheBtn);
         buttons.add(closeBtn);
 
+        OsmCacheStatus.addListener(cacheStatusListener);
         bottom.add(statusLabel, BorderLayout.WEST);
         bottom.add(buttons, BorderLayout.EAST);
         return bottom;
+    }
+
+    /** Copies the inspected GTFS data to the OSM cache and fills the cache's gaps from Overpass. */
+    private void syncOsmCache(DuckDbGtfsFeed feed, List<VariantRow> rows) {
+        if (!DuckDbBridge.isAvailable() || currentFeedId == null) {
+            return;
+        }
+        List<GtfsVariant> variants = rows.stream().map(r -> r.variant).collect(Collectors.toList());
+        OsmCacheGtfsSync.syncAsync(currentFeedId, feed, variants);
+    }
+
+    private final java.util.function.Consumer<String> cacheStatusListener = msg -> statusLabel.setText(msg);
+
+    @Override
+    public void dispose() {
+        OsmCacheStatus.removeListener(cacheStatusListener);
+        super.dispose();
     }
 
     private GtfsOperatorProfile selectedProfile() {
@@ -576,6 +602,7 @@ public class GtfsBrowserDialog extends JFrame {
                     LoadedRouteData data = get();
                     currentRows = data.rows;
                     currentStops = data.stops;
+                    syncOsmCache(feedSnapshot, data.rows);
                     inspectedDataSet = data.dataSet;
                     applyTableFilter();
                     long matchedCount = currentRows.stream().filter(r -> r.matchedRelation != null).count();

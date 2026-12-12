@@ -88,6 +88,7 @@ public class PTAssistantPlugin extends Plugin {
         OsmValidator.addTest(PTAssistantValidatorTest.class);
         OsmValidator.addTest(BicycleFootRouteValidatorTest.class);
         GtfsReferenceSession.register();
+        org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheUpdater.register();
 
         // "Public Transport" menu
         JMenu PublicTransportMenu = MainApplication.getMenu()
