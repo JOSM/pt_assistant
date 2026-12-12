@@ -54,6 +54,51 @@ class GpxGuideTest {
     }
 
     @Test
+    void tellsWhetherAWayGoesAlongOrAgainstTheTrack() {
+        DataSet data = new DataSet();
+        Node west = node(data, 50.0, 4.0);
+        Node east = node(data, 50.0, 4.002);
+        Way way = way(data, west, east);
+        GpxGuide guide = new GpxGuide(eastwardTrack());
+
+        assertEquals(1, guide.travelDirection(way, west));
+        assertEquals(-1, guide.travelDirection(way, east));
+        // a way that is off the track says nothing about the direction
+        Way away = way(data, node(data, 50.002, 4.0), node(data, 50.002, 4.002));
+        assertEquals(0, guide.travelDirection(away, away.firstNode()));
+    }
+
+    @Test
+    void judgesWholePathsAgainstTheTrack() {
+        DataSet data = new DataSet();
+        Way on = way(data, node(data, 50.0, 4.0), node(data, 50.0, 4.005));
+        Way off = way(data, node(data, 50.003, 4.0), node(data, 50.003, 4.005));
+        GpxGuide guide = new GpxGuide(eastwardTrack());
+
+        assertTrue(guide.followsPath(List.of(on)));
+        assertFalse(guide.followsPath(List.of(on, off)));
+        assertFalse(guide.followsPath(List.of(off)));
+    }
+
+    @Test
+    void choosesTheVariantWhoseStopsTheRelationHasNotTheOneThatMerelyRunsNearby() {
+        DataSet data = new DataSet();
+        Relation relation = new Relation();
+        data.addPrimitive(relation);
+        // the relation takes the shortcut straight east, with a stop in the middle
+        relation.addMember(new org.openstreetmap.josm.data.osm.RelationMember("",
+                way(data, node(data, 50.0, 4.0), node(data, 50.0, 4.02))));
+        relation.addMember(new org.openstreetmap.josm.data.osm.RelationMember("stop", node(data, 50.0, 4.01)));
+        TrackEntry shortcut = new TrackEntry("shortcut", List.of(new LatLon(50.0, 4.0), new LatLon(50.0, 4.02)));
+        // the other variant makes a detour to the north and does not pass the stop
+        TrackEntry loop = new TrackEntry("loop", List.of(new LatLon(50.0, 4.0), new LatLon(50.01, 4.005),
+                new LatLon(50.01, 4.015), new LatLon(50.0, 4.02)));
+
+        assertEquals(shortcut, GpxGuide.forRelation(relation, List.of(loop, shortcut)).track());
+        assertEquals(shortcut, GpxGuide.forRelation(relation, List.of(shortcut, loop)).track());
+    }
+
+    @Test
     void choosesTheTrackClosestToTheRelation() {
         DataSet data = new DataSet();
         Relation relation = new Relation();

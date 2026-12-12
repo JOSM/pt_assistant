@@ -4,8 +4,6 @@ package org.openstreetmap.josm.plugins.pt_assistant.data;
 import java.awt.geom.Area;
 import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
 
@@ -32,7 +30,6 @@ public final class GpxGuide {
     public static final double DEFAULT_PIECE_METRES = 1500.0;
     /** Margin around each piece, so that junctions next to the track are complete. */
     public static final double DEFAULT_PIECE_BUFFER_METRES = 150.0;
-    private static final double MAX_RELATION_MEDIAN_METRES = GpxRouteComparison.DEFAULT_BBOX_BUFFER_METRES;
     private static final double METRES_PER_DEGREE_LAT = 111_320.0;
 
     private final TrackEntry track;
@@ -47,7 +44,10 @@ public final class GpxGuide {
 
     /**
      * Finds the loaded track that belongs to the relation: the one its tags point to, the only one
-     * loaded, or the one that its stops and ways are closest to.
+     * loaded, or the one that agrees best with the relation's ways and stops. Several variants of one line
+     * usually run along the same roads, so the choice weighs the share of the relation's ways that lie on
+     * the track, the share of the track that the relation covers, and the share of its stops that the
+     * track passes.
      *
      * @return the guide, or {@code null} when no loaded track plausibly belongs to the relation
      */
@@ -59,44 +59,119 @@ public final class GpxGuide {
         if (tagged != null) {
             return new GpxGuide(tagged);
         }
-        List<LatLon> samples = memberCoordinates(relation);
-        if (samples.isEmpty()) {
+        List<LatLon> waySamples = new ArrayList<>();
+        List<LatLon> stops = new ArrayList<>();
+        collectMemberSamples(relation, waySamples, stops);
+        if (waySamples.isEmpty() && stops.isEmpty()) {
             return tracks.size() == 1 ? new GpxGuide(tracks.get(0)) : null;
         }
         TrackEntry best = null;
-        double bestMedian = Double.POSITIVE_INFINITY;
+        double bestScore = 0;
         for (TrackEntry candidate : tracks) {
-            double[] distances = samples.stream().mapToDouble(candidate::distanceMetres).toArray();
-            Arrays.sort(distances);
-            double median = distances[distances.length / 2];
-            if (median < bestMedian) {
-                bestMedian = median;
+            double onTrack = shareWithin(waySamples, candidate, FOLLOW_THRESHOLD_METRES);
+            double stopsPassed = shareWithin(stops, candidate, GpxRouteComparison.DEFAULT_STOP_THRESHOLD_METRES);
+            if (!waySamples.isEmpty() && onTrack < MIN_WAY_SHARE
+                    || waySamples.isEmpty() && stopsPassed < MIN_STOP_SHARE) {
+                continue;
+            }
+            double covered = waySamples.isEmpty() ? 1 : shareCovered(candidate, waySamples);
+            // a partly mapped relation covers little of any track, so that share only breaks ties
+            double score = onTrack * stopsPassed * (0.5 + 0.5 * covered);
+            if (score > bestScore) {
+                bestScore = score;
                 best = candidate;
             }
         }
-        return best != null && bestMedian <= MAX_RELATION_MEDIAN_METRES ? new GpxGuide(best) : null;
+        return best == null ? null : new GpxGuide(best);
     }
 
-    private static List<LatLon> memberCoordinates(Relation relation) {
-        List<LatLon> result = new ArrayList<>();
+    private static final double MIN_WAY_SHARE = 0.3;
+    private static final double MIN_STOP_SHARE = 0.5;
+    private static final double MEMBER_SAMPLE_SPACING_METRES = 20.0;
+    private static final int MAX_MEMBER_SAMPLES = 3000;
+
+    private static void collectMemberSamples(Relation relation, List<LatLon> waySamples, List<LatLon> stops) {
         for (RelationMember member : relation.getMembers()) {
             OsmPrimitive primitive = member.getMember();
             if (primitive == null || primitive.isIncomplete()) {
                 continue;
             }
+            boolean stopRole = member.getRole().startsWith("stop") || member.getRole().startsWith("platform");
             if (primitive instanceof Node node) {
-                addIfKnown(result, node);
+                if (stopRole && node.isLatLonKnown()) {
+                    stops.add(node.getCoor());
+                }
             } else if (primitive instanceof Way way) {
-                way.getNodes().forEach(node -> addIfKnown(result, node));
+                List<LatLon> coordinates = new ArrayList<>();
+                way.getNodes().stream().filter(Node::isLatLonKnown).forEach(node -> coordinates.add(node.getCoor()));
+                if (stopRole) {
+                    if (!coordinates.isEmpty()) {
+                        stops.add(coordinates.get(0));
+                    }
+                } else {
+                    waySamples.addAll(sampleAlong(coordinates, MEMBER_SAMPLE_SPACING_METRES));
+                }
             }
         }
-        return result;
+        if (waySamples.size() > MAX_MEMBER_SAMPLES) {
+            int every = (waySamples.size() + MAX_MEMBER_SAMPLES - 1) / MAX_MEMBER_SAMPLES;
+            List<LatLon> thinned = new ArrayList<>();
+            for (int i = 0; i < waySamples.size(); i += every) {
+                thinned.add(waySamples.get(i));
+            }
+            waySamples.clear();
+            waySamples.addAll(thinned);
+        }
     }
 
-    private static void addIfKnown(Collection<LatLon> target, Node node) {
-        if (node.isLatLonKnown()) {
-            target.add(node.getCoor());
+    private static double shareWithin(List<LatLon> points, TrackEntry track, double metres) {
+        if (points.isEmpty()) {
+            return 1;
         }
+        long near = points.stream().filter(point -> track.distanceMetres(point) <= metres).count();
+        return (double) near / points.size();
+    }
+
+    /** @return the share of the track (sampled) that lies within a way length of the relation's samples */
+    private static double shareCovered(TrackEntry track, List<LatLon> waySamples) {
+        List<LatLon> trackSamples = sampleAlong(track.points(), MEMBER_SAMPLE_SPACING_METRES * 2);
+        if (trackSamples.isEmpty()) {
+            return 0;
+        }
+        double tolerance = FOLLOW_THRESHOLD_METRES + MEMBER_SAMPLE_SPACING_METRES;
+        long covered = trackSamples.stream().filter(point -> {
+            double lonScale = Math.cos(Math.toRadians(point.lat())) * METRES_PER_DEGREE_LAT;
+            for (LatLon sample : waySamples) {
+                double dx = (sample.lon() - point.lon()) * lonScale;
+                double dy = (sample.lat() - point.lat()) * METRES_PER_DEGREE_LAT;
+                if (dx * dx + dy * dy <= tolerance * tolerance) {
+                    return true;
+                }
+            }
+            return false;
+        }).count();
+        return (double) covered / trackSamples.size();
+    }
+
+    /** @return the points of {@code coordinates} plus extra ones, so that none are further apart than {@code spacing} */
+    static List<LatLon> sampleAlong(List<LatLon> coordinates, double spacing) {
+        List<LatLon> samples = new ArrayList<>();
+        for (int i = 0; i < coordinates.size(); i++) {
+            LatLon to = coordinates.get(i);
+            if (i > 0) {
+                LatLon from = coordinates.get(i - 1);
+                int pieces = (int) Math.ceil(from.greatCircleDistance(to) / spacing);
+                for (int p = 1; p < pieces; p++) {
+                    samples.add(interpolate(from, to, (double) p / pieces));
+                }
+            }
+            samples.add(to);
+        }
+        return samples;
+    }
+
+    /** The result of walking along a way: how far it is from the track, and which way it goes along it. */
+    private record Walk(double mean, double progress, double walked) {
     }
 
     /**
@@ -108,8 +183,72 @@ public final class GpxGuide {
      *     when the way has no known geometry
      */
     public double deviation(Way way, Node entry) {
-        if (way == null || way.getNodesCount() < 2) {
+        Walk walk = bestWalk(way, entry);
+        return walk == null ? Double.NaN : walk.mean();
+    }
+
+    /** @return whether the start of {@code way} follows the track (see {@link #deviation}) */
+    public boolean follows(Way way, Node entry) {
+        double deviation = deviation(way, entry);
+        return !Double.isNaN(deviation) && deviation <= FOLLOW_THRESHOLD_METRES;
+    }
+
+    /**
+     * Whether a vehicle entering {@code way} at {@code entry} travels in the direction of the track.
+     *
+     * @return {@code 1} when it goes along the track, {@code -1} when it goes against it, and {@code 0} when
+     *     that is unknown: the way is not on the track, or too short to tell
+     */
+    public int travelDirection(Way way, Node entry) {
+        Walk walk = bestWalk(way, entry);
+        if (walk == null || walk.mean() > FOLLOW_THRESHOLD_METRES || walk.walked() < MIN_DIRECTION_METRES
+                || Math.abs(walk.progress()) < MIN_DIRECTION_METRES) {
+            return 0;
+        }
+        return walk.progress() > 0 ? 1 : -1;
+    }
+
+    /**
+     * @return the share (0 to 1) of the points along all of {@code path} that are within
+     *     {@value #FOLLOW_THRESHOLD_METRES} metres of the track; {@code NaN} for an empty path
+     */
+    public double followShare(List<Way> path) {
+        List<LatLon> points = new ArrayList<>();
+        for (Way way : path) {
+            List<LatLon> coordinates = new ArrayList<>();
+            way.getNodes().stream().filter(Node::isLatLonKnown).forEach(node -> coordinates.add(node.getCoor()));
+            points.addAll(sampleAlong(coordinates, SAMPLE_SPACING_METRES));
+        }
+        if (points.isEmpty()) {
             return Double.NaN;
+        }
+        long near = points.stream().filter(point -> track.distanceMetres(point) <= FOLLOW_THRESHOLD_METRES).count();
+        return (double) near / points.size();
+    }
+
+    /** @return whether (nearly) all of the ways in {@code path} lie on the track */
+    public boolean followsPath(List<Way> path) {
+        double share = followShare(path);
+        return !Double.isNaN(share) && share >= PATH_FOLLOW_SHARE;
+    }
+
+    /** @return the distance of the middle of the stretch {@code a}-{@code b} from the track, in metres */
+    public double edgeDeviation(LatLon a, LatLon b) {
+        return track.distanceMetres(interpolate(a, b, 0.5));
+    }
+
+    /** @return how far along the track {@code b} is compared to {@code a}: negative when going against it */
+    public double progressDelta(LatLon a, LatLon b) {
+        return track.progressMetres(b) - track.progressMetres(a);
+    }
+
+    private static final double MIN_DIRECTION_METRES = 30.0;
+    
+    public static final double PATH_FOLLOW_SHARE = 0.8;
+
+    private Walk bestWalk(Way way, Node entry) {
+        if (way == null || way.getNodesCount() < 2) {
+            return null;
         }
         List<Node> nodes = way.getNodes();
         List<Integer> starts = new ArrayList<>();
@@ -122,33 +261,29 @@ public final class GpxGuide {
         } else {
             starts.add(0);
         }
-        double best = Double.NaN;
+        Walk best = null;
         for (int start : starts) {
             for (int step : new int[] {1, -1}) {
-                double value = meanDistanceAlong(nodes, start, step);
-                if (!Double.isNaN(value) && (Double.isNaN(best) || value < best)) {
-                    best = value;
+                Walk walk = walkAlong(nodes, start, step);
+                if (walk != null && (best == null || walk.mean() < best.mean())) {
+                    best = walk;
                 }
             }
         }
         return best;
     }
 
-    /** @return whether the start of {@code way} follows the track (see {@link #deviation}) */
-    public boolean follows(Way way, Node entry) {
-        double deviation = deviation(way, entry);
-        return !Double.isNaN(deviation) && deviation <= FOLLOW_THRESHOLD_METRES;
-    }
-
-    private double meanDistanceAlong(List<Node> nodes, int start, int step) {
+    private Walk walkAlong(List<Node> nodes, int start, int step) {
         int next = start + step;
         if (next < 0 || next >= nodes.size() || !nodes.get(start).isLatLonKnown()) {
-            return Double.NaN;
+            return null;
         }
         double sum = 0;
         int count = 0;
         double walked = 0;
         LatLon from = nodes.get(start).getCoor();
+        LatLon first = from;
+        LatLon last = from;
         sum += track.distanceMetres(from);
         count++;
         for (int i = next; i >= 0 && i < nodes.size() && walked < LOOKAHEAD_METRES; i += step) {
@@ -161,13 +296,15 @@ public final class GpxGuide {
             int pieces = Math.max(1, (int) Math.ceil(usable / SAMPLE_SPACING_METRES));
             for (int p = 1; p <= pieces; p++) {
                 double fraction = length == 0 ? 0 : usable * p / pieces / length;
-                sum += track.distanceMetres(interpolate(from, to, fraction));
+                last = interpolate(from, to, fraction);
+                sum += track.distanceMetres(last);
                 count++;
             }
             walked += length;
             from = to;
         }
-        return sum / count;
+        double progress = track.progressMetres(last) - track.progressMetres(first);
+        return new Walk(sum / count, progress, Math.min(walked, LOOKAHEAD_METRES));
     }
 
     /**

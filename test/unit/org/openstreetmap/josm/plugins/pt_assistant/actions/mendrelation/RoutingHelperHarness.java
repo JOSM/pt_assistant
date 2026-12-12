@@ -112,6 +112,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         h.nextIndex = true;
         set(h, "previewSources", new HashMap<Way, Way>());
         set(h, "candidateEntries", new HashMap<Way, Node>());
+        set(h, "autoFillAfter", new java.util.HashSet<Way>());
         set(h, "lookBackAnchors", new HashMap<List<Way>, Integer>());
         set(h, "bypassedMembers", new HashMap<List<Way>, Integer>());
         set(h, "pendingSplitParts", new ArrayList<Way>());
@@ -171,6 +172,11 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     @Override
     void deleteExtraWays() {
         // no member table to update
+    }
+
+    /** Lets the helper follow {@code track}, as it does when a GPX layer of the route is loaded. */
+    void useGpx(org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry track) throws Exception {
+        set(this, "gpxGuide", new org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide(track));
     }
 
     void declineSplitOf(Way preview) {

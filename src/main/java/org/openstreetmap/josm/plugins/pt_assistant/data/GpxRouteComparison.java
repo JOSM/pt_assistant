@@ -98,6 +98,11 @@ public final class GpxRouteComparison {
             return indexed.project(point).distance;
         }
 
+        /** @return how far along this track, in metres from its start, the point nearest to {@code point} lies */
+        public double progressMetres(LatLon point) {
+            return indexed.project(point).progress;
+        }
+
         private IndexedPolyline indexed() {
             return indexed;
         }
