@@ -491,15 +491,22 @@ final class GtfsStopRepair {
     }
 
     private static void selectRows(Container container, Relation relation, Set<Integer> rows) {
+        selectRows(container, relation, rows, true);
+    }
+
+    /** Selects {@code rows} in the member table of the relation editor {@code container}. */
+    static void selectRows(Container container, Relation relation, Set<Integer> rows, boolean replace) {
         for (Component component : container.getComponents()) {
             if (component instanceof MemberTable table) {
                 if (table.getModel() instanceof MemberTableModel model && model.hasSameMembersAs(relation)) {
-                    table.clearSelection();
+                    if (replace) {
+                        table.clearSelection();
+                    }
                     rows.forEach(row -> table.addRowSelectionInterval(row, row));
                     rows.stream().min(Integer::compareTo).ifPresent(table::makeMemberVisible);
                 }
             } else if (component instanceof Container child) {
-                selectRows(child, relation, rows);
+                selectRows(child, relation, rows, replace);
             }
         }
     }

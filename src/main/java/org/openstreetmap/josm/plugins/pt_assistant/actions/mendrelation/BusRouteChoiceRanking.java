@@ -9,9 +9,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
+import java.util.function.ToIntFunction;
 
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /** Ranks the available choices using the road network already loaded in JOSM. */
@@ -27,6 +30,30 @@ final class BusRouteChoiceRanking {
 
     static List<Way> rank(Collection<Way> ways, Map<Way, Node> entries, Map<Way, Way> previewSources,
             Way target, Predicate<Way> suitable, TurnAllowed turnAllowed) {
+        return rank(ways, entries, previewSources, target, suitable, turnAllowed, way -> Double.NaN);
+    }
+
+    /**
+     * Ranks the choices; among choices that are equally reachable, those that follow the GPX track come first.
+     *
+     * @param gpxDeviation distance of a choice from the GPX track in metres, {@code NaN} when unknown
+     */
+    static List<Way> rank(Collection<Way> ways, Map<Way, Node> entries, Map<Way, Way> previewSources,
+            Way target, Predicate<Way> suitable, TurnAllowed turnAllowed, ToDoubleFunction<Way> gpxDeviation) {
+        return rank(ways, entries, previewSources, target, suitable, turnAllowed, gpxDeviation, way -> 0);
+    }
+
+    /**
+     * Ranks the choices; among choices that are equally reachable, those that follow the GPX track in its
+     * direction of travel come first, and those that go against it come last.
+     *
+     * @param gpxDeviation distance of a choice from the GPX track in metres, {@code NaN} when unknown
+     * @param gpxDirection {@code 1} when a choice goes along the track, {@code -1} when it goes against it,
+     *     {@code 0} when that is unknown
+     */
+    static List<Way> rank(Collection<Way> ways, Map<Way, Node> entries, Map<Way, Way> previewSources,
+            Way target, Predicate<Way> suitable, TurnAllowed turnAllowed, ToDoubleFunction<Way> gpxDeviation,
+            ToIntFunction<Way> gpxDirection) {
         List<Way> ranked = new ArrayList<>(ways);
         if (ranked.size() < 2) {
             return ranked;
@@ -36,8 +63,32 @@ final class BusRouteChoiceRanking {
             scores.put(way, score(way, entries.get(way), previewSources.getOrDefault(way, way), target,
                     suitable, turnAllowed));
         }
-        ranked.sort(Comparator.comparingDouble(scores::get));
+        Map<Way, Integer> gpxClasses = new HashMap<>();
+        for (Way way : ranked) {
+            gpxClasses.put(way, gpxClass(gpxDeviation.applyAsDouble(way), gpxDirection.applyAsInt(way)));
+        }
+        // the GPX track shows where the route goes, so a candidate along it comes before one that merely has a
+        // proven connection; among those alike a proven connection beats an estimate, and an estimate beats a
+        // candidate that cannot be entered at all, then the shorter ones come first
+        ranked.sort(Comparator.<Way>comparingInt(gpxClasses::get)
+                .thenComparingInt(way -> reachability(scores.get(way)))
+                .thenComparingDouble(scores::get));
         return ranked;
+    }
+
+    private static int reachability(double score) {
+        if (score < 0) {
+            return 0;
+        }
+        return Double.isInfinite(score) ? 2 : 1;
+    }
+
+    /** 0: follows the track (in its direction), 1: nothing known or off the track, 2: goes against the track */
+    private static int gpxClass(double deviation, int direction) {
+        if (Double.isNaN(deviation) || deviation > GpxGuide.FOLLOW_THRESHOLD_METRES) {
+            return 1;
+        }
+        return direction < 0 ? 2 : 0;
     }
 
     private static double score(Way choice, Node entry, Way source, Way target, Predicate<Way> suitable,

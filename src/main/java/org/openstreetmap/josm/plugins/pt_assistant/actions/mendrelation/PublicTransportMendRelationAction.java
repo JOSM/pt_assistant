@@ -18,6 +18,8 @@ import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.LinkedList;
+import java.util.PriorityQueue;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -82,6 +84,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
@@ -143,6 +147,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private final Set<Node> downloadedFrontiers = new HashSet<>();
     private final Set<Way> mendedWays = new LinkedHashSet<>();
     private final Map<Way, Way> previewSources = new HashMap<>();
+    /** The GPX track of this route, if one is loaded; guides the ranking of the choices. */
+    private GpxGuide gpxGuide;
+    /** Whether the roads along the whole GPX track are downloaded before starting. */
+    private boolean downloadAlongTrack = true;
+    /** Ways after which the helper removed off-track members itself, so that it fills the gap without asking. */
+    private final Set<Way> autoFillAfter = new HashSet<>();
+    /** The node each candidate of the latest ranking is entered at. */
+    private final Map<Way, Node> candidateEntries = new HashMap<>();
     private List<Way> pendingSplitParts = Collections.emptyList();
     /** Turn proposals found further back in the route, keyed by their full path. */
     private final Map<List<Way>, Integer> lookBackAnchors = new HashMap<>();
@@ -239,6 +251,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             downloadedFrontiers.clear();
             mendedWays.clear();
             previewSources.clear();
+            candidateEntries.clear();
+            autoFillAfter.clear();
+            gpxGuide = null;
             aroundStops = false;
             aroundGaps = false;
             onFly = false;
@@ -248,15 +263,17 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             final JCheckBox button1 = new JCheckBox("Around Stops");
             final JCheckBox button2 = new JCheckBox("Around Gaps");
             final JCheckBox button3 = new JCheckBox("On the fly");
-            if (!hasRouteWays()) {
-                button1.setSelected(true);
-            }
+            button1.setSelected(true);
             button3.setSelected(true);
             panel.add(new JLabel(tr("How would you want the download to take place?")), GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button1, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button2, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button3, GBC.eol().fill(GBC.HORIZONTAL));
+            final JCheckBox alongTrack = new JCheckBox(tr("Download along GPX track"), true);
+            if (GpxGuide.forRelation(relation, GpxItineraryChecker.collectLoadedGpxTracks()) != null) {
+                panel.add(alongTrack, GBC.eol().fill(GBC.HORIZONTAL));
+            }
 
             int i = JOptionPane.showConfirmDialog(null, panel);
             if (i == JOptionPane.OK_OPTION) {
@@ -269,6 +286,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 if (button3.isSelected()) {
                     onFly = true;
                 }
+                downloadAlongTrack = alongTrack.isSelected();
                 downloadEntireArea();
             }
         } else {
@@ -467,7 +485,67 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return best;
     }
 
+    private static BBox unionOf(BBox box, BBox other) {
+        BBox union = new BBox(box);
+        union.add(other);
+        return union;
+    }
+
     void downloadEntireArea() {
+        if (abort)
+            return;
+
+        gpxGuide = GpxGuide.forRelation(relation, GpxItineraryChecker.collectLoadedGpxTracks());
+        if (gpxGuide == null || !downloadAlongTrack) {
+            downloadAreaForRoute();
+        } else {
+            downloadAlongGpx(gpxGuide, this::downloadAreaForRoute);
+        }
+    }
+
+    /**
+     * Downloads, one piece after the other, everywhere the GPX track goes (skipping what is downloaded already),
+     * and then continues with {@code next}.
+     */
+    private void downloadAlongGpx(GpxGuide guide, Runnable next) {
+        DataSet dataSet = relation.getDataSet();
+        List<Bounds> pieces = guide.downloadPieces(dataSet == null ? null : dataSet.getDataSourceArea());
+        if (pieces.isEmpty()) {
+            next.run();
+            return;
+        }
+        String label = tr("Roads along GPX track {0}", guide.track().name());
+        new Notification(tr("Download started: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
+            .setDuration(Notification.TIME_SHORT).show();
+        // a plain thread waits for the downloads: the JOSM worker runs them and must not be blocked
+        Thread waiter = new Thread(() -> {
+            for (Bounds piece : pieces) {
+                if (abort) {
+                    return;
+                }
+                try {
+                    new DownloadOsmTask().download(DEFAULT_DOWNLOAD_PARAMS, piece, null).get();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    return;
+                } catch (ExecutionException exception) {
+                    // keep going: the next pieces may still succeed, and the helper downloads on demand anyway
+                    Logging.error(exception);
+                }
+            }
+            SwingUtilities.invokeLater(() -> {
+                if (!abort) {
+                    new Notification(tr("Download finished: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
+                        .setDuration(Notification.TIME_SHORT).show();
+                    next.run();
+                }
+            });
+        }, "pt_assistant-gpx-download");
+        waiter.setDaemon(true);
+        waiter.start();
+    }
+
+    private void downloadAreaForRoute() {
         if (abort)
             return;
 
@@ -502,7 +580,21 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
 
         if ((aroundStops || aroundGaps) && query != null) {
-            BoundsUtils.createBoundsWithPadding(wayList, .1).ifPresent(area -> {
+            BBox areaBox = null;
+            for (Way way : wayList) {
+                if (way.getBBox().isValid()) {
+                    areaBox = areaBox == null ? new BBox(way.getBBox()) : unionOf(areaBox, way.getBBox());
+                }
+            }
+            if (aroundStops) {
+                for (RelationMember member : members) {
+                    OsmPrimitive stop = member.getMember();
+                    if (PTStop.isPTStop(member) && stop != null && stop.isUsable() && stop.getBBox().isValid()) {
+                        areaBox = areaBox == null ? new BBox(stop.getBBox()) : unionOf(areaBox, stop.getBBox());
+                    }
+                }
+            }
+            BoundsUtils.createBoundsWithPadding(areaBox, .1).ifPresent(area -> {
                 final Future<?> future = task.download(
                         new OverpassDownloadReader(area, OverpassDownloadReader.OVERPASS_SERVER.get(), query),
                         DEFAULT_DOWNLOAD_PARAMS, area, null);
@@ -512,7 +604,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                         NotificationUtils.downloadWithNotifications(future, tr("Entire area"));
                         SwingUtilities.invokeLater(() -> {
                             if (!abort) {
-                                callNextWay(currentIndex);
+                                startMending();
                             }
                         });
                     } catch (InterruptedException | ExecutionException e1) {
@@ -521,9 +613,283 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 });
             });
         } else {
-            callNextWay(currentIndex);
+            startMending();
         }
 
+    }
+
+    /** Starts walking the relation, after bringing its members in line with the GPX track if there is one. */
+    void startMending() {
+        alignMembersWithTrack();
+        callNextWay(currentIndex);
+    }
+
+    /** A way of which less than this share lies on the track is certainly not travelled. */
+    private static final double OFF_TRACK_SHARE = 0.5;
+    /** Shorter stretches than this are left alone: they are differences in drawing, not another route. */
+    private static final double MIN_OFF_TRACK_METRES = 50;
+    /** A way with less than this share on the track goes however short it is. */
+    private static final double ENTIRELY_OFF_SHARE = 0.1;
+    /** Longest run of on-track ways within an off-track stretch that is replaced along with it. */
+    private static final double MAX_ISLAND_METRES = 300;
+    /** How far from a stop the road it is served from can be. */
+    private static final double STOP_ROAD_METRES = 35;
+
+    /**
+     * Removes the stretches of member ways that leave the GPX track, and adds the ways next to the stops that no
+     * member passes. Where a connected path along the track replaces a stretch, it is filled in without asking;
+     * otherwise the ways next to the stops in between are added and the helper asks about what is still open.
+     */
+    void alignMembersWithTrack() {
+        autoFillAfter.clear();
+        if (gpxGuide == null) {
+            return;
+        }
+        int reversed = turnBackwardRunsAround();
+        List<Integer> route = new ArrayList<>();
+        for (int i = 0; i < members.size(); i++) {
+            if (isRouteWayMember(members.get(i)) && members.get(i).getWay().isUsable()) {
+                route.add(i);
+            }
+        }
+        double[] share = route.stream()
+                .mapToDouble(i -> gpxGuide.followShare(Collections.singletonList(members.get(i).getWay()))).toArray();
+        List<double[]> pathFilled = new ArrayList<>();
+        int removed = 0;
+        // from the end, so that the member indices still to be handled stay the same
+        for (int last = route.size() - 1; last >= 0; last--) {
+            if (!(share[last] < GpxGuide.PATH_FOLLOW_SHARE)) {
+                continue;
+            }
+            int first = last;
+            double island = 0;
+            // a few ways on the track in the middle of another route (where that crosses it) do not end the stretch
+            for (int k = last - 1; k >= 0 && island <= MAX_ISLAND_METRES; k--) {
+                if (share[k] < GpxGuide.PATH_FOLLOW_SHARE) {
+                    first = k;
+                    island = 0;
+                } else {
+                    island += members.get(route.get(k)).getWay().getLength();
+                }
+            }
+            double offTrack = 0;
+            boolean entirelyOff = false;
+            for (int k = first; k <= last; k++) {
+                if (share[k] < OFF_TRACK_SHARE) {
+                    offTrack += members.get(route.get(k)).getWay().getLength();
+                }
+                entirelyOff |= share[k] < ENTIRELY_OFF_SHARE;
+            }
+            if (entirelyOff || offTrack >= MIN_OFF_TRACK_METRES) {
+                if (first > 0 && last + 1 < route.size()) {
+                    removed += replaceStretch(route.get(first - 1), route.subList(first, last + 1),
+                            route.get(last + 1), pathFilled);
+                } else {
+                    // at an end of the route there is nothing to connect: only what is clearly off the track goes
+                    for (int k = last; k >= first; k--) {
+                        if (share[k] < OFF_TRACK_SHARE) {
+                            removeMember(route.get(k));
+                            removed++;
+                        }
+                    }
+                }
+            }
+            last = first;
+        }
+        int added = addStopWays(pathFilled);
+        if (reversed > 0 || removed > 0 || added > 0) {
+            save();
+            new Notification(tr("GPX track: put {0} ways in the order they are driven, removed {1} ways that "
+                    + "leave the track, added {2} ways next to stops.", reversed, removed, added))
+                    .setIcon(JOptionPane.INFORMATION_MESSAGE).show();
+        }
+    }
+
+    private void removeMember(int index) {
+        waysAlreadyPresent.remove(members.get(index).getWay());
+        memberTableModel.remove(index);
+        members.remove(index);
+    }
+
+    /**
+     * @param pathFilled gets the stretch of track (from and to, in metres) that a connected path will cover
+     * @return how many member ways were removed
+     */
+    private int replaceStretch(int before, List<Integer> stretch, int after, List<double[]> pathFilled) {
+        Way from = members.get(before).getWay();
+        Way to = members.get(after).getWay();
+        double fromProgress = progressOf(from);
+        double toProgress = progressOf(to);
+        for (int k = stretch.size() - 1; k >= 0; k--) {
+            removeMember(stretch.get(k));
+        }
+        waysAlreadyPresent.clear();
+        getListOfAllWays();
+        int index = currentIndex;
+        Way reach = wayToReachAfterGap;
+        currentIndex = before;
+        wayToReachAfterGap = to;
+        boolean connected = fromProgress < toProgress && Stream.of(from.firstNode(), from.lastNode())
+                .anyMatch(exit -> !findGpxPath(from, exit, to).isEmpty());
+        currentIndex = index;
+        wayToReachAfterGap = reach;
+        if (connected) {
+            autoFillAfter.add(from);
+            pathFilled.add(new double[] {fromProgress, toProgress});
+        } else {
+            List<Way> anchors = stopWaysBetween(fromProgress, toProgress);
+            anchors.removeIf(waysAlreadyPresent::containsKey);
+            addNewWays(anchors, before);
+        }
+        return stretch.size();
+    }
+
+    private static final double SAME_PLACE_METRES = 30;
+    /** A run of members has to go back along the track at least this far to be taken as listed backwards. */
+    private static final double MIN_BACKWARD_RUN_METRES = 200;
+
+    /**
+     * Turns around stretches of member ways that are connected, lie on the track and are listed against the
+     * direction it is driven in.
+     *
+     * @return how many ways changed places
+     */
+    private int turnBackwardRunsAround() {
+        int turned = 0;
+        int first = 0;
+        while (first < members.size()) {
+            int last = first;
+            while (last + 1 < members.size() && continuesBackward(last, last + 1)) {
+                last++;
+            }
+            if (last > first && progressOf(members.get(first).getWay()) - progressOf(members.get(last).getWay())
+                    >= MIN_BACKWARD_RUN_METRES) {
+                List<Way> ways = new ArrayList<>();
+                for (int i = last; i >= first; i--) {
+                    ways.add(members.get(i).getWay());
+                    memberTableModel.remove(i);
+                    members.remove(i);
+                }
+                List<RelationMember> inOrder = ways.stream().map(way -> new RelationMember("", way))
+                        .collect(Collectors.toList());
+                memberTableModel.addMembersAfterIdx(ways, first - 1);
+                members.addAll(first, inOrder);
+                turned += ways.size();
+            }
+            first = last + 1;
+        }
+        return turned;
+    }
+
+    private boolean isOnTrack(int index) {
+        RelationMember member = members.get(index);
+        return isRouteWayMember(member) && member.getWay().isUsable()
+                && gpxGuide.followsPath(Collections.singletonList(member.getWay()));
+    }
+
+    private boolean continuesBackward(int index, int next) {
+        if (!isOnTrack(index) || !isOnTrack(next)) {
+            return false;
+        }
+        Way way = members.get(index).getWay();
+        Way following = members.get(next).getWay();
+        // two ways at the same point of the track (the halves of a roundabout, say) do not end the run
+        return way.getNodes().stream().anyMatch(following::containsNode)
+                && progressOf(following) <= progressOf(way) + SAME_PLACE_METRES;
+    }
+
+    private double progressOf(Way way) {
+        return gpxGuide.track().progressMetres(way.getNode(way.getNodesCount() / 2).getCoor());
+    }
+
+    /** The positions of all the stops of the relation, in the order of its members. */
+    private List<LatLon> stopPositions() {
+        List<LatLon> positions = new ArrayList<>();
+        for (RelationMember member : members) {
+            OsmPrimitive stop = member.getMember();
+            if (!(PTStop.isPTStop(member) || member.hasRole("platform", "platform_entry_only", "platform_exit_only",
+                    "stop", "stop_entry_only", "stop_exit_only")) || stop == null || !stop.isUsable()) {
+                continue;
+            }
+            if (stop instanceof Node node && node.isLatLonKnown()) {
+                positions.add(node.getCoor());
+            } else if (stop.getBBox().isValid()) {
+                positions.add(new LatLon(stop.getBBox().getCenter().lat(), stop.getBBox().getCenter().lon()));
+            }
+        }
+        return positions;
+    }
+
+    /** The road on the track next to the stop, or null. */
+    private Way roadAtStop(LatLon stop) {
+        double lat = STOP_ROAD_METRES / 111_000;
+        double lon = lat / Math.max(0.1, Math.cos(Math.toRadians(stop.lat())));
+        BBox box = new BBox(stop.lon() - lon, stop.lat() - lat, stop.lon() + lon, stop.lat() + lat);
+        Way best = null;
+        double bestDistance = STOP_ROAD_METRES;
+        for (Way way : relation.getDataSet().searchWays(box)) {
+            if (!isGpxRoad(way) || way.isClosed() || !gpxGuide.followsPath(Collections.singletonList(way))) {
+                continue;
+            }
+            double distance = distanceToWay(stop, way);
+            if (distance < bestDistance) {
+                best = way;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
+    private List<Way> stopWaysBetween(double from, double to) {
+        return stopPositions().stream()
+                .filter(stop -> {
+                    double progress = gpxGuide.track().progressMetres(stop);
+                    return progress > from && progress < to;
+                })
+                .sorted(Comparator.comparingDouble(stop -> gpxGuide.track().progressMetres(stop)))
+                .map(this::roadAtStop)
+                .filter(Objects::nonNull)
+                .distinct()
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * Adds the road next to every stop that no member way passes, between the two members that the track passes
+     * before and after it.
+     *
+     * @return how many ways were added
+     */
+    private int addStopWays(List<double[]> pathFilled) {
+        int added = 0;
+        for (LatLon stop : stopPositions()) {
+            double progress = gpxGuide.track().progressMetres(stop);
+            if (gpxGuide.track().distanceMetres(stop) > STOP_ROAD_METRES
+                    || pathFilled.stream().anyMatch(range -> progress >= range[0] && progress <= range[1])
+                    || members.stream().filter(PublicTransportMendRelationAction::isRouteWayMember)
+                        .anyMatch(member -> member.getWay().isUsable()
+                                && distanceToWay(stop, member.getWay()) <= STOP_ROAD_METRES)) {
+                continue;
+            }
+            Way road = roadAtStop(stop);
+            if (road == null || waysAlreadyPresent.containsKey(road)) {
+                continue;
+            }
+            double roadProgress = progressOf(road);
+            int previous = -1;
+            for (int i = 0; i < members.size(); i++) {
+                if (!isRouteWayMember(members.get(i))) {
+                    continue;
+                }
+                if (previous >= 0 && progressOf(members.get(previous).getWay()) < roadProgress
+                        && progressOf(members.get(i).getWay()) > roadProgress) {
+                    addNewWays(Collections.singletonList(road), previous);
+                    added++;
+                    break;
+                }
+                previous = i;
+            }
+        }
+        return added;
     }
 
     static Node inferExitNodeFromPrevious(List<RelationMember> members, int index, Way way) {
@@ -896,7 +1262,34 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         lookBackAnchors.clear();
         bypassedMembers.clear();
+        List<Way> gpxPath = findGpxPath(way, node1, node2);
+        if (autoFillAfter.remove(way) && !gpxPath.isEmpty()) {
+            // the helper itself took out the ways that were here: put the path on the track in without asking
+            nextIndex = true;
+            getNextWayAfterSelection(gpxPath);
+            return;
+        }
+        if (gpxPath.size() > 1) {
+            // the GPX track leads along several ways to the next member: offer them all in one go
+            List<List<Way>> variants = new ArrayList<>();
+            variants.add(gpxPath);
+            for (Way parent : parentWays) {
+                List<Way> option = Collections.singletonList(parent);
+                if (!variants.contains(option)) {
+                    variants.add(option);
+                }
+            }
+            showOption0 = false;
+            nextIndex = false;
+            displayFixVariantsWithOverlappingWays(variants);
+            return;
+        }
         Way lookBack = findLookBackTurn(way);
+        if (lookBack != null && gpxGuide != null && !gpxGuide.followsPath(List.of(lookBack))) {
+            // turning back there would leave the GPX track, so the route as it is does not need that fix
+            lookBackAnchors.remove(List.of(lookBack));
+            lookBack = null;
+        }
         if (lookBack != null) {
             // the next way crosses one of the ways just before this one: turning there is the likely fix
             List<Way> variants = new ArrayList<>(parentWays);
@@ -915,13 +1308,21 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             showOption0 = true;
 
         List<Way> bridge = findTurnBeforeNextMember(way, node1, node2, parentWays);
+        if (!bridge.isEmpty() && gpxGuide != null && bypassedMembers.containsKey(bridge)
+                && !gpxGuide.followsPath(bridge)) {
+            // cutting out the next member would leave the GPX track
+            bypassedMembers.remove(bridge);
+            bridge = Collections.emptyList();
+        }
         boolean hasDonor = directRoute != null
             && directRoute.size() > 0
             && !shorterRoutes
             && parentWays.size() > 0
             && notice == null;
         if (hasDonor) {
-                directRoute.sort(Comparator.comparingDouble(path -> path.stream().mapToDouble(Way::getLength).sum()));
+                directRoute.sort(Comparator
+                    .comparingInt((List<Way> path) -> gpxGuide != null && gpxGuide.followsPath(path) ? 0 : 1)
+                    .thenComparingDouble(path -> path.stream().mapToDouble(Way::getLength).sum()));
             if (bridge.isEmpty()) {
                 displayFixVariantsWithOverlappingWays(directRoute);
                 return;
@@ -943,6 +1344,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 if (!variants.contains(option)) {
                     variants.add(option);
                 }
+            }
+            if (gpxGuide != null) {
+                variants.sort(Comparator.comparingInt(path -> gpxGuide.followsPath(path) ? 0 : 1));
             }
             showOption0 = false;
             nextIndex = false;
@@ -1193,11 +1597,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     private List<Way> rankChoices(Map<Way, Node> entries) {
         String oldNotice = notice;
+        candidateEntries.clear();
+        candidateEntries.putAll(entries);
         try {
             return BusRouteChoiceRanking.rank(entries.keySet(), entries, previewSources, wayToReachAfterGap,
                     way -> relation.hasTag("route", "bus") ? WayUtils.isSuitableForBuses(way)
                             : isWaySuitableForOtherModes(way),
-                    (from, to, via) -> !isRestricted(to, from, via));
+                    (from, to, via) -> !isRestricted(to, from, via),
+                    way -> gpxGuide == null ? Double.NaN : gpxGuide.deviation(way, entries.get(way)),
+                    way -> gpxGuide == null ? 0 : gpxGuide.travelDirection(way, entries.get(way)));
         } finally {
             notice = oldNotice;
         }
@@ -2123,6 +2531,248 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
+    private static final int GPX_SEARCH_LIMIT = 20_000;
+    /** Roads further than this from the GPX track are not considered at all. */
+    private static final double GPX_CORRIDOR_METRES = 3 * GpxGuide.FOLLOW_THRESHOLD_METRES;
+    /** Moving this far back along the track counts as going against it. */
+    private static final double GPX_BACKWARD_METRES = 30;
+
+    private static final class GpxStep {
+        private final Node node;
+        private final Way way;
+        private final Node from;
+        private final double cost;
+        private final GpxStep previous;
+        /** How many of the stops that have to be passed have been passed. */
+        private final int stage;
+
+        private GpxStep(Node node, Way way, Node from, double cost, GpxStep previous, int stage) {
+            this.node = node;
+            this.way = way;
+            this.from = from;
+            this.cost = cost;
+            this.previous = previous;
+            this.stage = stage;
+        }
+    }
+
+    private List<Way> findGpxPath(Way start, Node exit, Node otherExit) {
+        List<Way> path = findGpxPath(start, exit, wayToReachAfterGap);
+        if (path.isEmpty() && otherExit != null) {
+            path = findGpxPath(start, otherExit, wayToReachAfterGap);
+        }
+        return path;
+    }
+
+    /**
+     * Follows the GPX track from {@code exit} over the loaded roads to the next member: the cheapest way along the
+     * roads that lie on the track and are driven in its direction. Roads are split where the track leaves them.
+     *
+     * @return the ways to insert (parts of roads, for the ones that are only partly driven), or an empty list when
+     *     there is no GPX track, or no way along it to {@code target}
+     */
+    List<Way> findGpxPath(Way start, Node exit, Way target) {
+        if (gpxGuide == null || target == null || exit == null || !exit.isLatLonKnown() || start == null
+                || !start.isUsable()) {
+            return Collections.emptyList();
+        }
+        // the stops listed between the two members have to be passed on the way, but the track alone is good enough
+        // when it cannot be done (a stop on the other side of a dual carriageway, say)
+        List<LatLon> stops = stopsBetweenMembers(start, target);
+        List<Way> path = stops.isEmpty() ? Collections.emptyList() : searchGpxPath(start, exit, target, stops);
+        return path.isEmpty() ? searchGpxPath(start, exit, target, Collections.emptyList()) : path;
+    }
+
+    /** The positions of the stops that the relation lists after {@code start} and before {@code target}. */
+    private List<LatLon> stopsBetweenMembers(Way start, Way target) {
+        List<LatLon> stops = new ArrayList<>();
+        if (members == null || currentIndex < 0 || currentIndex >= members.size()
+                || members.get(currentIndex).getWay() != start) {
+            return stops;
+        }
+        for (int i = currentIndex + 1; i < members.size() && members.get(i).getMember() != target; i++) {
+            RelationMember member = members.get(i);
+            if (!PTStop.isPTStop(member) && !member.hasRole("platform", "platform_entry_only", "platform_exit_only",
+                    "stop", "stop_entry_only", "stop_exit_only")) {
+                continue;
+            }
+            OsmPrimitive primitive = member.getMember();
+            if (primitive == null || !primitive.isUsable()) {
+                continue;
+            }
+            LatLon position = primitive instanceof Node node ? node.getCoor() : null;
+            if (position == null && primitive.getBBox().isValid()) {
+                position = new LatLon(primitive.getBBox().getCenter().lat(), primitive.getBBox().getCenter().lon());
+            }
+            if (position != null) {
+                stops.add(position);
+            }
+        }
+        return stops;
+    }
+
+    /** What a step of the search has passed of the stops, besides where it is. */
+    private record GpxKey(Node node, Way way, int stage) {
+    }
+
+    private List<Way> searchGpxPath(Way start, Node exit, Way target, List<LatLon> stops) {
+        PriorityQueue<GpxStep> queue = new PriorityQueue<>(Comparator.comparingDouble(step -> step.cost));
+        Map<GpxKey, Double> visited = new HashMap<>();
+        queue.add(new GpxStep(exit, start, null, 0, null, 0));
+        int expanded = 0;
+        while (!queue.isEmpty() && expanded < GPX_SEARCH_LIMIT) {
+            GpxStep step = queue.remove();
+            GpxKey key = new GpxKey(step.node, step.way, step.stage);
+            if (visited.getOrDefault(key, Double.POSITIVE_INFINITY) <= step.cost) {
+                continue;
+            }
+            visited.put(key, step.cost);
+            expanded++;
+            if (step.way != start && step.stage == stops.size() && target.containsNode(step.node)
+                    && violatedRestriction(relation, target, step.way, step.node) == null) {
+                List<Way> end = enterTargetAt(target, step.node);
+                if (end != null) {
+                    List<Way> path = gpxSpans(step);
+                    path.addAll(end);
+                    return path;
+                }
+            }
+            for (Way candidate : step.node.getParentWays()) {
+                if (candidate == target || candidate == start || !isGpxRoad(candidate)
+                        || waysAlreadyPresent.containsKey(candidate)
+                        || candidate != step.way && violatedRestriction(relation, candidate, step.way, step.node) != null) {
+                    continue;
+                }
+                if (candidate != step.way && (isSplitRoundaboutPart(step.way) && !step.way.isFirstLastNode(step.node)
+                        || isSplitRoundaboutPart(candidate) && !candidate.isFirstLastNode(step.node))) {
+                    // a split roundabout is driven in whole ways: nothing is cut out of one
+                    continue;
+                }
+                addGpxSteps(queue, step, candidate, stops);
+            }
+        }
+        return Collections.emptyList();
+    }
+
+    /** Roads the GPX path can use: those open to the mode of transport, including roundabouts. */
+    private boolean isGpxRoad(Way way) {
+        return way != null && way.isUsable() && way.getNodesCount() >= 2 && isWaySuitableForMode(relation, way);
+    }
+
+    /** @return the part of {@code target} that is entered at {@code node} (none when it is entered as a whole), or null */
+    private List<Way> enterTargetAt(Way target, Node node) {
+        if (target.isFirstLastNode(node)) {
+            return checkOneWaySatisfiability(target, node) ? new ArrayList<>() : null;
+        }
+        for (Way piece : previewPieces(target, node, target)) {
+            if (checkOneWaySatisfiability(piece, node)) {
+                previewSources.put(piece, target);
+                return new ArrayList<>(List.of(piece));
+            }
+        }
+        return null;
+    }
+
+    /** @return the distance in metres from {@code point} to the stretch {@code a}-{@code b} */
+    static double distanceToSegment(LatLon point, LatLon a, LatLon b) {
+        double metresPerDegree = 111_320.0;
+        double lonScale = Math.cos(Math.toRadians(point.lat())) * metresPerDegree;
+        double ax = (a.lon() - point.lon()) * lonScale;
+        double ay = (a.lat() - point.lat()) * metresPerDegree;
+        double bx = (b.lon() - point.lon()) * lonScale;
+        double by = (b.lat() - point.lat()) * metresPerDegree;
+        double dx = bx - ax;
+        double dy = by - ay;
+        double lengthSquared = dx * dx + dy * dy;
+        double t = lengthSquared == 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lengthSquared));
+        return Math.hypot(ax + t * dx, ay + t * dy);
+    }
+
+    private static boolean isSplitRoundaboutPart(Way way) {
+        return !way.isClosed() && WayUtils.isRoundabout(way);
+    }
+
+    /** A stop counts as passed when the path comes this close to it. */
+    private static final double GPX_STOP_REACH_METRES = 35;
+
+    private void addGpxSteps(PriorityQueue<GpxStep> queue, GpxStep step, Way candidate, List<LatLon> stops) {
+        List<Node> nodes = candidate.getNodes();
+        // a closed way is a ring: its last node is its first one, and it can be driven round
+        boolean ring = candidate.isClosed();
+        int size = ring ? nodes.size() - 1 : nodes.size();
+        int direction = RouteUtils.isOnewayForPublicTransport(candidate);
+        for (int i = 0; i < size; i++) {
+            if (!nodes.get(i).equals(step.node)) {
+                continue;
+            }
+            for (int offset : new int[] {1, -1}) {
+                int j = i + offset;
+                if (ring) {
+                    j = (j + size) % size;
+                } else if (j < 0 || j >= size) {
+                    continue;
+                }
+                if (offset > 0 && direction < 0 || offset < 0 && direction > 0) {
+                    continue;
+                }
+                Node next = nodes.get(j);
+                if (!next.isLatLonKnown() || !step.node.isLatLonKnown() || next.equals(step.from)) {
+                    continue;
+                }
+                LatLon a = step.node.getCoor();
+                LatLon b = next.getCoor();
+                double deviation = gpxGuide.edgeDeviation(a, b);
+                // going round a roundabout may well go back along the track for a moment
+                if (deviation > GPX_CORRIDOR_METRES
+                        || !ring && gpxGuide.progressDelta(a, b) < -GPX_BACKWARD_METRES) {
+                    continue;
+                }
+                double ratio = deviation / GpxGuide.FOLLOW_THRESHOLD_METRES;
+                int stage = step.stage;
+                while (stage < stops.size() && distanceToSegment(stops.get(stage), a, b) <= GPX_STOP_REACH_METRES) {
+                    stage++;
+                }
+                queue.add(new GpxStep(next, candidate, step.node,
+                        step.cost + a.greatCircleDistance(b) * (1 + ratio * ratio), step, stage));
+            }
+        }
+    }
+
+    /** Turns the steps leading to {@code last} into one span per road driven. */
+    private List<Way> gpxSpans(GpxStep last) {
+        LinkedList<GpxStep> steps = new LinkedList<>();
+        for (GpxStep step = last; step != null && step.previous != null; step = step.previous) {
+            steps.addFirst(step);
+        }
+        List<Way> spans = new ArrayList<>();
+        int i = 0;
+        while (i < steps.size()) {
+            Way road = steps.get(i).way;
+            Node begin = steps.get(i).from;
+            int end = i;
+            while (end + 1 < steps.size() && steps.get(end + 1).way == road) {
+                end++;
+            }
+            Node finish = steps.get(end).node;
+            if (road.isClosed()) {
+                // a roundabout is added as a whole, like the relation holds it
+                spans.add(road);
+                i = end + 1;
+                continue;
+            }
+            List<Node> nodes = road.getNodes();
+            int a = nodes.indexOf(begin);
+            int b = nodes.indexOf(finish);
+            Way span = new Way();
+            span.setNodes(nodes.subList(Math.min(a, b), Math.max(a, b) + 1));
+            span.setKeys(road.getKeys());
+            previewSources.put(span, road);
+            spans.add(span);
+            i = end + 1;
+        }
+        return spans;
+    }
+
     private boolean isOpenRouteWay(Way way) {
         return way != null && way.isUsable() && way.getNodesCount() >= 2 && !way.isClosed()
                 && !WayUtils.isRoundabout(way) && isWaySuitableForMode(relation, way);
@@ -2401,7 +3051,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             char key = (char) (firstChar + i);
             variantOptions.add(new ChoiceOption(
                 key,
-                RoutingHelperChoicePanel.describeWays(candidates.get(i)),
+                RoutingHelperChoicePanel.describeWays(candidates.get(i)) + gpxBadge(candidates.get(i)),
                 ColorPalette.FIVE_COLORS[i],
                 () -> {
                     downloadCounter = 0;
@@ -2451,6 +3101,22 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         MainApplication.getMap().mapView.requestFocus();
         MainApplication.getMap().mapView.addKeyListener(keyListener);
         return keyListener;
+    }
+
+    /** @return a marker for a candidate whose start follows the GPX track, otherwise an empty string */
+    private String gpxBadge(List<Way> candidate) {
+        if (gpxGuide == null || candidate.isEmpty()) {
+            return "";
+        }
+        if (candidate.size() > 1) {
+            return gpxGuide.followsPath(candidate) ? " " + tr("\u2713 GPX") : "";
+        }
+        Way first = candidate.get(0);
+        Node entry = candidateEntries.getOrDefault(first, currentNode);
+        if (!gpxGuide.follows(first, entry)) {
+            return "";
+        }
+        return gpxGuide.travelDirection(first, entry) < 0 ? " " + tr("\u21C5 against GPX") : " " + tr("\u2713 GPX");
     }
 
     void displayFixVariantsWithOverlappingWays(List<List<Way>> fixVariants) {
@@ -3031,7 +3697,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
             }
             Way nexWay = members.get(currentIndex + 1).getWay();
-            Node n = WayUtils.findCommonFirstLastNode(nexWay, way, currentNode).orElse(null);
+            // the node we are at is where the chosen way starts; it is only when we are not at a shared end that
+            // another shared end has to be looked for
+            Node n = currentNode != null && nexWay.isFirstLastNode(currentNode) && way.containsNode(currentNode)
+                    ? currentNode
+                    : WayUtils.findCommonFirstLastNode(nexWay, way, currentNode).orElse(null);
             currentNode = getOtherNode(nexWay, n);
             if (currentNode != null) {
                 noLinkToPreviousWay = false;

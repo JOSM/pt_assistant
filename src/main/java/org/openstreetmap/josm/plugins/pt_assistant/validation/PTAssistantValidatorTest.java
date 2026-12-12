@@ -448,7 +448,8 @@ public class PTAssistantValidatorTest extends Test {
                 || testError.getCode() == ERROR_CODE_TRIVIAL_FIX
                 || testError.getCode() == ERROR_CODE_END_STOP
                 || testError.getCode() == ERROR_CODE_PLATFORM_PART_OF_HIGHWAY
-                || testError.getCode() == ERROR_CODE_FIRST_LAST_STOP_WAY_TAG) {
+                || testError.getCode() == ERROR_CODE_FIRST_LAST_STOP_WAY_TAG
+                || testError.getCode() == ERROR_CODE_STOP_NOT_SERVED) {
             return true;
         }
 
@@ -495,6 +496,10 @@ public class PTAssistantValidatorTest extends Test {
         if (testError.getCode() == ERROR_CODE_SOLITARY_STOP_POSITION
                 || testError.getCode() == ERROR_CODE_PLATFORM_PART_OF_HIGHWAY) {
             commands.add(NodeChecker.fixError(testError));
+        }
+
+        if (testError.getCode() == ERROR_CODE_STOP_NOT_SERVED) {
+            SegmentChecker.showUnservedStop(testError);
         }
 
         if (testError.getCode() == ERROR_CODE_STOP_BY_STOP) {

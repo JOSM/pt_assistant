@@ -16,8 +16,36 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison;
 
 class RelatedBusRouteChecksTest {
+    @Test
+    void doesNotOfferARepairThatLeavesTheGpxTrackOfTheOtherRoute() {
+        DataSet data = new DataSet();
+        Node a = node(data, 0, 0);
+        Node b = node(data, 0, 0.002);
+        Node c = node(data, 0.002, 0.001);
+        // the other route takes the shortcut straight from a to b, the repaired route goes round by c
+        Way shortcut = way(data, a, b);
+        Way roundA = way(data, a, c);
+        Way roundB = way(data, c, b);
+        Relation other = new Relation();
+        other.put("type", "route");
+        other.put("route", "bus");
+        other.addMember(new RelationMember("", shortcut));
+        data.addPrimitive(other);
+        RelatedBusRouteChecks.Issue issue = new RelatedBusRouteChecks.Issue(other, List.of(shortcut),
+                List.of(roundA, roundB), "a", "b");
+        GpxRouteComparison.TrackEntry straight = new GpxRouteComparison.TrackEntry("straight",
+                List.of(new LatLon(0, 0), new LatLon(0, 0.002)));
+        GpxRouteComparison.TrackEntry round = new GpxRouteComparison.TrackEntry("round",
+                List.of(new LatLon(0, 0), new LatLon(0.002, 0.001), new LatLon(0, 0.002)));
+
+        assertTrue(RelatedBusRouteChecks.contradictsGpx(issue, List.of(straight)));
+        assertFalse(RelatedBusRouteChecks.contradictsGpx(issue, List.of(round)));
+        assertFalse(RelatedBusRouteChecks.contradictsGpx(issue, List.of()));
+    }
+
     @Test
     void offersRelatedReverseAndDisconnectedBusRoutesAtSharedOneWay() {
         DataSet data = new DataSet();

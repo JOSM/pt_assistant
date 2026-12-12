@@ -93,6 +93,16 @@ public final class GpxRouteComparison {
             return bbox;
         }
 
+        /** @return the distance in metres from {@code point} to the nearest part of this track */
+        public double distanceMetres(LatLon point) {
+            return indexed.project(point).distance;
+        }
+
+        /** @return how far along this track, in metres from its start, the point nearest to {@code point} lies */
+        public double progressMetres(LatLon point) {
+            return indexed.project(point).progress;
+        }
+
         private IndexedPolyline indexed() {
             return indexed;
         }

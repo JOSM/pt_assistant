@@ -41,9 +41,12 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.Route;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.StopCall;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.WayOccurrence;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.tools.Logging;
 import org.openstreetmap.josm.tools.Utils;
@@ -170,6 +173,10 @@ final class RelatedBusRouteChecks {
     }
 
     static List<Issue> findAlternatives(Relation activeRoute, Collection<Way> mendedWays) {
+        return findAlternatives(activeRoute, mendedWays, GpxItineraryChecker.collectLoadedGpxTracks());
+    }
+
+    static List<Issue> findAlternatives(Relation activeRoute, Collection<Way> mendedWays, List<TrackEntry> tracks) {
         List<Issue> alternatives = new ArrayList<>();
         if (activeRoute.getDataSet() == null || mendedWays.isEmpty() || !activeRoute.hasTag("route", "bus")) {
             return alternatives;
@@ -189,12 +196,27 @@ final class RelatedBusRouteChecks {
             for (StopSpan span : activePath.sharedSpans(other, repaired)) {
                 List<Way> different = other.findDifferentPath(span);
                 if (!different.isEmpty()) {
-                    alternatives.add(trimmedAlternative(route.relation(), different, span.ways,
-                            span.from.name(), span.to.name()));
+                    Issue alternative = trimmedAlternative(route.relation(), different, span.ways,
+                            span.from.name(), span.to.name());
+                    if (!contradictsGpx(alternative, tracks)) {
+                        alternatives.add(alternative);
+                    }
                 }
             }
         }
         return alternatives;
+    }
+
+    /**
+     * Whether the GPX track of the other route shows that it needs no repair: its current ways follow the
+     * track and the repaired ones do not (it takes a shortcut that skips the stops of the repaired route).
+     */
+    static boolean contradictsGpx(Issue alternative, List<TrackEntry> tracks) {
+        if (tracks.isEmpty() || alternative.replacementWays.isEmpty()) {
+            return false;
+        }
+        GpxGuide guide = GpxGuide.forRelation(alternative.route, tracks);
+        return guide != null && guide.followsPath(alternative.ways) && !guide.followsPath(alternative.replacementWays);
     }
 
     private static Issue trimmedAlternative(Relation route, List<Way> different, List<Way> repairedWays,
