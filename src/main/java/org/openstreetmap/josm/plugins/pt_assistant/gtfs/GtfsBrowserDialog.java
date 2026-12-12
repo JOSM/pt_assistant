@@ -578,6 +578,7 @@ public class GtfsBrowserDialog extends JFrame {
                     statusLabel.setText(tr("Found {0} variant(s) ({1} matched to active OSM layer).",
                         currentRows.size(), matchedCount));
                     if (selectMatched) {
+                        variantTable.selectAll();
                         int count = selectMatchedRelations(tableModel.rows, false);
                         if (count > 0) {
                             statusLabel.setText(statusLabel.getText() + " " + tr("Selected {0} OSM route relation(s).", count));
