@@ -1,0 +1,194 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
+
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Tag;
+import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
+import org.openstreetmap.josm.gui.tagging.presets.TaggingPresetHandler;
+import org.openstreetmap.josm.io.OsmReader;
+
+/**
+ * Drives {@link PublicTransportMendRelationAction} without a relation editor or map view.
+ * The UI entry points record the proposals the helper would show. Saves use JOSM's member table model.
+ */
+final class RoutingHelperHarness extends PublicTransportMendRelationAction {
+    static final Path MANAGUA_RUTA_6 = Path.of("test/data/routing-helper-managua-ruta-6.osm");
+
+    /** Single-way proposals, in the order (A, B, C ...) the helper lists them. */
+    final List<List<Way>> proposals = new ArrayList<>();
+    /** Multi-way proposals (shortest paths, roundabouts ...). */
+    final List<List<Way>> multiWayProposals = new ArrayList<>();
+    /** Proposals shown by option 8 (backtrack), per backtracked node. */
+    final Map<Node, List<Way>> backtrackProposals = new HashMap<>();
+    private Way declinedSplit;
+
+    private RoutingHelperHarness() {
+        super(null);
+    }
+
+    static DataSet load(Path file) throws Exception {
+        org.openstreetmap.josm.spi.preferences.Config.setPreferencesInstance(
+                new org.openstreetmap.josm.data.Preferences());
+        org.openstreetmap.josm.data.projection.ProjectionRegistry.setProjection(
+                org.openstreetmap.josm.data.projection.Projections.getProjectionByCode("EPSG:3857"));
+        try (InputStream in = Files.newInputStream(file)) {
+            return OsmReader.parseDataSet(in, null);
+        }
+    }
+
+    static Way way(DataSet ds, long id) {
+        Way w = (Way) ds.getPrimitiveById(id, OsmPrimitiveType.WAY);
+        if (w == null) {
+            throw new IllegalArgumentException("way " + id + " not in test data");
+        }
+        return w;
+    }
+
+    static Node node(DataSet ds, long id) {
+        Node n = (Node) ds.getPrimitiveById(id, OsmPrimitiveType.NODE);
+        if (n == null) {
+            throw new IllegalArgumentException("node " + id + " not in test data");
+        }
+        return n;
+    }
+
+    /** Creates a bus route in {@code ds} that contains exactly the given ways, in order. */
+    static Relation busRoute(DataSet ds, Way... ways) {
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        List<RelationMember> ms = new ArrayList<>();
+        for (Way w : ways) {
+            ms.add(new RelationMember("", w));
+        }
+        route.setMembers(ms);
+        ds.addPrimitive(route);
+        return route;
+    }
+
+    /** Builds a helper for {@code route}, ready for {@link #callNextWay(int)}. */
+    static RoutingHelperHarness on(Relation route) throws Exception {
+        Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+        f.setAccessible(true);
+        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) f.get(null);
+        RoutingHelperHarness h = (RoutingHelperHarness) unsafe.allocateInstance(RoutingHelperHarness.class);
+        h.relation = route;
+        h.members = new ArrayList<>(route.getMembers());
+        h.extraWaysToBeDeleted = new ArrayList<>();
+        h.waysAlreadyPresent = new HashMap<>();
+        h.backNodes = new ArrayList<>();
+        h.noLinkToPreviousWay = true;
+        h.memberTableModel = new MemberTableModel(route, null, new TaggingPresetHandler() {
+            @Override
+            public Collection<OsmPrimitive> getSelection() {
+                return List.of(route);
+            }
+
+            @Override
+            public void updateTags(List<Tag> tags) {
+                // This headless editor only applies member changes.
+            }
+        });
+        h.memberTableModel.populate(route);
+        h.getListOfAllWays();
+        h.nextIndex = true;
+        set(h, "previewSources", new HashMap<Way, Way>());
+        set(h, "candidateEntries", new HashMap<Way, Node>());
+        set(h, "lookBackAnchors", new HashMap<List<Way>, Integer>());
+        set(h, "bypassedMembers", new HashMap<List<Way>, Integer>());
+        set(h, "pendingSplitParts", new ArrayList<Way>());
+        set(h, "mendedWays", new LinkedHashSet<Way>());
+        set(h, "downloadedFrontiers", new HashSet<Node>());
+        set(h, "proposals", new ArrayList<List<Way>>());
+        set(h, "multiWayProposals", new ArrayList<List<Way>>());
+        set(h, "backtrackProposals", new HashMap<Node, List<Way>>());
+        return h;
+    }
+
+    private static void set(Object o, String name, Object value) throws Exception {
+        Class<?> c = o.getClass();
+        while (c != null) {
+            try {
+                Field fld = c.getDeclaredField(name);
+                fld.setAccessible(true);
+                fld.set(o, value);
+                return;
+            } catch (NoSuchFieldException e) {
+                c = c.getSuperclass();
+            }
+        }
+        throw new NoSuchFieldException(name);
+    }
+
+    @Override
+    void displayFixVariants(List<Way> fixVariants, String infoText, List<Way> blockedWays, Way way, Node node1,
+            Node node2) {
+        proposals.clear();
+        proposals.addAll(fixVariants.stream().map(java.util.Collections::singletonList).toList());
+    }
+
+    @Override
+    void displayFixVariantsWithOverlappingWays(List<List<Way>> fixVariants) {
+        multiWayProposals.clear();
+        multiWayProposals.addAll(fixVariants);
+    }
+
+    @Override
+    void displayBacktrackFixVariant(List<Way> fixVariants, int idx1) {
+        backtrackProposals.put(currentNode, new ArrayList<>(fixVariants));
+    }
+
+    @Override
+    void findNextWayBeforeDownload(Way way, Node node) {
+        nextIndex = false;
+        findNextWayAfterDownload(way, node, null);
+    }
+
+    @Override
+    void findNextWayBeforeDownload(Way way, Node node1, Node node2) {
+        nextIndex = false;
+        findNextWayAfterDownload(way, node1, node2);
+    }
+
+    @Override
+    void deleteExtraWays() {
+        // no member table to update
+    }
+
+    void declineSplitOf(Way preview) {
+        declinedSplit = preview;
+    }
+
+    @Override
+    Way materializePreviewPiece(Way preview) {
+        return preview == declinedSplit ? null : super.materializePreviewPiece(preview);
+    }
+
+    @Override
+    public void save() {
+        memberTableModel.applyToRelation(relation);
+    }
+
+    /** The relation members as the editor would show them, as way ids. */
+    List<Long> memberIds() {
+        return members.stream().map(m -> m.getMember().getUniqueId()).toList();
+    }
+}
