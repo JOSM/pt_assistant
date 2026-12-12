@@ -311,6 +311,7 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
             }
             g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+            paintBundleLoops(g);
             for (RouteStrip.Row row : strip.rows()) {
                 paintRow(g, row);
             }
@@ -364,19 +365,6 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         if (row.segmentStart() && !lines.isEmpty()) {
             paintBadges(g, lines, r.y + 2, bar);
         }
-        if (row.segmentStart() || row.gapBefore()) {
-            // bracket along the ways bundled in this segment: they are travelled by the same set of routes
-            int end = segmentEnd(row.index());
-            if (end > row.index()) {
-                int bottom = barBottom;
-                int top = rowBounds.get(end).y + 2;
-                int bx = bar + side * 12;
-                g.setColor(Color.GRAY);
-                g.drawLine(bx, top, bx, bottom);
-                g.drawLine(bx, top, bx - side * 4, top);
-                g.drawLine(bx, bottom, bx - side * 4, bottom);
-            }
-        }
         // way label on the side away from the stops
         g.setFont(getFont().deriveFont(Font.PLAIN, 12f));
         g.setColor(UIManager.getColor("Label.foreground"));
@@ -395,6 +383,50 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
             g.setColor(GAP);
             g.setFont(getFont().deriveFont(Font.BOLD, 11f));
             drawAligned(g, I18n.tr("against oneway"), labelX, labelY + 13, !strip.leftHand());
+        }
+    }
+
+    /**
+     * Draws a loop around the ways of each bundle segment of more than one way (travelled by the same set of
+     * routes), around their bar and their labels, tinted with the segment's first line colour.
+     */
+    private void paintBundleLoops(Graphics2D g) {
+        List<RouteStrip.Row> rows = strip.rows();
+        int bar = barX();
+        int side = strip.leftHand() ? 1 : -1;
+        FontMetrics fm = g.getFontMetrics(getFont().deriveFont(Font.PLAIN, 12f));
+        for (int start = 0; start < rows.size(); start++) {
+            RouteStrip.Row first = rows.get(start);
+            if (start > 0 && !first.segmentStart() && !first.gapBefore()) {
+                continue;
+            }
+            int end = segmentEnd(start);
+            if (end == start) {
+                continue;
+            }
+            int labelWidth = 0;
+            for (int i = start; i <= end; i++) {
+                String label = i < rowLabels.size() ? rowLabels.get(i) : null;
+                if (label != null) {
+                    labelWidth = Math.max(labelWidth, fm.stringWidth(label));
+                }
+            }
+            int inner = bar - side * 12;
+            int outer = bar + side * (18 + labelWidth + 8);
+            int x = Math.min(inner, outer);
+            int width = Math.abs(outer - inner);
+            Rectangle bottomRow = rowBounds.get(start);
+            int top = rowBounds.get(end).y + 1;
+            int bottom = bottomRow.y + bottomRow.height - 1;
+            List<LineInfo> lines = first.way().segment().lines();
+            Color tint = lines.isEmpty() ? LineColors.UNTAGGED : LineColors.badgeBackground(lines.get(0));
+            g.setColor(new Color(tint.getRed(), tint.getGreen(), tint.getBlue(), 28));
+            g.fillRoundRect(x, top, width, bottom - top, 16, 16);
+            g.setColor(new Color(tint.getRed(), tint.getGreen(), tint.getBlue(), 150));
+            g.setStroke(new BasicStroke(1.5f));
+            g.drawRoundRect(x, top, width, bottom - top, 16, 16);
+            g.setStroke(new BasicStroke(1f));
+            start = end;
         }
     }
 
