@@ -338,9 +338,9 @@ public class CustomizeStopAreaOperation extends StopAreaOperationBase {
      * @return true, if josm object is bus stop node or contains bus stop node
      */
     private Node searchBusStop(OsmPrimitive member, String tag, String tagValue) {
-        if (member instanceof Node) {
+        if (member instanceof Node nmember) {
             if (compareTag(member, tag, tagValue)) {
-                return (Node) member;
+                return nmember;
             }
         } else {
             Way memberWay = (Way) member;
@@ -401,8 +401,7 @@ public class CustomizeStopAreaOperation extends StopAreaOperationBase {
         if (compareTag(target, tag, tagValue)) {
             commands = clearTag(commands, target, tag);
         }
-        if (target instanceof Way) {
-            Way memberWay = (Way) target;
+        if (target instanceof Way memberWay) {
             for (Node node : memberWay.getNodes()) {
                 if (compareTag(node, tag, tagValue)) {
                     commands = clearTag(commands, target, tag);

@@ -586,7 +586,7 @@ public final class GpxRouteComparison {
         for (StopCall call : route.stops()) {
             OsmPrimitive primitive = call.member().getMember();
             LatLon coor = null;
-            if (primitive instanceof Node && ((Node) primitive).isLatLonKnown()) {
+            if (primitive instanceof Node n && n.isLatLonKnown()) {
                 coor = ((Node) primitive).getCoor();
             } else if (primitive.isUsable() && primitive.getBBox().isValid()) {
                 coor = primitive.getBBox().getCenter();

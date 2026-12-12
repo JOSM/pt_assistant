@@ -100,7 +100,7 @@ public final class WayUtils {
 
     public static List<Relation> findPTRouteParents(final Way w) {
         return w.getReferrers().stream()
-            .filter(it -> it instanceof Relation && RouteUtils.isPTRoute((Relation) it))
+            .filter(it -> it instanceof Relation r && RouteUtils.isPTRoute(r))
             .map(it -> (Relation) it)
             .collect(Collectors.toList());
     }
@@ -114,12 +114,23 @@ public final class WayUtils {
         return w.isOneway() != 0;
     }
 
+    private static boolean hasPositiveBusOrPsvAccess(Way way) {
+        for (String key : new String[] {
+                "bus", "bus:forward", "bus:backward",
+                "psv", "psv:forward", "psv:backward" }) {
+            String value = way.get(key);
+            if (value != null && !value.isBlank() && !"no".equalsIgnoreCase(value.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static boolean isSuitableForBuses(Way way) {
         if (way == null) {
             return false;
         }
-        boolean hasBusOrPsvOverride = way.hasTag("bus", "yes", "designated")
-            || way.hasTag("psv", "yes", "designated");
+        boolean hasBusOrPsvOverride = hasPositiveBusOrPsvAccess(way);
         if (way.hasTag("access", "no") && !hasBusOrPsvOverride) {
             return false;
         }

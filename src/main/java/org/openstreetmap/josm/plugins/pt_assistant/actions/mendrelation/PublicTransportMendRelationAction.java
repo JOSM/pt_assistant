@@ -375,8 +375,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             stopNodes.add(stopMember.getNode());
         } else if (PTStop.isPTPlatform(stopMember)) {
             for (OsmPrimitive ref : stopPrimitive.getReferrers(true)) {
-                if (ref instanceof Relation && StopUtils.isStopArea((Relation) ref)) {
-                    for (RelationMember areaMember : ((Relation) ref).getMembers()) {
+                if (ref instanceof Relation r && StopUtils.isStopArea(r)) {
+                    for (RelationMember areaMember : r.getMembers()) {
                         if (PTStop.isPTStopPosition(areaMember) && areaMember.isNode()
                                 && areaMember.getNode().isUsable()) {
                             stopNodes.add(areaMember.getNode());
@@ -390,8 +390,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         matchPrimitives.add(stopPrimitive);
         matchPrimitives.addAll(stopNodes);
         for (OsmPrimitive ref : stopPrimitive.getReferrers(true)) {
-            if (ref instanceof Relation && StopUtils.isStopArea((Relation) ref)) {
-                for (RelationMember areaMember : ((Relation) ref).getMembers()) {
+            if (ref instanceof Relation r && StopUtils.isStopArea(r)) {
+                for (RelationMember areaMember : r.getMembers()) {
                     if (PTStop.isPTStop(areaMember)) {
                         matchPrimitives.add(areaMember.getMember());
                     }

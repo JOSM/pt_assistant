@@ -105,8 +105,8 @@ final class RelatedBusRouteChecks {
                 OsmPrimitive stop = member.getMember();
                 activePrimitives.add(stop);
                 for (OsmPrimitive parent : stop.getReferrers(true)) {
-                    if (parent instanceof Relation && StopUtils.isStopArea((Relation) parent)) {
-                        for (RelationMember areaMember : ((Relation) parent).getMembers()) {
+                    if (parent instanceof Relation r && StopUtils.isStopArea(r)) {
+                        for (RelationMember areaMember : r.getMembers()) {
                             activePrimitives.add(areaMember.getMember());
                         }
                     }
@@ -138,8 +138,7 @@ final class RelatedBusRouteChecks {
         Object choice = JOptionPane.showInputDialog(MainApplication.getMainFrame(),
                 tr("Review route differences near the repaired section. Select a route to open its relation editor."),
                 tr("Review related bus routes"), JOptionPane.QUESTION_MESSAGE, null, issues.toArray(), issues.get(0));
-        if (choice instanceof Issue) {
-            Issue issue = (Issue) choice;
+        if (choice instanceof Issue issue) {
             Optional<Command> replacement = issue.createReplacementCommand();
             if (replacement.isPresent()) {
                 String applyOption = tr("Apply repaired segment");

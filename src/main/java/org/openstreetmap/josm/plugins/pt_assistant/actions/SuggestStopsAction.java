@@ -196,8 +196,8 @@ public class SuggestStopsAction extends AbstractRelationEditorAction {
                 }
                 if (!alreadySuggested.contains(stop)) {
                     alreadySuggested.add(stop);
-                    String role = PTStop.isPTStopPosition(new RelationMember("stop", stop)) && stop instanceof Node
-                        && way.containsNode((Node) stop)
+                    String role = PTStop.isPTStopPosition(new RelationMember("stop", stop)) && stop instanceof Node n
+                        && way.containsNode(n)
                         ? "stop"
                         : "platform";
                     suggestions.add(new RelationMember(role, stop));

@@ -36,7 +36,7 @@ We are using ant and maven as build systems.
 
 ---
 
-Feel free to use the IDE of your choice, usually when the IDE supports it (e.g. IntelliJ idea or Eclipse do) you should be able to import as a Gradle project relatively easily. For IntelliJ idea and Eclipse there are also some files with settings already present that should make it easier to open the project in those IDEs.
+Feel free to use the IDE of your choice, usually when the IDE supports it (e.g. IntelliJ idea or Eclipse do) you should be able to import as a maven project relatively easily. For IntelliJ idea and Eclipse there are also some files with settings already present that should make it easier to open the project in those IDEs.
 
 ---
 

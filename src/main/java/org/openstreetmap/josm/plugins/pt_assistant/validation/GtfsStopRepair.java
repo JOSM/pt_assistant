@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.Component;
 import java.awt.Container;
@@ -272,7 +273,7 @@ final class GtfsStopRepair {
     }
 
     Replacement findReplacement(Route target, Gap gap) {
-        if (target == null || gap.before() == null && gap.after() == null) {
+        if (target == null || (gap.before() == null && gap.after() == null)) {
             return null;
         }
         Section old = section(target, gap.before(), gap.after(), false);
@@ -310,7 +311,7 @@ final class GtfsStopRepair {
             List<Call> donorCalls = calls(donor, identify);
             for (int i = 0; i + ids.size() <= donorCalls.size(); i++) {
                 int end = i + ids.size();
-                if (gap.before() == null && i != 0 || gap.after() == null && end != donorCalls.size()
+                if (gap.before() == null && i != 0 || (gap.after() == null && end != donorCalls.size())
                         || !donorCalls.subList(i, end).stream().map(Call::id).toList().equals(ids)) {
                     continue;
                 }
@@ -375,7 +376,7 @@ final class GtfsStopRepair {
         int end = after == null ? ways.get(ways.size() - 1).memberIndex() : stopWay(route, after);
         List<WayOccurrence> slice = ways.stream().filter(way -> way.memberIndex() >= start && way.memberIndex() <= end).toList();
         if (start < 0 || end < start || slice.size() != end - start + 1
-                || requireConnected && slice.stream().anyMatch(way -> way.nodes().size() < 2)) {
+                || (requireConnected && slice.stream().anyMatch(way -> way.nodes().size() < 2))) {
             return null;
         }
         for (int i = 1; requireConnected && i < slice.size(); i++) {
@@ -447,7 +448,7 @@ final class GtfsStopRepair {
 
             @Override
             public boolean executeCommand() {
-                if (!applied && (currentLayer() != layer || existingEditor(layer) != null) || !super.executeCommand()) {
+                if ((!applied && (currentLayer() != layer) || existingEditor(layer) != null) || !super.executeCommand()) {
                     return false;
                 }
                 if (!applied) {
@@ -521,7 +522,9 @@ final class GtfsStopRepair {
         }
         JCheckBox remember = new JCheckBox(tr("Remember this choice"));
         Object[] contents = {
-            tr("A GTFS variant segment bypasses {0} itinerary way members. Replace that section of the route?", count),
+            trn("A GTFS variant segment bypasses {0} itinerary way member. Replace that section of the route?",
+                "A GTFS variant segment bypasses {0} itinerary way members. Replace that section of the route?",
+                count, count),
             remember
         };
         int answer = JOptionPane.showConfirmDialog(MainApplication.getMainFrame(), contents,

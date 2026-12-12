@@ -172,12 +172,12 @@ public class AddStopPositionAction extends MapMode {
         if (newStopPos.getParentWays().isEmpty())
             return;
 
-        Way affected = newStopPos.getParentWays().get(0);
+        Way affected = findSplittableParentWay(newStopPos);
+        if (affected == null) {
+            return;
+        }
 
         Map<Relation, Boolean> needPostProcess = getAffectedRelation(affected, PTAssistantPluginPreferences.SPLITWAY_2.get());
-
-        if (needPostProcess.isEmpty())
-            return;
 
         SplitWayCommand result = SplitWayCommand.split(
                 affected, Collections.singletonList(newStopPos), Collections.emptyList());
@@ -185,23 +185,109 @@ public class AddStopPositionAction extends MapMode {
             return;
         UndoRedoHandler.getInstance().add(result);
 
+        if (needPostProcess.isEmpty()) {
+            return;
+        }
+
+        Way originalPiece = result.getOriginalWay();
+        Way newPiece = result.getNewWays().isEmpty() ? null : result.getNewWays().get(0);
+
         List<Command> cmds = new ArrayList<>();
         for (Entry<Relation, Boolean> route : needPostProcess.entrySet()) {
             Relation r = new Relation(route.getKey());
             if (route.getValue() != null) {
-                if (route.getValue()) {
-                    deleteFirstWay(r);
-                } else {
-                    deleteLastWay(r);
-                }
+                removeStubFromRoute(r, originalPiece, newPiece, route.getValue());
                 cmds.add(new ChangeCommand(route.getKey(), r));
             }
-
         }
-        UndoRedoHandler.getInstance().add(new SequenceCommand("Update PT Relations", cmds));
+        if (!cmds.isEmpty()) {
+            UndoRedoHandler.getInstance().add(new SequenceCommand("Update PT Relations", cmds));
+        }
     }
 
-    private void deleteLastWay(Relation r) {
+    static Way findSplittableParentWay(Node stopPos) {
+        if (stopPos == null) {
+            return null;
+        }
+        Way fallback = null;
+        for (Way w : stopPos.getParentWays()) {
+            if (w == null || w.isFirstLastNode(stopPos)) {
+                continue;
+            }
+            if (!WayUtils.findPTRouteParents(w).isEmpty()) {
+                return w;
+            }
+            if (fallback == null) {
+                fallback = w;
+            }
+        }
+        return fallback;
+    }
+
+    static void removeStubFromRoute(Relation r, Way piece1, Way piece2, boolean atStart) {
+        if (r == null) {
+            return;
+        }
+        if (piece1 != null && piece2 != null) {
+            Way neighbor = atStart
+                    ? findFirstRouteWayExcluding(r, piece1, piece2)
+                    : findLastRouteWayExcluding(r, piece1, piece2);
+            if (neighbor != null) {
+                boolean p1Connects = WayUtils.findNumberOfCommonFirstLastNodes(piece1, neighbor) > 0;
+                boolean p2Connects = WayUtils.findNumberOfCommonFirstLastNodes(piece2, neighbor) > 0;
+                if (p1Connects && !p2Connects) {
+                    removeWayMember(r, piece2);
+                    return;
+                }
+                if (p2Connects && !p1Connects) {
+                    removeWayMember(r, piece1);
+                    return;
+                }
+            }
+        }
+        if (atStart) {
+            deleteFirstWay(r);
+        } else {
+            deleteLastWay(r);
+        }
+    }
+
+    private static Way findFirstRouteWayExcluding(Relation r, Way ex1, Way ex2) {
+        for (int i = 0; i < r.getMembersCount(); i++) {
+            RelationMember rm = r.getMember(i);
+            if (rm.getType() == OsmPrimitiveType.WAY && !PTStop.isPTPlatform(rm)) {
+                Way w = rm.getWay();
+                if (w != null && !w.equals(ex1) && !w.equals(ex2)) {
+                    return w;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static Way findLastRouteWayExcluding(Relation r, Way ex1, Way ex2) {
+        for (int i = r.getMembersCount() - 1; i >= 0; i--) {
+            RelationMember rm = r.getMember(i);
+            if (rm.getType() == OsmPrimitiveType.WAY && !PTStop.isPTPlatform(rm)) {
+                Way w = rm.getWay();
+                if (w != null && !w.equals(ex1) && !w.equals(ex2)) {
+                    return w;
+                }
+            }
+        }
+        return null;
+    }
+
+    private static void removeWayMember(Relation r, Way target) {
+        for (int i = r.getMembersCount() - 1; i >= 0; i--) {
+            if (r.getMember(i).getMember().equals(target)) {
+                r.removeMember(i);
+                return;
+            }
+        }
+    }
+
+    private static void deleteLastWay(Relation r) {
         int delete = 0;
         for (int i = r.getMembersCount() - 1; i >= 0; i--) {
             RelationMember rm = r.getMember(i);
@@ -214,7 +300,7 @@ public class AddStopPositionAction extends MapMode {
         r.removeMember(delete);
     }
 
-    private void deleteFirstWay(Relation r) {
+    private static void deleteFirstWay(Relation r) {
         int delete = 0;
         for (int i = 0; i < r.getMembersCount(); i++) {
             RelationMember rm = r.getMember(i);

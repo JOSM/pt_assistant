@@ -307,12 +307,10 @@ public final class PTWizardAction extends JosmAction {
         List<String> finalValues = new ArrayList<>();
         Component[] components = panel.getComponents();
         for (Component comp : components) {
-            if (comp instanceof Box) {
-                Box checkBox = (Box) comp;
+            if (comp instanceof Box checkBox) {
                 Component[] checkBoxComponents = checkBox.getComponents();
                 for (Component checkComponent : checkBoxComponents) {
-                    if (checkComponent instanceof JCheckBox) {
-                        JCheckBox checks = (JCheckBox) checkComponent;
+                    if (checkComponent instanceof JCheckBox checks) {
                         if (checks.isSelected()) {
                             finalValues.add(checks.getText());
                         }

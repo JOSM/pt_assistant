@@ -345,7 +345,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                 editor.reloadDataFromRelation();
 
                 final Optional<Relation> rmr = rel.getReferrers().stream()
-                        .map(it -> it instanceof Relation ? (Relation) it : null)
+                        .map(it -> it instanceof Relation r ? r : null)
                         .filter(it -> it != null
                                 && OSMTags.VALUE_TYPE_ROUTE_MASTER.equals(it.get(OSMTags.KEY_RELATION_TYPE)))
                         .findFirst();
