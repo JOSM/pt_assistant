@@ -132,12 +132,10 @@ public final class OsmCacheDb {
                     st.execute("INSERT INTO cache_meta VALUES ('schema_version', '" + SCHEMA_VERSION + "')");
                 }
             } else {
-                // views and macros may have changed without a table change
+                // views, macros and tables added since may be missing; every statement is idempotent
                 try (Statement st = conn.createStatement()) {
                     for (String sql : SCHEMA) {
-                        if (!sql.startsWith("CREATE TABLE")) {
-                            st.execute(sql);
-                        }
+                        st.execute(sql);
                     }
                 }
             }
@@ -357,7 +355,7 @@ public final class OsmCacheDb {
      */
     public record Snapshot(Kind kind, String type, long id, int version, double lat, double lon,
         Map<String, String> tags, List<CachedMember> members, List<WayNodeSnap> wayNodes, RouteShape shape,
-        long content) {
+        long content, TripSnap trip) {
 
         long key() {
             return OsmCacheDb.key(type, id);
@@ -402,7 +400,9 @@ public final class OsmCacheDb {
             lon = (p.getBBox().getTopLeftLon() + p.getBBox().getBottomRightLon()) / 2;
         }
         RouteShape shape = null;
+        TripSnap trip = null;
         if (kind == Kind.ROUTE && p instanceof Relation r) {
+            trip = TripSnap.of(r);
             GpxRouteComparison.OsmShape line = GpxRouteComparison.osmShape(r);
             if (line != null) {
                 shape = new RouteShape(ShapeCodec.encode(ShapeCodec.simplify(line.points(), ShapeCodec.TOLERANCE_M)),
@@ -410,7 +410,7 @@ public final class OsmCacheDb {
             }
         }
         return new Snapshot(kind, typeCode(p), p.getUniqueId(), p.getVersion(), lat, lon, p.getKeys(), members,
-            wayNodes, shape, contentVersion(p));
+            wayNodes, shape, contentVersion(p), trip);
     }
 
     /**
@@ -443,6 +443,9 @@ public final class OsmCacheDb {
                 if (m.isWay()) {
                     Way w = m.getWay();
                     v = v * 31 + (w.isIncomplete() ? 0 : w.getVersion() + 1L);
+                } else if (m.isNode()) {
+                    // where a stop lies on the path is stored with the route
+                    v = v * 31 + m.getNode().getVersion();
                 }
             }
         }
@@ -620,6 +623,7 @@ public final class OsmCacheDb {
                             + table + "_member.relation_id = rm.osm_id");
                     }
                     st.execute("DROP TABLE rm");
+                    dropOutdatedTrips(st);
                     conn.commit();
                 } catch (SQLException | RuntimeException e) {
                     conn.rollback();
@@ -857,7 +861,131 @@ public final class OsmCacheDb {
                 + "AND osm_route.version = stg.version AND stg.shape IS NOT NULL");
             st.execute("UPDATE stg SET shape = o.shape, shape_length_m = o.shape_length_m, shape_gaps = o.shape_gaps "
                 + "FROM osm_route o WHERE o.osm_id = stg.osm_id AND o.version = stg.version AND stg.shape IS NULL");
-            return commitRelationStage(st, "osm_route");
+            int n = commitRelationStage(st, "osm_route");
+            writeTrips(conn, routes);
+            return n;
+        }
+    }
+
+    /** Tables holding the network model of each route (see {@link TripSnap}), keyed by relation_id. */
+    private static final String[] TRIP_TABLES = {"osm_trip_way", "osm_trip_stop", "osm_trip_leg", "osm_trip_meta"};
+
+    /**
+     * Stores the trips of routes whose ways were loaded. A trip replaces the stored one only if the route row now
+     * stored is of the same version; rows of an older relation version are dropped, and so are way geometries no
+     * route uses any more.
+     */
+    private static void writeTrips(Connection conn, List<Snapshot> routes) throws SQLException {
+        List<Snapshot> withTrip = routes.stream().filter(r -> r.trip() != null).toList();
+        try (Statement st = conn.createStatement()) {
+            if (!withTrip.isEmpty()) {
+                for (String t : TRIP_TABLES) {
+                    st.execute("CREATE OR REPLACE TEMP TABLE stg_" + t + " AS SELECT * FROM " + t + " LIMIT 0");
+                }
+                st.execute("CREATE OR REPLACE TEMP TABLE stg_pw AS SELECT * FROM osm_path_way LIMIT 0");
+                Timestamp now = Timestamp.from(Instant.now());
+                try (PreparedStatement way = conn.prepareStatement("INSERT INTO stg_osm_trip_way VALUES (?,?,?,?,?,?,?,?)");
+                     PreparedStatement stop = conn.prepareStatement(
+                         "INSERT INTO stg_osm_trip_stop VALUES (?,?,?,?,?,?,?,?)");
+                     PreparedStatement leg = conn.prepareStatement("INSERT INTO stg_osm_trip_leg VALUES (?,?,?,?,?,?,?)");
+                     PreparedStatement meta = conn.prepareStatement("INSERT INTO stg_osm_trip_meta VALUES (?,?,?)");
+                     PreparedStatement pw = conn.prepareStatement("INSERT INTO stg_pw VALUES (?,?,?,?,?,?,?,?)")) {
+                    for (Snapshot r : withTrip) {
+                        TripSnap trip = r.trip();
+                        for (TripSnap.WayRow w : trip.ways()) {
+                            way.setLong(1, r.id());
+                            way.setInt(2, w.seq());
+                            way.setLong(3, w.wayId());
+                            way.setBoolean(4, w.forward());
+                            setLong(way, 5, w.entryNode());
+                            setLong(way, 6, w.exitNode());
+                            way.setBoolean(7, w.linked());
+                            way.setBoolean(8, w.againstOneway());
+                            way.addBatch();
+                        }
+                        for (TripSnap.StopRow s : trip.stops()) {
+                            stop.setLong(1, r.id());
+                            stop.setInt(2, s.pos());
+                            stop.setString(3, s.platformType());
+                            setLong(stop, 4, s.platformId());
+                            setLong(stop, 5, s.stopPositionId());
+                            stop.setString(6, s.name());
+                            stop.setInt(7, s.waySeq());
+                            setLong(stop, 8, s.nodeId());
+                            stop.addBatch();
+                        }
+                        for (TripSnap.LegRow l : trip.legs()) {
+                            leg.setLong(1, r.id());
+                            leg.setInt(2, l.fromPos());
+                            leg.setInt(3, l.toPos());
+                            leg.setInt(4, l.wayFrom());
+                            leg.setInt(5, l.wayTo());
+                            leg.setDouble(6, l.lengthMetres());
+                            leg.setBoolean(7, l.gap());
+                            leg.addBatch();
+                        }
+                        meta.setLong(1, r.id());
+                        meta.setInt(2, r.version());
+                        meta.setTimestamp(3, now);
+                        meta.addBatch();
+                        for (TripSnap.PathWay g : trip.pathWays()) {
+                            pw.setLong(1, g.wayId());
+                            pw.setInt(2, g.version());
+                            pw.setString(3, g.shape());
+                            pw.setDouble(4, g.lengthMetres());
+                            pw.setDouble(5, g.minLat());
+                            pw.setDouble(6, g.minLon());
+                            pw.setDouble(7, g.maxLat());
+                            pw.setDouble(8, g.maxLon());
+                            pw.addBatch();
+                        }
+                    }
+                    way.executeBatch();
+                    stop.executeBatch();
+                    leg.executeBatch();
+                    meta.executeBatch();
+                    pw.executeBatch();
+                }
+                // a trip belongs to the relation version that is stored (an older file must not replace newer data)
+                st.execute("DELETE FROM stg_osm_trip_meta WHERE NOT EXISTS (SELECT 1 FROM osm_route o "
+                    + "WHERE o.osm_id = stg_osm_trip_meta.relation_id AND o.version = stg_osm_trip_meta.version)");
+                for (String t : TRIP_TABLES) {
+                    st.execute("DELETE FROM " + t + " USING stg_osm_trip_meta m WHERE " + t + ".relation_id = "
+                        + "m.relation_id");
+                    st.execute("INSERT INTO " + t + " SELECT s.* FROM stg_" + t + " s WHERE EXISTS "
+                        + "(SELECT 1 FROM stg_osm_trip_meta m WHERE m.relation_id = s.relation_id)");
+                }
+                st.execute("DELETE FROM stg_pw WHERE EXISTS (SELECT 1 FROM osm_path_way o "
+                    + "WHERE o.way_id = stg_pw.way_id AND o.version > stg_pw.version)");
+                st.execute("DELETE FROM osm_path_way USING stg_pw WHERE osm_path_way.way_id = stg_pw.way_id");
+                st.execute("INSERT INTO osm_path_way SELECT * FROM stg_pw "
+                    + "QUALIFY row_number() OVER (PARTITION BY way_id ORDER BY version DESC) = 1");
+                for (String t : TRIP_TABLES) {
+                    st.execute("DROP TABLE stg_" + t);
+                }
+                st.execute("DROP TABLE stg_pw");
+            }
+            dropOutdatedTrips(st);
+        }
+    }
+
+    /** Drops trips of relation versions that are no longer the stored one, and geometry no trip uses. */
+    private static void dropOutdatedTrips(Statement st) throws SQLException {
+        st.execute("CREATE OR REPLACE TEMP TABLE old_trip AS SELECT m.relation_id FROM osm_trip_meta m "
+            + "WHERE NOT EXISTS (SELECT 1 FROM osm_route o WHERE o.osm_id = m.relation_id AND o.version = m.version)");
+        for (String t : TRIP_TABLES) {
+            st.execute("DELETE FROM " + t + " USING old_trip WHERE " + t + ".relation_id = old_trip.relation_id");
+        }
+        st.execute("DROP TABLE old_trip");
+        st.execute("DELETE FROM osm_path_way WHERE NOT EXISTS "
+            + "(SELECT 1 FROM osm_trip_way t WHERE t.way_id = osm_path_way.way_id)");
+    }
+
+    private static void setLong(PreparedStatement ps, int index, Long value) throws SQLException {
+        if (value == null) {
+            ps.setNull(index, Types.BIGINT);
+        } else {
+            ps.setLong(index, value);
         }
     }
 
@@ -1432,9 +1560,14 @@ public final class OsmCacheDb {
         if (!REPORT_VIEWS.containsKey(view)) {
             throw new IllegalArgumentException("Unknown view " + view);
         }
+        return select("SELECT * FROM " + view + " LIMIT 5000");
+    }
+
+    /** Runs a query of this class's own (never user input) and returns the result as strings. */
+    static Table select(String sql) throws SQLException {
         synchronized (LOCK) {
             try (Connection conn = open(); Statement st = conn.createStatement();
-                 ResultSet rs = st.executeQuery("SELECT * FROM " + view + " LIMIT 5000")) {
+                 ResultSet rs = st.executeQuery(sql)) {
                 ResultSetMetaData md = rs.getMetaData();
                 List<String> cols = new ArrayList<>();
                 for (int i = 1; i <= md.getColumnCount(); i++) {
@@ -1487,6 +1620,16 @@ public final class OsmCacheDb {
         "ALTER TABLE osm_route ADD COLUMN IF NOT EXISTS shape_gaps BOOLEAN",
         "CREATE TABLE IF NOT EXISTS osm_route_member (relation_id BIGINT, seq INTEGER, member_type VARCHAR, "
             + "member_id BIGINT, role VARCHAR)",
+        // the network model of each route whose ways were loaded (TripSnap); bundle segments are derived in views
+        "CREATE TABLE IF NOT EXISTS osm_trip_meta (relation_id BIGINT, version INTEGER, computed_at TIMESTAMP)",
+        "CREATE TABLE IF NOT EXISTS osm_trip_way (relation_id BIGINT, seq INTEGER, way_id BIGINT, forward BOOLEAN, "
+            + "entry_node BIGINT, exit_node BIGINT, linked BOOLEAN, against_oneway BOOLEAN)",
+        "CREATE TABLE IF NOT EXISTS osm_trip_stop (relation_id BIGINT, pos INTEGER, platform_type VARCHAR, "
+            + "platform_id BIGINT, stop_position_id BIGINT, name VARCHAR, way_seq INTEGER, node_id BIGINT)",
+        "CREATE TABLE IF NOT EXISTS osm_trip_leg (relation_id BIGINT, from_pos INTEGER, to_pos INTEGER, "
+            + "way_from INTEGER, way_to INTEGER, length_m DOUBLE, gap BOOLEAN)",
+        "CREATE TABLE IF NOT EXISTS osm_path_way (way_id BIGINT, version INTEGER, shape VARCHAR, length_m DOUBLE, "
+            + "min_lat DOUBLE, min_lon DOUBLE, max_lat DOUBLE, max_lon DOUBLE)",
         "CREATE TABLE IF NOT EXISTS osm_route_master (osm_id BIGINT, version INTEGER, name VARCHAR, ref VARCHAR, "
             + "operator VARCHAR, network VARCHAR, gtfs_route_id VARCHAR, tags_json VARCHAR, fetched_at TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS osm_route_master_member (relation_id BIGINT, seq INTEGER, member_type VARCHAR, "
@@ -1629,6 +1772,8 @@ public final class OsmCacheDb {
             + "SELECT 'stops' AS what, count(*) AS n, max(fetched_at) AS newest FROM osm_stop "
             + "UNION ALL SELECT 'route relations', count(*), max(fetched_at) FROM osm_route "
             + "UNION ALL SELECT 'route shapes', count(shape), NULL FROM osm_route "
+            + "UNION ALL SELECT 'routes with path and stops', count(*), max(computed_at) FROM osm_trip_meta "
+            + "UNION ALL SELECT 'ways of route paths', count(*), NULL FROM osm_path_way "
             + "UNION ALL SELECT 'route_master relations', count(*), max(fetched_at) FROM osm_route_master "
             + "UNION ALL SELECT 'stop_area relations', count(*), max(fetched_at) FROM osm_stop_area "
             + "UNION ALL SELECT 'GTFS feeds', count(*), max(synced_at) FROM gtfs_feed "
