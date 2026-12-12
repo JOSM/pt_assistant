@@ -27,11 +27,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbGtfsFeed;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
@@ -354,11 +356,19 @@ public final class OsmCacheDb {
      * background thread while the user keeps editing.
      */
     public record Snapshot(Kind kind, String type, long id, int version, double lat, double lon,
-        Map<String, String> tags, List<CachedMember> members, List<WayNodeSnap> wayNodes) {
+        Map<String, String> tags, List<CachedMember> members, List<WayNodeSnap> wayNodes, RouteShape shape,
+        long content) {
 
         long key() {
             return OsmCacheDb.key(type, id);
         }
+    }
+
+    /**
+     * Approximate line of a route relation: its ways chained in member order and simplified to
+     * {@link ShapeCodec#TOLERANCE_M}, as an encoded polyline. Only known when all its ways were loaded.
+     */
+    public record RouteShape(String encoded, double lengthMetres, boolean hasGaps) {
     }
 
     /** @return a snapshot of a relevant primitive, or null if the cache does not store it. Call under a read lock. */
@@ -391,8 +401,16 @@ public final class OsmCacheDb {
             lat = (p.getBBox().getTopLeftLat() + p.getBBox().getBottomRightLat()) / 2;
             lon = (p.getBBox().getTopLeftLon() + p.getBBox().getBottomRightLon()) / 2;
         }
+        RouteShape shape = null;
+        if (kind == Kind.ROUTE && p instanceof Relation r) {
+            GpxRouteComparison.OsmShape line = GpxRouteComparison.osmShape(r);
+            if (line != null) {
+                shape = new RouteShape(ShapeCodec.encode(ShapeCodec.simplify(line.points(), ShapeCodec.TOLERANCE_M)),
+                    ShapeCodec.lengthMetres(line.points()), line.hasGaps());
+            }
+        }
         return new Snapshot(kind, typeCode(p), p.getUniqueId(), p.getVersion(), lat, lon, p.getKeys(), members,
-            wayNodes);
+            wayNodes, shape, contentVersion(p));
     }
 
     /**
@@ -419,14 +437,14 @@ public final class OsmCacheDb {
             for (Node n : w.getNodes()) {
                 v = v * 31 + n.getVersion();
             }
-        }
-        return v & 0x3FFF_FFFF_FFFF_FFFFL;
-    }
-
-    private static long contentVersion(Snapshot s) {
-        long v = s.version();
-        for (WayNodeSnap n : s.wayNodes()) {
-            v = v * 31 + n.version();
+        } else if (p instanceof Relation r) {
+            // a route's shape becomes known once its ways are loaded, without the relation changing
+            for (RelationMember m : r.getMembers()) {
+                if (m.isWay()) {
+                    Way w = m.getWay();
+                    v = v * 31 + (w.isIncomplete() ? 0 : w.getVersion() + 1L);
+                }
+            }
         }
         return v & 0x3FFF_FFFF_FFFF_FFFFL;
     }
@@ -548,7 +566,7 @@ public final class OsmCacheDb {
             }
             for (Snapshot s : snaps) {
                 cachedKeys.add(s.key());
-                long mark = (contentVersion(s) << 1) | (fresh ? 1 : 0);
+                long mark = (s.content() << 1) | (fresh ? 1 : 0);
                 SEEN.merge(s.key(), mark, (a, b) -> (a >> 1) == (b >> 1) ? (a | b) : b);
             }
         }
@@ -798,7 +816,8 @@ public final class OsmCacheDb {
         try (Statement st = conn.createStatement()) {
             st.execute("CREATE OR REPLACE TEMP TABLE stg AS SELECT * FROM osm_route LIMIT 0");
             st.execute("CREATE OR REPLACE TEMP TABLE stg_mem AS SELECT * FROM osm_route_member LIMIT 0");
-            try (PreparedStatement ins = conn.prepareStatement("INSERT INTO stg VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+            try (PreparedStatement ins = conn.prepareStatement(
+                    "INSERT INTO stg VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
                  PreparedStatement mem = conn.prepareStatement("INSERT INTO stg_mem VALUES (?,?,?,?,?)")) {
                 for (Snapshot r : routes) {
                     Map<String, String> t = r.tags();
@@ -815,13 +834,29 @@ public final class OsmCacheDb {
                     ins.setString(i++, t.get("gtfs:route_id"));
                     ins.setString(i++, t.get("gtfs:shape_id"));
                     ins.setString(i++, tagsJson(t));
-                    ins.setTimestamp(i, ts);
+                    ins.setTimestamp(i++, ts);
+                    RouteShape shape = r.shape();
+                    ins.setString(i++, shape == null ? null : shape.encoded());
+                    if (shape == null) {
+                        ins.setNull(i++, java.sql.Types.DOUBLE);
+                        ins.setNull(i, java.sql.Types.BOOLEAN);
+                    } else {
+                        ins.setDouble(i++, shape.lengthMetres());
+                        ins.setBoolean(i, shape.hasGaps());
+                    }
                     ins.addBatch();
                     stageMembers(mem, r);
                 }
                 ins.executeBatch();
                 mem.executeBatch();
             }
+            // a shape belongs to the relation version: a copy without loaded ways keeps the known shape, and a
+            // known shape is kept even if the copy that brought it is not stored (an older file)
+            st.execute("UPDATE osm_route SET shape = stg.shape, shape_length_m = stg.shape_length_m, "
+                + "shape_gaps = stg.shape_gaps FROM stg WHERE osm_route.osm_id = stg.osm_id "
+                + "AND osm_route.version = stg.version AND stg.shape IS NOT NULL");
+            st.execute("UPDATE stg SET shape = o.shape, shape_length_m = o.shape_length_m, shape_gaps = o.shape_gaps "
+                + "FROM osm_route o WHERE o.osm_id = stg.osm_id AND o.version = stg.version AND stg.shape IS NULL");
             return commitRelationStage(st, "osm_route");
         }
     }
@@ -965,6 +1000,24 @@ public final class OsmCacheDb {
                     return null;
                 }
                 return new BBox(minLat, rs.getDouble(2), rs.getDouble(3), rs.getDouble(4));
+            }
+        }
+    }
+
+    /** @return the stored approximate line of a route relation, or null if it is not known */
+    public static GpxRouteComparison.OsmShape routeShape(long relationId) throws SQLException {
+        synchronized (LOCK) {
+            try (Connection conn = open();
+                 PreparedStatement ps = conn.prepareStatement(
+                     "SELECT shape, shape_gaps FROM osm_route WHERE osm_id = ? AND shape IS NOT NULL")) {
+                ps.setLong(1, relationId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return null;
+                    }
+                    List<LatLon> points = ShapeCodec.decode(rs.getString(1));
+                    return points.size() < 2 ? null : new GpxRouteComparison.OsmShape(points, rs.getBoolean(2));
+                }
             }
         }
     }
@@ -1428,6 +1481,10 @@ public final class OsmCacheDb {
         "CREATE TABLE IF NOT EXISTS osm_route (osm_id BIGINT, version INTEGER, name VARCHAR, ref VARCHAR, "
             + "route VARCHAR, from_tag VARCHAR, to_tag VARCHAR, operator VARCHAR, network VARCHAR, "
             + "gtfs_route_id VARCHAR, gtfs_shape_id VARCHAR, tags_json VARCHAR, fetched_at TIMESTAMP)",
+        // approximate line of the route (RouteShape), added after schema version 3 without a rebuild
+        "ALTER TABLE osm_route ADD COLUMN IF NOT EXISTS shape VARCHAR",
+        "ALTER TABLE osm_route ADD COLUMN IF NOT EXISTS shape_length_m DOUBLE",
+        "ALTER TABLE osm_route ADD COLUMN IF NOT EXISTS shape_gaps BOOLEAN",
         "CREATE TABLE IF NOT EXISTS osm_route_member (relation_id BIGINT, seq INTEGER, member_type VARCHAR, "
             + "member_id BIGINT, role VARCHAR)",
         "CREATE TABLE IF NOT EXISTS osm_route_master (osm_id BIGINT, version INTEGER, name VARCHAR, ref VARCHAR, "
@@ -1571,6 +1628,7 @@ public final class OsmCacheDb {
         "CREATE OR REPLACE VIEW v_cache_summary AS "
             + "SELECT 'stops' AS what, count(*) AS n, max(fetched_at) AS newest FROM osm_stop "
             + "UNION ALL SELECT 'route relations', count(*), max(fetched_at) FROM osm_route "
+            + "UNION ALL SELECT 'route shapes', count(shape), NULL FROM osm_route "
             + "UNION ALL SELECT 'route_master relations', count(*), max(fetched_at) FROM osm_route_master "
             + "UNION ALL SELECT 'stop_area relations', count(*), max(fetched_at) FROM osm_stop_area "
             + "UNION ALL SELECT 'GTFS feeds', count(*), max(synced_at) FROM gtfs_feed "

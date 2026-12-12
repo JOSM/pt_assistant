@@ -53,6 +53,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.ComparisonResult;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
 import org.openstreetmap.josm.tools.Logging;
 import org.xml.sax.SAXException;
 
@@ -99,7 +101,9 @@ public class CompareRoutesWithGpxAction extends JosmAction {
                 return GpxRouteComparison.compare(
                         composed, tracks,
                         GpxRouteComparison.DEFAULT_WAY_THRESHOLD_METRES,
-                        GpxRouteComparison.DEFAULT_STOP_THRESHOLD_METRES);
+                        GpxRouteComparison.DEFAULT_STOP_THRESHOLD_METRES,
+                        GpxRouteComparison.DEFAULT_BBOX_BUFFER_METRES,
+                        DuckDbBridge.isAvailable() ? CompareRoutesWithGpxAction::cachedShape : null);
             }
 
             @Override
@@ -120,6 +124,19 @@ public class CompareRoutesWithGpxAction extends JosmAction {
                 }
             }
         }.execute();
+    }
+
+    /** The OSM cache's stored line of a route whose ways are not loaded; null if unknown. */
+    private static GpxRouteComparison.OsmShape cachedShape(Relation relation) {
+        if (relation.isNew()) {
+            return null;
+        }
+        try {
+            return OsmCacheDb.routeShape(relation.getUniqueId());
+        } catch (Exception e) {
+            Logging.warn(e);
+            return null;
+        }
     }
 
     private List<TrackEntry> collectTracks() {
@@ -352,6 +369,10 @@ public class CompareRoutesWithGpxAction extends JosmAction {
                 }
                 if (r.hasGaps()) {
                     flags.add("GAPS");
+                }
+                if (r.fromCachedShape()) {
+                    // ways not loaded: compared with the shape stored in the OSM cache
+                    flags.add(tr("CACHED SHAPE"));
                 }
                 return String.join(", ", flags);
             default:

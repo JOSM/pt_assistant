@@ -25,6 +25,7 @@ class OsmCacheUpdaterTest {
         assertTrue(q.contains("nwr[\"gtfs:stop_id\"~\"^(101|102)$\"];"), q);
         assertTrue(q.contains("rel[\"type\"=\"route\"][\"gtfs:route_id\"~\"^(R1)$\"];"), q);
         // OSM routes rarely have gtfs:route_id: also the routes through the stops with the line number
+        assertTrue(q.contains("way(r.routes)->.routeways;"), q);
         assertTrue(q.contains("rel(bn.stops)[\"type\"=\"route\"][\"ref\"~\"(^|;) *(12) *(;|$)\",i];"), q);
     }
 
@@ -59,6 +60,8 @@ class OsmCacheUpdaterTest {
         assertTrue(q.contains("way(id:7);"), q);
         assertTrue(q.contains("rel(id:9);"), q);
         assertTrue(q.contains("node(w.allways);"), q);
+        assertFalse(q.contains("way(r.all)"), q);
+        assertTrue(OsmCacheUpdater.buildRefreshQuery(refs, true).contains("(.all; way(r.all);)->.all;"));
     }
 
     @Test

@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
@@ -149,11 +150,21 @@ public final class GpxRouteComparison {
         private final List<Way> divergingWays;
         private final List<List<LatLon>> uncoveredGpxSegments;
         private final List<StopIssue> stopIssues;
+        private final boolean fromCachedShape;
 
         ComparisonResult(Relation relation, TrackEntry track, boolean reversed, boolean hasGaps,
                 double osmLengthMetres, double gpxLengthMetres, double maxDeviationMetres,
                 double medianDeviationMetres, List<Way> divergingWays,
                 List<List<LatLon>> uncoveredGpxSegments, List<StopIssue> stopIssues) {
+            this(relation, track, reversed, hasGaps, osmLengthMetres, gpxLengthMetres, maxDeviationMetres,
+                medianDeviationMetres, divergingWays, uncoveredGpxSegments, stopIssues, false);
+        }
+
+        ComparisonResult(Relation relation, TrackEntry track, boolean reversed, boolean hasGaps,
+                double osmLengthMetres, double gpxLengthMetres, double maxDeviationMetres,
+                double medianDeviationMetres, List<Way> divergingWays,
+                List<List<LatLon>> uncoveredGpxSegments, List<StopIssue> stopIssues, boolean fromCachedShape) {
+            this.fromCachedShape = fromCachedShape;
             this.relation = relation;
             this.track = track;
             this.reversed = reversed;
@@ -210,6 +221,40 @@ public final class GpxRouteComparison {
         public List<StopIssue> stopIssues() {
             return stopIssues;
         }
+
+        /**
+         * @return whether the route's ways were not loaded and its stored approximate shape was compared instead;
+         * then no diverging ways are known
+         */
+        public boolean fromCachedShape() {
+            return fromCachedShape;
+        }
+    }
+
+    /** A route's line: its ways chained in member order, as the comparison sees it. */
+    public record OsmShape(List<LatLon> points, boolean hasGaps) {
+    }
+
+    /**
+     * @return the route's line as {@link #compare} sees it, or null if one of its ways (other than platforms) is
+     * not loaded completely. Call while holding the data set's read lock or on the EDT.
+     */
+    public static OsmShape osmShape(Relation relation) {
+        for (RelationMember m : relation.getMembers()) {
+            if (m.isWay() && !m.getRole().startsWith("platform") && !m.getRole().startsWith("stop")) {
+                Way w = m.getWay();
+                if (w.isIncomplete() || w.getNodes().stream().anyMatch(n -> !n.isLatLonKnown())) {
+                    return null;
+                }
+            }
+        }
+        ComposedBusRoutes composed = ComposedBusRoutes.buildAllPtRoutes(List.of(relation));
+        if (composed.routes().size() != 1) {
+            return null;
+        }
+        List<WayOccurrence> occurrences = flattenWays(composed.routes().get(0));
+        List<LatLon> points = routePolyline(occurrences);
+        return points.size() < 2 ? null : new OsmShape(points, detectGaps(occurrences));
     }
 
     public static List<TrackEntry> extractTracks(GpxData gpxData, String fallbackName) {
@@ -307,6 +352,16 @@ public final class GpxRouteComparison {
 
     public static List<ComparisonResult> compare(ComposedBusRoutes composed, List<TrackEntry> tracks,
             double wayThresholdMetres, double stopThresholdMetres, double bboxBufferMetres) {
+        return compare(composed, tracks, wayThresholdMetres, stopThresholdMetres, bboxBufferMetres, null);
+    }
+
+    /**
+     * @param cachedShapes for routes whose ways are not loaded: a stored approximate shape (e.g. from the OSM
+     * cache), or null if there is none; may be null itself
+     */
+    public static List<ComparisonResult> compare(ComposedBusRoutes composed, List<TrackEntry> tracks,
+            double wayThresholdMetres, double stopThresholdMetres, double bboxBufferMetres,
+            Function<Relation, OsmShape> cachedShapes) {
         if (composed == null || tracks == null || tracks.isEmpty()) {
             return Collections.emptyList();
         }
@@ -327,12 +382,18 @@ public final class GpxRouteComparison {
             }
             List<WayOccurrence> occurrences = flattenWays(route);
             List<LatLon> osmPoints = routePolyline(occurrences);
+            OsmShape cached = null;
             if (osmPoints.size() < 2) {
-                continue;
+                cached = cachedShapes == null ? null : cachedShapes.apply(route.relation());
+                if (cached == null) {
+                    continue;
+                }
+                occurrences = List.of();
+                osmPoints = cached.points();
             }
             handledRelations.add(route.relation());
             results.add(compareRoute(route, occurrences, osmPoints, taggedTrack,
-                    wayThresholdMetres, stopThresholdMetres));
+                    wayThresholdMetres, stopThresholdMetres, cached));
         }
 
         // Pass 2: remaining routes filtered to tracks whose buffered BBOX intersects the route BBOX.
@@ -342,8 +403,14 @@ public final class GpxRouteComparison {
             }
             List<WayOccurrence> occurrences = flattenWays(route);
             List<LatLon> osmPoints = routePolyline(occurrences);
+            OsmShape cached = null;
             if (osmPoints.size() < 2) {
-                continue;
+                cached = cachedShapes == null ? null : cachedShapes.apply(route.relation());
+                if (cached == null) {
+                    continue;
+                }
+                occurrences = List.of();
+                osmPoints = cached.points();
             }
             BBox routeBox = computeBBox(osmPoints);
             List<TrackEntry> nearbyTracks = new ArrayList<>();
@@ -359,7 +426,7 @@ public final class GpxRouteComparison {
             TrackEntry best = selectBestTrack(route.relation(), osmPoints, nearbyTracks);
             if (best != null) {
                 results.add(compareRoute(route, occurrences, osmPoints, best,
-                        wayThresholdMetres, stopThresholdMetres));
+                        wayThresholdMetres, stopThresholdMetres, cached));
             }
         }
         return results;
@@ -380,7 +447,7 @@ public final class GpxRouteComparison {
         if (osmPoints.size() < 2) {
             return null;
         }
-        return compareRoute(route, occurrences, osmPoints, track, wayThresholdMetres, stopThresholdMetres);
+        return compareRoute(route, occurrences, osmPoints, track, wayThresholdMetres, stopThresholdMetres, null);
     }
 
     public static TrackEntry findTagMatchedTrack(Relation relation, List<TrackEntry> tracks) {
@@ -491,7 +558,8 @@ public final class GpxRouteComparison {
     }
 
     private static ComparisonResult compareRoute(Route route, List<WayOccurrence> occurrences,
-            List<LatLon> osmPoints, TrackEntry track, double wayThresholdMetres, double stopThresholdMetres) {
+            List<LatLon> osmPoints, TrackEntry track, double wayThresholdMetres, double stopThresholdMetres,
+            OsmShape cached) {
         List<LatLon> gpx = track.points();
         IndexedPolyline gpxIndexed = track.indexed();
         IndexedPolyline osmIndexed = new IndexedPolyline(osmPoints);
@@ -504,10 +572,24 @@ public final class GpxRouteComparison {
                 + osmEnd.greatCircleDistance(gpx.get(0));
         boolean reversed = reverseEnds + 50.0 < forwardEnds;
 
-        boolean hasGaps = detectGaps(occurrences);
+        boolean hasGaps = cached != null ? cached.hasGaps() : detectGaps(occurrences);
         Set<Way> divergingWays = new LinkedHashSet<>();
         List<Double> pointDistances = new ArrayList<>();
         double maxDev = 0;
+        if (cached != null) {
+            // no ways: measure along the stored line, including the middle of each segment
+            for (int i = 0; i < osmPoints.size(); i++) {
+                LatLon pt = osmPoints.get(i);
+                double d = gpxIndexed.project(pt).distance;
+                pointDistances.add(d);
+                maxDev = Math.max(maxDev, d);
+                if (i > 0) {
+                    LatLon mid = new LatLon((osmPoints.get(i - 1).lat() + pt.lat()) / 2.0,
+                            (osmPoints.get(i - 1).lon() + pt.lon()) / 2.0);
+                    maxDev = Math.max(maxDev, gpxIndexed.project(mid).distance);
+                }
+            }
+        }
 
         for (WayOccurrence occurrence : occurrences) {
             List<LatLon> wayCoords = wayCoordinates(occurrence);
@@ -548,7 +630,7 @@ public final class GpxRouteComparison {
 
         return new ComparisonResult(route.relation(), track, reversed, hasGaps,
                 osmIndexed.totalLength, track.lengthMetres(), maxDev, medianDev,
-                new ArrayList<>(divergingWays), uncovered, stopIssues);
+                new ArrayList<>(divergingWays), uncovered, stopIssues, cached != null);
     }
 
     private static List<List<LatLon>> findUncoveredSegments(List<LatLon> gpx, IndexedPolyline osmIndexed,

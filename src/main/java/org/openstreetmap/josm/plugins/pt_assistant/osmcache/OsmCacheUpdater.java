@@ -303,10 +303,10 @@ public final class OsmCacheUpdater {
      *
      * @throws IOException if both fail
      */
-    private static DataSet fetchByIds(List<OsmCacheDb.ObjRef> refs) throws IOException {
+    private static DataSet fetchByIds(List<OsmCacheDb.ObjRef> refs, boolean withRouteWays) throws IOException {
         String overpassProblem;
         try {
-            OverpassResult result = runOverpass(buildRefreshQuery(refs));
+            OverpassResult result = runOverpass(buildRefreshQuery(refs, withRouteWays));
             if (result.error() == null) {
                 return result.dataSet();
             }
@@ -318,7 +318,7 @@ public final class OsmCacheUpdater {
         OsmCacheStatus.set(tr("OSM cache: Overpass failed ({0}); asking the OSM API for {1} object(s) instead…",
             overpassProblem, refs.size()));
         try {
-            return OsmApiFallback.fetchByIds(refs);
+            return OsmApiFallback.fetchByIds(refs, withRouteWays);
         } catch (org.openstreetmap.josm.io.OsmTransferException e) {
             throw new IOException(tr("Overpass failed ({0}) and so did the OSM API ({1}).", overpassProblem,
                 e.getMessage()), e);
@@ -350,7 +350,7 @@ public final class OsmCacheUpdater {
             stale.size(), REFRESH_AFTER.toDays()));
         DataSet answer;
         try {
-            answer = fetchByIds(stale);
+            answer = fetchByIds(stale, false);
         } catch (IOException e) {
             OsmCacheStatus.set(tr("OSM cache: {0} Nothing removed.", e.getMessage()));
             throw e;
@@ -382,7 +382,8 @@ public final class OsmCacheUpdater {
         OsmCacheStatus.set(tr("OSM cache: getting the current state of {0} cached object(s)…", old.size()));
         DataSet answer;
         try {
-            answer = fetchByIds(old);
+            // with the routes' ways, so that their shapes are stored too
+            answer = fetchByIds(old, true);
         } catch (IOException e) {
             OsmCacheStatus.set(tr("OSM cache: {0}", e.getMessage()));
             throw e;
@@ -417,6 +418,11 @@ public final class OsmCacheUpdater {
 
     /** Builds an Overpass query for objects by id (no bounding box: an object may have moved). */
     static String buildRefreshQuery(List<OsmCacheDb.ObjRef> refs) {
+        return buildRefreshQuery(refs, false);
+    }
+
+    /** @param withRouteWays also return the ways of the relations (for route shapes) */
+    static String buildRefreshQuery(List<OsmCacheDb.ObjRef> refs, boolean withRouteWays) {
         StringBuilder q = new StringBuilder("[out:xml][timeout:180];\n(\n");
         for (String type : List.of("n", "w", "r")) {
             List<Long> ids = refs.stream().filter(r -> r.type().equals(type)).map(OsmCacheDb.ObjRef::id).toList();
@@ -427,7 +433,11 @@ public final class OsmCacheUpdater {
                     .append(");\n");
             }
         }
-        q.append(")->.all;\n.all out meta;\nway.all->.allways;\nnode(w.allways);\nout meta qt;\n");
+        q.append(")->.all;\n");
+        if (withRouteWays) {
+            q.append("(.all; way(r.all);)->.all;\n");
+        }
+        q.append(".all out meta;\nway.all->.allways;\nnode(w.allways);\nout meta qt;\n");
         return q.toString();
     }
 
@@ -531,11 +541,12 @@ public final class OsmCacheUpdater {
             q.append(")->.routes;\n");
             q.append("rel(br.routes)[\"type\"=\"route_master\"]->.masters;\n");
             q.append("node(r.routes)->.routenodes;\n");
-            q.append("way(r.routes)[\"public_transport\"]->.routeplatforms;\n");
+            // all ways of the routes, so that their shape can be stored
+            q.append("way(r.routes)->.routeways;\n");
             sets.add(".routes;");
             sets.add(".masters;");
             sets.add(".routenodes;");
-            sets.add(".routeplatforms;");
+            sets.add(".routeways;");
         }
         q.append("(").append(String.join(" ", sets)).append(")->.all;\n");
         q.append(".all out meta;\n");

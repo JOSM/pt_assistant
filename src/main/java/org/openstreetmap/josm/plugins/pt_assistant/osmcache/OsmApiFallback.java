@@ -182,9 +182,11 @@ final class OsmApiFallback {
      * Fetches objects by id (ways with their nodes). Objects that no longer exist are not in the result (or are
      * invisible), which {@link OsmCacheUpdater#applyRefresh} reads as "deleted".
      */
-    static DataSet fetchByIds(List<OsmCacheDb.ObjRef> refs) throws OsmTransferException {
+    static DataSet fetchByIds(List<OsmCacheDb.ObjRef> refs, boolean fullRelations) throws OsmTransferException {
         MultiFetchServerObjectReader reader = MultiFetchServerObjectReader.create();
         reader.setRecurseDownAppended(true);
+        // relation/full: with the ways and nodes, for route shapes
+        reader.setRecurseDownRelations(fullRelations);
         for (OsmCacheDb.ObjRef r : refs) {
             reader.append(new SimplePrimitiveId(r.id(), switch (r.type()) {
                 case "n" -> OsmPrimitiveType.NODE;
