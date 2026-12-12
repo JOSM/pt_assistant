@@ -53,7 +53,7 @@ import jakarta.json.JsonObjectBuilder;
 public final class OsmCacheDb {
 
     /** Bumped whenever the table layout changes; an older cache file is discarded and rebuilt. */
-    static final int SCHEMA_VERSION = 2;
+    static final int SCHEMA_VERSION = 3;
 
     private static final String[] LIFECYCLE_PREFIXES = {"disused:", "abandoned:", "was:", "razed:", "removed:"};
 
@@ -877,11 +877,15 @@ public final class OsmCacheDb {
     public static BBox syncGtfsStops(String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile)
         throws SQLException {
         String src = feed.sqlTableExpr("stops");
+        String digits = "NULLIF(regexp_extract(CAST(stop_id AS VARCHAR), '([0-9]+)$', 1), '')";
+        String ref = feed.hasColumn("stops", "stop_code")
+            ? "COALESCE(NULLIF(trim(CAST(stop_code AS VARCHAR)), ''), " + digits + ")" : digits;
         return syncGtfsStops(feedId, "SELECT CAST(stop_id AS VARCHAR), CAST(stop_name AS VARCHAR), "
-            + "TRY_CAST(stop_lat AS DOUBLE), TRY_CAST(stop_lon AS DOUBLE) FROM " + src, feedStopKeys(profile));
+            + "TRY_CAST(stop_lat AS DOUBLE), TRY_CAST(stop_lon AS DOUBLE), " + ref + " FROM " + src,
+            feedStopKeys(profile));
     }
 
-    /** @param stopsSelect a query returning (stop_id, stop_name, lat, lon) */
+    /** @param stopsSelect a query returning (stop_id, stop_name, lat, lon, stop_ref) */
     static BBox syncGtfsStops(String feedId, String stopsSelect, List<String> stopKeys) throws SQLException {
         synchronized (LOCK) {
             try (Connection conn = open()) {
@@ -963,6 +967,44 @@ public final class OsmCacheDb {
                 return new BBox(minLat, rs.getDouble(2), rs.getDouble(3), rs.getDouble(4));
             }
         }
+    }
+
+    /**
+     * @return per stop key of the feed, the values OSM stops would have under it for these GTFS stops:
+     * {@code gtfs:stop_id} the stop_id, an operator key the stop_ref
+     */
+    public static Map<String, Set<String>> stopKeyValues(String feedId, List<String> stopKeys,
+        Collection<String> stopIds) throws SQLException {
+        Map<String, Set<String>> out = new LinkedHashMap<>();
+        for (String k : stopKeys) {
+            out.put(k, new java.util.TreeSet<>());
+        }
+        if (stopIds.isEmpty()) {
+            return out;
+        }
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                tempStrings(conn, "want_stop", stopIds);
+                try (PreparedStatement ps = conn.prepareStatement("SELECT g.stop_id, g.stop_ref FROM gtfs_stop g "
+                    + "JOIN want_stop w ON w.v = g.stop_id WHERE g.feed_id = ?")) {
+                    ps.setString(1, feedId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            for (Map.Entry<String, Set<String>> e : out.entrySet()) {
+                                String v = "gtfs:stop_id".equals(e.getKey()) ? rs.getString(1) : rs.getString(2);
+                                if (v != null && !v.isBlank()) {
+                                    e.getValue().add(v);
+                                }
+                            }
+                        }
+                    }
+                }
+                try (Statement st = conn.createStatement()) {
+                    st.execute("DROP TABLE want_stop");
+                }
+            }
+        }
+        return out;
     }
 
     /** @return {lat, lon} of these GTFS stops of the feed, for those with valid coordinates */
@@ -1198,23 +1240,42 @@ public final class OsmCacheDb {
      */
     public static List<CachedObject> collect(String feedId, Collection<String> gtfsStopIds,
         Collection<String> gtfsRouteIds) throws SQLException {
+        return collect(feedId, gtfsStopIds, gtfsRouteIds, List.of());
+    }
+
+    /**
+     * @param lineRefs public line numbers (GTFS route_short_name): OSM routes that serve one of the stops and have
+     * one of these as {@code ref} are collected too, since few OSM routes carry {@code gtfs:route_id}
+     */
+    public static List<CachedObject> collect(String feedId, Collection<String> gtfsStopIds,
+        Collection<String> gtfsRouteIds, Collection<String> lineRefs) throws SQLException {
         synchronized (LOCK) {
             try (Connection conn = open()) {
                 tempStrings(conn, "want_stop", gtfsStopIds);
                 tempStrings(conn, "want_route", gtfsRouteIds);
+                tempStrings(conn, "want_ref", lineRefs.stream().filter(r -> r != null && !r.isBlank())
+                    .map(r -> r.trim().toLowerCase(java.util.Locale.ROOT)).toList());
                 try (Statement st = conn.createStatement()) {
                     st.execute("CREATE OR REPLACE TEMP TABLE sel_route (osm_id BIGINT)");
                     st.execute("CREATE OR REPLACE TEMP TABLE sel_stop (osm_type VARCHAR, osm_id BIGINT)");
                 }
+                // stops by GTFS id
+                execute(conn, "INSERT INTO sel_stop SELECT DISTINCT fr.osm_type, fr.osm_id FROM v_feed_stop_ref fr "
+                    + "JOIN want_stop w ON w.v = fr.ref_value WHERE fr.feed_id = ?", feedId);
+                // routes: by gtfs:route_id, or serving one of those stops under the line's public number
                 execute(conn, "INSERT INTO sel_route SELECT DISTINCT rt.osm_id FROM osm_route rt "
                     + "JOIN v_route_in_feed rf ON rf.relation_id = rt.osm_id AND rf.feed_id = ? "
-                    + "JOIN want_route w ON w.v = rt.gtfs_route_id", feedId);
-                // stops: by GTFS id, or used by those routes
-                execute(conn, "INSERT INTO sel_stop SELECT DISTINCT fr.osm_type, fr.osm_id FROM v_feed_stop_ref fr "
-                    + "JOIN want_stop w ON w.v = fr.ref_value WHERE fr.feed_id = ? "
-                    + "UNION SELECT m.member_type, m.member_id FROM osm_route_member m JOIN sel_route r "
-                    + "ON r.osm_id = m.relation_id JOIN osm_stop s ON s.osm_type = m.member_type "
-                    + "AND s.osm_id = m.member_id", feedId);
+                    + "JOIN want_route w ON w.v = rt.gtfs_route_id "
+                    + "UNION SELECT DISTINCT rt.osm_id FROM osm_route rt "
+                    + "JOIN osm_route_member m ON m.relation_id = rt.osm_id "
+                    + "JOIN sel_stop s ON s.osm_type = m.member_type AND s.osm_id = m.member_id "
+                    + "WHERE EXISTS (SELECT 1 FROM want_ref w, unnest(string_split(lower(rt.ref), ';')) AS t(r) "
+                    + "WHERE trim(t.r) = w.v)", feedId);
+                // plus the stops those routes use
+                execute(conn, "INSERT INTO sel_stop SELECT DISTINCT m.member_type, m.member_id "
+                    + "FROM osm_route_member m JOIN sel_route r ON r.osm_id = m.relation_id "
+                    + "JOIN osm_stop s ON s.osm_type = m.member_type AND s.osm_id = m.member_id "
+                    + "EXCEPT SELECT osm_type, osm_id FROM sel_stop");
 
                 List<CachedObject> out = new ArrayList<>();
                 Map<Long, List<WayNodeSnap>> wayNodes = new HashMap<>();
@@ -1253,7 +1314,7 @@ public final class OsmCacheDb {
                     collectRelations(conn, out, "osm_stop_area", longs(ps));
                 }
                 try (Statement st = conn.createStatement()) {
-                    for (String t : new String[] {"want_stop", "want_route", "sel_route", "sel_stop"}) {
+                    for (String t : new String[] {"want_stop", "want_route", "want_ref", "sel_route", "sel_stop"}) {
                         st.execute("DROP TABLE " + t);
                     }
                 }
@@ -1381,8 +1442,10 @@ public final class OsmCacheDb {
         "CREATE TABLE IF NOT EXISTS gtfs_feed (feed_id VARCHAR, min_lat DOUBLE, min_lon DOUBLE, max_lat DOUBLE, "
             + "max_lon DOUBLE, synced_at TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS gtfs_feed_key (feed_id VARCHAR, ref_key VARCHAR, is_primary BOOLEAN)",
+        // stop_ref: the value an operator reference key (e.g. ref:De_Lijn) has for the stop: its stop_code, or
+        // the trailing digits of its stop_id (GtfsStop.getEffectiveRef)
         "CREATE TABLE IF NOT EXISTS gtfs_stop (feed_id VARCHAR, stop_id VARCHAR, stop_name VARCHAR, lat DOUBLE, "
-            + "lon DOUBLE)",
+            + "lon DOUBLE, stop_ref VARCHAR)",
         "CREATE TABLE IF NOT EXISTS gtfs_variant_stop (feed_id VARCHAR, route_id VARCHAR, shape_id VARCHAR, "
             + "seq INTEGER, stop_id VARCHAR)",
         "CREATE TABLE IF NOT EXISTS osm_fetch_attempt (feed_id VARCHAR, kind VARCHAR, key VARCHAR, "
@@ -1391,11 +1454,20 @@ public final class OsmCacheDb {
         "CREATE OR REPLACE MACRO haversine_m(lat1, lon1, lat2, lon2) AS " + HAVERSINE,
 
         // OSM stop references that count for a feed: a key of the feed, on a stop inside the feed's area
-        "CREATE OR REPLACE VIEW v_feed_stop_ref AS "
-            + "SELECT f.feed_id, r.osm_type, r.osm_id, r.ref_key, r.ref_value, k.is_primary "
+        "CREATE OR REPLACE VIEW v_feed_osm_ref AS "
+            + "SELECT f.feed_id, r.osm_type, r.osm_id, r.ref_key, r.ref_value AS osm_value, k.is_primary "
             + "FROM gtfs_feed f JOIN gtfs_feed_key k ON k.feed_id = f.feed_id "
             + "JOIN osm_stop_ref r ON r.ref_key = k.ref_key "
             + "JOIN osm_stop s ON s.osm_type = r.osm_type AND s.osm_id = r.osm_id WHERE" + IN_FEED,
+        // ... and the GTFS stops they denote (ref_value is the GTFS stop_id): gtfs:stop_id holds the stop_id,
+        // an operator key holds the stop_ref
+        "CREATE OR REPLACE VIEW v_feed_stop_ref AS "
+            + "SELECT o.feed_id, o.osm_type, o.osm_id, o.ref_key, g.stop_id AS ref_value, o.is_primary "
+            + "FROM v_feed_osm_ref o JOIN gtfs_stop g ON g.feed_id = o.feed_id AND g.stop_id = o.osm_value "
+            + "WHERE o.ref_key = 'gtfs:stop_id' "
+            + "UNION ALL SELECT o.feed_id, o.osm_type, o.osm_id, o.ref_key, g.stop_id, o.is_primary "
+            + "FROM v_feed_osm_ref o JOIN gtfs_stop g ON g.feed_id = o.feed_id AND g.stop_ref = o.osm_value "
+            + "WHERE o.ref_key <> 'gtfs:stop_id'",
 
         // stops
         "CREATE OR REPLACE VIEW v_osm_stop_gtfs_match AS "
@@ -1414,10 +1486,11 @@ public final class OsmCacheDb {
             + "WHERE s.lifecycle IS NOT NULL "
             + "UNION ALL "
             // only the feed's primary key: other keys (e.g. gtfs:stop_id) may belong to another operator's feed
-            + "SELECT fr.feed_id, s.osm_type, s.osm_id, s.name, fr.ref_key || ' not in the GTFS feed', fr.ref_value "
-            + "FROM v_feed_stop_ref fr JOIN osm_stop s ON s.osm_type = fr.osm_type AND s.osm_id = fr.osm_id "
+            + "SELECT fr.feed_id, s.osm_type, s.osm_id, s.name, fr.ref_key || ' not in the GTFS feed', fr.osm_value "
+            + "FROM v_feed_osm_ref fr JOIN osm_stop s ON s.osm_type = fr.osm_type AND s.osm_id = fr.osm_id "
             + "WHERE fr.is_primary AND s.lifecycle IS NULL "
-            + "AND NOT EXISTS (SELECT 1 FROM gtfs_stop g WHERE g.feed_id = fr.feed_id AND g.stop_id = fr.ref_value)",
+            + "AND NOT EXISTS (SELECT 1 FROM v_feed_stop_ref m WHERE m.feed_id = fr.feed_id "
+            + "AND m.osm_type = fr.osm_type AND m.osm_id = fr.osm_id AND m.ref_key = fr.ref_key)",
         "CREATE OR REPLACE VIEW v_gtfs_stop_not_in_osm AS SELECT g.* FROM gtfs_stop g WHERE NOT EXISTS "
             + "(SELECT 1 FROM v_feed_stop_ref fr WHERE fr.feed_id = g.feed_id AND fr.ref_value = g.stop_id)",
 

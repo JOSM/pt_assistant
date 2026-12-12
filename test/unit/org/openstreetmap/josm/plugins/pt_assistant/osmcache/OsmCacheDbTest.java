@@ -66,9 +66,9 @@ class OsmCacheDbTest {
 
     /** Feed with stops s1..s3 around (51.0, 4.0), plus a broken stop at (0,0) that must not count for the box. */
     private static OsmCacheDb.BBox syncFeed() throws Exception {
-        return OsmCacheDb.syncGtfsStops(FEED, "SELECT * FROM (VALUES ('s1', 'One', 51.0, 4.0), "
-            + "('s2', 'Two', 51.001, 4.001), ('s3', 'Three', 51.002, 4.002), ('bad', 'Null island', 0.0, 0.0)) "
-            + "t(stop_id, stop_name, lat, lon)", KEYS);
+        return OsmCacheDb.syncGtfsStops(FEED, "SELECT * FROM (VALUES ('s1', 'One', 51.0, 4.0, 's1'), "
+            + "('s2', 'Two', 51.001, 4.001, 's2'), ('s3', 'Three', 51.002, 4.002, 's3'), "
+            + "('bad', 'Null island', 0.0, 0.0, 'bad')) t(stop_id, stop_name, lat, lon, stop_ref)", KEYS);
     }
 
     /**
@@ -344,5 +344,44 @@ class OsmCacheDbTest {
         assertTrue(OsmCacheDb.isServerCopy(n));
         n.put(OsmCacheDb.MARKER_KEY, "2026-01-02");
         assertFalse(OsmCacheDb.isServerCopy(n));
+    }
+    /**
+     * Real feeds: GTFS stop_id "gs:delijn:304181" is ref:De_Lijn=304181 in OSM, and OSM routes carry the public line
+     * number in ref but no gtfs:route_id. The cache must still find both.
+     */
+    @Test
+    void operatorRefsAndLineNumbersAreUsed() throws Exception {
+        OsmCacheDb.syncGtfsStops(FEED, "SELECT * FROM (VALUES ('gs:delijn:304181', 'A', 51.0, 4.0, '304181'), "
+            + "('gs:delijn:304182', 'B', 51.001, 4.001, '304182')) t(stop_id, stop_name, lat, lon, stop_ref)", KEYS);
+        DataSet ds = new DataSet();
+        Node a = stop(ds, 1, 1, 51.0, 4.0, "ref:De_Lijn", "304181");
+        Node b = stop(ds, 2, 1, 51.001, 4.001, "ref:De_Lijn", "304182");
+        Node other = stop(ds, 3, 1, 51.0005, 4.0005, "ref:De_Lijn", "999999");
+        Relation line51 = new Relation(10, 1);
+        line51.put("type", "route");
+        line51.put("route", "bus");
+        line51.put("ref", "51B");
+        line51.addMember(new RelationMember("platform", a));
+        line51.addMember(new RelationMember("platform", b));
+        line51.addMember(new RelationMember("platform", other));
+        ds.addPrimitive(line51);
+        Relation line52 = new Relation(11, 1);
+        line52.put("type", "route");
+        line52.put("route", "bus");
+        line52.put("ref", "52");
+        line52.addMember(new RelationMember("platform", a));
+        ds.addPrimitive(line52);
+        OsmCacheDb.ingest(ds.allPrimitives());
+
+        assertEquals(Set.of(), OsmCacheDb.missingStopIds(FEED, List.of("gs:delijn:304181", "gs:delijn:304182")));
+        Set<String> ids = OsmCacheDb.collect(FEED, List.of("gs:delijn:304181", "gs:delijn:304182"),
+            List.of("gr:delijn:15380"), List.of("51b")).stream().map(o -> o.type() + o.id())
+            .collect(Collectors.toSet());
+        // the stops, line 51b (case and number match) with its other stop, but not line 52
+        assertEquals(Set.of("n1", "n2", "n3", "r10"), ids);
+        assertEquals(Map.of("ref:De_Lijn", Set.of("304181"), "gtfs:stop_id", Set.of("gs:delijn:304181")),
+            OsmCacheDb.stopKeyValues(FEED, KEYS, List.of("gs:delijn:304181")));
+        // 999999 is not a stop of the feed
+        assertEquals(Set.of("3"), col(rows("v_osm_stop_not_current"), "osm_id"));
     }
 }

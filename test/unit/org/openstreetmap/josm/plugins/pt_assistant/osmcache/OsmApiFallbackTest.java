@@ -70,15 +70,17 @@ class OsmApiFallbackTest {
             new double[] {51.0501, 4.0501}));                                 // another cell
         assertEquals(2, boxes.size());
         OsmCacheDb.BBox first = boxes.get(0);
-        assertEquals(51.0001 - OsmApiFallback.PAD_DEG, first.minLat(), 1e-9);
-        assertEquals(4.0007 + OsmApiFallback.PAD_DEG, first.maxLon(), 1e-9);
+        // 150 m around the stops
+        assertEquals(51.0001 - 150 / 111_320.0, first.minLat(), 1e-9);
+        double east = new LatLon(51.0005, 4.0007).greatCircleDistance(new LatLon(51.0005, first.maxLon()));
+        assertTrue(east > 149 && east < 151, String.valueOf(east));
     }
 
     @Test
     void tooBigAreasAreSplit() throws Exception {
         fakeApi(0.003);
         OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(List.of(new double[] {51.0005, 4.0005}),
-            Set.of(), s -> { });
+            Set.of(), Set.of(), s -> { });
         assertTrue(d.complete());
         assertEquals(1, d.boxes());
         // the 0.0044° box was refused once, then fetched as four quarters
@@ -92,7 +94,7 @@ class OsmApiFallbackTest {
             throw new OsmApiException(500, "Internal Server Error", null);
         };
         OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(List.of(new double[] {51.0, 4.0},
-            new double[] {52.0, 5.0}), Set.of(), s -> { });
+            new double[] {52.0, 5.0}), Set.of(), Set.of(), s -> { });
         assertFalse(d.complete());
         assertEquals(2, d.boxes());
         assertEquals(2, d.failedBoxes());
@@ -103,7 +105,7 @@ class OsmApiFallbackTest {
     void downloadedStopsAreRecognised() throws Exception {
         fakeApi(1);
         OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(List.of(new double[] {51.0, 4.0}), Set.of(),
-            s -> { });
+            Set.of(), s -> { });
         Node n = d.dataSet().getNodes().iterator().next();
         assertTrue(OsmCacheDb.isServerState(n));
         assertTrue(OsmCacheDb.isStop(n));

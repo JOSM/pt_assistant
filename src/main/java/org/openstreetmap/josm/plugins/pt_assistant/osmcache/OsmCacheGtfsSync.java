@@ -3,6 +3,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
 
+import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -25,10 +26,10 @@ public final class OsmCacheGtfsSync {
      * ({@link OsmCacheUpdater#refreshStale}). Progress is reported through {@link OsmCacheStatus}.
      */
     public static void syncAsync(String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile,
-        List<GtfsVariant> variants) {
+        List<GtfsVariant> variants, Collection<String> lineRefs) {
         OsmCacheUpdater.register();
         OsmCacheUpdater.submit(() -> {
-            sync(feedId, feed, profile, variants, false);
+            sync(feedId, feed, profile, variants, lineRefs, false);
             // drop what was deleted or retagged on the server meanwhile
             OsmCacheUpdater.refreshStale(feedId);
         });
@@ -39,10 +40,11 @@ public final class OsmCacheGtfsSync {
      * (once per feed and session) and the variants' stop sequences into the cache, ingests the loaded data layers,
      * then fetches unknown stops and routes from Overpass within the feed's bounding box.
      *
+     * @param lineRefs the public line numbers of the variants' routes (GTFS route_short_name)
      * @param fresh also re-fetch the variants' cached objects that were not confirmed today, so that they are current
      */
     public static void sync(String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile,
-        List<GtfsVariant> variants, boolean fresh) throws Exception {
+        List<GtfsVariant> variants, Collection<String> lineRefs, boolean fresh) throws Exception {
         OsmCacheUpdater.register();
         List<String> stopKeys = OsmCacheDb.feedStopKeys(profile);
         Set<String> stopIds = new LinkedHashSet<>();
@@ -66,9 +68,9 @@ public final class OsmCacheGtfsSync {
         OsmCacheDb.syncGtfsVariants(feedId, variants);
         // same thread: the layers are stored before deciding what is missing
         OsmCacheUpdater.rescanLayers();
-        OsmCacheUpdater.fetchMissing(feedId, stopKeys, stopIds, routeIds);
+        OsmCacheUpdater.fetchMissing(feedId, stopKeys, stopIds, routeIds, lineRefs);
         if (fresh) {
-            OsmCacheUpdater.freshen(feedId, stopIds, routeIds);
+            OsmCacheUpdater.freshen(feedId, stopIds, routeIds, lineRefs);
         }
     }
 }

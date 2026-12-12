@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.TreeSet;
@@ -211,10 +212,12 @@ public final class OsmCacheUpdater {
      * bounding box, and stores the result. Call on the cache thread.
      *
      * @param stopKeys the OSM keys holding the feed's stop ids ({@link OsmCacheDb#feedStopKeys})
+     * @param lineRefs the public line numbers of the routes (GTFS route_short_name): OSM routes are found as the
+     * routes through the stops with one of these as {@code ref}, since few carry {@code gtfs:route_id}
      * @return the ingest result, or null if there was nothing to fetch
      */
     public static OsmCacheDb.IngestResult fetchMissing(String feedId, List<String> stopKeys,
-        Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds)
+        Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds, Collection<String> lineRefs)
         throws SQLException, IOException, IllegalDataException {
         OsmCacheDb.BBox bbox = OsmCacheDb.feedBBox(feedId);
         if (bbox == null) {
@@ -231,14 +234,22 @@ public final class OsmCacheUpdater {
         OsmCacheStatus.set(allStops
             ? tr("OSM cache: fetching all stops of the feed''s area and {0} route(s) from Overpass…", routes.size())
             : tr("OSM cache: fetching {0} stop(s) and {1} route(s) from Overpass…", stops.size(), routes.size()));
-        String query = buildQuery(bbox.grow(OsmCacheDb.BBOX_MARGIN_DEG), stopKeys, stops, routes, allStops);
+        // the routes are found through their stops, so then all stops of the variants are asked for
+        Set<String> queryStops = new LinkedHashSet<>(stops);
+        if (!routes.isEmpty()) {
+            queryStops.addAll(gtfsStopIds);
+        }
+        Map<String, Set<String>> keyValues = OsmCacheDb.stopKeyValues(feedId, stopKeys, queryStops);
+        String query = buildQuery(bbox.grow(OsmCacheDb.BBOX_MARGIN_DEG), keyValues, routes,
+            routes.isEmpty() ? List.of() : lineRefs, allStops);
         Logging.debug(query);
 
         String overpassProblem = null;
         OsmCacheDb.IngestResult stored = null;
         try {
             OverpassResult result = runOverpass(query);
-            OsmCacheStatus.set(tr("OSM cache: storing {0} downloaded objects…", result.dataSet().allPrimitives().size()));
+            OsmCacheStatus.set(tr("OSM cache: picking the stops and routes out of {0} downloaded objects…",
+                result.dataSet().allPrimitives().size()));
             // keep whatever came, even from an incomplete answer
             stored = OsmCacheDb.ingest(result.dataSet().allPrimitives());
             overpassProblem = result.error();
@@ -264,13 +275,14 @@ public final class OsmCacheUpdater {
         List<double[]> coords = OsmCacheDb.gtfsStopCoords(feedId, aroundStops);
         OsmCacheStatus.set(tr("OSM cache: Overpass failed ({0}); downloading the areas around {1} stop(s) from the "
             + "OSM API instead…", overpassProblem, coords.size()));
-        OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(coords, routes, OsmCacheStatus::set);
+        OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(coords, routes, lineRefs, OsmCacheStatus::set);
         if (d.boxes() > 0 && d.failedBoxes() == d.boxes()) {
             String msg = tr("Overpass failed ({0}) and so did the OSM API ({1}).", overpassProblem, d.lastError());
             OsmCacheStatus.set(tr("OSM cache: {0}", msg));
             throw new IOException(msg);
         }
-        OsmCacheStatus.set(tr("OSM cache: storing {0} downloaded objects…", d.dataSet().allPrimitives().size()));
+        OsmCacheStatus.set(tr("OSM cache: picking the stops and routes out of {0} downloaded objects…",
+            d.dataSet().allPrimitives().size()));
         OsmCacheDb.IngestResult api = OsmCacheDb.ingest(d.dataSet().allPrimitives());
         if (d.complete()) {
             OsmCacheDb.recordFetchAttempt(feedId, "stop", stops);
@@ -357,10 +369,10 @@ public final class OsmCacheUpdater {
      * @return the number of objects that were checked
      * @throws IOException if neither Overpass nor the OSM API answered
      */
-    public static int freshen(String feedId, Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds)
-        throws SQLException, IOException {
+    public static int freshen(String feedId, Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds,
+        Collection<String> lineRefs) throws SQLException, IOException {
         java.time.LocalDate today = java.time.LocalDate.now();
-        List<OsmCacheDb.ObjRef> old = OsmCacheDb.collect(feedId, gtfsStopIds, gtfsRouteIds).stream()
+        List<OsmCacheDb.ObjRef> old = OsmCacheDb.collect(feedId, gtfsStopIds, gtfsRouteIds, lineRefs).stream()
             .filter(o -> o.fetched().isBefore(today))
             .map(o -> new OsmCacheDb.ObjRef(o.type(), o.id()))
             .toList();
@@ -477,20 +489,21 @@ public final class OsmCacheUpdater {
      *
      * @param allStops fetch every object with one of the stop keys in the box instead of listing the ids
      */
-    static String buildQuery(OsmCacheDb.BBox bbox, List<String> stopKeys, Collection<String> stopIds,
-        Collection<String> routeIds, boolean allStops) {
+    static String buildQuery(OsmCacheDb.BBox bbox, Map<String, Set<String>> stopKeyValues,
+        Collection<String> routeIds, Collection<String> lineRefs, boolean allStops) {
         StringBuilder q = new StringBuilder(String.format(Locale.ROOT,
             "[out:xml][timeout:180][bbox:%.6f,%.6f,%.6f,%.6f];%n",
             bbox.minLat(), bbox.minLon(), bbox.maxLat(), bbox.maxLon()));
         List<String> sets = new ArrayList<>();
-        if (!stopIds.isEmpty()) {
+        boolean anyStop = stopKeyValues.values().stream().anyMatch(v -> !v.isEmpty());
+        if (anyStop) {
             q.append("(\n");
-            for (String key : stopKeys) {
-                String k = escapeForOverpassString(key);
+            for (Map.Entry<String, Set<String>> e : stopKeyValues.entrySet()) {
+                String k = escapeForOverpassString(e.getKey());
                 if (allStops) {
                     q.append("  nwr[\"").append(k).append("\"];\n");
                 } else {
-                    for (String re : regexChunks(stopIds)) {
+                    for (String re : regexChunks(e.getValue())) {
                         q.append("  nwr[\"").append(k).append("\"~\"^(").append(re).append(")$\"];\n");
                     }
                 }
@@ -505,6 +518,15 @@ public final class OsmCacheUpdater {
             q.append("(\n");
             for (String re : regexChunks(routeIds)) {
                 q.append("  rel[\"type\"=\"route\"][\"gtfs:route_id\"~\"^(").append(re).append(")$\"];\n");
+            }
+            // routes through the stops with the line's public number ("12" or "12;12a")
+            List<String> refs = lineRefs.stream().filter(r -> r != null && !r.isBlank()).map(String::trim).toList();
+            if (anyStop && !refs.isEmpty()) {
+                for (String re : regexChunks(refs)) {
+                    String filter = "[\"type\"=\"route\"][\"ref\"~\"(^|;) *(" + re + ") *(;|$)\",i]";
+                    q.append("  rel(bn.stops)").append(filter).append(";\n");
+                    q.append("  rel(bw.stops)").append(filter).append(";\n");
+                }
             }
             q.append(")->.routes;\n");
             q.append("rel(br.routes)[\"type\"=\"route_master\"]->.masters;\n");

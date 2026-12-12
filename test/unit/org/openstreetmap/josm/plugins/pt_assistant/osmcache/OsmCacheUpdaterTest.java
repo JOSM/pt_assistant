@@ -18,17 +18,19 @@ class OsmCacheUpdaterTest {
 
     @Test
     void queryIsLimitedToTheFeedBox() {
-        String q = OsmCacheUpdater.buildQuery(BOX, List.of("ref:De_Lijn", "gtfs:stop_id"), Set.of("101", "102"),
-            Set.of("R1"), false);
+        String q = OsmCacheUpdater.buildQuery(BOX, java.util.Map.of("ref:De_Lijn", Set.of("101", "102"),
+            "gtfs:stop_id", Set.of("101", "102")), Set.of("R1"), List.of("12"), false);
         assertTrue(q.startsWith("[out:xml][timeout:180][bbox:50.500000,2.500000,51.500000,6.000000];"), q);
         assertTrue(q.contains("nwr[\"ref:De_Lijn\"~\"^(101|102)$\"];"), q);
         assertTrue(q.contains("nwr[\"gtfs:stop_id\"~\"^(101|102)$\"];"), q);
         assertTrue(q.contains("rel[\"type\"=\"route\"][\"gtfs:route_id\"~\"^(R1)$\"];"), q);
+        // OSM routes rarely have gtfs:route_id: also the routes through the stops with the line number
+        assertTrue(q.contains("rel(bn.stops)[\"type\"=\"route\"][\"ref\"~\"(^|;) *(12) *(;|$)\",i];"), q);
     }
 
     @Test
     void manyStopsAreFetchedByKey() {
-        String q = OsmCacheUpdater.buildQuery(BOX, List.of("ref:De_Lijn"), Set.of("1"), Set.of(), true);
+        String q = OsmCacheUpdater.buildQuery(BOX, java.util.Map.of("ref:De_Lijn", Set.of("1")), Set.of(), List.of(), true);
         assertTrue(q.contains("nwr[\"ref:De_Lijn\"];"), q);
         assertFalse(q.contains("~"), q);
         assertFalse(q.contains(".routes"), q);

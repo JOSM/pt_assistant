@@ -92,6 +92,13 @@ public class DuckDbGtfsFeed {
         return "read_csv_auto('" + escaped + "', ALL_VARCHAR=true, HEADER=true)";
     }
 
+    /** @return whether the feed's table (e.g. "stops") has this column */
+    public boolean hasColumn(String tableName, String column) throws SQLException {
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            return tableColumns(conn, tableName).contains(column.toLowerCase(Locale.ROOT));
+        }
+    }
+
     private Set<String> tableColumns(Connection conn, String tableName) throws SQLException {
         Set<String> cols = new HashSet<>();
         try (Statement stmt = conn.createStatement();

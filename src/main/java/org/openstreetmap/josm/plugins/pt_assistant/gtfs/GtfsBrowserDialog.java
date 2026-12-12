@@ -323,7 +323,13 @@ public class GtfsBrowserDialog extends JFrame {
             return;
         }
         List<GtfsVariant> variants = rows.stream().map(r -> r.variant).collect(Collectors.toList());
-        OsmCacheGtfsSync.syncAsync(feedId, feed, profile, variants);
+        OsmCacheGtfsSync.syncAsync(feedId, feed, profile, variants, lineRefs(rows));
+    }
+
+    /** @return the public line numbers (route_short_name) of the rows' routes */
+    private static Set<String> lineRefs(List<VariantRow> rows) {
+        return rows.stream().map(r -> r.route == null ? "" : r.route.getShortName())
+            .filter(s -> s != null && !s.isBlank()).collect(Collectors.toCollection(java.util.TreeSet::new));
     }
 
     private void provisionFromCache() {
@@ -360,6 +366,7 @@ public class GtfsBrowserDialog extends JFrame {
         final GtfsOperatorProfile profile = selectedProfile();
         final List<GtfsVariant> variants = selected.stream().map(r -> r.variant).collect(Collectors.toList());
         final Set<Integer> selectedNumbers = selected.stream().map(r -> r.number).collect(Collectors.toSet());
+        final Set<String> lineRefs = lineRefs(selected);
         Set<String> stopIds = new HashSet<>();
         Set<String> routeIds = new HashSet<>();
         for (GtfsVariant v : variants) {
@@ -373,8 +380,8 @@ public class GtfsBrowserDialog extends JFrame {
         OsmCacheUpdater.submit(() -> {
             List<OsmCacheDb.CachedObject> cached;
             try {
-                OsmCacheGtfsSync.sync(feedId, feed, profile, variants, fresh);
-                cached = OsmCacheDb.collect(feedId, stopIds, routeIds);
+                OsmCacheGtfsSync.sync(feedId, feed, profile, variants, lineRefs, fresh);
+                cached = OsmCacheDb.collect(feedId, stopIds, routeIds, lineRefs);
             } catch (Exception e) {
                 Logging.warn(e);
                 GuiHelper.runInEDT(() -> {
