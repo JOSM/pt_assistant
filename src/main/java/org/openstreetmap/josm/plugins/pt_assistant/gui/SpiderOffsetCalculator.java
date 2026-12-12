@@ -196,28 +196,7 @@ public final class SpiderOffsetCalculator {
     }
 
     private static Color nextDistinctFallbackColor(int startIndex, Set<Color> usedColors) {
-        int attempt = startIndex;
-        for (int tries = 0; tries < 32; tries++) {
-            float hue = (attempt * 0.38196602f) % 1.0f;
-            Color candidate = Color.getHSBColor(hue, 0.85f, 0.85f);
-            if (!isVisuallyCloseToAny(candidate, usedColors)) {
-                return candidate;
-            }
-            attempt++;
-        }
-        return Color.getHSBColor((startIndex * 0.38196602f) % 1.0f, 0.85f, 0.85f);
-    }
-
-    private static boolean isVisuallyCloseToAny(Color candidate, Set<Color> usedColors) {
-        for (Color existing : usedColors) {
-            int dr = candidate.getRed() - existing.getRed();
-            int dg = candidate.getGreen() - existing.getGreen();
-            int db = candidate.getBlue() - existing.getBlue();
-            if (dr * dr + dg * dg + db * db < 3600) {
-                return true;
-            }
-        }
-        return false;
+        return LineColors.distinctFallback(startIndex, usedColors);
     }
 
     private static void collectRouteWays(Relation relation, Set<Relation> visited, List<Way> out) {

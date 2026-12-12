@@ -25,6 +25,9 @@ public final class PTProperties {
         new StringProperty("pt_assistant.rainbow-segment-style", RainbowSegmentStyle.OPPOSITE_TO_STOPS.getKey());
     public static final IntegerProperty SPIDER_MIN_WAY_LENGTH_METERS =
         new IntegerProperty("pt_assistant.spider-min-way-length-meters", 2);
+    /** Whether the spider view shows line badges where lines join or leave a corridor. */
+    public static final BooleanProperty SPIDER_BADGES =
+        new BooleanProperty("pt_assistant.spider.badges", true);
 
     public static void addViewChangeListener(Runnable listener) {
         if (listener != null) {

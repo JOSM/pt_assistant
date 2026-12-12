@@ -100,6 +100,35 @@ public final class LineColors {
         return null;
     }
 
+    /**
+     * A colour for a line without a tagged one: golden-ratio hues from {@code startIndex}, skipping hues too close
+     * to {@code used}.
+     */
+    public static Color distinctFallback(int startIndex, java.util.Set<Color> used) {
+        int attempt = startIndex;
+        for (int tries = 0; tries < 32; tries++) {
+            float hue = (attempt * 0.38196602f) % 1.0f;
+            Color candidate = Color.getHSBColor(hue, 0.85f, 0.85f);
+            if (!closeToAny(candidate, used)) {
+                return candidate;
+            }
+            attempt++;
+        }
+        return Color.getHSBColor((startIndex * 0.38196602f) % 1.0f, 0.85f, 0.85f);
+    }
+
+    private static boolean closeToAny(Color candidate, java.util.Set<Color> used) {
+        for (Color existing : used) {
+            int dr = candidate.getRed() - existing.getRed();
+            int dg = candidate.getGreen() - existing.getGreen();
+            int db = candidate.getBlue() - existing.getBlue();
+            if (dr * dr + dg * dg + db * db < 3600) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /** Background of a line badge without a tagged colour. */
     public static final Color UNTAGGED = new Color(0x757575);
 

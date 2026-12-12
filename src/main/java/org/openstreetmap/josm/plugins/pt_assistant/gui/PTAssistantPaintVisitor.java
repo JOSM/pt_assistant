@@ -34,6 +34,11 @@ import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalcula
 import org.openstreetmap.josm.gui.layer.validation.PaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
+import org.openstreetmap.josm.plugins.pt_assistant.network.CorridorView;
+import org.openstreetmap.josm.plugins.pt_assistant.network.Line;
+import org.openstreetmap.josm.plugins.pt_assistant.network.LineColors;
+import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
+import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.tools.I18n;
@@ -170,7 +175,52 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         int opacity = PTProperties.getModeOpacity(PTViewMode.SPIDER_BUNDLES);
         int minWayLengthMeters = PTProperties.SPIDER_MIN_WAY_LENGTH_METERS.get();
 
-        Map<Way, List<Color>> wayColors = SpiderOffsetCalculator.collectWayColors(relations);
+        // routes known to the network model are drawn with one lane per line, in corridor orientation
+        List<Relation> others = new ArrayList<>();
+        java.util.Set<Line> shown = new java.util.LinkedHashSet<>();
+        PtNetwork network = null;
+        for (Relation r : relations) {
+            if (network == null && r.getDataSet() != null) {
+                network = PtNetwork.forDataSet(r.getDataSet());
+            }
+            List<Relation> routes = RouteUtils.isPTRoute(r) ? List.of(r)
+                : r.getMemberPrimitivesList().stream().filter(Relation.class::isInstance).map(Relation.class::cast)
+                    .filter(RouteUtils::isPTRoute).toList();
+            boolean known = false;
+            for (Relation route : routes) {
+                Trip trip = network != null ? network.trip(route) : null;
+                if (trip != null && trip.line() != null) {
+                    shown.add(trip.line());
+                    known = true;
+                }
+            }
+            if (!known) {
+                others.add(r);
+            }
+        }
+        if (network != null && !shown.isEmpty()) {
+            CorridorView view = CorridorView.of(network);
+            for (CorridorView.WayLanes wl : view.all()) {
+                List<Line> lanes = view.lanes(wl.way(), shown);
+                if (lanes.isEmpty() || !SpiderOffsetCalculator.shouldShowWayForMinLength(wl.way(), minWayLengthMeters)) {
+                    continue;
+                }
+                List<SpiderOffsetCalculator.OffsetPoint> screenPts = screenPoints(wl.way().getNodes(), wl.reversed());
+                if (screenPts.size() < 2) {
+                    continue;
+                }
+                for (int lane = 0; lane < lanes.size(); lane++) {
+                    double offset = SpiderOffsetCalculator.laneOffset(lane, lanes.size(), 6.0);
+                    drawPolyline(SpiderOffsetCalculator.offsetPolyline(screenPts, offset),
+                        withOpacity(view.colour(lanes.get(lane)), opacity));
+                }
+            }
+            if (PTProperties.SPIDER_BADGES.get() && labelsAtThisScale()) {
+                drawLineBadges(view, shown);
+            }
+        }
+
+        Map<Way, List<Color>> wayColors = SpiderOffsetCalculator.collectWayColors(others);
 
         for (Entry<Way, List<Color>> entry : wayColors.entrySet()) {
             Way way = entry.getKey();
@@ -218,6 +268,30 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         boolean showLabels = PTProperties.isShowStopLabels(PTViewMode.RAINBOW_STOPS);
         int opacity = PTProperties.getModeOpacity(PTViewMode.RAINBOW_STOPS);
 
+        Trip trip = r != null && r.getDataSet() != null ? PtNetwork.forDataSet(r.getDataSet()).trip(r) : null;
+        if (trip != null) {
+            RainbowLegPlanner.RainbowLegPlan plan = RainbowLegPlanner.plan(trip, PTProperties.getRainbowSegmentStyle());
+            for (RainbowLegPlanner.Piece piece : plan.pieces()) {
+                drawPolyline(screenPoints(piece.nodes(), false), withOpacity(piece.colour(), opacity));
+            }
+            trip.ways().stream().map(tw -> tw.way().way()).distinct().forEach(this::drawWayOnewayTriangles);
+            for (RainbowLegPlanner.GapMark gap : plan.gaps()) {
+                drawGap(gap);
+            }
+            if (showStops) {
+                for (RainbowRouteSegmenter.StopColor sc : plan.stops()) {
+                    drawStop(sc.primitive(), sc.isStopPosition(), withOpacity(sc.color(), Math.max(opacity, 60)));
+                }
+                for (OsmPrimitive p : plan.unplaced()) {
+                    drawUnplacedStop(p);
+                }
+            }
+            if (showLabels) {
+                showRefs(r);
+            }
+            return;
+        }
+
         Collection<Relation> bundleRoutes = r != null && r.getDataSet() != null
                 ? r.getDataSet().getRelations().stream().filter(RouteUtils::isPTRoute).toList()
                 : (r != null ? List.of(r) : List.of());
@@ -235,6 +309,128 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         if (showLabels) {
             showRefs(r);
         }
+    }
+
+    private List<SpiderOffsetCalculator.OffsetPoint> screenPoints(List<Node> nodes, boolean reversed) {
+        List<SpiderOffsetCalculator.OffsetPoint> pts = new ArrayList<>(nodes.size());
+        for (Node node : nodes) {
+            if (node.isDrawable()) {
+                Point pt = mv.getPoint(node);
+                pts.add(new SpiderOffsetCalculator.OffsetPoint(pt.x, pt.y));
+            }
+        }
+        if (reversed) {
+            java.util.Collections.reverse(pts);
+        }
+        return pts;
+    }
+
+    private boolean labelsAtThisScale() {
+        double scale = mv != null ? mv.getScale() : MainApplication.getMap().mapView.getScale();
+        return shouldShowLabels(scale, PTProperties.HIDE_LABELS_ABOVE_SCALE.get(), PTProperties.LABEL_MAX_SCALE.get());
+    }
+
+    /** Draws a row of line badges where lines join or leave a corridor, left of the direction of travel. */
+    private void drawLineBadges(CorridorView view, java.util.Set<Line> shown) {
+        if (!(g instanceof Graphics2D g2d)) {
+            return;
+        }
+        Font prevFont = g2d.getFont();
+        Color prevColor = g2d.getColor();
+        g2d.setFont(prevFont.deriveFont(Font.BOLD, 11f));
+        java.awt.FontMetrics fm = g2d.getFontMetrics();
+        java.awt.Rectangle clip = g2d.getClipBounds();
+        List<Point> drawn = new ArrayList<>();
+        for (CorridorView.BadgeAnchor anchor : view.anchors()) {
+            List<Line> lines = anchor.lines().stream().filter(shown::contains).toList();
+            if (lines.isEmpty() || !anchor.node().isDrawable() || anchor.way().nodes().size() < 2) {
+                continue;
+            }
+            Point at = mv.getPoint(anchor.node());
+            if (clip != null && !clip.contains(at)) {
+                continue;
+            }
+            if (drawn.stream().anyMatch(d -> d.distance(at) < 60)) {
+                continue;
+            }
+            drawn.add(at);
+            Point next = mv.getPoint(anchor.way().nodes().get(1));
+            double dx = next.x - at.x;
+            double dy = next.y - at.y;
+            double len = Math.hypot(dx, dy);
+            if (len < 1e-6) {
+                continue;
+            }
+            // left of travel direction on screen (y grows downwards)
+            double nx = dy / len;
+            double ny = -dx / len;
+            int h = fm.getHeight() + 2;
+            int width = 0;
+            for (Line l : lines) {
+                width += fm.stringWidth(badgeText(l)) + 8 + 2;
+            }
+            int distance = 10 + lines.size() * 3 + h / 2;
+            int cx = (int) Math.round(at.x + nx * distance);
+            int cy = (int) Math.round(at.y + ny * distance);
+            int x = cx - width / 2;
+            int y = cy - h / 2;
+            for (Line l : lines) {
+                String text = badgeText(l);
+                int w = fm.stringWidth(text) + 8;
+                g2d.setColor(view.colour(l));
+                g2d.fillRoundRect(x, y, w, h, 6, 6);
+                g2d.setColor(new Color(0, 0, 0, 90));
+                g2d.drawRoundRect(x, y, w, h, 6, 6);
+                g2d.setColor(l.info().colour() != null ? LineColors.badgeForeground(l.info())
+                    : readableOn(view.colour(l)));
+                g2d.drawString(text, x + 4, y + (h + fm.getAscent() - fm.getDescent()) / 2);
+                x += w + 2;
+            }
+        }
+        g2d.setFont(prevFont);
+        g2d.setColor(prevColor);
+    }
+
+    private static String badgeText(Line line) {
+        String ref = line.info().ref();
+        return ref == null || ref.isBlank() ? "?" : ref;
+    }
+
+    private static Color readableOn(Color bg) {
+        double luminance = 0.2126 * bg.getRed() + 0.7152 * bg.getGreen() + 0.0722 * bg.getBlue();
+        return luminance > 150 ? Color.BLACK : Color.WHITE;
+    }
+
+    private void drawGap(RainbowLegPlanner.GapMark gap) {
+        if (!(g instanceof Graphics2D g2d) || !gap.end().isDrawable() || !gap.start().isDrawable()) {
+            return;
+        }
+        Point a = mv.getPoint(gap.end());
+        Point b = mv.getPoint(gap.start());
+        Stroke prevStroke = g2d.getStroke();
+        Color prevColor = g2d.getColor();
+        g2d.setColor(Color.RED);
+        g2d.setStroke(new BasicStroke(3f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, new float[] {8f, 6f}, 0f));
+        g2d.drawLine(a.x, a.y, b.x, b.y);
+        g2d.setStroke(new BasicStroke(2.5f));
+        g2d.drawOval(a.x - 9, a.y - 9, 18, 18);
+        g2d.drawOval(b.x - 9, b.y - 9, 18, 18);
+        g2d.setStroke(prevStroke);
+        g2d.setColor(prevColor);
+    }
+
+    private void drawUnplacedStop(OsmPrimitive primitive) {
+        if (primitive.getBBox() == null || primitive.getBBox().getCenter() == null) {
+            return;
+        }
+        Point p = mv.getPoint(primitive.getBBox().getCenter());
+        Color prevColor = g.getColor();
+        g.setColor(new Color(120, 120, 120, 220));
+        g.fillOval(p.x - 8, p.y - 8, 16, 16);
+        g.setColor(Color.WHITE);
+        g.drawLine(p.x - 4, p.y - 4, p.x + 4, p.y + 4);
+        g.drawLine(p.x - 4, p.y + 4, p.x + 4, p.y - 4);
+        g.setColor(prevColor);
     }
 
     private void drawPolyline(List<SpiderOffsetCalculator.OffsetPoint> points, Color color) {
