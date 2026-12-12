@@ -262,5 +262,16 @@ public class PTAssistantPlugin extends Plugin {
                 return GtfsReferenceLookup.relationEditorActions(editorAccess);
             }
         });
+        RelationEditorHooks.addActionsToMembers(new IRelationEditorActionGroup() {
+            @Override
+            public int order() {
+                return 5;
+            }
+
+            @Override
+            public List<AbstractRelationEditorAction> getActions(IRelationEditorActionAccess editorAccess) {
+                return List.of(new org.openstreetmap.josm.plugins.pt_assistant.editor.OpenPtEditorAction(editorAccess));
+            }
+        });
     }
 }

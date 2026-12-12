@@ -77,6 +77,7 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JTextField autoPrefixField;
     private final JTextField operatorTagField;
     private final JTextField operatorRefKeyField;
+    private final JComboBox<String> drivingSideField;
     private final JTextField stopRefKeysField;
     private final JTextField lineIdRegexField;
     private final JTextField networkMapField;
@@ -113,6 +114,10 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.autoPrefixField = new JTextField(profile.getAutoDetectRouteIdPrefix(), 25);
         this.operatorTagField = new JTextField(profile.getOperatorTag(), 25);
         this.operatorRefKeyField = new JTextField(profile.getOperatorRefKey(), 25);
+        this.drivingSideField = new JComboBox<>(new String[] {tr("right-hand traffic"), tr("left-hand traffic")});
+        this.drivingSideField.setSelectedIndex(profile.isLeftHandTraffic() ? 1 : 0);
+        this.drivingSideField.setToolTipText(tr("Which side of the road vehicles drive on; the PT route editor "
+            + "draws stops on that side of the ways"));
         this.stopRefKeysField = new JTextField(String.join(", ", profile.getStopRefKeys()), 40);
         this.lineIdRegexField = new JTextField(profile.getLineIdRegex(), 35);
         this.networkMapField = new JTextField(
@@ -312,6 +317,9 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("OSM operator ref key (e.g. ref:De_Lijn):")), GBC.std().insets(4, 4, 8, 4));
         panel.add(operatorRefKeyField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
 
+        panel.add(new JLabel(tr("Driving side:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(drivingSideField, GBC.eol().insets(0, 4, 4, 4));
+
         panel.add(new JLabel(tr("Stop ref keys (comma-separated):")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopRefKeysField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
 
@@ -413,7 +421,7 @@ public class GtfsProfileEditorDialog extends JDialog {
             linePattern,
             networkMap,
             converter
-        );
+        ).withLeftHandTraffic(drivingSideField.getSelectedIndex() == 1);
     }
 
     private void saveProfile() {

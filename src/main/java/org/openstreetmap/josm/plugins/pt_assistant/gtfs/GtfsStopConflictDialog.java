@@ -181,7 +181,8 @@ public class GtfsStopConflictDialog extends JDialog {
             profile.getLineIdRegex().isEmpty() ? null : java.util.regex.Pattern.compile(profile.getLineIdRegex()),
             profile.getNetworkByLinePrefix(), newConv,
             profile.getStopMatchDistanceMeters(), profile.getStopRouteRefKey(),
-            profile.getStopDefaultTags(), profile.getExcludeRouteRefRegexes());
+            profile.getStopDefaultTags(), profile.getExcludeRouteRefRegexes())
+            .withLeftHandTraffic(profile.isLeftHandTraffic());
         try {
             GtfsOperatorProfile.saveToUserDirectory(updatedProfile);
             JOptionPane.showMessageDialog(owner,

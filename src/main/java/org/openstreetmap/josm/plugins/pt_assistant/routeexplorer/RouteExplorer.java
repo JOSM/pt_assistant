@@ -27,6 +27,9 @@ import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.network.Leg;
+import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
+import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.transportmode.ITransportMode;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.DialogUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -59,6 +62,7 @@ public class RouteExplorer implements DataSelectionListener {
 
     private int currentWayIndex = -1;
     private int currentSegmentIndex = -1;
+    private int currentLegIndex = -1;
 
     @Override
     public void selectionChanged(final SelectionChangeEvent event) {
@@ -73,6 +77,7 @@ public class RouteExplorer implements DataSelectionListener {
             this.currentMember = Optional.empty();
             this.currentWayIndex = -1;
             this.currentSegmentIndex = -1;
+            this.currentLegIndex = -1;
             this.activeTransportMode = currentRelation.flatMap(relation -> ITransportMode.TRANSPORT_MODES.stream().filter(it -> it.canBeUsedForRelation(relation)).findFirst());
             if (singleRelationSelection.isPresent()) {
                 routingHelperPanel.onRelationChange(singleRelationSelection.get(), activeTransportMode);
@@ -146,7 +151,171 @@ public class RouteExplorer implements DataSelectionListener {
     }
 
     public void goToPreviousGap() {
-        JOptionPane.showMessageDialog(routingHelperPanel, "Not implemented yet", "Not implemented", JOptionPane.ERROR_MESSAGE);
+        goToGap(-1);
+    }
+
+    public void goToNextGap() {
+        goToGap(1);
+    }
+
+    /** Opens the current relation in the PT route editor window. */
+    public void openPtEditor() {
+        currentRelation.filter(org.openstreetmap.josm.plugins.pt_assistant.editor.PtRouteEditorDialog::canOpen)
+            .ifPresent(org.openstreetmap.josm.plugins.pt_assistant.editor.PtRouteEditorDialog::open);
+    }
+
+    public void goToPreviousLeg() {
+        goNLegsForward(-1);
+    }
+
+    public void goToNextLeg() {
+        goNLegsForward(1);
+    }
+
+    /** @return the trip of the current relation in the network of its data set, if it is a PT route */
+    private Optional<TripNavigator> navigator(Relation relation) {
+        if (relation.getDataSet() == null) {
+            return Optional.empty();
+        }
+        Trip trip = PtNetwork.forDataSet(relation.getDataSet()).trip(relation);
+        return Optional.ofNullable(trip).filter(t -> !t.ways().isEmpty()).map(TripNavigator::new);
+    }
+
+    /** @return the trip way index of the active way, or -1 */
+    private int currentTripWay(TripNavigator nav, List<RelationMember> wayMembers) {
+        if (currentWayIndex < 0 || currentWayIndex >= wayMembers.size()) {
+            return -1;
+        }
+        Way way = wayMembers.get(currentWayIndex).getWay();
+        int occurrence = 0;
+        for (int i = 0; i < currentWayIndex; i++) {
+            if (wayMembers.get(i).getWay() == way) {
+                occurrence++;
+            }
+        }
+        for (int i = 0; i < nav.trip().ways().size(); i++) {
+            if (nav.trip().ways().get(i).way().way() == way && occurrence-- == 0) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    /** Makes trip way {@code tripWay} the active way member. */
+    private void setCurrentTripWay(TripNavigator nav, List<RelationMember> wayMembers, int tripWay) {
+        Way way = nav.trip().ways().get(tripWay).way().way();
+        int occurrence = 0;
+        for (int i = 0; i < tripWay; i++) {
+            if (nav.trip().ways().get(i).way().way() == way) {
+                occurrence++;
+            }
+        }
+        for (int i = 0; i < wayMembers.size(); i++) {
+            if (wayMembers.get(i).getWay() == way && occurrence-- == 0) {
+                currentWayIndex = i;
+                currentMember = Optional.of(wayMembers.get(i));
+                return;
+            }
+        }
+    }
+
+    private static void endReached() {
+        new Notification(I18n.tr("You reached the end of the route")).setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(Notification.TIME_SHORT).show();
+    }
+
+    private void goNLegsForward(final int n) {
+        currentRelation.ifPresent(relation -> {
+            Optional<TripNavigator> nav = navigator(relation);
+            if (nav.isEmpty() || nav.get().legs().isEmpty()) {
+                new Notification(I18n.tr("This route has no two stops on its ways to go from one to the other"))
+                    .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(Notification.TIME_SHORT).show();
+                return;
+            }
+            List<Leg> legs = nav.get().legs();
+            final List<RelationMember> wayMembers = collectWayMembers(relation);
+            int base = currentLegIndex;
+            if (base < 0 || base >= legs.size()) {
+                int at = nav.get().legAt(Math.max(0, currentTripWay(nav.get(), wayMembers)));
+                base = currentWayIndex < 0 ? (n > 0 ? -1 : legs.size()) : (n > 0 ? at - 1 : at + 1);
+            }
+            int target = base + n;
+            if (target < 0 || target >= legs.size()) {
+                endReached();
+                return;
+            }
+            currentLegIndex = target;
+            currentSegmentIndex = -1;
+            Leg leg = legs.get(target);
+            if (leg.fromWay() >= 0) {
+                setCurrentTripWay(nav.get(), wayMembers, leg.fromWay());
+            }
+            routingHelperPanel.onLegChange(relation, leg, target, legs.size(), membersOf(wayMembers, nav.get(),
+                leg.fromWay(), leg.toWay()));
+        });
+    }
+
+    private void goToGap(final int n) {
+        currentRelation.ifPresent(relation -> {
+            final List<RelationMember> wayMembers = collectWayMembers(relation);
+            Optional<TripNavigator> nav = navigator(relation);
+            int target;
+            if (nav.isPresent()) {
+                int from = currentTripWay(nav.get(), wayMembers);
+                int gap = nav.get().gapFrom(from < 0 ? (n > 0 ? -1 : Integer.MAX_VALUE) : from, n);
+                if (gap < 0) {
+                    noGap(n);
+                    return;
+                }
+                setCurrentTripWay(nav.get(), wayMembers, gap);
+                target = currentWayIndex;
+            } else {
+                target = -1;
+                int from = currentWayIndex < 0 ? (n > 0 ? 0 : wayMembers.size()) : currentWayIndex;
+                for (int i = from + n; i > 0 && i < wayMembers.size(); i += n) {
+                    if (!WayUtils.isTouchingOtherWay(wayMembers.get(i - 1).getWay(), wayMembers.get(i).getWay())) {
+                        target = i;
+                        break;
+                    }
+                }
+                if (target < 0) {
+                    noGap(n);
+                    return;
+                }
+            }
+            currentWayIndex = target;
+            currentSegmentIndex = -1;
+            currentLegIndex = -1;
+            currentMember = Optional.of(wayMembers.get(target));
+            showWayAt(relation, wayMembers, target);
+        });
+    }
+
+    private static void noGap(int n) {
+        new Notification(n > 0 ? I18n.tr("No gap further along the route") : I18n.tr("No gap before this way"))
+            .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(Notification.TIME_SHORT).show();
+    }
+
+    /** @return the relation members of trip ways {@code from} to {@code to} */
+    private static List<RelationMember> membersOf(List<RelationMember> wayMembers, TripNavigator nav, int from, int to) {
+        List<RelationMember> out = new ArrayList<>();
+        if (from < 0) {
+            return out;
+        }
+        int m = 0;
+        for (int i = 0; i <= to && i < nav.trip().ways().size(); i++) {
+            Way way = nav.trip().ways().get(i).way().way();
+            while (m < wayMembers.size() && wayMembers.get(m).getWay() != way) {
+                m++;
+            }
+            if (m >= wayMembers.size()) {
+                break;
+            }
+            if (i >= from) {
+                out.add(wayMembers.get(m));
+            }
+            m++;
+        }
+        return out;
     }
 
     public void goToPreviousWay() {
@@ -180,6 +349,7 @@ public class RouteExplorer implements DataSelectionListener {
             } else {
                 currentWayIndex = targetIndex;
                 currentSegmentIndex = -1;
+                currentLegIndex = -1;
                 currentMember = Optional.of(wayMembers.get(targetIndex));
                 showWayAt(relation, wayMembers, targetIndex);
             }
@@ -188,6 +358,11 @@ public class RouteExplorer implements DataSelectionListener {
 
     private void goNSegmentsForward(final int n) {
         currentRelation.ifPresent(relation -> {
+            Optional<TripNavigator> nav = navigator(relation);
+            if (nav.isPresent()) {
+                goNBundleSegmentsForward(relation, nav.get(), n);
+                return;
+            }
             final List<RouteSegment> segments = extractSegments(relation);
             if (segments.isEmpty()) {
                 return;
@@ -241,6 +416,35 @@ public class RouteExplorer implements DataSelectionListener {
                 routingHelperPanel.onCurrentSegmentChange(relation, seg, prevConn, nextConn, targetIndex, segments.size());
             }
         });
+    }
+
+    /** Steps through the trip's stretches of {@link org.openstreetmap.josm.plugins.pt_assistant.network.BundleSegment}s. */
+    private void goNBundleSegmentsForward(Relation relation, TripNavigator nav, int n) {
+        List<TripNavigator.SegmentRun> runs = nav.runs();
+        final List<RelationMember> wayMembers = collectWayMembers(relation);
+        int base = currentSegmentIndex;
+        if (base < 0 || base >= runs.size()) {
+            int at = nav.runAt(currentTripWay(nav, wayMembers));
+            base = at < 0 ? (n > 0 ? -1 : runs.size()) : at;
+        }
+        int target = base + n;
+        if (target < 0 || target >= runs.size()) {
+            endReached();
+            return;
+        }
+        currentSegmentIndex = target;
+        currentLegIndex = -1;
+        TripNavigator.SegmentRun run = runs.get(target);
+        setCurrentTripWay(nav, wayMembers, run.fromWay());
+        boolean linkedBefore = run.fromWay() == 0 || nav.trip().ways().get(run.fromWay()).linkedToPrevious();
+        boolean linkedAfter = run.toWay() + 1 >= nav.trip().ways().size()
+            || nav.trip().ways().get(run.toWay() + 1).linkedToPrevious();
+        routingHelperPanel.onBundleSegmentChange(relation, run,
+            run.fromWay() == 0 ? RouteExplorerPanel.ConnectionType.END
+                : linkedBefore ? RouteExplorerPanel.ConnectionType.CONNECTED : RouteExplorerPanel.ConnectionType.NOT_CONNECTED,
+            run.toWay() + 1 >= nav.trip().ways().size() ? RouteExplorerPanel.ConnectionType.END
+                : linkedAfter ? RouteExplorerPanel.ConnectionType.CONNECTED : RouteExplorerPanel.ConnectionType.NOT_CONNECTED,
+            target, runs.size(), membersOf(wayMembers, nav, run.fromWay(), run.toWay()));
     }
 
     private void showWayAt(Relation relation, List<RelationMember> wayMembers, int targetIndex) {
@@ -352,7 +556,4 @@ public class RouteExplorer implements DataSelectionListener {
             || (stopNodes.contains(pLast) && (pLast.equals(nFirst) || pLast.equals(nLast)));
     }
 
-    public void goToNextGap() {
-        JOptionPane.showMessageDialog(routingHelperPanel, "Not implemented yet", "Not implemented", JOptionPane.ERROR_MESSAGE);
-    }
 }

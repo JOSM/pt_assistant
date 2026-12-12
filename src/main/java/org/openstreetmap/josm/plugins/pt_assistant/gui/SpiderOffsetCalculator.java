@@ -15,6 +15,7 @@ import java.util.Set;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.network.LineColors;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /**
@@ -23,20 +24,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 public final class SpiderOffsetCalculator {
     public record OffsetPoint(double x, double y) {}
 
-    private static final Map<String, Color> NAMED_COLORS = Map.ofEntries(
-        Map.entry("red", new Color(0xE53935)),
-        Map.entry("blue", new Color(0x1E88E5)),
-        Map.entry("green", new Color(0x43A047)),
-        Map.entry("yellow", new Color(0xFDD835)),
-        Map.entry("orange", new Color(0xFB8C00)),
-        Map.entry("purple", new Color(0x8E24AA)),
-        Map.entry("magenta", new Color(0xD81B60)),
-        Map.entry("cyan", new Color(0x00ACC1)),
-        Map.entry("brown", new Color(0x6D4C41)),
-        Map.entry("black", new Color(0x212121)),
-        Map.entry("grey", new Color(0x757575)),
-        Map.entry("gray", new Color(0x757575))
-    );
 
     private static final PTAssistantPaintVisitor.RefTagComparator REF_COMPARATOR =
         new PTAssistantPaintVisitor.RefTagComparator();
@@ -205,25 +192,7 @@ public final class SpiderOffsetCalculator {
     }
 
     private static Color resolveExplicitColor(Relation relation) {
-        if (relation == null) {
-            return null;
-        }
-        if (relation.hasKey("colour")) {
-            Color parsed = parseColor(relation.get("colour"));
-            if (parsed != null) {
-                return parsed;
-            }
-        }
-        for (var ref : relation.getReferrers()) {
-            if (ref instanceof Relation master && !master.isDeleted()
-                    && master.hasTag("type", "route_master") && master.hasKey("colour")) {
-                Color parsed = parseColor(master.get("colour"));
-                if (parsed != null) {
-                    return parsed;
-                }
-            }
-        }
-        return null;
+        return LineColors.explicitColor(relation);
     }
 
     private static Color nextDistinctFallbackColor(int startIndex, Set<Color> usedColors) {
@@ -280,30 +249,6 @@ public final class SpiderOffsetCalculator {
     }
 
     static Color parseColor(String raw) {
-        if (raw == null || raw.isBlank()) {
-            return null;
-        }
-        String trimmed = raw.trim().toLowerCase(Locale.ROOT);
-        Color named = NAMED_COLORS.get(trimmed);
-        if (named != null) {
-            return named;
-        }
-        if (trimmed.startsWith("#")) {
-            String hex = trimmed.substring(1);
-            try {
-                if (hex.length() == 6) {
-                    return new Color(Integer.parseInt(hex, 16));
-                }
-                if (hex.length() == 3) {
-                    int r = Integer.parseInt(hex.substring(0, 1), 16) * 17;
-                    int g = Integer.parseInt(hex.substring(1, 2), 16) * 17;
-                    int b = Integer.parseInt(hex.substring(2, 3), 16) * 17;
-                    return new Color(r, g, b);
-                }
-            } catch (NumberFormatException ignored) {
-                return null;
-            }
-        }
-        return null;
+        return LineColors.parseColor(raw);
     }
 }

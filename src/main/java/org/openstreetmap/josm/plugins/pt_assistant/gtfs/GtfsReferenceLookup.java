@@ -80,6 +80,11 @@ public final class GtfsReferenceLookup {
         }
     }
 
+    /** @return the feeds loaded in the GTFS browser (call on the event dispatch thread) */
+    static List<GtfsRelationMatcher.Feed> loadedFeeds() {
+        return new ArrayList<>(FEEDS.values());
+    }
+
     /** Provides the GTFS reference action for the relation editor's members toolbar. */
     public static List<AbstractRelationEditorAction> relationEditorActions(IRelationEditorActionAccess editorAccess) {
         LookupAction action = new LookupAction(editorAccess);

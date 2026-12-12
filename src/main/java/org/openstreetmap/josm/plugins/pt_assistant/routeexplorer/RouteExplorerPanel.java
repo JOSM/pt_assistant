@@ -6,8 +6,14 @@ import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.FlowLayout;
 import java.awt.event.ActionEvent;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 import javax.swing.AbstractAction;
 import javax.swing.BoxLayout;
@@ -20,6 +26,7 @@ import javax.swing.border.EmptyBorder;
 import com.drew.lang.annotations.NotNull;
 import com.drew.lang.annotations.Nullable;
 import org.openstreetmap.josm.actions.AutoScaleAction;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
@@ -27,6 +34,10 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.gui.util.HighlightHelper;
+import org.openstreetmap.josm.plugins.pt_assistant.network.DirectedWay;
+import org.openstreetmap.josm.plugins.pt_assistant.network.Leg;
+import org.openstreetmap.josm.plugins.pt_assistant.network.LineInfo;
+import org.openstreetmap.josm.plugins.pt_assistant.network.SegmentSpan;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.transportmode.ITransportMode;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
@@ -49,6 +60,7 @@ public class RouteExplorerPanel extends JPanel {
     private final JLabel previousWayConnectionLabel = GuiUtils.createJLabel();
     private final JLabel nextWayConnectionLabel = GuiUtils.createJLabel();
     private final JButton openRelationEditorButton = new JButton();
+    private final JPanel lineBadges = LineBadges.panel();
 
     private final JPanel containerPanel = GuiUtils.createJPanel(new BorderLayout());
 
@@ -63,6 +75,7 @@ public class RouteExplorerPanel extends JPanel {
             activeWayLabel,
             previousWayConnectionLabel,
             nextWayConnectionLabel,
+            lineBadges,
             openRelationEditorButton
         );
 
@@ -100,6 +113,7 @@ public class RouteExplorerPanel extends JPanel {
         activeWayLabel.setText("");
         previousWayConnectionLabel.setText("");
         nextWayConnectionLabel.setText("");
+        LineBadges.fill(lineBadges, List.of());
         updateContainerPanel(defaultPanel);
     }
 
@@ -118,6 +132,7 @@ public class RouteExplorerPanel extends JPanel {
         previousWayConnectionLabel.setText(previousWayConnection.previousWayText);
         nextWayConnectionLabel.setIcon(nextWayConnection.icon);
         nextWayConnectionLabel.setText(nextWayConnection.nextWayText);
+        LineBadges.fill(lineBadges, List.of());
         openRelationEditorButton.setAction(new AbstractAction(I18n.tr("Open in relation editor")) {
             @Override
             public void actionPerformed(ActionEvent __) {
@@ -143,6 +158,7 @@ public class RouteExplorerPanel extends JPanel {
         previousWayConnectionLabel.setText(previousConnection.previousWayText);
         nextWayConnectionLabel.setIcon(nextConnection.icon);
         nextWayConnectionLabel.setText(nextConnection.nextWayText);
+        LineBadges.fill(lineBadges, List.of());
         openRelationEditorButton.setAction(new AbstractAction(I18n.tr("Open in relation editor")) {
             @Override
             public void actionPerformed(ActionEvent __) {
@@ -154,6 +170,105 @@ public class RouteExplorerPanel extends JPanel {
             }
         });
         updateContainerPanel(wayTraversalPanel);
+    }
+
+    /** Shows a leg: the trip's ways from one stop to the next, and the lines sharing them. */
+    public void onLegChange(
+        @NotNull final Relation parentRelation,
+        @NotNull final Leg leg,
+        final int legIndex,
+        final int numLegs,
+        @NotNull final List<RelationMember> members
+    ) {
+        List<OsmPrimitive> shown = new ArrayList<>();
+        leg.ways().forEach(w -> shown.add(w.way()));
+        shown.add(leg.from().stop().primitive());
+        shown.add(leg.to().stop().primitive());
+        highlighter.clear();
+        highlighter.highlight(shown);
+        AutoScaleAction.zoomTo(shown);
+        activeWayLabel.setText(I18n.tr("Leg {0}/{1}: {2} \u2192 {3}", legIndex + 1, numLegs,
+            stopName(leg.from().stop().name()), stopName(leg.to().stop().name())));
+        double metres = leg.spans().stream().mapToDouble(PtLengths::spanMetres).sum();
+        previousWayConnectionLabel.setIcon(leg.gap() ? ConnectionType.NOT_CONNECTED.icon : ConnectionType.CONNECTED.icon);
+        previousWayConnectionLabel.setText(leg.ways().isEmpty() ? I18n.tr("the stops are on the same way")
+            : leg.gap() ? I18n.tr("{0} ways, not all connected", leg.ways().size())
+            : I18n.tr("{0} ways, {1} m, {2} bundle segment(s)", leg.ways().size(),
+                String.format(Locale.ROOT, "%.0f", metres), leg.spans().size()));
+        nextWayConnectionLabel.setIcon(null);
+        nextWayConnectionLabel.setText(I18n.tr("arrives on #{0}, departs on #{1}",
+            wayId(leg.to().arrivalWay()), wayId(leg.to().departureWay())));
+        Set<LineInfo> lines = new LinkedHashSet<>();
+        leg.spans().forEach(span -> lines.addAll(span.segment().lines()));
+        LineBadges.fill(lineBadges, new ArrayList<>(lines));
+        setEditorAction(parentRelation, members);
+        updateContainerPanel(wayTraversalPanel);
+    }
+
+    /** Shows the trip's stretch through one bundle segment and the lines travelling all of it. */
+    public void onBundleSegmentChange(
+        @NotNull final Relation parentRelation,
+        @NotNull final TripNavigator.SegmentRun run,
+        @NotNull final ConnectionType previousConnection,
+        @NotNull final ConnectionType nextConnection,
+        final int index,
+        final int total,
+        @NotNull final List<RelationMember> members
+    ) {
+        highlighter.clear();
+        highlighter.highlight(run.ways());
+        AutoScaleAction.zoomTo(run.ways());
+        int lines = run.segment().lines().size();
+        activeWayLabel.setText(I18n.tr("Segment {0}/{1}: {2} ways, {3} m, shared by {4} route(s)", index + 1, total,
+            run.ways().size(), String.format(Locale.ROOT, "%.0f", run.segment().lengthMetres()),
+            run.segment().routes().size()) + (lines > 1 ? I18n.tr(" of {0} lines", lines) : ""));
+        previousWayConnectionLabel.setIcon(previousConnection.icon);
+        previousWayConnectionLabel.setText(previousConnection.previousWayText);
+        nextWayConnectionLabel.setIcon(nextConnection.icon);
+        nextWayConnectionLabel.setText(nextConnection.nextWayText);
+        LineBadges.fill(lineBadges, run.segment().lines());
+        setEditorAction(parentRelation, members);
+        updateContainerPanel(wayTraversalPanel);
+    }
+
+    private void setEditorAction(Relation parentRelation, Collection<RelationMember> members) {
+        openRelationEditorButton.setAction(new AbstractAction(I18n.tr("Open in relation editor")) {
+            @Override
+            public void actionPerformed(ActionEvent __) {
+                new GenericRelationEditor(MainApplication.getLayerManager().getActiveDataLayer(), parentRelation,
+                    members).setVisible(true);
+            }
+        });
+    }
+
+    private static String stopName(String name) {
+        return name == null || name.isBlank() ? I18n.tr("(unnamed stop)") : name;
+    }
+
+    private static String wayId(Way way) {
+        return way == null ? "\u2013" : Long.toString(way.getId());
+    }
+
+    /** Lengths of partial segments. */
+    private static final class PtLengths {
+        private PtLengths() {
+        }
+
+        static double spanMetres(SegmentSpan span) {
+            if (span.whole()) {
+                return span.segment().lengthMetres();
+            }
+            double total = 0;
+            for (DirectedWay w : span.ways()) {
+                List<org.openstreetmap.josm.data.osm.Node> nodes = w.known() ? w.nodes() : w.way().getNodes();
+                for (int i = 1; i < nodes.size(); i++) {
+                    if (nodes.get(i - 1).isLatLonKnown() && nodes.get(i).isLatLonKnown()) {
+                        total += nodes.get(i - 1).getCoor().greatCircleDistance(nodes.get(i).getCoor());
+                    }
+                }
+            }
+            return total;
+        }
     }
 
     private void updateContainerPanel(final JPanel newPanel) {
@@ -173,6 +288,7 @@ public class RouteExplorerPanel extends JPanel {
         final JLabel activeWayLabel,
         final JLabel previousWayConnectionLabel,
         final JLabel nextWayConnectionLabel,
+        final JPanel lineBadges,
         final JButton openRelationEditorButton
     ) {
         final JPanel wayTraversalPanel = GuiUtils.createJPanel(new BorderLayout());
@@ -181,6 +297,8 @@ public class RouteExplorerPanel extends JPanel {
         wayTraversalPanel.add(
             GuiUtils.createJPanel(
                 new FlowLayout(FlowLayout.LEFT),
+                GuiUtils.createJButton(I18n.tr("\u21e4 gap"), routingHelperAction::goToPreviousGap),
+                GuiUtils.createJButton(I18n.tr("\u00ab\u00ab previous stop"), routingHelperAction::goToPreviousLeg),
                 GuiUtils.createJButton("« previous segment", routingHelperAction::goToPreviousSegment),
                 GuiUtils.createJButton("‹ to previous way", routingHelperAction::goToPreviousWay)
             ),
@@ -195,7 +313,10 @@ public class RouteExplorerPanel extends JPanel {
         activeWayPanel.add(activeWayLabel);
         activeWayPanel.add(previousWayConnectionLabel);
         activeWayPanel.add(nextWayConnectionLabel);
+        lineBadges.setAlignmentX(Component.LEFT_ALIGNMENT);
+        activeWayPanel.add(lineBadges);
         activeWayPanel.add(openRelationEditorButton);
+        activeWayPanel.add(GuiUtils.createJButton(I18n.tr("Open in PT route editor"), routingHelperAction::openPtEditor));
         wayTraversalPanel.add(activeWayPanel, BorderLayout.CENTER);
 
         // Right side: buttons to navigate forwards
@@ -203,7 +324,9 @@ public class RouteExplorerPanel extends JPanel {
             GuiUtils.createJPanel(
                 new FlowLayout(FlowLayout.RIGHT),
                 GuiUtils.createJButton("to next way ›", routingHelperAction::goToNextWay),
-                GuiUtils.createJButton("next segment »", routingHelperAction::goToNextSegment)
+                GuiUtils.createJButton("next segment »", routingHelperAction::goToNextSegment),
+                GuiUtils.createJButton(I18n.tr("next stop \u00bb\u00bb"), routingHelperAction::goToNextLeg),
+                GuiUtils.createJButton(I18n.tr("gap \u21e5"), routingHelperAction::goToNextGap)
             ),
             BorderLayout.EAST
         );
@@ -217,7 +340,8 @@ public class RouteExplorerPanel extends JPanel {
             GuiUtils.createJButton(
                 I18n.tr("Start way traversal"),
                 routingHelperAction::goToFirstWay
-            )
+            ),
+            GuiUtils.createJButton(I18n.tr("Open in PT route editor"), routingHelperAction::openPtEditor)
         );
     }
 

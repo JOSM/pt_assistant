@@ -1,6 +1,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -85,6 +86,9 @@ import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperCh
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
+import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
+import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
@@ -1408,21 +1412,54 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 rel.add(R1);
         }
         rel.remove(relation);
+        donorLines = new HashMap<>();
 
         for (Relation r : rel) {
             List<Way> lst = searchWaySequenceFromOtherRouteRelations(r, current, next);
-            boolean alreadyPresent = false;
-            if (lst != null && isUsableDonor(current, lst, next)) {
-                for (List<Way> l : list) {
-                    if (l.containsAll(lst))
-                        alreadyPresent = true;
-                }
-                if (!alreadyPresent)
-                    list.add(lst);
+            addDonor(list, lst, r, current, next);
+        }
+        // the same routes as directed trips: this also follows composed routes' sub-relations and travel direction
+        if (!rel.isEmpty()) {
+            PtNetwork network = PtNetwork.build(rel);
+            for (Trip trip : network.trips()) {
+                addDonor(list, trip.waysBetween(current, next), trip.relation(), current, next);
             }
         }
 
         return list;
+    }
+
+    /** The public numbers of the other routes each donor path was taken from, for the choice labels. */
+    private Map<List<Way>, Set<String>> donorLines = new HashMap<>();
+
+    private void addDonor(List<List<Way>> list, List<Way> path, Relation from, Way current, Way next) {
+        if (path == null || path.isEmpty() || !isUsableDonor(current, path, next)) {
+            return;
+        }
+        List<Way> known = null;
+        for (List<Way> l : list) {
+            if (l.containsAll(path)) {
+                known = l;
+            }
+        }
+        if (known == null) {
+            list.add(path);
+            known = path;
+        }
+        String ref = from.get("ref");
+        if (ref != null && !ref.isBlank()) {
+            donorLines.computeIfAbsent(known, k -> new TreeSet<>(new PTAssistantPaintVisitor.RefTagComparator()))
+                .add(ref);
+        }
+    }
+
+    /** @return e.g. " · line 538, 539" for a path that other routes take, else "" */
+    private String donorBadge(List<Way> candidate) {
+        Set<String> refs = donorLines == null ? null : donorLines.get(candidate);
+        if (refs == null || refs.isEmpty()) {
+            return "";
+        }
+        return " \u00b7 " + trn("as line {0}", "as lines {0}", refs.size(), String.join(", ", refs));
     }
 
     private boolean isUsableDonor(Way start, List<Way> path, Way target) {
@@ -3051,7 +3088,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             char key = (char) (firstChar + i);
             variantOptions.add(new ChoiceOption(
                 key,
-                RoutingHelperChoicePanel.describeWays(candidates.get(i)) + gpxBadge(candidates.get(i)),
+                RoutingHelperChoicePanel.describeWays(candidates.get(i)) + gpxBadge(candidates.get(i))
+                    + donorBadge(candidates.get(i)),
                 ColorPalette.FIVE_COLORS[i],
                 () -> {
                     downloadCounter = 0;
