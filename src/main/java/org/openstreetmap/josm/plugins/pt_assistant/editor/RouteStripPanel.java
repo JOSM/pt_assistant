@@ -50,6 +50,10 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
     private RouteStrip strip;
     private final List<Rectangle> rowBounds = new ArrayList<>();
     private final List<Rectangle> stopBounds = new ArrayList<>();
+    /** per row: the way label to draw, or null when the row continues the same street within the same segment */
+    private final List<String> rowLabels = new ArrayList<>();
+    /** per row with a label: how many rows its street runs over */
+    private final List<Integer> rowRuns = new ArrayList<>();
     private Object selected;
     private Consumer<Object> selectionListener = s -> { };
     private Consumer<Object> activationListener = s -> { };
@@ -200,6 +204,33 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         for (RouteStrip.StopMark mark : strip.marks()) {
             stopBounds.add(stopRect(mark));
         }
+        rowLabels.clear();
+        rowRuns.clear();
+        for (int i = 0; i < rows.size(); i++) {
+            String label = wayLabel(rows.get(i));
+            int run = 1;
+            while (i + run < rows.size() && !rows.get(i + run).segmentStart() && !rows.get(i + run).gapBefore()
+                && label.equals(wayLabel(rows.get(i + run)))) {
+                run++;
+            }
+            rowLabels.add(run > 1 ? label + "  ×" + run : label);
+            rowRuns.add(run);
+            for (int k = 1; k < run; k++) {
+                rowLabels.add(null);
+                rowRuns.add(0);
+            }
+            i += run - 1;
+        }
+    }
+
+    /** @return the index of the last row of the bundle segment that starts at row {@code start} */
+    private int segmentEnd(int start) {
+        List<RouteStrip.Row> rows = strip.rows();
+        int end = start;
+        while (end + 1 < rows.size() && !rows.get(end + 1).segmentStart() && !rows.get(end + 1).gapBefore()) {
+            end++;
+        }
+        return end;
     }
 
     /** The y of a stop's marker on the bar: the fraction along the way, from the bottom of the row upwards. */
@@ -329,17 +360,37 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
             drawAligned(g, I18n.tr("gap"), strip.leftHand() ? bar - 46 : bar + 46, r.y + r.height + 4,
                 strip.leftHand());
         }
+        int side = strip.leftHand() ? 1 : -1;
         if (row.segmentStart() && !lines.isEmpty()) {
             paintBadges(g, lines, r.y + 2, bar);
+        }
+        if (row.segmentStart() || row.gapBefore()) {
+            // bracket along the ways bundled in this segment: they are travelled by the same set of routes
+            int end = segmentEnd(row.index());
+            if (end > row.index()) {
+                int bottom = barBottom;
+                int top = rowBounds.get(end).y + 2;
+                int bx = bar + side * 12;
+                g.setColor(Color.GRAY);
+                g.drawLine(bx, top, bx, bottom);
+                g.drawLine(bx, top, bx - side * 4, top);
+                g.drawLine(bx, bottom, bx - side * 4, bottom);
+            }
         }
         // way label on the side away from the stops
         g.setFont(getFont().deriveFont(Font.PLAIN, 12f));
         g.setColor(UIManager.getColor("Label.foreground"));
         int labelY = barTop + (barBottom - barTop) / 2 + 4;
         boolean againstOneway = againstOneway(row.way().way());
-        String label = wayLabel(row);
-        int labelX = strip.leftHand() ? bar + 14 : bar - 14;
-        drawAligned(g, label, labelX, labelY, !strip.leftHand());
+        String label = row.index() < rowLabels.size() ? rowLabels.get(row.index()) : wayLabel(row);
+        int labelX = bar + side * 18;
+        if (label != null) {
+            int run = rowRuns.get(row.index());
+            if (run > 1) {
+                labelY = (r.y + r.height + rowBounds.get(row.index() + run - 1).y) / 2 + 4;
+            }
+            drawAligned(g, label, labelX, labelY, !strip.leftHand());
+        }
         if (againstOneway) {
             g.setColor(GAP);
             g.setFont(getFont().deriveFont(Font.BOLD, 11f));
@@ -398,7 +449,10 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
     }
 
     static String wayLabel(RouteStrip.Row row) {
-        Way way = row.way().way().way();
+        return wayName(row.way().way().way());
+    }
+
+    static String wayName(Way way) {
         StringBuilder sb = new StringBuilder();
         String name = way.get("name");
         String ref = way.get("ref");
@@ -412,7 +466,6 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
             String highway = way.get("highway");
             sb.append(highway != null ? highway : I18n.tr("way"));
         }
-        sb.append("  #").append(way.getUniqueId());
         return sb.toString();
     }
 
@@ -444,8 +497,9 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         String kind = stop.platform() != null && stop.stopPosition() != null ? I18n.tr("platform + stop position")
             : stop.platform() != null ? I18n.tr("platform") : I18n.tr("stop position");
         if (visit.arrivalWay() != null && visit.departureWay() != null && visit.arrivalWay() != visit.departureWay()) {
-            return kind + " · " + I18n.tr("arrives on #{0}, departs on #{1}", visit.arrivalWay().getUniqueId(),
-                visit.departureWay().getUniqueId());
+            String from = wayName(visit.arrivalWay());
+            String to = wayName(visit.departureWay());
+            return from.equals(to) ? kind : kind + " · " + I18n.tr("from {0} onto {1}", from, to);
         }
         return kind;
     }

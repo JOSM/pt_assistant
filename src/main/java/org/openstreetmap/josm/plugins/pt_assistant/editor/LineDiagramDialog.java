@@ -531,8 +531,12 @@ public final class LineDiagramDialog extends JDialog {
                     double offset = shared ? (lanes.get(path.points()) - (lanes.size() - 1) / 2.0) * spacing : 0;
                     paintPath(g, path, offset);
                 }
+                boolean header = result.style() != Style.FOLDED;
                 for (PlacePos p : result.places()) {
-                    paintPlace(g, p);
+                    paintPlace(g, p, !header);
+                }
+                if (header) {
+                    paintNameHeader(g);
                 }
             } finally {
                 g.dispose();
@@ -577,7 +581,49 @@ public final class LineDiagramDialog extends JDialog {
             g.setTransform(saved);
         }
 
-        private void paintPlace(Graphics2D g, PlacePos p) {
+        /**
+         * With one row per direction or variant, the same stops appear in every row: name each column once,
+         * above the rows (beside them in portrait), with a faint guide line through the column.
+         */
+        private void paintNameHeader(Graphics2D g) {
+            boolean portrait = result.portrait();
+            Map<Integer, java.util.Set<String>> names = new java.util.TreeMap<>();
+            int edge = portrait ? Integer.MIN_VALUE : Integer.MAX_VALUE;
+            int far = portrait ? Integer.MAX_VALUE : Integer.MIN_VALUE;
+            for (PlacePos p : result.places()) {
+                int column = portrait ? py(p.y()) : px(p.x());
+                names.computeIfAbsent(column, k -> new java.util.LinkedHashSet<>()).add(p.place().name());
+                int across = portrait ? px(p.x()) : py(p.y());
+                edge = portrait ? Math.max(edge, across) : Math.min(edge, across);
+                far = portrait ? Math.min(far, across) : Math.max(far, across);
+            }
+            int r = (int) Math.round(6 * zoom);
+            g.setFont(getFont().deriveFont(Font.PLAIN, (float) (11 * zoom)));
+            for (Map.Entry<Integer, java.util.Set<String>> e : names.entrySet()) {
+                int column = e.getKey();
+                g.setColor(new Color(0, 0, 0, 30));
+                g.setStroke(new BasicStroke(1f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[] {2f, 3f},
+                    0f));
+                if (portrait) {
+                    g.drawLine(far, column, edge, column);
+                } else {
+                    g.drawLine(column, edge, column, far);
+                }
+                g.setColor(UIManager.getColor("Label.foreground"));
+                String name = String.join(" / ", e.getValue());
+                AffineTransform saved = g.getTransform();
+                if (portrait) {
+                    g.drawString(name, edge + r + 6, column + 4);
+                } else {
+                    g.translate(column + 3, edge - r - 3);
+                    g.rotate(-Math.PI / 4);
+                    g.drawString(name, 0, 0);
+                }
+                g.setTransform(saved);
+            }
+        }
+
+        private void paintPlace(Graphics2D g, PlacePos p, boolean withName) {
             int x = px(p.x());
             int y = py(p.y());
             int r = (int) Math.round(6 * zoom);
@@ -587,6 +633,9 @@ public final class LineDiagramDialog extends JDialog {
             g.fillOval(x - r, y - r, 2 * r, 2 * r);
             g.setColor(oneDirection ? new Color(0xB71C1C) : Color.BLACK);
             g.drawOval(x - r, y - r, 2 * r, 2 * r);
+            if (!withName) {
+                return;
+            }
             g.setColor(UIManager.getColor("Label.foreground"));
             g.setFont(getFont().deriveFont(Font.PLAIN, (float) (11 * zoom)));
             String name = p.place().name() + (oneDirection ? (p.forward() ? " →" : " ←") : "");
