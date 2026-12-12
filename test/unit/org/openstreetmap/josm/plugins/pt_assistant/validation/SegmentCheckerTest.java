@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Set;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.coor.LatLon;
@@ -56,6 +57,9 @@ class SegmentCheckerTest {
 
         assertEquals(1, checker.getErrors().size());
         assertEquals(PTAssistantValidatorTest.ERROR_CODE_STOP_NOT_SERVED, checker.getErrors().get(0).getCode());
+        // "Fix" opens the relation editor with the stop selected
+        assertTrue(new PTAssistantValidatorTest().isFixable(checker.getErrors().get(0)));
+        assertEquals(Set.of(0), SegmentChecker.memberRows(route, checker.getErrors().get(0).getHighlighted()));
     }
 
     @Test

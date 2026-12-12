@@ -12,13 +12,18 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Map.Entry;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import javax.swing.DefaultListCellRenderer;
 import javax.swing.JList;
@@ -44,6 +49,7 @@ import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
+import org.openstreetmap.josm.gui.dialogs.relation.RelationDialogManager;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
@@ -341,19 +347,51 @@ public class SegmentChecker extends Checker {
     private void createStopError(PTStop stop) {
         List<Relation> primitives = new ArrayList<>(1);
         primitives.add(relation);
-        OsmPrimitive stopPrimitive = stop.getPlatform();
-        if (stopPrimitive == null) {
-            stopPrimitive = stop.getStopPosition();
-        }
+        List<OsmPrimitive> stopPrimitives = Stream.<OsmPrimitive>of(stop.getPlatform(), stop.getStopPosition())
+                .filter(Objects::nonNull).collect(Collectors.toList());
         TestError.Builder builder = TestError.builder(this.test, Severity.WARNING,
                 PTAssistantValidatorTest.ERROR_CODE_STOP_NOT_SERVED);
         builder.message(tr("PT: Stop not served"));
         builder.primitives(primitives);
-        if (stopPrimitive != null) {
-            builder.highlight(Collections.singletonList(stopPrimitive));
+        if (!stopPrimitives.isEmpty()) {
+            builder.highlight(stopPrimitives);
         }
         TestError e = builder.build();
         this.errors.add(e);
+    }
+
+    /** The rows of the relation that hold one of {@code primitives}. */
+    static Set<Integer> memberRows(Relation relation, Collection<?> primitives) {
+        return IntStream.range(0, relation.getMembersCount())
+                .filter(row -> primitives.contains(relation.getMember(row).getMember()))
+                .boxed().collect(Collectors.toCollection(LinkedHashSet::new));
+    }
+
+    /**
+     * Opens the relation editor with the stop of a "stop not served" error selected. When the editor is already
+     * open the stop is added to its selection, so that fixing several of these errors selects all their stops.
+     */
+    static void showUnservedStop(TestError testError) {
+        Relation relation = (Relation) testError.getPrimitives().iterator().next();
+        Collection<?> stop = testError.getHighlighted();
+        SwingUtilities.invokeLater(() -> {
+            OsmDataLayer layer = MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class).stream()
+                    .filter(candidate -> candidate.data == relation.getDataSet()).findFirst().orElse(null);
+            Set<Integer> rows = relation.isUsable() ? memberRows(relation, stop) : Collections.emptySet();
+            if (layer == null || rows.isEmpty()) {
+                return;
+            }
+            RelationEditor editor = RelationDialogManager.getRelationDialogManager()
+                    .getEditorForRelation(layer, relation);
+            boolean alreadyOpen = editor != null;
+            if (!alreadyOpen) {
+                editor = RelationEditor.getEditor(layer, relation,
+                        rows.stream().map(relation::getMember).collect(Collectors.toList()));
+            }
+            editor.setVisible(true);
+            editor.toFront();
+            GtfsStopRepair.selectRows(editor, relation, rows, !alreadyOpen);
+        });
     }
 
     private Node findFirstNodeOfRouteSegmentInDirectionOfTravel(PTWay startWay) {
