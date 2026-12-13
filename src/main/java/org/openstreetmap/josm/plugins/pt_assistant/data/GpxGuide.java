@@ -325,6 +325,38 @@ public final class GpxGuide {
         return result;
     }
 
+    /**
+     * Like {@link #downloadPieces(Area, double, double)}, for the stretch of the track from {@code fromMetres} to
+     * {@code toMetres} along it only.
+     */
+    public List<Bounds> downloadPieces(Area covered, double fromMetres, double toMetres, double pieceMetres,
+            double bufferMetres) {
+        List<LatLon> points = track.points();
+        List<LatLon> stretch = new ArrayList<>();
+        double along = 0;
+        for (int i = 0; i < points.size(); i++) {
+            if (i > 0) {
+                along += points.get(i - 1).greatCircleDistance(points.get(i));
+            }
+            if (along >= fromMetres && along <= toMetres) {
+                if (stretch.isEmpty() && i > 0) {
+                    stretch.add(points.get(i - 1));
+                }
+                stretch.add(points.get(i));
+            } else if (along > toMetres) {
+                stretch.add(points.get(i));
+                break;
+            }
+        }
+        List<Bounds> result = new ArrayList<>();
+        for (Bounds piece : splitIntoPieces(stretch, pieceMetres, bufferMetres)) {
+            if (covered == null || !covered.contains(piece.asRect())) {
+                result.add(piece);
+            }
+        }
+        return result;
+    }
+
     public List<Bounds> downloadPieces(Area covered) {
         return downloadPieces(covered, DEFAULT_PIECE_METRES, DEFAULT_PIECE_BUFFER_METRES);
     }

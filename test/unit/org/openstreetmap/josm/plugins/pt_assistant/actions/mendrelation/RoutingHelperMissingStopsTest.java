@@ -167,10 +167,10 @@ class RoutingHelperMissingStopsTest {
         h.downloadEntireArea();
 
         assertTrue(h.queries.isEmpty(), "no Overpass query: it is heavy, and when the server is busy it fails");
-        assertEquals(missing.size(), h.apiDownloads.size(), "one small area around each stop without a way");
+        assertEquals(missing.size(), h.startDownloads().size(), "one small area around each stop without a way");
         for (int i = 0; i < missing.size(); i++) {
-            assertTrue(h.apiDownloads.get(i).contains(missing.get(i).getCoor()));
-            assertTrue(h.apiDownloads.get(i).getArea() < 0.0001, "a small area");
+            assertTrue(h.startDownloads().get(i).contains(missing.get(i).getCoor()));
+            assertTrue(h.startDownloads().get(i).getArea() < 0.0001, "a small area");
         }
         for (Node stop : missing) {
             Way way = StopWayFinder.find(route, memberOf(stop));
@@ -199,7 +199,7 @@ class RoutingHelperMissingStopsTest {
         first.downloadEntireArea();
 
         assertEquals(1, first.queries.size(), "Overpass was asked");
-        assertEquals(stopNodes, first.apiDownloads.size(), "then the OSM API, around every stop");
+        assertEquals(stopNodes, first.startDownloads().size(), "then the OSM API, around every stop");
         assertFalse(OverpassStatus.usable(), "the failure is remembered");
         for (Node stop : missing) {
             assertNotNull(StopWayFinder.find(route, memberOf(stop)), "a road near " + stop.getName());
@@ -213,6 +213,6 @@ class RoutingHelperMissingStopsTest {
         second.downloadEntireArea();
 
         assertTrue(second.queries.isEmpty(), "Overpass is not asked again in this session");
-        assertEquals(stopNodes, second.apiDownloads.size());
+        assertEquals(stopNodes, second.startDownloads().size());
     }
 }

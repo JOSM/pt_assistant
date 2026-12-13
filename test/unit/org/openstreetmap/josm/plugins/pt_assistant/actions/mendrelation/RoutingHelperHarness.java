@@ -98,6 +98,9 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         h.backNodes = new ArrayList<>();
         h.queries = new ArrayList<>();
         h.apiDownloads = new ArrayList<>();
+        h.downloadsAtStart = -1;
+        h.askedLegs = new ArrayList<>();
+        h.offeredRemovals = new ArrayList<>();
         h.noLinkToPreviousWay = true;
         h.memberTableModel = new MemberTableModel(route, null, new TaggingPresetHandler() {
             @Override
@@ -250,19 +253,33 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         };
     }
 
-    /** Answers the helper's downloads from the OSM API, instead of the server; null: none expected. */
+    /** Answers the helper's downloads from the OSM API, instead of the server; null: nothing arrives. */
     java.util.function.Consumer<org.openstreetmap.josm.data.Bounds> apiSimulator;
     /** The areas the helper downloaded from the OSM API. */
     List<org.openstreetmap.josm.data.Bounds> apiDownloads;
+    /** How many of {@link #apiDownloads} were made before the walk started (-1: it has not). */
+    int downloadsAtStart = -1;
+
+    /** @return the downloads of the start, before the stops were connected and the walk began */
+    List<org.openstreetmap.josm.data.Bounds> startDownloads() {
+        return apiDownloads.subList(0, downloadsAtStart < 0 ? apiDownloads.size() : downloadsAtStart);
+    }
+
+    @Override
+    void startMending() {
+        if (downloadsAtStart < 0) {
+            downloadsAtStart = apiDownloads.size();
+        }
+        super.startMending();
+    }
 
     @Override
     void downloadBounds(List<org.openstreetmap.josm.data.Bounds> pieces, String label, Runnable next) {
-        if (apiSimulator == null) {
-            throw new AssertionError("unexpected download: " + label);
-        }
         for (org.openstreetmap.josm.data.Bounds b : pieces) {
             apiDownloads.add(b);
-            apiSimulator.accept(b);
+            if (apiSimulator != null) {
+                apiSimulator.accept(b);
+            }
         }
         next.run();
     }
@@ -306,5 +323,23 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     /** The relation members as the editor would show them, as way ids. */
     List<Long> memberIds() {
         return members.stream().map(m -> m.getMember().getUniqueId()).toList();
+    }
+    /** How the leg proposals are answered; null: as if "Add all" was chosen at the first. */
+    java.util.function.Function<StopLegConnector.LegPlan, LegAnswer> legAnswers;
+    /** The legs proposed, in order. */
+    List<StopLegConnector.LegPlan> askedLegs;
+    /** The ways proposed for removal; those that leave the track are removed, as their boxes are ticked. */
+    List<Way> offeredRemovals;
+
+    @Override
+    LegAnswer askLeg(StopLegConnector.LegPlan leg, int number, int count) {
+        askedLegs.add(leg);
+        return legAnswers == null ? LegAnswer.ADD_ALL : legAnswers.apply(leg);
+    }
+
+    @Override
+    Collection<Way> askRemovals(List<Way> candidates, java.util.Set<Way> offTrack) {
+        offeredRemovals.addAll(candidates);
+        return candidates.stream().filter(offTrack::contains).toList();
     }
 }
