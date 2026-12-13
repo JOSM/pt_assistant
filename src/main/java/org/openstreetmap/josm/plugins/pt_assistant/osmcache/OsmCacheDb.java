@@ -132,12 +132,10 @@ public final class OsmCacheDb {
                     st.execute("INSERT INTO cache_meta VALUES ('schema_version', '" + SCHEMA_VERSION + "')");
                 }
             } else {
-                // views and macros may have changed without a table change
+                // views, macros and tables added since may be missing; every statement is idempotent
                 try (Statement st = conn.createStatement()) {
                     for (String sql : SCHEMA) {
-                        if (!sql.startsWith("CREATE TABLE")) {
-                            st.execute(sql);
-                        }
+                        st.execute(sql);
                     }
                 }
             }
@@ -357,7 +355,7 @@ public final class OsmCacheDb {
      */
     public record Snapshot(Kind kind, String type, long id, int version, double lat, double lon,
         Map<String, String> tags, List<CachedMember> members, List<WayNodeSnap> wayNodes, RouteShape shape,
-        long content) {
+        long content, TripSnap trip) {
 
         long key() {
             return OsmCacheDb.key(type, id);
@@ -402,7 +400,9 @@ public final class OsmCacheDb {
             lon = (p.getBBox().getTopLeftLon() + p.getBBox().getBottomRightLon()) / 2;
         }
         RouteShape shape = null;
+        TripSnap trip = null;
         if (kind == Kind.ROUTE && p instanceof Relation r) {
+            trip = TripSnap.of(r);
             GpxRouteComparison.OsmShape line = GpxRouteComparison.osmShape(r);
             if (line != null) {
                 shape = new RouteShape(ShapeCodec.encode(ShapeCodec.simplify(line.points(), ShapeCodec.TOLERANCE_M)),
@@ -410,7 +410,7 @@ public final class OsmCacheDb {
             }
         }
         return new Snapshot(kind, typeCode(p), p.getUniqueId(), p.getVersion(), lat, lon, p.getKeys(), members,
-            wayNodes, shape, contentVersion(p));
+            wayNodes, shape, contentVersion(p), trip);
     }
 
     /**
@@ -443,6 +443,9 @@ public final class OsmCacheDb {
                 if (m.isWay()) {
                     Way w = m.getWay();
                     v = v * 31 + (w.isIncomplete() ? 0 : w.getVersion() + 1L);
+                } else if (m.isNode()) {
+                    // where a stop lies on the path is stored with the route
+                    v = v * 31 + m.getNode().getVersion();
                 }
             }
         }
@@ -611,6 +614,8 @@ public final class OsmCacheDb {
                         + "AND osm_stop.osm_id = rm.osm_id");
                     st.execute("DELETE FROM osm_stop_ref USING rm WHERE osm_stop_ref.osm_type = rm.osm_type "
                         + "AND osm_stop_ref.osm_id = rm.osm_id");
+                    st.execute("DELETE FROM osm_stop_way USING rm WHERE osm_stop_way.stop_type = rm.osm_type "
+                        + "AND osm_stop_way.stop_id = rm.osm_id");
                     st.execute("DELETE FROM osm_way_node USING rm WHERE rm.osm_type = 'w' "
                         + "AND osm_way_node.way_id = rm.osm_id");
                     for (String table : RELATION_TABLES) {
@@ -620,6 +625,7 @@ public final class OsmCacheDb {
                             + table + "_member.relation_id = rm.osm_id");
                     }
                     st.execute("DROP TABLE rm");
+                    dropOutdatedTrips(st);
                     conn.commit();
                 } catch (SQLException | RuntimeException e) {
                     conn.rollback();
@@ -857,7 +863,191 @@ public final class OsmCacheDb {
                 + "AND osm_route.version = stg.version AND stg.shape IS NOT NULL");
             st.execute("UPDATE stg SET shape = o.shape, shape_length_m = o.shape_length_m, shape_gaps = o.shape_gaps "
                 + "FROM osm_route o WHERE o.osm_id = stg.osm_id AND o.version = stg.version AND stg.shape IS NULL");
-            return commitRelationStage(st, "osm_route");
+            int n = commitRelationStage(st, "osm_route");
+            writeTrips(conn, routes);
+            return n;
+        }
+    }
+
+    /**
+     * A way found near a stop.
+     *
+     * @param rank 0 for the nearest
+     * @param chosen whether it is the way the route was given for the stop
+     */
+    public record StopWayRow(String stopType, long stopId, long wayId, int wayVersion, int rank, double distanceMetres,
+        boolean chosen, String shape) {
+    }
+
+    /** @return a row for a way near a stop, with the way's simplified geometry */
+    public static StopWayRow stopWayRow(OsmPrimitive stop, Way way, int rank, double distanceMetres, boolean chosen) {
+        List<LatLon> points = new ArrayList<>();
+        for (Node n : way.getNodes()) {
+            if (n.isLatLonKnown()) {
+                points.add(n.getCoor());
+            }
+        }
+        return new StopWayRow(typeCode(stop), stop.getUniqueId(), way.getUniqueId(), way.getVersion(), rank,
+            distanceMetres, chosen, ShapeCodec.encode(ShapeCodec.simplify(points, ShapeCodec.TOLERANCE_M)));
+    }
+
+    /** Replaces the ways stored for the stops of {@code rows} (and for {@code stops} that got none). */
+    public static void storeStopWays(Collection<ObjRef> stops, List<StopWayRow> rows) throws SQLException {
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                conn.setAutoCommit(false);
+                try (PreparedStatement del = conn.prepareStatement(
+                        "DELETE FROM osm_stop_way WHERE stop_type = ? AND stop_id = ?");
+                     PreparedStatement ins = conn.prepareStatement(
+                         "INSERT INTO osm_stop_way VALUES (?,?,?,?,?,?,?,?,?)")) {
+                    for (ObjRef s : stops) {
+                        del.setString(1, s.type());
+                        del.setLong(2, s.id());
+                        del.addBatch();
+                    }
+                    del.executeBatch();
+                    Timestamp now = Timestamp.from(Instant.now());
+                    for (StopWayRow r : rows) {
+                        ins.setString(1, r.stopType());
+                        ins.setLong(2, r.stopId());
+                        ins.setLong(3, r.wayId());
+                        ins.setInt(4, r.wayVersion());
+                        ins.setInt(5, r.rank());
+                        ins.setDouble(6, r.distanceMetres());
+                        ins.setBoolean(7, r.chosen());
+                        ins.setString(8, r.shape());
+                        ins.setTimestamp(9, now);
+                        ins.addBatch();
+                    }
+                    ins.executeBatch();
+                    conn.commit();
+                } catch (SQLException | RuntimeException e) {
+                    conn.rollback();
+                    throw e;
+                }
+            }
+        }
+    }
+
+    /** Tables holding the network model of each route (see {@link TripSnap}), keyed by relation_id. */
+    private static final String[] TRIP_TABLES = {"osm_trip_way", "osm_trip_stop", "osm_trip_leg", "osm_trip_meta"};
+
+    /**
+     * Stores the trips of routes whose ways were loaded. A trip replaces the stored one only if the route row now
+     * stored is of the same version; rows of an older relation version are dropped, and so are way geometries no
+     * route uses any more.
+     */
+    private static void writeTrips(Connection conn, List<Snapshot> routes) throws SQLException {
+        List<Snapshot> withTrip = routes.stream().filter(r -> r.trip() != null).toList();
+        try (Statement st = conn.createStatement()) {
+            if (!withTrip.isEmpty()) {
+                for (String t : TRIP_TABLES) {
+                    st.execute("CREATE OR REPLACE TEMP TABLE stg_" + t + " AS SELECT * FROM " + t + " LIMIT 0");
+                }
+                st.execute("CREATE OR REPLACE TEMP TABLE stg_pw AS SELECT * FROM osm_path_way LIMIT 0");
+                Timestamp now = Timestamp.from(Instant.now());
+                try (PreparedStatement way = conn.prepareStatement("INSERT INTO stg_osm_trip_way VALUES (?,?,?,?,?,?,?,?)");
+                     PreparedStatement stop = conn.prepareStatement(
+                         "INSERT INTO stg_osm_trip_stop VALUES (?,?,?,?,?,?,?,?)");
+                     PreparedStatement leg = conn.prepareStatement("INSERT INTO stg_osm_trip_leg VALUES (?,?,?,?,?,?,?)");
+                     PreparedStatement meta = conn.prepareStatement("INSERT INTO stg_osm_trip_meta VALUES (?,?,?)");
+                     PreparedStatement pw = conn.prepareStatement("INSERT INTO stg_pw VALUES (?,?,?,?,?,?,?,?)")) {
+                    for (Snapshot r : withTrip) {
+                        TripSnap trip = r.trip();
+                        for (TripSnap.WayRow w : trip.ways()) {
+                            way.setLong(1, r.id());
+                            way.setInt(2, w.seq());
+                            way.setLong(3, w.wayId());
+                            way.setBoolean(4, w.forward());
+                            setLong(way, 5, w.entryNode());
+                            setLong(way, 6, w.exitNode());
+                            way.setBoolean(7, w.linked());
+                            way.setBoolean(8, w.againstOneway());
+                            way.addBatch();
+                        }
+                        for (TripSnap.StopRow s : trip.stops()) {
+                            stop.setLong(1, r.id());
+                            stop.setInt(2, s.pos());
+                            stop.setString(3, s.platformType());
+                            setLong(stop, 4, s.platformId());
+                            setLong(stop, 5, s.stopPositionId());
+                            stop.setString(6, s.name());
+                            stop.setInt(7, s.waySeq());
+                            setLong(stop, 8, s.nodeId());
+                            stop.addBatch();
+                        }
+                        for (TripSnap.LegRow l : trip.legs()) {
+                            leg.setLong(1, r.id());
+                            leg.setInt(2, l.fromPos());
+                            leg.setInt(3, l.toPos());
+                            leg.setInt(4, l.wayFrom());
+                            leg.setInt(5, l.wayTo());
+                            leg.setDouble(6, l.lengthMetres());
+                            leg.setBoolean(7, l.gap());
+                            leg.addBatch();
+                        }
+                        meta.setLong(1, r.id());
+                        meta.setInt(2, r.version());
+                        meta.setTimestamp(3, now);
+                        meta.addBatch();
+                        for (TripSnap.PathWay g : trip.pathWays()) {
+                            pw.setLong(1, g.wayId());
+                            pw.setInt(2, g.version());
+                            pw.setString(3, g.shape());
+                            pw.setDouble(4, g.lengthMetres());
+                            pw.setDouble(5, g.minLat());
+                            pw.setDouble(6, g.minLon());
+                            pw.setDouble(7, g.maxLat());
+                            pw.setDouble(8, g.maxLon());
+                            pw.addBatch();
+                        }
+                    }
+                    way.executeBatch();
+                    stop.executeBatch();
+                    leg.executeBatch();
+                    meta.executeBatch();
+                    pw.executeBatch();
+                }
+                // a trip belongs to the relation version that is stored (an older file must not replace newer data)
+                st.execute("DELETE FROM stg_osm_trip_meta WHERE NOT EXISTS (SELECT 1 FROM osm_route o "
+                    + "WHERE o.osm_id = stg_osm_trip_meta.relation_id AND o.version = stg_osm_trip_meta.version)");
+                for (String t : TRIP_TABLES) {
+                    st.execute("DELETE FROM " + t + " USING stg_osm_trip_meta m WHERE " + t + ".relation_id = "
+                        + "m.relation_id");
+                    st.execute("INSERT INTO " + t + " SELECT s.* FROM stg_" + t + " s WHERE EXISTS "
+                        + "(SELECT 1 FROM stg_osm_trip_meta m WHERE m.relation_id = s.relation_id)");
+                }
+                st.execute("DELETE FROM stg_pw WHERE EXISTS (SELECT 1 FROM osm_path_way o "
+                    + "WHERE o.way_id = stg_pw.way_id AND o.version > stg_pw.version)");
+                st.execute("DELETE FROM osm_path_way USING stg_pw WHERE osm_path_way.way_id = stg_pw.way_id");
+                st.execute("INSERT INTO osm_path_way SELECT * FROM stg_pw "
+                    + "QUALIFY row_number() OVER (PARTITION BY way_id ORDER BY version DESC) = 1");
+                for (String t : TRIP_TABLES) {
+                    st.execute("DROP TABLE stg_" + t);
+                }
+                st.execute("DROP TABLE stg_pw");
+            }
+            dropOutdatedTrips(st);
+        }
+    }
+
+    /** Drops trips of relation versions that are no longer the stored one, and geometry no trip uses. */
+    private static void dropOutdatedTrips(Statement st) throws SQLException {
+        st.execute("CREATE OR REPLACE TEMP TABLE old_trip AS SELECT m.relation_id FROM osm_trip_meta m "
+            + "WHERE NOT EXISTS (SELECT 1 FROM osm_route o WHERE o.osm_id = m.relation_id AND o.version = m.version)");
+        for (String t : TRIP_TABLES) {
+            st.execute("DELETE FROM " + t + " USING old_trip WHERE " + t + ".relation_id = old_trip.relation_id");
+        }
+        st.execute("DROP TABLE old_trip");
+        st.execute("DELETE FROM osm_path_way WHERE NOT EXISTS "
+            + "(SELECT 1 FROM osm_trip_way t WHERE t.way_id = osm_path_way.way_id)");
+    }
+
+    private static void setLong(PreparedStatement ps, int index, Long value) throws SQLException {
+        if (value == null) {
+            ps.setNull(index, Types.BIGINT);
+        } else {
+            ps.setLong(index, value);
         }
     }
 
@@ -1419,6 +1609,14 @@ public final class OsmCacheDb {
         m.put("v_route_missing_stops", "Stops in the GTFS pattern that the OSM route lacks");
         m.put("v_route_extra_stops", "Stops in the OSM route that the GTFS pattern does not serve");
         m.put("v_route_wrong_order", "Stops whose rank differs between OSM route and GTFS pattern");
+        m.put("v_route_health", "Route relations with a stored path: unplaced stops, gaps, ways against oneway, "
+            + "stop differences with GTFS; worst first");
+        m.put("v_gtfs_hop_not_in_osm", "Stop-to-stop hops of a GTFS route that its OSM routes do not run, and the "
+            + "OSM lines that do");
+        m.put("v_osm_hop_not_in_gtfs", "Stop-to-stop hops of an OSM route that no pattern of its GTFS route has");
+        m.put("v_bundle_segment", "Stretches travelled in one direction by the same routes (bundle segments), "
+            + "over all cached routes with a stored path; most lines first");
+        m.put("v_line_shared", "Pairs of lines and the metres of street they share");
         m.put("v_cache_summary", "Number of cached objects");
         REPORT_VIEWS = Collections.unmodifiableMap(m);
     }
@@ -1432,26 +1630,40 @@ public final class OsmCacheDb {
         if (!REPORT_VIEWS.containsKey(view)) {
             throw new IllegalArgumentException("Unknown view " + view);
         }
+        return select("SELECT * FROM " + view + " LIMIT 5000");
+    }
+
+    /** Runs a query of this class's own (never user input) and returns the result as strings. */
+    static Table select(String sql, Object... params) throws SQLException {
         synchronized (LOCK) {
-            try (Connection conn = open(); Statement st = conn.createStatement();
-                 ResultSet rs = st.executeQuery("SELECT * FROM " + view + " LIMIT 5000")) {
-                ResultSetMetaData md = rs.getMetaData();
-                List<String> cols = new ArrayList<>();
-                for (int i = 1; i <= md.getColumnCount(); i++) {
-                    cols.add(md.getColumnLabel(i));
+            try (Connection conn = open(); PreparedStatement st = conn.prepareStatement(sql)) {
+                for (int i = 0; i < params.length; i++) {
+                    st.setObject(i + 1, params[i]);
                 }
-                List<List<String>> rows = new ArrayList<>();
-                while (rs.next()) {
-                    List<String> row = new ArrayList<>();
-                    for (int i = 1; i <= cols.size(); i++) {
-                        String v = rs.getString(i);
-                        row.add(v == null ? "" : v);
-                    }
-                    rows.add(row);
+                try (ResultSet rs = st.executeQuery()) {
+                    return table(rs);
                 }
-                return new Table(cols, rows);
             }
         }
+    }
+
+    /** @return the result set as text; NULL becomes an empty string */
+    private static Table table(ResultSet rs) throws SQLException {
+        ResultSetMetaData md = rs.getMetaData();
+        List<String> cols = new ArrayList<>();
+        for (int i = 1; i <= md.getColumnCount(); i++) {
+            cols.add(md.getColumnLabel(i));
+        }
+        List<List<String>> rows = new ArrayList<>();
+        while (rs.next()) {
+            List<String> row = new ArrayList<>();
+            for (int i = 1; i <= cols.size(); i++) {
+                String v = rs.getString(i);
+                row.add(v == null ? "" : v);
+            }
+            rows.add(row);
+        }
+        return new Table(cols, rows);
     }
 
     // ---------------------------------------------------------------- schema
@@ -1487,6 +1699,20 @@ public final class OsmCacheDb {
         "ALTER TABLE osm_route ADD COLUMN IF NOT EXISTS shape_gaps BOOLEAN",
         "CREATE TABLE IF NOT EXISTS osm_route_member (relation_id BIGINT, seq INTEGER, member_type VARCHAR, "
             + "member_id BIGINT, role VARCHAR)",
+        // the network model of each route whose ways were loaded (TripSnap); bundle segments are derived in views
+        "CREATE TABLE IF NOT EXISTS osm_trip_meta (relation_id BIGINT, version INTEGER, computed_at TIMESTAMP)",
+        "CREATE TABLE IF NOT EXISTS osm_trip_way (relation_id BIGINT, seq INTEGER, way_id BIGINT, forward BOOLEAN, "
+            + "entry_node BIGINT, exit_node BIGINT, linked BOOLEAN, against_oneway BOOLEAN)",
+        "CREATE TABLE IF NOT EXISTS osm_trip_stop (relation_id BIGINT, pos INTEGER, platform_type VARCHAR, "
+            + "platform_id BIGINT, stop_position_id BIGINT, name VARCHAR, way_seq INTEGER, node_id BIGINT)",
+        "CREATE TABLE IF NOT EXISTS osm_trip_leg (relation_id BIGINT, from_pos INTEGER, to_pos INTEGER, "
+            + "way_from INTEGER, way_to INTEGER, length_m DOUBLE, gap BOOLEAN)",
+        "CREATE TABLE IF NOT EXISTS osm_path_way (way_id BIGINT, version INTEGER, shape VARCHAR, length_m DOUBLE, "
+            + "min_lat DOUBLE, min_lon DOUBLE, max_lat DOUBLE, max_lon DOUBLE)",
+        // ways found near stops that are not on their route's path (StopWayFetcher), nearest first
+        "CREATE TABLE IF NOT EXISTS osm_stop_way (stop_type VARCHAR, stop_id BIGINT, way_id BIGINT, "
+            + "way_version INTEGER, rank INTEGER, distance_m DOUBLE, chosen BOOLEAN, shape VARCHAR, "
+            + "fetched_at TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS osm_route_master (osm_id BIGINT, version INTEGER, name VARCHAR, ref VARCHAR, "
             + "operator VARCHAR, network VARCHAR, gtfs_route_id VARCHAR, tags_json VARCHAR, fetched_at TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS osm_route_master_member (relation_id BIGINT, seq INTEGER, member_type VARCHAR, "
@@ -1625,10 +1851,162 @@ public final class OsmCacheDb {
             + "(SELECT count(*) FROM v_route_wrong_order x WHERE x.relation_id = rv.relation_id) AS misordered "
             + "FROM v_route_variant rv) ORDER BY missing + extra + misordered DESC",
 
+        // ---- the network, from the routes' stored paths (osm_trip_way)
+        // the line of a route: its route_master, else ref, operator and network (as PtNetworkBuilder.lineOf)
+        "CREATE OR REPLACE VIEW v_route_line AS "
+            + "SELECT rt.osm_id AS relation_id, rm.osm_id AS route_master_id, COALESCE(rm.ref, rt.ref) AS line_ref, "
+            + "CASE WHEN rm.osm_id IS NOT NULL THEN 'm' || rm.osm_id ELSE 'r:' || COALESCE(rt.ref, 'null') || '|' "
+            + "|| COALESCE(rt.operator, 'null') || '|' || COALESCE(rt.network, 'null') END AS line_key, "
+            + "COALESCE(NULLIF(regexp_extract(rm.tags_json, '\"colour\":\"([^\"]*)\"', 1), ''), "
+            + "NULLIF(regexp_extract(rt.tags_json, '\"colour\":\"([^\"]*)\"', 1), '')) AS colour "
+            + "FROM osm_route rt LEFT JOIN osm_route_master_member mm ON mm.member_type = 'r' "
+            + "AND mm.member_id = rt.osm_id LEFT JOIN osm_route_master rm ON rm.osm_id = mm.relation_id "
+            + "QUALIFY row_number() OVER (PARTITION BY rt.osm_id ORDER BY rm.osm_id NULLS LAST) = 1",
+        // a way as travelled: way, entry and exit node (dkey), and the way before it on the same route
+        "CREATE OR REPLACE VIEW v_trip_way_dir AS "
+            + "SELECT relation_id, seq, way_id, forward, linked, entry_node IS NOT NULL AS known, "
+            + "CAST(way_id AS VARCHAR) || ':' || COALESCE(CAST(entry_node AS VARCHAR), '') || ':' "
+            + "|| COALESCE(CAST(exit_node AS VARCHAR), '') AS dkey, "
+            + "lag(CAST(way_id AS VARCHAR) || ':' || COALESCE(CAST(entry_node AS VARCHAR), '') || ':' "
+            + "|| COALESCE(CAST(exit_node AS VARCHAR), '')) OVER w AS prev_dkey, "
+            + "lag(entry_node IS NOT NULL) OVER w AS prev_known "
+            + "FROM osm_trip_way WINDOW w AS (PARTITION BY relation_id ORDER BY seq)",
+        // every way of every route, numbered by the bundle segment it belongs to along that route. As in
+        // PtNetworkBuilder.joined: a segment goes on while the path is joined, both directions are known, the same
+        // routes use both ways, and every use of the previous way goes on to this one and every use of this one
+        // comes from the previous one
+        "CREATE OR REPLACE VIEW v_trip_segment_way AS "
+            + "WITH u AS (SELECT dkey, list_sort(list(DISTINCT relation_id)) AS routes, count(*) AS uses "
+            + "FROM v_trip_way_dir GROUP BY dkey), "
+            + "p AS (SELECT prev_dkey, dkey, count(*) AS n FROM v_trip_way_dir WHERE seq > 0 AND linked AND known "
+            + "AND prev_known GROUP BY prev_dkey, dkey), "
+            + "s AS (SELECT d.relation_id, d.seq, d.way_id, d.forward, d.dkey, u.routes, "
+            + "CASE WHEN d.seq = 0 OR NOT d.linked OR NOT d.known OR NOT d.prev_known OR u.routes <> up.routes "
+            + "OR COALESCE(p.n, 0) <> up.uses OR COALESCE(p.n, 0) <> u.uses THEN 1 ELSE 0 END AS starts "
+            + "FROM v_trip_way_dir d JOIN u ON u.dkey = d.dkey LEFT JOIN u up ON up.dkey = d.prev_dkey "
+            + "LEFT JOIN p ON p.prev_dkey = d.prev_dkey AND p.dkey = d.dkey) "
+            + "SELECT relation_id, seq, way_id, forward, dkey, routes, "
+            + "sum(starts) OVER (PARTITION BY relation_id ORDER BY seq ROWS UNBOUNDED PRECEDING) AS island FROM s",
+        // the bundle segments of everything cached: stretches travelled in one direction by the same routes
+        "CREATE OR REPLACE VIEW v_bundle_segment AS "
+            + "WITH w AS (SELECT t.*, pw.length_m FROM v_trip_segment_way t "
+            + "LEFT JOIN osm_path_way pw ON pw.way_id = t.way_id), "
+            + "seg AS (SELECT relation_id, island, string_agg(dkey, ',' ORDER BY seq) AS way_key, count(*) AS ways, "
+            + "sum(COALESCE(length_m, 0)) AS length_m, arg_min(way_id, seq) AS first_way_id, "
+            + "arg_max(way_id, seq) AS last_way_id, any_value(routes) AS routes FROM w GROUP BY relation_id, island), "
+            + "uniq AS (SELECT way_key, any_value(ways) AS ways, any_value(length_m) AS length_m, "
+            + "any_value(first_way_id) AS first_way_id, any_value(last_way_id) AS last_way_id, "
+            + "any_value(routes) AS routes FROM seg GROUP BY way_key), "
+            + "lines AS (SELECT u.way_key, count(DISTINCT l.line_key) AS lines, "
+            + "string_agg(DISTINCT l.line_ref, ', ' ORDER BY l.line_ref) AS line_refs "
+            + "FROM uniq u, unnest(u.routes) AS r(relation_id) JOIN v_route_line l ON l.relation_id = r.relation_id "
+            + "GROUP BY u.way_key) "
+            + "SELECT substr(md5(u.way_key), 1, 12) AS segment_id, l.line_refs, l.lines, len(u.routes) AS routes, "
+            + "u.ways, round(u.length_m) AS length_m, u.first_way_id, u.last_way_id "
+            + "FROM uniq u LEFT JOIN lines l ON l.way_key = u.way_key ORDER BY l.lines DESC, u.length_m DESC",
+        // how much street two lines share (either direction), also as a share of each line's own street
+        "CREATE OR REPLACE VIEW v_line_shared AS "
+            + "WITH wl AS (SELECT DISTINCT t.way_id, l.line_key, l.line_ref FROM osm_trip_way t "
+            + "JOIN v_route_line l ON l.relation_id = t.relation_id), "
+            + "len AS (SELECT wl.line_key, sum(pw.length_m) AS total_m FROM wl "
+            + "JOIN osm_path_way pw ON pw.way_id = wl.way_id GROUP BY wl.line_key) "
+            + "SELECT a.line_ref AS line, b.line_ref AS other_line, count(*) AS shared_ways, "
+            + "round(sum(pw.length_m)) AS shared_m, round(100 * sum(pw.length_m) / la.total_m) AS pct_of_line, "
+            + "round(100 * sum(pw.length_m) / lb.total_m) AS pct_of_other_line, a.line_key, "
+            + "b.line_key AS other_line_key "
+            + "FROM wl a JOIN wl b ON a.way_id = b.way_id AND a.line_key < b.line_key "
+            + "JOIN osm_path_way pw ON pw.way_id = a.way_id "
+            + "JOIN len la ON la.line_key = a.line_key JOIN len lb ON lb.line_key = b.line_key "
+            + "GROUP BY a.line_ref, b.line_ref, a.line_key, b.line_key, la.total_m, lb.total_m "
+            + "ORDER BY shared_m DESC",
+
+        // ---- stop-to-stop hops: OSM (consecutive stops of a stored trip) against GTFS (consecutive pattern stops)
+        // the GTFS stop ids of each stop of a stored trip, through its platform or its stop_position
+        "CREATE OR REPLACE VIEW v_trip_stop_gtfs AS "
+            + "SELECT DISTINCT fr.feed_id, s.relation_id, s.pos, fr.ref_value AS gtfs_stop_id FROM osm_trip_stop s "
+            + "JOIN v_feed_stop_ref fr ON fr.osm_type = s.platform_type AND fr.osm_id = s.platform_id "
+            + "UNION SELECT fr.feed_id, s.relation_id, s.pos, fr.ref_value FROM osm_trip_stop s "
+            + "JOIN v_feed_stop_ref fr ON fr.osm_type = 'n' AND fr.osm_id = s.stop_position_id",
+        "CREATE OR REPLACE VIEW v_osm_hop AS "
+            + "WITH h AS (SELECT relation_id, pos AS from_pos, lead(pos) OVER (PARTITION BY relation_id ORDER BY pos) "
+            + "AS to_pos FROM osm_trip_stop) "
+            + "SELECT a.feed_id, h.relation_id, h.from_pos, h.to_pos, a.gtfs_stop_id AS from_stop_id, "
+            + "b.gtfs_stop_id AS to_stop_id FROM h "
+            + "JOIN v_trip_stop_gtfs a ON a.relation_id = h.relation_id AND a.pos = h.from_pos "
+            + "JOIN v_trip_stop_gtfs b ON b.relation_id = h.relation_id AND b.pos = h.to_pos AND b.feed_id = a.feed_id "
+            + "WHERE h.to_pos IS NOT NULL",
+        "CREATE OR REPLACE VIEW v_gtfs_hop AS "
+            + "SELECT * FROM (SELECT feed_id, route_id, shape_id, seq, stop_id AS from_stop_id, "
+            + "lead(stop_id) OVER (PARTITION BY feed_id, route_id, shape_id ORDER BY seq) AS to_stop_id "
+            + "FROM gtfs_variant_stop) WHERE to_stop_id IS NOT NULL AND to_stop_id <> from_stop_id",
+        // hops of a GTFS route that its OSM routes do not run (both stops are in OSM, the line is cached), with the
+        // OSM lines that do run them
+        "CREATE OR REPLACE VIEW v_gtfs_hop_not_in_osm AS "
+            + "WITH mapped AS (SELECT DISTINCT feed_id, route_id, ref FROM v_route_variant), "
+            + "own AS (SELECT DISTINCT rv.feed_id, rv.route_id, o.from_stop_id, o.to_stop_id FROM v_osm_hop o "
+            + "JOIN v_route_variant rv ON rv.relation_id = o.relation_id AND rv.feed_id = o.feed_id), "
+            + "hop AS (SELECT feed_id, route_id, from_stop_id, to_stop_id, count(DISTINCT shape_id) AS variants "
+            + "FROM v_gtfs_hop GROUP BY ALL), "
+            + "in_osm AS (SELECT DISTINCT feed_id, ref_value AS stop_id FROM v_feed_stop_ref) "
+            + "SELECT h.feed_id, h.route_id AS gtfs_route_id, any_value(m.ref) AS ref, h.from_stop_id, "
+            + "any_value(gf.stop_name) AS from_name, h.to_stop_id, any_value(gt.stop_name) AS to_name, "
+            + "any_value(h.variants) AS variants, "
+            + "(SELECT string_agg(DISTINCT l.line_ref, ', ' ORDER BY l.line_ref) FROM v_osm_hop o "
+            + "JOIN v_route_line l ON l.relation_id = o.relation_id WHERE o.feed_id = h.feed_id "
+            + "AND o.from_stop_id = h.from_stop_id AND o.to_stop_id = h.to_stop_id) AS run_by_osm_lines "
+            + "FROM hop h JOIN mapped m ON m.feed_id = h.feed_id AND m.route_id = h.route_id "
+            + "JOIN in_osm a ON a.feed_id = h.feed_id AND a.stop_id = h.from_stop_id "
+            + "JOIN in_osm b ON b.feed_id = h.feed_id AND b.stop_id = h.to_stop_id "
+            + "LEFT JOIN gtfs_stop gf ON gf.feed_id = h.feed_id AND gf.stop_id = h.from_stop_id "
+            + "LEFT JOIN gtfs_stop gt ON gt.feed_id = h.feed_id AND gt.stop_id = h.to_stop_id "
+            + "WHERE NOT EXISTS (SELECT 1 FROM own WHERE own.feed_id = h.feed_id AND own.route_id = h.route_id "
+            + "AND own.from_stop_id = h.from_stop_id AND own.to_stop_id = h.to_stop_id) "
+            + "GROUP BY h.feed_id, h.route_id, h.from_stop_id, h.to_stop_id "
+            + "ORDER BY h.feed_id, ref, h.route_id, h.from_stop_id",
+        // hops of an OSM route that no pattern of its GTFS route has (whatever stop ids its stops carry)
+        "CREATE OR REPLACE VIEW v_osm_hop_not_in_gtfs AS "
+            + "WITH pair AS (SELECT o.relation_id, o.from_pos, o.to_pos, rv.feed_id, rv.route_id, "
+            + "bool_or(EXISTS (SELECT 1 FROM v_gtfs_hop g WHERE g.feed_id = o.feed_id AND g.route_id = rv.route_id "
+            + "AND g.from_stop_id = o.from_stop_id AND g.to_stop_id = o.to_stop_id)) AS in_gtfs, "
+            + "min(o.from_stop_id) AS from_stop_id, min(o.to_stop_id) AS to_stop_id FROM v_osm_hop o "
+            + "JOIN v_route_variant rv ON rv.relation_id = o.relation_id AND rv.feed_id = o.feed_id GROUP BY ALL) "
+            + "SELECT p.relation_id, rt.name, rt.ref, p.route_id AS gtfs_route_id, p.from_pos, sf.name AS from_name, "
+            + "p.from_stop_id, p.to_pos, st.name AS to_name, p.to_stop_id, round(l.length_m) AS length_m "
+            + "FROM pair p JOIN osm_route rt ON rt.osm_id = p.relation_id "
+            + "JOIN osm_trip_stop sf ON sf.relation_id = p.relation_id AND sf.pos = p.from_pos "
+            + "JOIN osm_trip_stop st ON st.relation_id = p.relation_id AND st.pos = p.to_pos "
+            + "LEFT JOIN osm_trip_leg l ON l.relation_id = p.relation_id AND l.from_pos = p.from_pos "
+            + "AND l.to_pos = p.to_pos WHERE NOT p.in_gtfs ORDER BY p.relation_id, p.from_pos",
+        // one row per route with a stored path: what is wrong with it, worst first
+        "CREATE OR REPLACE VIEW v_route_health AS "
+            + "WITH s AS (SELECT relation_id, count(*) AS stops, count(*) FILTER (WHERE way_seq < 0) AS unplaced "
+            + "FROM osm_trip_stop GROUP BY relation_id), "
+            + "w AS (SELECT t.relation_id, count(*) AS ways, count(*) FILTER (WHERE t.seq > 0 AND NOT t.linked) AS gaps, "
+            + "count(*) FILTER (WHERE t.against_oneway) AS against_oneway, sum(pw.length_m) AS path_m "
+            + "FROM osm_trip_way t LEFT JOIN osm_path_way pw ON pw.way_id = t.way_id GROUP BY t.relation_id), "
+            + "l AS (SELECT relation_id, count(*) AS legs, count(*) FILTER (WHERE gap) AS legs_with_gap "
+            + "FROM osm_trip_leg GROUP BY relation_id), "
+            + "g AS (SELECT rv.relation_id, count(*) AS gtfs_stops FROM v_route_variant rv "
+            + "JOIN gtfs_variant_stop gv ON " + VARIANT_JOIN + " GROUP BY rv.relation_id), "
+            + "x AS (SELECT relation_id, count(*) AS hops_not_in_gtfs FROM v_osm_hop_not_in_gtfs GROUP BY relation_id) "
+            + "SELECT m.relation_id, rt.name, rt.ref, s.stops, s.unplaced, w.ways, w.gaps, w.against_oneway, l.legs, "
+            + "l.legs_with_gap, round(w.path_m) AS path_m, g.gtfs_stops, i.missing, i.extra, i.misordered, "
+            + "COALESCE(x.hops_not_in_gtfs, 0) AS hops_not_in_gtfs, "
+            + "s.unplaced + w.gaps + w.against_oneway + COALESCE(i.missing, 0) + COALESCE(i.extra, 0) "
+            + "+ COALESCE(i.misordered, 0) + COALESCE(x.hops_not_in_gtfs, 0) AS problems, rt.fetched_at "
+            + "FROM osm_trip_meta m JOIN osm_route rt ON rt.osm_id = m.relation_id "
+            + "LEFT JOIN s ON s.relation_id = m.relation_id LEFT JOIN w ON w.relation_id = m.relation_id "
+            + "LEFT JOIN l ON l.relation_id = m.relation_id LEFT JOIN g ON g.relation_id = m.relation_id "
+            + "LEFT JOIN v_route_stop_issues i ON i.relation_id = m.relation_id "
+            + "LEFT JOIN x ON x.relation_id = m.relation_id ORDER BY problems DESC, rt.ref, m.relation_id",
+
         "CREATE OR REPLACE VIEW v_cache_summary AS "
             + "SELECT 'stops' AS what, count(*) AS n, max(fetched_at) AS newest FROM osm_stop "
             + "UNION ALL SELECT 'route relations', count(*), max(fetched_at) FROM osm_route "
             + "UNION ALL SELECT 'route shapes', count(shape), NULL FROM osm_route "
+            + "UNION ALL SELECT 'routes with path and stops', count(*), max(computed_at) FROM osm_trip_meta "
+            + "UNION ALL SELECT 'ways of route paths', count(*), NULL FROM osm_path_way "
+            + "UNION ALL SELECT 'ways found near unplaced stops', count(*), max(fetched_at) FROM osm_stop_way "
             + "UNION ALL SELECT 'route_master relations', count(*), max(fetched_at) FROM osm_route_master "
             + "UNION ALL SELECT 'stop_area relations', count(*), max(fetched_at) FROM osm_stop_area "
             + "UNION ALL SELECT 'GTFS feeds', count(*), max(synced_at) FROM gtfs_feed "

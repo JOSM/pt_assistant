@@ -59,7 +59,12 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.network.TripWay;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.LineBadges;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopWayFetcher;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
+import org.openstreetmap.josm.tools.Logging;
 
 /**
  * A window showing one route relation as its stops next to its ways, travelled bottom to top, with basic edits that
@@ -81,6 +86,26 @@ public final class PtRouteEditorDialog extends JDialog {
     private final JList<StopVisit> unplacedList = new JList<>(unplacedModel);
     private final JPanel unplacedPanel = new JPanel(new BorderLayout());
     private final JCheckBox leftHand = new JCheckBox(tr("Left-hand traffic"));
+    private final AbstractAction findStopWays = action(tr("Find their ways"),
+        tr("Download the ways within {0} m of these stops and add the way each stop lies on to the route, next to "
+            + "the way of the route it joins (or at the end)", (int) StopWayFetcher.RADIUS_METRES),
+        this::findWaysForUnplacedStops);
+    private final javax.swing.JTextArea unplacedInfo = new javax.swing.JTextArea(2, 40);
+    private final AbstractAction addStopWay = action(tr("Add its way"),
+        tr("Add the way the selected stop lies on to the route, at the place described"), this::addWayOfSelectedStop);
+    private final AbstractAction downloadNearStop = action(tr("Download ways near it"),
+        tr("Download the ways within {0} m of the selected stop, to find the way it lies on",
+            (int) StopWayFetcher.RADIUS_METRES), this::downloadNearSelectedStop);
+    /** The way found for the selected unplaced stop in the loaded data, or null. */
+    private Way selectedStopWay;
+    /** Set while the list is filled again after a change: the selection then does not move the map. */
+    private boolean refillingUnplaced;
+    /** After "Add its way": the member index of that stop; the next unplaced stop is selected on the next rebuild. */
+    private int selectAfterMember = -1;
+    /** What the last search did for each stop, by member index (stop members keep their index when ways are added). */
+    private final Map<Integer, String> stopOutcomes = new HashMap<>();
+    /** The summary of the last search, shown under the list while no stop is selected. */
+    private String lastSearchSummary = "";
     private final HighlightHelper highlighter = new HighlightHelper();
     private final List<AbstractAction> editActions = new ArrayList<>();
     private final DataSetListenerAdapter dataListener = new DataSetListenerAdapter(e -> scheduleRebuild());
@@ -132,20 +157,39 @@ public final class PtRouteEditorDialog extends JDialog {
 
         unplacedList.setVisibleRowCount(3);
         unplacedList.setCellRenderer((list, value, index, isSelected, focus) -> {
+            String outcome = stopOutcomes.get(value.memberIndex());
             JLabel label = new JLabel(RouteStripPanel.stopLabel(value.stop()) + "  – "
-                + tr("member {0}", value.memberIndex() + 1));
+                + tr("member {0}", value.memberIndex() + 1) + (outcome == null ? "" : "  – " + outcome));
             label.setOpaque(isSelected);
             label.setBackground(list.getSelectionBackground());
             return label;
         });
         unplacedList.addListSelectionListener(e -> {
-            StopVisit v = unplacedList.getSelectedValue();
-            if (v != null && !e.getValueIsAdjusting()) {
-                selectInMap(v.stop().primitive());
+            if (!e.getValueIsAdjusting()) {
+                showUnplacedStop(unplacedList.getSelectedValue(), !refillingUnplaced);
             }
         });
+        unplacedList.setToolTipText(tr("Stop members of this route that could not be put on its ways between the "
+            + "stops before and after them. Select one to see it on the map and where its way would go."));
+        unplacedInfo.setEditable(false);
+        unplacedInfo.setLineWrap(true);
+        unplacedInfo.setWrapStyleWord(true);
+        unplacedInfo.setOpaque(false);
+        unplacedInfo.setFont(notice.getFont());
+        unplacedInfo.setBorder(BorderFactory.createEmptyBorder(2, 0, 0, 0));
+        addStopWay.setEnabled(false);
+        downloadNearStop.setEnabled(false);
         unplacedPanel.add(new JLabel(tr("Stops not on the route''s ways:")), BorderLayout.NORTH);
         unplacedPanel.add(new JScrollPane(unplacedList), BorderLayout.CENTER);
+        JPanel unplacedButtons = new JPanel(new java.awt.GridLayout(0, 1, 0, 2));
+        unplacedButtons.add(new JButton(addStopWay));
+        unplacedButtons.add(new JButton(downloadNearStop));
+        unplacedButtons.add(new JButton(findStopWays));
+        JPanel buttonsTop = new JPanel(new BorderLayout());
+        buttonsTop.add(unplacedButtons, BorderLayout.NORTH);
+        buttonsTop.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
+        unplacedPanel.add(buttonsTop, BorderLayout.EAST);
+        unplacedPanel.add(unplacedInfo, BorderLayout.SOUTH);
         unplacedPanel.setBorder(BorderFactory.createEmptyBorder(0, 8, 6, 8));
         unplacedPanel.setAlignmentX(LEFT_ALIGNMENT);
         header.add(unplacedPanel);
@@ -416,6 +460,7 @@ public final class PtRouteEditorDialog extends JDialog {
         if (members.equals(relation.getMembers())) {
             return;
         }
+        notice.setForeground(new Color(0xB71C1C));
         UndoRedoHandler.getInstance().add(new ChangeMembersCommand(relation, members) {
             @Override
             public String getDescriptionText() {
@@ -423,6 +468,347 @@ public final class PtRouteEditorDialog extends JDialog {
             }
         });
         notice.setText("");
+    }
+
+    // ------------------------------------------------------------------ ways for unplaced stops
+
+    /** The members of each unplaced stop, the stop_position first (it pins the way best). */
+    private Map<StopVisit, List<RelationMember>> unplacedStopMembers(Trip trip, Set<Integer> only) {
+        Map<StopVisit, List<RelationMember>> out = new java.util.LinkedHashMap<>();
+        for (StopVisit v : trip.visits()) {
+            if (v.placed() || only != null && !only.contains(v.memberIndex())) {
+                continue;
+            }
+            List<RelationMember> ms = membersOf(v);
+            if (!ms.isEmpty()) {
+                out.put(v, ms);
+            }
+        }
+        return out;
+    }
+
+    /** @return the members of a stop visit, the stop_position first */
+    private List<RelationMember> membersOf(StopVisit v) {
+        List<RelationMember> ms = new ArrayList<>();
+        for (RelationMember m : relation.getMembers()) {
+            if (m.getMember() == v.stop().stopPosition()) {
+                ms.add(0, m);
+            } else if (m.getMember() == v.stop().platform()) {
+                ms.add(m);
+            }
+        }
+        return ms;
+    }
+
+    /** @return the way the stop lies on in the loaded data (as the routing helper finds it), or null */
+    private Way wayOf(StopVisit v) {
+        for (RelationMember m : membersOf(v)) {
+            Way way = StopWayFinder.find(relation, m);
+            if (way != null) {
+                return way;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Shows an unplaced stop: selects it (and the way it lies on) on the map, says why it is not placed and where its
+     * way would go.
+     */
+    private void showUnplacedStop(StopVisit v, boolean zoom) {
+        selectedStopWay = null;
+        addStopWay.setEnabled(false);
+        downloadNearStop.setEnabled(false);
+        if (v == null || strip == null) {
+            unplacedInfo.setText(lastSearchSummary);
+            return;
+        }
+        Way way = wayOf(v);
+        UnplacedStopWays.Placement placement = way == null ? null : UnplacedStopWays.preview(strip.trip(), v, way);
+        unplacedInfo.setText(placementText(v, placement));
+        boolean addable = placement != null && strip.editable() && placement.kind() != UnplacedStopWays.Kind.IN_ROUTE
+            && placement.kind() != UnplacedStopWays.Kind.IN_ROUTE_ELSEWHERE;
+        selectedStopWay = addable ? way : null;
+        addStopWay.setEnabled(addable);
+        downloadNearStop.setEnabled(strip.editable());
+
+        List<OsmPrimitive> show = new ArrayList<>();
+        for (RelationMember m : membersOf(v)) {
+            show.add(m.getMember());
+        }
+        if (way != null) {
+            show.add(way);
+        }
+        if (show.isEmpty()) {
+            return;
+        }
+        selectingInMap = true;
+        try {
+            dataSet.setSelected(show);
+        } finally {
+            selectingInMap = false;
+        }
+        if (zoom && MainApplication.getMap() != null) {
+            AutoScaleAction.zoomTo(show);
+        }
+    }
+
+    private String placementText(StopVisit v, UnplacedStopWays.Placement pl) {
+        StopVisit before = pl != null ? pl.previous() : previousPlaced(v, -1);
+        StopVisit after = pl != null ? pl.next() : previousPlaced(v, 1);
+        String between = before != null && after != null
+            ? tr("between {0} and {1}", RouteStripPanel.stopLabel(before.stop()), RouteStripPanel.stopLabel(after.stop()))
+            : before != null ? tr("after {0}", RouteStripPanel.stopLabel(before.stop()))
+            : after != null ? tr("before {0}", RouteStripPanel.stopLabel(after.stop())) : tr("on this route");
+        String why = tr("The route''s ways {0} do not pass its stop_position, nor come within {1} m of its platform.",
+            between, 30);
+        if (pl == null) {
+            return why + " " + tr("No suitable way lies near it in the loaded data: download the ways near it.");
+        }
+        String way = RouteStripPanel.wayName(pl.way());
+        int total = strip.trip().ways().size();
+        switch (pl.kind()) {
+            case BEFORE:
+            case AFTER: {
+                TripWay next = strip.trip().ways().get(pl.pathWay());
+                int position = pl.pathWay() + (pl.kind() == UnplacedStopWays.Kind.AFTER ? 2 : 1);
+                return why + " " + tr("It lies on {0}, which is not in the route. Added, it becomes way {1} of {2}, "
+                    + "{3} {4}.", way, position, total + 1,
+                    pl.kind() == UnplacedStopWays.Kind.AFTER ? tr("right after") : tr("right before"),
+                    RouteStripPanel.wayName(next.way().way()));
+            }
+            case AT_END:
+                return why + " " + tr("It lies on {0}, which is not in the route and joins none of the route''s ways "
+                    + "{1}. Added, it goes after the last way (way {2}): the route then needs the ways in between.",
+                    way, between, total + 1);
+            case IN_ROUTE_ELSEWHERE:
+                return why + " " + tr("It lies on {0}, which the route already uses as way {1}, but not {2}: the stop "
+                    + "is probably listed in the wrong place among the stops, or belongs to the other direction.",
+                    way, pl.pathWay() + 1, between);
+            default:
+                return why + " " + tr("It lies on {0}, way {1} of the route: check where the stop is drawn and which "
+                    + "part of the way the route takes.", way, pl.pathWay() + 1);
+        }
+    }
+
+    /** @return the nearest placed visit before (step -1) or after (step 1) {@code v} */
+    private StopVisit previousPlaced(StopVisit v, int step) {
+        List<StopVisit> visits = strip.trip().visits();
+        for (int q = visits.indexOf(v) + step; q >= 0 && q < visits.size(); q += step) {
+            if (visits.get(q).placed()) {
+                return visits.get(q);
+            }
+        }
+        return null;
+    }
+
+    private void addWayOfSelectedStop() {
+        StopVisit v = unplacedList.getSelectedValue();
+        if (v == null || selectedStopWay == null || strip == null) {
+            return;
+        }
+        UnplacedStopWays.Result result = UnplacedStopWays.plan(relation, strip.trip(), Map.of(v, selectedStopWay));
+        if (result.inPlace().isEmpty() && result.atEnd().isEmpty()) {
+            return;
+        }
+        stopOutcomes.put(v.memberIndex(), tr("way added: {0}", RouteStripPanel.wayName(selectedStopWay)));
+        selectAfterMember = v.memberIndex();
+        apply(result.members(), tr("Add the way of stop {0}", RouteStripPanel.stopLabel(v.stop())));
+        notice.setForeground(Color.DARK_GRAY);
+        notice.setText(tr("Added {0} to the route.", RouteStripPanel.wayName(selectedStopWay)));
+    }
+
+    private void downloadNearSelectedStop() {
+        StopVisit v = unplacedList.getSelectedValue();
+        if (v != null) {
+            findWays(Set.of(v.memberIndex()), false);
+        }
+    }
+
+    private void findWaysForUnplacedStops() {
+        findWays(null, true);
+    }
+
+    /**
+     * Downloads the ways near unplaced stops, then adds their ways or (with {@code add} false) only shows them.
+     *
+     * @param only the member indexes of the stops to look at, or null for all
+     */
+    private void findWays(Set<Integer> only, boolean add) {
+        Trip trip = PtNetwork.build(List.of(relation)).trip(relation);
+        notice.setForeground(new Color(0xB71C1C));
+        if (trip == null) {
+            notice.setText(tr("This route has no complete ways to draw. Download its members first."));
+            return;
+        }
+        Map<StopVisit, List<RelationMember>> stops = unplacedStopMembers(trip, only);
+        if (only == null) {
+            stopOutcomes.clear();
+            lastSearchSummary = "";
+        }
+        List<LatLon> points = new ArrayList<>();
+        for (List<RelationMember> ms : stops.values()) {
+            for (RelationMember m : ms) {
+                BBox box = m.getMember().getBBox();
+                if (box.isValid()) {
+                    points.add(box.getCenter());
+                }
+            }
+        }
+        if (points.isEmpty()) {
+            notice.setText(tr("The stops not on the route have no position to search around (are they downloaded?)."));
+            return;
+        }
+        String mode = relation.get("route");
+        findStopWays.setEnabled(false);
+        downloadNearStop.setEnabled(false);
+        notice.setForeground(Color.DARK_GRAY);
+        notice.setText(trn("Downloading the ways within {0} m of {1} stop…",
+            "Downloading the ways within {0} m of {1} stops…", stops.size(), (int) StopWayFetcher.RADIUS_METRES,
+            stops.size()));
+        MainApplication.worker.submit(() -> {
+            try {
+                DataSet fresh = StopWayFetcher.fetch(points, mode);
+                SwingUtilities.invokeLater(() -> addWaysForUnplacedStops(fresh, only, add));
+            } catch (java.io.IOException | RuntimeException e) {
+                Logging.warn(e);
+                SwingUtilities.invokeLater(() -> {
+                    notice.setForeground(new Color(0xB71C1C));
+                    notice.setText(tr("Could not download the ways near the stops: {0}", e.getMessage()));
+                    findStopWays.setEnabled(true);
+                    downloadNearStop.setEnabled(true);
+                });
+            }
+        });
+    }
+
+    private void addWaysForUnplacedStops(DataSet fresh, Set<Integer> only, boolean add) {
+        findStopWays.setEnabled(true);
+        downloadNearStop.setEnabled(true);
+        notice.setForeground(new Color(0xB71C1C));
+        if (relation.isDeleted() || relation.getDataSet() == null) {
+            return;
+        }
+        OsmDataLayer layer = MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class).stream()
+            .filter(l -> l.getDataSet() == dataSet).findFirst().orElse(null);
+        if (layer != null) {
+            layer.mergeFrom(fresh);
+        } else {
+            new org.openstreetmap.josm.data.osm.DataSetMerger(dataSet, fresh).merge();
+        }
+
+        Trip trip = PtNetwork.build(List.of(relation)).trip(relation);
+        if (trip == null) {
+            return;
+        }
+        Map<StopVisit, List<RelationMember>> stops = unplacedStopMembers(trip, only);
+        Map<StopVisit, Way> found = new HashMap<>();
+        List<OsmCacheDb.StopWayRow> rows = new ArrayList<>();
+        List<OsmCacheDb.ObjRef> refs = new ArrayList<>();
+        int none = 0;
+        for (Map.Entry<StopVisit, List<RelationMember>> e : stops.entrySet()) {
+            Way way = null;
+            for (RelationMember m : e.getValue()) {
+                way = StopWayFinder.find(relation, m);
+                if (way != null) {
+                    break;
+                }
+            }
+            if (way != null) {
+                found.put(e.getKey(), way);
+            } else {
+                none++;
+            }
+            stopOutcomes.put(e.getKey().memberIndex(), outcome(trip, e.getKey(), way, add));
+            for (RelationMember m : e.getValue()) {
+                OsmPrimitive stop = m.getMember();
+                if (stop.isNew()) {
+                    continue;
+                }
+                refs.add(new OsmCacheDb.ObjRef(stop instanceof Node ? "n" : stop instanceof Way ? "w" : "r",
+                    stop.getUniqueId()));
+                List<StopWayFinder.Candidate> near = StopWayFinder.candidates(relation, m,
+                    StopWayFetcher.RADIUS_METRES);
+                for (int i = 0; i < near.size(); i++) {
+                    Way w = near.get(i).way();
+                    if (!w.isNew()) {
+                        rows.add(OsmCacheDb.stopWayRow(stop, w, i, near.get(i).distanceMetres(), w == way));
+                    }
+                }
+            }
+        }
+        if (DuckDbBridge.isAvailable() && !refs.isEmpty()) {
+            MainApplication.worker.submit(() -> {
+                try {
+                    OsmCacheDb.storeStopWays(refs, rows);
+                } catch (java.sql.SQLException | RuntimeException ex) {
+                    Logging.warn(ex);
+                }
+            });
+        }
+
+        if (!add) {
+            // only look: the data listener rebuilds the view, which shows the stop again with what was found
+            notice.setForeground(Color.DARK_GRAY);
+            notice.setText(found.isEmpty() ? tr("No suitable way within {0} m of the stop.",
+                (int) StopWayFetcher.RADIUS_METRES) : tr("Downloaded the ways near the stop."));
+            StopVisit selected = unplacedList.getSelectedValue();
+            SwingUtilities.invokeLater(() -> showUnplacedStop(selected == null ? null
+                : visitAt(selected.memberIndex()), false));
+            return;
+        }
+        UnplacedStopWays.Result result = UnplacedStopWays.plan(relation, trip, found);
+        int added = result.inPlace().size() + result.atEnd().size();
+        if (added > 0) {
+            apply(result.members(), trn("Add {0} way for stops not on the route", "Add {0} ways for stops not on the route",
+                added, added));
+        }
+        StringBuilder msg = new StringBuilder();
+        if (added == 0) {
+            msg.append(tr("No ways added."));
+        } else {
+            msg.append(trn("{0} way added", "{0} ways added", added, added));
+            if (!result.atEnd().isEmpty()) {
+                msg.append(" (").append(trn("{0} at the end: it joins no way of the route near its stop",
+                    "{0} at the end: they join no way of the route near their stops", result.atEnd().size(),
+                    result.atEnd().size())).append(')');
+            }
+            msg.append('.');
+        }
+        if (!result.alreadyInRoute().isEmpty()) {
+            msg.append(' ').append(trn("{0} stop lies on a way already in the route (check the way''s direction or "
+                + "the stop''s position).", "{0} stops lie on ways already in the route (check the ways'' direction "
+                + "or the stops'' positions).", result.alreadyInRoute().size(), result.alreadyInRoute().size()));
+        }
+        if (none > 0) {
+            msg.append(' ').append(trn("No suitable way found for {0} stop.", "No suitable way found for {0} stops.",
+                none, none));
+        }
+        notice.setText(msg.toString());
+        notice.setToolTipText(msg.toString());
+        lastSearchSummary = msg + " " + tr("The list shows what was found for each stop.");
+        if (unplacedList.getSelectedValue() == null) {
+            unplacedInfo.setText(lastSearchSummary);
+        }
+        unplacedList.repaint();
+    }
+
+    /** @return what a search found for one stop, for the list */
+    private String outcome(Trip trip, StopVisit v, Way way, boolean added) {
+        if (way == null) {
+            return tr("no suitable way found near it");
+        }
+        String name = RouteStripPanel.wayName(way);
+        switch (UnplacedStopWays.preview(trip, v, way).kind()) {
+            case IN_ROUTE_ELSEWHERE:
+                return tr("lies on {0}, used elsewhere in the route: listed in the wrong place?", name);
+            case IN_ROUTE:
+                return tr("lies on {0}, already in the route here: check its position", name);
+            case AT_END:
+                return added ? tr("way added at the end: {0}", name) : tr("its way {0} would go at the end", name);
+            default:
+                return added ? tr("way added: {0}", name) : tr("its way {0} can be added", name);
+        }
     }
 
     private void openRelationEditor() {
@@ -495,9 +881,31 @@ public final class PtRouteEditorDialog extends JDialog {
         } else if (notice.getText().startsWith(tr("This route"))) {
             notice.setText("");
         }
-        unplacedModel.clear();
-        strip.unplaced().forEach(unplacedModel::addElement);
-        unplacedPanel.setVisible(!strip.unplaced().isEmpty());
+        StopVisit wasSelected = unplacedList.getSelectedValue();
+        refillingUnplaced = true;
+        try {
+            unplacedModel.clear();
+            strip.unplaced().forEach(unplacedModel::addElement);
+            unplacedPanel.setVisible(!strip.unplaced().isEmpty());
+            StopVisit again = wasSelected == null ? null : visitAt(wasSelected.memberIndex());
+            if (selectAfterMember >= 0) {
+                again = nextUnplacedAfter(selectAfterMember);
+                selectAfterMember = -1;
+                if (again != null) {
+                    // move on to the next stop, and show it
+                    refillingUnplaced = false;
+                }
+            }
+            if (again != null) {
+                unplacedList.setSelectedValue(again, false);
+            } else {
+                unplacedList.clearSelection();
+                showUnplacedStop(null, false);
+            }
+        } finally {
+            refillingUnplaced = false;
+        }
+        findStopWays.setEnabled(strip.editable());
         stripPanel.setStrip(strip);
         updateActions();
         if (firstLayout) {
@@ -505,6 +913,21 @@ public final class PtRouteEditorDialog extends JDialog {
             // the trip starts at the bottom
             SwingUtilities.invokeLater(() -> scroll.getVerticalScrollBar().setValue(scroll.getVerticalScrollBar().getMaximum()));
         }
+    }
+
+    /** @return the first unplaced visit listed after the stop at {@code memberIndex}, else the first one, or null */
+    private StopVisit nextUnplacedAfter(int memberIndex) {
+        List<StopVisit> unplaced = strip.unplaced();
+        return unplaced.stream().filter(x -> x.memberIndex() > memberIndex).findFirst()
+            .orElse(unplaced.stream().filter(x -> x.memberIndex() != memberIndex).findFirst().orElse(null));
+    }
+
+    /** @return the unplaced visit of the current strip for a member index, or null */
+    private StopVisit visitAt(int memberIndex) {
+        if (strip == null) {
+            return null;
+        }
+        return strip.unplaced().stream().filter(x -> x.memberIndex() == memberIndex).findFirst().orElse(null);
     }
 
     private void selectInMap(OsmPrimitive primitive) {

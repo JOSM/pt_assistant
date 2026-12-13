@@ -112,6 +112,8 @@ public class PTAssistantPlugin extends Plugin {
         if (oldFrame == null && newFrame != null) {
             newFrame.addToggleDialog(new PTVisualizationDialog());
             GpxLayerContextActions.installOnPropertiesDialog(newFrame.propertiesDialog);
+            newFrame.relationListDialog.getPopupMenuHandler().addAction(
+                new org.openstreetmap.josm.plugins.pt_assistant.editor.MemberLoader.OpenSelectedAction());
             MainApplication.getMap().addMapMode(new IconToggleButton(new AddStopPositionAction()));
             MainApplication.getMap().addMapMode(new IconToggleButton(new EdgeSelectionAction()));
             MainApplication.getMap().addMapMode(new IconToggleButton(new DoubleSplitAction()));
@@ -173,6 +175,7 @@ public class PTAssistantPlugin extends Plugin {
         MainMenu.add(menu, new DistanceBetweenStops());
         MainMenu.add(menu, new CompareRoutesWithGpxAction());
         MainMenu.add(menu, new GtfsBrowserAction());
+        MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedNetworkLayer.ShowAction());
         menu.add(createViewModeMenu());
         menu.addSeparator();
         MainMenu.add(menu, CustomizeStopAction.createCustomizeStopAction());

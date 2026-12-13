@@ -445,7 +445,7 @@ public final class OsmCacheUpdater {
     record OverpassResult(DataSet dataSet, String error) {
     }
 
-    private static OverpassResult runOverpass(String query) throws IOException, IllegalDataException {
+    static OverpassResult runOverpass(String query) throws IOException, IllegalDataException {
         String server = OverpassDownloadReader.OVERPASS_SERVER.get();
         if (!server.endsWith("/")) {
             server += "/";
