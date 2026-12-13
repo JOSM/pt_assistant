@@ -77,6 +77,7 @@ public final class GtfsOperatorProfile {
     private final List<Pattern> excludeRouteRefPatterns;
     private final Map<String, String> networkDisplayNames;
     private final List<String> stopTagsToRemove;
+    private final boolean leftHandTraffic;
 
     public GtfsOperatorProfile(
         String id,
@@ -187,6 +188,31 @@ public final class GtfsOperatorProfile {
         Map<String, String> networkDisplayNames,
         List<String> stopTagsToRemove
     ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters,
+            stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, false);
+    }
+
+    /** @param leftHandTraffic whether vehicles drive on the left, so that stops are on the left of the road */
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters,
+        String stopRouteRefKey,
+        Map<String, String> stopDefaultTags,
+        String excludeRouteRefRegexes,
+        Map<String, String> networkDisplayNames,
+        List<String> stopTagsToRemove,
+        boolean leftHandTraffic
+    ) {
+        this.leftHandTraffic = leftHandTraffic;
         this.id = id == null || id.isBlank() ? "custom" : id.trim();
         this.name = name == null || name.isBlank() ? this.id : name.trim();
         this.autoDetectRouteIdPrefix = autoDetectRouteIdPrefix == null ? "" : autoDetectRouteIdPrefix.trim();
@@ -227,6 +253,21 @@ public final class GtfsOperatorProfile {
                 .map(String::trim)
                 .distinct()
                 .toList());
+    }
+
+    /** @return whether vehicles drive on the left in this operator's area */
+    public boolean isLeftHandTraffic() {
+        return leftHandTraffic;
+    }
+
+    /** @return a copy of this profile with the given driving side */
+    public GtfsOperatorProfile withLeftHandTraffic(boolean left) {
+        if (left == leftHandTraffic) {
+            return this;
+        }
+        return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left);
     }
 
     public Map<String, String> getNetworkDisplayNames() {
@@ -429,6 +470,7 @@ public final class GtfsOperatorProfile {
             .add("stopRouteRefKey", stopRouteRefKey)
             .add("excludeRouteRefRegexes", excludeRouteRefRegexes)
             .add("stopMatchDistanceMeters", stopMatchDistanceMeters)
+            .add("drivingSide", leftHandTraffic ? "left" : "right")
             .add("stopDefaultTags", stopTagsObj)
             .add("stopTagsToRemove", stopTagsToRemoveArr)
             .add("stopRefKeys", stopRefs)
@@ -579,7 +621,8 @@ public final class GtfsOperatorProfile {
                 id, name, autoPrefix, operatorTag, operatorRefKey,
                 stopRefKeys, lineIdPattern, networkMap, converter,
                 stopMatchDist, stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes,
-                networkDisplayNames, stopTagsToRemove
+                networkDisplayNames, stopTagsToRemove,
+                "left".equalsIgnoreCase(obj.getString("drivingSide", "right").trim())
             );
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);

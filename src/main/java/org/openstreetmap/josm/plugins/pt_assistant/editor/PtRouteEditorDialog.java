@@ -1,0 +1,539 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.editor;
+
+import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.FlowLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import javax.swing.AbstractAction;
+import javax.swing.BorderFactory;
+import javax.swing.BoxLayout;
+import javax.swing.DefaultListModel;
+import javax.swing.JButton;
+import javax.swing.JCheckBox;
+import javax.swing.JComponent;
+import javax.swing.JDialog;
+import javax.swing.JLabel;
+import javax.swing.JList;
+import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JToolBar;
+import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
+
+import org.openstreetmap.josm.actions.AutoScaleAction;
+import org.openstreetmap.josm.command.ChangeMembersCommand;
+import org.openstreetmap.josm.data.UndoRedoHandler;
+import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.BBox;
+import org.openstreetmap.josm.data.osm.DataSelectionListener;
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.osm.event.DataSetListenerAdapter;
+import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
+import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+import org.openstreetmap.josm.gui.util.HighlightHelper;
+import org.openstreetmap.josm.plugins.pt_assistant.network.LineInfo;
+import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
+import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
+import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
+import org.openstreetmap.josm.plugins.pt_assistant.network.TripWay;
+import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.LineBadges;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+
+/**
+ * A window showing one route relation as its stops next to its ways, travelled bottom to top, with basic edits that
+ * keep the members in PTv2 order.
+ */
+public final class PtRouteEditorDialog extends JDialog {
+    private static final long serialVersionUID = 1L;
+
+    private static final Map<Relation, PtRouteEditorDialog> OPEN = new HashMap<>();
+
+    private final Relation relation;
+    private final DataSet dataSet;
+    private final RouteStripPanel stripPanel = new RouteStripPanel();
+    private final JScrollPane scroll = new JScrollPane(stripPanel);
+    private final JLabel title = new JLabel();
+    private final JPanel lineBadges = new JPanel(new FlowLayout(FlowLayout.LEFT, 3, 0));
+    private final JLabel notice = new JLabel();
+    private final DefaultListModel<StopVisit> unplacedModel = new DefaultListModel<>();
+    private final JList<StopVisit> unplacedList = new JList<>(unplacedModel);
+    private final JPanel unplacedPanel = new JPanel(new BorderLayout());
+    private final JCheckBox leftHand = new JCheckBox(tr("Left-hand traffic"));
+    private final HighlightHelper highlighter = new HighlightHelper();
+    private final List<AbstractAction> editActions = new ArrayList<>();
+    private final DataSetListenerAdapter dataListener = new DataSetListenerAdapter(e -> scheduleRebuild());
+    private final DataSelectionListener selectionListener = e -> SwingUtilities.invokeLater(this::followMapSelection);
+    private boolean rebuildScheduled;
+    private boolean selectingInMap;
+    private boolean firstLayout = true;
+
+    private PtNetwork network;
+    private RouteStrip strip;
+
+    /** Opens the window for a route relation, or brings the open one to the front. */
+    public static void open(Relation relation) {
+        PtRouteEditorDialog dialog = OPEN.get(relation);
+        if (dialog == null) {
+            dialog = new PtRouteEditorDialog(relation);
+            OPEN.put(relation, dialog);
+        }
+        dialog.setVisible(true);
+        dialog.toFront();
+    }
+
+    /** @return whether the window can show this relation */
+    public static boolean canOpen(Relation relation) {
+        return relation != null && relation.getDataSet() != null && RouteUtils.isPTRoute(relation);
+    }
+
+    private PtRouteEditorDialog(Relation relation) {
+        super(MainApplication.getMainFrame(), false);
+        this.relation = relation;
+        this.dataSet = relation.getDataSet();
+        setDefaultCloseOperation(DISPOSE_ON_CLOSE);
+        leftHand.setSelected(DrivingSide.isLeftHand(relation));
+        leftHand.setToolTipText(tr("Draw the stops on the left of the ways. The default comes from the GTFS operator "
+            + "profile of the route''s operator."));
+        leftHand.addActionListener(e -> rebuild());
+
+        JPanel header = new JPanel();
+        header.setLayout(new BoxLayout(header, BoxLayout.PAGE_AXIS));
+        header.setBorder(BorderFactory.createEmptyBorder(6, 8, 6, 8));
+        title.setFont(title.getFont().deriveFont(java.awt.Font.BOLD, 14f));
+        title.setAlignmentX(LEFT_ALIGNMENT);
+        lineBadges.setAlignmentX(LEFT_ALIGNMENT);
+        notice.setAlignmentX(LEFT_ALIGNMENT);
+        notice.setForeground(new Color(0xB71C1C));
+        header.add(title);
+        header.add(lineBadges);
+        header.add(notice);
+
+        unplacedList.setVisibleRowCount(3);
+        unplacedList.setCellRenderer((list, value, index, isSelected, focus) -> {
+            JLabel label = new JLabel(RouteStripPanel.stopLabel(value.stop()) + "  – "
+                + tr("member {0}", value.memberIndex() + 1));
+            label.setOpaque(isSelected);
+            label.setBackground(list.getSelectionBackground());
+            return label;
+        });
+        unplacedList.addListSelectionListener(e -> {
+            StopVisit v = unplacedList.getSelectedValue();
+            if (v != null && !e.getValueIsAdjusting()) {
+                selectInMap(v.stop().primitive());
+            }
+        });
+        unplacedPanel.add(new JLabel(tr("Stops not on the route''s ways:")), BorderLayout.NORTH);
+        unplacedPanel.add(new JScrollPane(unplacedList), BorderLayout.CENTER);
+        unplacedPanel.setBorder(BorderFactory.createEmptyBorder(0, 8, 6, 8));
+        unplacedPanel.setAlignmentX(LEFT_ALIGNMENT);
+        header.add(unplacedPanel);
+
+        stripPanel.onSelection(item -> {
+            updateActions();
+            selectInMap(RouteStripPanel.primitiveOf(item));
+        });
+        stripPanel.onActivation(item -> {
+            OsmPrimitive p = RouteStripPanel.primitiveOf(item);
+            if (p != null) {
+                AutoScaleAction.zoomTo(List.of(p));
+            }
+        });
+        stripPanel.onHover(p -> {
+            if (p == null) {
+                highlighter.clear();
+            } else {
+                highlighter.highlightOnly(p);
+            }
+        });
+        scroll.getVerticalScrollBar().setUnitIncrement(24);
+
+        JPanel content = new JPanel(new BorderLayout());
+        content.add(toolbar(), BorderLayout.NORTH);
+        JPanel center = new JPanel(new BorderLayout());
+        center.add(header, BorderLayout.NORTH);
+        center.add(scroll, BorderLayout.CENTER);
+        content.add(center, BorderLayout.CENTER);
+        setContentPane(content);
+
+        stripPanel.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(KeyEvent.VK_DELETE, 0), "remove");
+        stripPanel.getActionMap().put("remove", editActions.get(0));
+
+        dataSet.addDataSetListener(dataListener);
+        dataSet.addSelectionListener(selectionListener);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosed(WindowEvent e) {
+                dataSet.removeDataSetListener(dataListener);
+                dataSet.removeSelectionListener(selectionListener);
+                highlighter.clear();
+                OPEN.remove(relation);
+            }
+        });
+        rebuild();
+        setSize(new Dimension(820, 760));
+        setLocationRelativeTo(getOwner());
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    private JToolBar toolbar() {
+        JToolBar bar = new JToolBar();
+        bar.setFloatable(false);
+        editActions.add(action(tr("Remove"), tr("Remove the selected way or stop from the route (Delete)"), this::removeSelected));
+        editActions.add(action(tr("Stop earlier"), tr("Move the selected stop before the previous stop in the member list"),
+            () -> moveStop(-1)));
+        editActions.add(action(tr("Stop later"), tr("Move the selected stop after the next stop in the member list"),
+            () -> moveStop(1)));
+        editActions.add(action(tr("Sort stops"), tr("Order the stop members by where the stops lie along the ways"),
+            this::sortStops));
+        editActions.add(action(tr("Add selected stops"),
+            tr("Add the platforms and stop positions selected in the map, at their place along the route"),
+            this::addSelectedStops));
+        editActions.add(action(tr("Add selected ways"),
+            tr("Insert the ways selected in the map after the selected way (or at the end)"), this::addSelectedWays));
+        editActions.add(action(tr("Reverse"), tr("Reverse the order of the stops and the ways"), this::reverse));
+        editActions.forEach(a -> bar.add(new JButton(a)));
+        bar.addSeparator();
+        bar.add(new JButton(action(tr("Relation editor"), tr("Open JOSM''s relation editor on this route, with the "
+            + "selected way or stop selected"), this::openRelationEditor)));
+        bar.add(new JButton(action(tr("Line diagram"), tr("Show all routes of this line as a schematic diagram"),
+            this::openLineDiagram)));
+        bar.addSeparator();
+        bar.add(leftHand);
+        return bar;
+    }
+
+    private static AbstractAction action(String name, String tooltip, Runnable run) {
+        AbstractAction action = new AbstractAction(name) {
+            private static final long serialVersionUID = 1L;
+
+            @Override
+            public void actionPerformed(ActionEvent e) {
+                run.run();
+            }
+        };
+        action.putValue(AbstractAction.SHORT_DESCRIPTION, tooltip);
+        return action;
+    }
+
+    private void updateActions() {
+        boolean editable = strip != null && strip.editable() && !relation.isDeleted();
+        Object selected = stripPanel.selected();
+        boolean stopSelected = selected instanceof RouteStrip.StopMark;
+        editActions.get(0).setEnabled(editable && selected != null);
+        editActions.get(1).setEnabled(editable && stopSelected);
+        editActions.get(2).setEnabled(editable && stopSelected);
+        for (int i = 3; i < editActions.size(); i++) {
+            editActions.get(i).setEnabled(editable);
+        }
+    }
+
+    private RouteMemberWriter.Stops stops() {
+        return RouteMemberWriter.stops(relation.getMembers(), p -> network.stop(p));
+    }
+
+    private List<Double> positions(RouteMemberWriter.Stops stops) {
+        List<Double> positions = new ArrayList<>();
+        for (List<Integer> group : stops.groups()) {
+            double position = Double.NaN;
+            for (StopVisit visit : strip.trip().visits()) {
+                if (group.contains(visit.memberIndex())) {
+                    position = strip.position(visit);
+                    break;
+                }
+            }
+            positions.add(position);
+        }
+        return positions;
+    }
+
+    private int groupOf(RouteStrip.StopMark mark, RouteMemberWriter.Stops stops) {
+        return stops.groupOf(mark.visit().memberIndex());
+    }
+
+    private void removeSelected() {
+        Object selected = stripPanel.selected();
+        if (selected instanceof RouteStrip.Row row) {
+            apply(RouteMemberWriter.remove(relation.getMembers(), List.of(row.way().memberIndex())), tr("Remove way"));
+        } else if (selected instanceof RouteStrip.StopMark mark) {
+            RouteMemberWriter.Stops stops = stops();
+            int group = groupOf(mark, stops);
+            if (group >= 0) {
+                apply(RouteMemberWriter.remove(relation.getMembers(), stops.groups().get(group)), tr("Remove stop"));
+            }
+        }
+    }
+
+    private void moveStop(int delta) {
+        if (stripPanel.selected() instanceof RouteStrip.StopMark mark) {
+            RouteMemberWriter.Stops stops = stops();
+            int group = groupOf(mark, stops);
+            if (group >= 0) {
+                apply(RouteMemberWriter.moveStop(stops, group, delta), tr("Move stop"));
+            }
+        }
+    }
+
+    private void sortStops() {
+        RouteMemberWriter.Stops stops = stops();
+        apply(RouteMemberWriter.sortAlongPath(stops, positions(stops)), tr("Sort stops along the route"));
+    }
+
+    private void reverse() {
+        apply(RouteMemberWriter.reverse(stops()), tr("Reverse route"));
+    }
+
+    private void addSelectedWays() {
+        Set<OsmPrimitive> members = relation.getMemberPrimitives();
+        List<Way> ways = dataSet.getSelectedWays().stream().filter(w -> !members.contains(w) && w.isUsable()).toList();
+        if (ways.isEmpty()) {
+            notice.setText(tr("Select ways in the map that are not yet in the route."));
+            return;
+        }
+        int after = stripPanel.selected() instanceof RouteStrip.Row row ? row.way().memberIndex() : -1;
+        apply(RouteMemberWriter.insertWays(relation.getMembers(), after, ways),
+            trn("Add {0} way", "Add {0} ways", ways.size(), ways.size()));
+    }
+
+    private void addSelectedStops() {
+        Set<OsmPrimitive> members = relation.getMemberPrimitives();
+        List<OsmPrimitive> positions = new ArrayList<>();
+        List<OsmPrimitive> platforms = new ArrayList<>();
+        for (OsmPrimitive p : dataSet.getSelected()) {
+            if (members.contains(p) || !p.isUsable()) {
+                continue;
+            }
+            if (p instanceof Node && p.hasTag("public_transport", "stop_position")) {
+                positions.add(p);
+            } else if (p.hasTag("public_transport", "platform") || p.hasTag("highway", "bus_stop")
+                    || p.hasTag("railway", "platform")) {
+                platforms.add(p);
+            }
+        }
+        if (positions.isEmpty() && platforms.isEmpty()) {
+            notice.setText(tr("Select platforms or stop positions in the map that are not yet in the route."));
+            return;
+        }
+        List<List<RelationMember>> groups = new ArrayList<>();
+        List<Double> at = new ArrayList<>();
+        Set<OsmPrimitive> paired = new LinkedHashSet<>();
+        for (OsmPrimitive position : positions) {
+            OsmPrimitive platform = nearest(position, platforms, paired, 40);
+            List<RelationMember> group = new ArrayList<>();
+            group.add(new RelationMember("stop", position));
+            if (platform != null) {
+                paired.add(platform);
+                group.add(new RelationMember("platform", platform));
+            }
+            groups.add(group);
+            at.add(pathPosition(position));
+        }
+        for (OsmPrimitive platform : platforms) {
+            if (!paired.contains(platform)) {
+                groups.add(List.of(new RelationMember("platform", platform)));
+                at.add(pathPosition(platform));
+            }
+        }
+        RouteMemberWriter.Stops stops = stops();
+        apply(RouteMemberWriter.insertStops(stops, positions(stops), groups, at),
+            trn("Add {0} stop", "Add {0} stops", groups.size(), groups.size()));
+    }
+
+    private static OsmPrimitive nearest(OsmPrimitive from, List<OsmPrimitive> candidates, Set<OsmPrimitive> taken,
+            double maxMetres) {
+        LatLon a = center(from);
+        OsmPrimitive best = null;
+        double bestDistance = maxMetres;
+        for (OsmPrimitive c : candidates) {
+            LatLon b = center(c);
+            if (a != null && b != null && !taken.contains(c) && a.greatCircleDistance(b) < bestDistance) {
+                best = c;
+                bestDistance = a.greatCircleDistance(b);
+            }
+        }
+        return best;
+    }
+
+    private static LatLon center(OsmPrimitive p) {
+        if (p instanceof Node n) {
+            return n.isLatLonKnown() ? n.getCoor() : null;
+        }
+        BBox box = p.getBBox();
+        return box != null && box.isValid() ? box.getCenter() : null;
+    }
+
+    /** @return the position along the path (row + fraction) of the path node nearest to the primitive */
+    private double pathPosition(OsmPrimitive p) {
+        LatLon at = center(p);
+        double best = Double.MAX_VALUE;
+        double position = strip.rows().size();
+        if (at == null) {
+            return position;
+        }
+        for (RouteStrip.Row row : strip.rows()) {
+            TripWay tw = row.way();
+            List<Node> nodes = tw.way().known() ? tw.way().nodes() : tw.way().way().getNodes();
+            for (int i = 0; i < nodes.size(); i++) {
+                Node n = nodes.get(i);
+                if (n == p) {
+                    return row.index() + (nodes.size() < 2 ? 0.5 : i / (double) (nodes.size() - 1));
+                }
+                if (n.isLatLonKnown()) {
+                    double d = at.greatCircleDistance(n.getCoor());
+                    if (d < best) {
+                        best = d;
+                        position = row.index() + (nodes.size() < 2 ? 0.5 : i / (double) (nodes.size() - 1));
+                    }
+                }
+            }
+        }
+        return position;
+    }
+
+    private void apply(List<RelationMember> members, String description) {
+        if (members.equals(relation.getMembers())) {
+            return;
+        }
+        UndoRedoHandler.getInstance().add(new ChangeMembersCommand(relation, members) {
+            @Override
+            public String getDescriptionText() {
+                return description;
+            }
+        });
+        notice.setText("");
+    }
+
+    private void openRelationEditor() {
+        OsmDataLayer layer = MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class).stream()
+            .filter(l -> l.getDataSet() == dataSet).findFirst().orElse(null);
+        if (layer == null) {
+            return;
+        }
+        Collection<RelationMember> selectedMembers = new ArrayList<>();
+        Object selected = stripPanel.selected();
+        if (selected instanceof RouteStrip.Row row && row.way().memberIndex() < relation.getMembersCount()) {
+            selectedMembers.add(relation.getMember(row.way().memberIndex()));
+        } else if (selected instanceof RouteStrip.StopMark mark) {
+            RouteMemberWriter.Stops stops = stops();
+            int group = groupOf(mark, stops);
+            if (group >= 0) {
+                stops.groups().get(group).forEach(i -> selectedMembers.add(relation.getMember(i)));
+            }
+        }
+        RelationEditor.getEditor(layer, relation, selectedMembers).setVisible(true);
+    }
+
+    private void openLineDiagram() {
+        if (strip == null) {
+            return;
+        }
+        LineDiagramDialog.open(dataSet, strip.trip().line());
+    }
+
+    // ------------------------------------------------------------------ syncing
+
+    private void scheduleRebuild() {
+        if (!rebuildScheduled) {
+            rebuildScheduled = true;
+            SwingUtilities.invokeLater(() -> {
+                rebuildScheduled = false;
+                rebuild();
+            });
+        }
+    }
+
+    private void rebuild() {
+        if (relation.isDeleted() || relation.getDataSet() == null) {
+            dispose();
+            return;
+        }
+        network = PtNetwork.forDataSet(dataSet);
+        Trip trip = network.trip(relation);
+        String name = relation.get("name");
+        setTitle(tr("PT route: {0}", name != null ? name : "#" + relation.getUniqueId()));
+        title.setText(name != null ? name : tr("Route #{0}", relation.getUniqueId()));
+        lineBadges.removeAll();
+        if (trip == null) {
+            strip = null;
+            stripPanel.setStrip(null);
+            notice.setText(tr("This route has no complete ways to draw. Download its members first."));
+            unplacedPanel.setVisible(false);
+            updateActions();
+            return;
+        }
+        strip = new RouteStrip(trip, leftHand.isSelected());
+        LineInfo info = trip.line().info();
+        lineBadges.add(LineBadges.badge(info));
+        lineBadges.add(new JLabel(tr("{0} stops, {1} ways, {2} legs{3}", trip.visits().size(), trip.ways().size(),
+            trip.legs().size(), info.routeMaster() == null ? "" : " · " + tr("line has {0} route(s)",
+                trip.line().trips().size()))));
+        lineBadges.revalidate();
+        if (!strip.editable()) {
+            notice.setText(tr("This route consists of sub-relations; edit it in the relation editor."));
+        } else if (notice.getText().startsWith(tr("This route"))) {
+            notice.setText("");
+        }
+        unplacedModel.clear();
+        strip.unplaced().forEach(unplacedModel::addElement);
+        unplacedPanel.setVisible(!strip.unplaced().isEmpty());
+        stripPanel.setStrip(strip);
+        updateActions();
+        if (firstLayout) {
+            firstLayout = false;
+            // the trip starts at the bottom
+            SwingUtilities.invokeLater(() -> scroll.getVerticalScrollBar().setValue(scroll.getVerticalScrollBar().getMaximum()));
+        }
+    }
+
+    private void selectInMap(OsmPrimitive primitive) {
+        if (primitive == null || primitive.getDataSet() != dataSet) {
+            return;
+        }
+        selectingInMap = true;
+        try {
+            dataSet.setSelected(primitive);
+        } finally {
+            selectingInMap = false;
+        }
+    }
+
+    private void followMapSelection() {
+        if (selectingInMap || strip == null || !isVisible()) {
+            return;
+        }
+        Collection<OsmPrimitive> selection = dataSet.getSelected();
+        if (selection.size() != 1) {
+            return;
+        }
+        OsmPrimitive p = selection.iterator().next();
+        RouteStrip.StopMark mark = strip.markOf(p);
+        if (mark != null) {
+            stripPanel.reveal(mark);
+        } else if (p instanceof Way w && strip.rowOf(w) >= 0) {
+            stripPanel.reveal(strip.rows().get(strip.rowOf(w)));
+        }
+        updateActions();
+    }
+}
