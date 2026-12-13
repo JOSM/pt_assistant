@@ -76,6 +76,7 @@ public final class GtfsOperatorProfile {
     private final String excludeRouteRefRegexes;
     private final List<Pattern> excludeRouteRefPatterns;
     private final Map<String, String> networkDisplayNames;
+    private final List<String> stopTagsToRemove;
     private final boolean leftHandTraffic;
 
     public GtfsOperatorProfile(
@@ -167,7 +168,29 @@ public final class GtfsOperatorProfile {
     ) {
         this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters,
-            stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, false);
+            stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, List.of());
+    }
+
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters,
+        String stopRouteRefKey,
+        Map<String, String> stopDefaultTags,
+        String excludeRouteRefRegexes,
+        Map<String, String> networkDisplayNames,
+        List<String> stopTagsToRemove
+    ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters,
+            stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, false);
     }
 
     /** @param leftHandTraffic whether vehicles drive on the left, so that stops are on the left of the road */
@@ -186,6 +209,7 @@ public final class GtfsOperatorProfile {
         Map<String, String> stopDefaultTags,
         String excludeRouteRefRegexes,
         Map<String, String> networkDisplayNames,
+        List<String> stopTagsToRemove,
         boolean leftHandTraffic
     ) {
         this.leftHandTraffic = leftHandTraffic;
@@ -223,6 +247,12 @@ public final class GtfsOperatorProfile {
         this.excludeRouteRefPatterns = Collections.unmodifiableList(compiled);
         this.networkDisplayNames = networkDisplayNames == null
             ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(networkDisplayNames));
+        this.stopTagsToRemove = stopTagsToRemove == null ? List.of()
+            : Collections.unmodifiableList(stopTagsToRemove.stream()
+                .filter(key -> key != null && !key.isBlank())
+                .map(String::trim)
+                .distinct()
+                .toList());
     }
 
     /** @return whether vehicles drive on the left in this operator's area */
@@ -237,7 +267,7 @@ public final class GtfsOperatorProfile {
         }
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
-            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, left);
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left);
     }
 
     public Map<String, String> getNetworkDisplayNames() {
@@ -279,6 +309,10 @@ public final class GtfsOperatorProfile {
 
     public Map<String, String> getStopDefaultTags() {
         return stopDefaultTags;
+    }
+
+    public List<String> getStopTagsToRemove() {
+        return stopTagsToRemove;
     }
 
     public String getId() {
@@ -422,6 +456,11 @@ public final class GtfsOperatorProfile {
             stopTagsObj.add(e.getKey(), e.getValue());
         }
 
+        JsonArrayBuilder stopTagsToRemoveArr = Json.createArrayBuilder();
+        for (String key : stopTagsToRemove) {
+            stopTagsToRemoveArr.add(key);
+        }
+
         JsonObject root = Json.createObjectBuilder()
             .add("id", id)
             .add("name", name)
@@ -433,6 +472,7 @@ public final class GtfsOperatorProfile {
             .add("stopMatchDistanceMeters", stopMatchDistanceMeters)
             .add("drivingSide", leftHandTraffic ? "left" : "right")
             .add("stopDefaultTags", stopTagsObj)
+            .add("stopTagsToRemove", stopTagsToRemoveArr)
             .add("stopRefKeys", stopRefs)
             .add("lineIdRegex", getLineIdRegex())
             .add("networkByLinePrefix", netMap)
@@ -555,6 +595,7 @@ public final class GtfsOperatorProfile {
                 ? obj.getJsonNumber("stopMatchDistanceMeters").doubleValue() : 50.0;
             String stopRouteRefKey = obj.getString("stopRouteRefKey", "route_ref");
             String excludeRouteRefRegexes = obj.getString("excludeRouteRefRegexes", "");
+            List<String> stopTagsToRemove = readStringList(obj.getJsonArray("stopTagsToRemove"));
             Map<String, String> stopDefaultTags = new LinkedHashMap<>();
             if (obj.containsKey("stopDefaultTags")
                 && obj.get("stopDefaultTags").getValueType() == JsonValue.ValueType.OBJECT) {
@@ -580,7 +621,8 @@ public final class GtfsOperatorProfile {
                 id, name, autoPrefix, operatorTag, operatorRefKey,
                 stopRefKeys, lineIdPattern, networkMap, converter,
                 stopMatchDist, stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes,
-                networkDisplayNames, "left".equalsIgnoreCase(obj.getString("drivingSide", "right").trim())
+                networkDisplayNames, stopTagsToRemove,
+                "left".equalsIgnoreCase(obj.getString("drivingSide", "right").trim())
             );
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);

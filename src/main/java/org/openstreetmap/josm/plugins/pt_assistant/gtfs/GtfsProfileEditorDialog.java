@@ -81,6 +81,7 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JTextField stopRefKeysField;
     private final JTextField lineIdRegexField;
     private final JTextField networkMapField;
+    private final JTextField stopTagsToRemoveField;
 
     private boolean savedOrReset;
     private String selectedProfileId;
@@ -126,6 +127,7 @@ public class GtfsProfileEditorDialog extends JDialog {
                 .collect(Collectors.joining(", ")),
             40
         );
+        this.stopTagsToRemoveField = new JTextField(String.join(", ", profile.getStopTagsToRemove()), 40);
 
         setLayout(new BorderLayout(8, 8));
         setPreferredSize(new Dimension(960, 620));
@@ -329,6 +331,10 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("Network by line prefix (e.g. 1=DLAn, 2=DLOV):")), GBC.std().insets(4, 4, 8, 4));
         panel.add(networkMapField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
 
+        panel.add(new JLabel(tr("Stop tags to remove when modifying a stop (comma-separated):")),
+            GBC.std().insets(4, 4, 8, 4));
+        panel.add(stopTagsToRemoveField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
         panel.add(new JPanel(), GBC.eol().fill(GBC.BOTH));
         return panel;
     }
@@ -420,7 +426,13 @@ public class GtfsProfileEditorDialog extends JDialog {
             splitCsv(stopRefKeysField.getText()),
             linePattern,
             networkMap,
-            converter
+            converter,
+            initialProfile.getStopMatchDistanceMeters(),
+            initialProfile.getStopRouteRefKey(),
+            initialProfile.getStopDefaultTags(),
+            initialProfile.getExcludeRouteRefRegexes(),
+            initialProfile.getNetworkDisplayNames(),
+            splitCsv(stopTagsToRemoveField.getText())
         ).withLeftHandTraffic(drivingSideField.getSelectedIndex() == 1);
     }
 

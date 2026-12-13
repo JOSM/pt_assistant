@@ -13,6 +13,11 @@
     "operator": "De Lijn",
     "network": "De Lijn"
   },
+  "stopTagsToRemove": [
+    "network",
+    "network:wikidata",
+    "operator:wikidata"
+  ],
   "stopRefKeys": [
     "ref:De_Lijn",
     "gtfs:stop_id",

@@ -42,7 +42,6 @@ public final class GtfsOsmIntegrator {
         "operator", "network", "operator:wikidata", "network:wikidata", "network:short", "network:guid",
         "colour", "colour:text"
     };
-    private static final double MAX_SPATIAL_MATCH_METERS = 35.0;
     private static final double MAX_REF_MATCH_METERS = 500.0;
 
     public static final class VariantApplySpec {
@@ -151,6 +150,15 @@ public final class GtfsOsmIntegrator {
         Map<String, List<OsmPrimitive>> platformsByRef,
         DataSet dataSet
     ) {
+        return findMatchingPlatform(stop, platformsByRef, dataSet, GtfsOperatorProfile.GENERIC);
+    }
+
+    public static OsmPrimitive findMatchingPlatform(
+        GtfsStop stop,
+        Map<String, List<OsmPrimitive>> platformsByRef,
+        DataSet dataSet,
+        GtfsOperatorProfile profile
+    ) {
         if (stop == null) {
             return null;
         }
@@ -175,11 +183,13 @@ public final class GtfsOsmIntegrator {
             }
         }
 
-        // Spatial fallback within 35 meters if no ref tag matched.
+        // Spatial fallback uses the operator's configured matching radius.
         if (dataSet != null && stop.hasValidCoords()) {
             LatLon target = new LatLon(stop.getLat(), stop.getLon());
+            double maxDistance = profile != null
+                ? profile.getStopMatchDistanceMeters() : GtfsOperatorProfile.GENERIC.getStopMatchDistanceMeters();
             OsmPrimitive best = null;
-            double bestDist = MAX_SPATIAL_MATCH_METERS;
+            double bestDist = maxDistance;
             for (OsmPrimitive p : dataSet.allNonDeletedPrimitives()) {
                 if (!isOsmPlatform(p)) {
                     continue;
@@ -276,7 +286,7 @@ public final class GtfsOsmIntegrator {
             }
             prevStopId = stopId;
             GtfsStop stop = stops.get(stopId);
-            OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet);
+            OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, activeProfile);
             if (platform == null && createMissingStopNodes && stop != null && stop.hasValidCoords()) {
                 Node placeholder = createdPlaceholders.computeIfAbsent(stopId, k -> {
                     Node n = new Node(new LatLon(stop.getLat(), stop.getLon()));
@@ -525,7 +535,7 @@ public final class GtfsOsmIntegrator {
                 }
                 prevStopId = stopId;
                 GtfsStop stop = stops.get(stopId);
-                OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet);
+                OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, activeProfile);
                 if (platform == null && createMissingStopNodes && stop != null && stop.hasValidCoords()) {
                     Node placeholder = sharedPlaceholders.computeIfAbsent(stopId, k -> {
                         Node n = new Node(new LatLon(stop.getLat(), stop.getLon()));

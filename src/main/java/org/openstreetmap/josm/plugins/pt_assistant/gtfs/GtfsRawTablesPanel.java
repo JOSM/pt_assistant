@@ -378,7 +378,7 @@ public class GtfsRawTablesPanel extends JPanel {
             double lon = lonIdx >= 0 && lonIdx < row.size() ? parseDoubleOrNaN(row.get(lonIdx)) : Double.NaN;
 
             OsmPrimitive matched = GtfsOsmIntegrator.findMatchingPlatform(
-                new GtfsStop(sid, scode, sname, lat, lon, szone), platformsByRef, ds);
+                new GtfsStop(sid, scode, sname, lat, lon, szone), platformsByRef, ds, profile);
             String osmName = "";
             String osmRouteRef = "";
             if (matched != null) {
@@ -562,7 +562,7 @@ public class GtfsRawTablesPanel extends JPanel {
         LatLon gtfsCoor = gtfsStop.hasValidCoords() ? new LatLon(lat, lon) : null;
 
         Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(ds, profile);
-        OsmPrimitive matched = GtfsOsmIntegrator.findMatchingPlatform(gtfsStop, platformsByRef, ds);
+        OsmPrimitive matched = GtfsOsmIntegrator.findMatchingPlatform(gtfsStop, platformsByRef, ds, profile);
 
         if (matched == null) {
             if (gtfsCoor != null && MainApplication.isDisplayingMapView()) {
