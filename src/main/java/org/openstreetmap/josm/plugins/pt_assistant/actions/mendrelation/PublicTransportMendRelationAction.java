@@ -281,7 +281,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             stopsConnected = false;
             aroundGaps = false;
             onFly = false;
-            missingStops = stopsWithoutWays(relation);
+            missingStops = stopsNeedingRoads(relation);
             GpxGuide startGuide = guideFor(relation);
 
             if (missingStops.isEmpty()) {
@@ -365,6 +365,34 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 : ways.stream().anyMatch(w -> StopWayFinder.distanceMetres(n.getCoor(), w) <= STOP_WAY_METRES);
             if (!served && !out.contains(n)) {
                 out.add(n);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * @return those of {@link #stopsWithoutWays} that have no suitable road within {@link #STOP_WAY_METRES} loaded
+     * yet, nor were downloaded around before: only for those is a download worth its cost. A stop on the other side
+     * of the road from one downloaded already, say, has its road.
+     */
+    static List<Node> stopsNeedingRoads(Relation route) {
+        List<Node> without = stopsWithoutWays(route);
+        if (without.isEmpty() || route.getDataSet() == null) {
+            return without;
+        }
+        Area done = route.getDataSet().getDataSourceArea();
+        List<Node> out = new ArrayList<>();
+        for (RelationMember rm : route.getMembers()) {
+            if (!rm.isNode() || !without.contains(rm.getNode()) || out.contains(rm.getNode())) {
+                continue;
+            }
+            Node stop = rm.getNode();
+            boolean roadLoaded = StopWayFinder.candidates(route, rm, STOP_WAY_METRES).stream()
+                .anyMatch(c -> c.distanceMetres() <= STOP_WAY_METRES);
+            boolean downloaded = done != null
+                && done.contains(boxesAround(List.of(stop), STOP_BOX_METRES).get(0).asRect());
+            if (!roadLoaded && !downloaded) {
+                out.add(stop);
             }
         }
         return out;
@@ -469,11 +497,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return shape == null ? null : new GpxGuide(shape);
     }
 
+    /** @return the GPX track of the route: a loaded GPX layer, or else its GTFS shape; null if there is none */
+    GpxGuide findGuide() {
+        return guideFor(relation);
+    }
+
     void downloadEntireArea() {
         if (abort)
             return;
 
-        gpxGuide = guideFor(relation);
+        gpxGuide = findGuide();
         if (gpxGuide == null || !downloadAlongTrack) {
             downloadAreaForRoute();
         } else {
@@ -755,8 +788,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             proposeLegs();
             then.run();
         };
-        List<Bounds> needed = onFly
-            ? StopLegConnector.downloadsNeeded(members, relation.getDataSet(), anchors, gpxGuide) : List.of();
+        // what the loaded roads connect already needs no download: only the legs that cannot be found yet
+        List<Bounds> needed = onFly ? StopLegConnector.downloadsNeeded(
+            StopLegConnector.plan(relation, members, gpxGuide), relation.getDataSet(), gpxGuide) : List.of();
         if (needed.isEmpty()) {
             propose.run();
         } else {
@@ -2045,10 +2079,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
+    /**
+     * A small box around the end of the loaded roads: the OSM API returns every way with a node in the box, so all
+     * the ways that join there come along.
+     */
     static Bounds frontierBounds(Node endpoint) {
-        double padding = 0.001;
-        return new Bounds(endpoint.lat() - padding, endpoint.lon() - padding,
-                endpoint.lat() + padding, endpoint.lon() + padding);
+        return boxesAround(List.of(endpoint), STOP_BOX_METRES).get(0);
     }
 
     private boolean downloadAtFrontier(Node endpoint, Runnable resume) {
@@ -2060,68 +2096,54 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
-     * @return whether the roads around {@code way} may not be loaded yet: it reaches outside the downloaded area, or
-     * no area is recorded as downloaded at all. Data loaded by id (as "Do all" and the OSM cache do) records no area,
-     * and JOSM then counts everything as inside it, so the helper would never download beyond the route's own ways.
+     * @return the ends of {@code way} where the loaded roads stop: no other suitable way joins there, the end lies
+     * outside the downloaded area (or no area is recorded, as after "Do all", which loads by id), and nothing was
+     * downloaded around it yet. Downloads are costly: an end that other ways join needs none.
      */
-    static boolean needsDownloadAround(Way way) {
-        if (way == null || way.getDataSet() == null) {
-            return false;
+    static List<Node> looseEnds(Relation route, Way way, Set<Node> downloadedAlready) {
+        List<Node> out = new ArrayList<>();
+        if (way == null || way.getDataSet() == null || way.getNodesCount() < 2) {
+            return out;
         }
-        java.awt.geom.Area area = way.getDataSet().getDataSourceArea();
-        return area == null || way.isOutsideDownloadArea();
+        Area area = way.getDataSet().getDataSourceArea();
+        for (Node end : List.of(way.firstNode(), way.lastNode())) {
+            if (out.contains(end) || !end.isLatLonKnown() || downloadedAlready.contains(end)
+                    || area != null && !end.isOutsideDownloadArea()) {
+                continue;
+            }
+            boolean joined = end.getParentWays().stream()
+                .anyMatch(p -> p != way && p.isUsable() && isWaySuitableForMode(route, p));
+            if (!joined) {
+                out.add(end);
+            }
+        }
+        return out;
+    }
+
+    /** Downloads around the loose ends of {@code way}, if it has any and downloading on the fly is on; then {@code next}. */
+    private void downloadLooseEnds(Way way, Runnable next) {
+        List<Node> ends = onFly ? looseEnds(relation, way, downloadedFrontiers) : List.of();
+        if (ends.isEmpty()) {
+            next.run();
+            return;
+        }
+        downloadedFrontiers.addAll(ends);
+        downloadBounds(boxesAround(ends, STOP_BOX_METRES), tr("Roads joining the route"), next);
     }
 
     void downloadAreaAroundWay(Way way, Node node1, Node node2) {
         if (abort)
             return;
-
-        Optional<Bounds> around = BoundsUtils.createBoundsWithPadding(way.getBBox(), .4);
-        if ((downloadCounter > 160 || needsDownloadAround(way) || way.isNew()) && onFly && around.isPresent()) {
-            downloadCounter = 0;
-            downloadBounds(List.of(around.get()), tr("Area around way"),
-                () -> findNextWayAfterDownload(way, node1, node2));
-        } else {
-            findNextWayAfterDownload(way, node1, node2);
-        }
+        downloadLooseEnds(way, () -> findNextWayAfterDownload(way, node1, node2));
     }
 
     void downloadAreaAroundWay(Way way) {
         if (abort)
             return;
-
-        if (downloadCounter > 160 && onFly) {
-            downloadCounter = 0;
-
-            activateRouteLayer();
-            DownloadOsmTask task = new DownloadOsmTask();
-            BoundsUtils.createBoundsWithPadding(way.getBBox(), .1).ifPresent(area -> {
-                Future<?> future = task.download(DEFAULT_DOWNLOAD_PARAMS, area, null);
-
-                MainApplication.worker.submit(() -> {
-                    try {
-                        NotificationUtils.downloadWithNotifications(future, tr("Area around way") + " (2)");
-                        SwingUtilities.invokeLater(() -> {
-                            if (abort) {
-                                return;
-                            }
-                            if (currentIndex >= members.size() - 1) {
-                                deleteExtraWays();
-                            } else {
-                                callNextWay(++currentIndex);
-                            }
-                        });
-                    } catch (InterruptedException | ExecutionException e1) {
-                        Logging.error(e1);
-                    }
-                });
-            });
+        if (currentIndex >= members.size() - 1) {
+            deleteExtraWays();
         } else {
-            if (currentIndex >= members.size() - 1) {
-                deleteExtraWays();
-            } else {
-                callNextWay(++currentIndex);
-            }
+            callNextWay(++currentIndex);
         }
     }
 
@@ -2129,13 +2151,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (abort)
             return;
 
-        Optional<Bounds> around = BoundsUtils.createBoundsWithPadding(way.getBBox(), .2);
-        if (onFly && !previewSources.containsKey(way) && around.isPresent()
-                && (downloadCounter > 160 || way.isNew() || needsDownloadAround(way))) {
-            downloadCounter = 0;
-            downloadBounds(List.of(around.get()), tr("Area around way"), () -> goToNextWays(way, prevWay, ways));
-        } else {
+        if (previewSources.containsKey(way)) {
             goToNextWays(way, prevWay, ways);
+        } else {
+            downloadLooseEnds(way, () -> goToNextWays(way, prevWay, ways));
         }
     }
 
