@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
@@ -17,21 +18,30 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.DirectedWay;
 import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.network.TripWay;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 
 /**
  * Puts the ways found for stops that are not on a route's path into the route at their place: next to a way of the
- * path between the neighbouring placed stops that the new way touches. A way that touches none of them goes at the
- * end of the ways, in stop order.
+ * path between the neighbouring placed stops that the new way touches. A way that touches none of them still goes
+ * where its stop is in the order of the stops: before the first way for a stop before every placed stop, into the
+ * gap between the ways of the neighbouring placed stops (or after the way nearest the stop if there is no gap), and
+ * at the end only for a stop after every placed stop. Ways for several stops in one stretch keep the stops' order.
  */
 public final class UnplacedStopWays {
 
     /**
      * @param members the route's new members
      * @param inPlace ways put next to a way they touch
-     * @param atEnd ways appended after the last way
+     * @param inOrder ways that touch no way of the route, put where their stops are in the order of the stops
+     * @param atEnd ways appended after the last way (stops after every placed stop)
      * @param alreadyInRoute ways that already were members
      */
-    public record Result(List<RelationMember> members, List<Way> inPlace, List<Way> atEnd, List<Way> alreadyInRoute) {
+    public record Result(List<RelationMember> members, List<Way> inPlace, List<Way> inOrder, List<Way> atEnd,
+            List<Way> alreadyInRoute) {
+        /** @return the number of ways added */
+        public int added() {
+            return inPlace.size() + inOrder.size() + atEnd.size();
+        }
     }
 
     /** Where a stop's way would go. */
@@ -40,7 +50,12 @@ public final class UnplacedStopWays {
         BEFORE,
         /** just after the route way it joins */
         AFTER,
-        /** it joins no route way between the neighbouring stops: after the last way */
+        /**
+         * it joins no route way, but there are placed stops after it: it goes where its stop is in the order of the
+         * stops, right after the route way {@code pathWay}, or before the first way if that is -1
+         */
+        IN_ORDER,
+        /** it joins no route way and its stop comes after every placed stop: after the last way */
         AT_END,
         /** the way already is in the route, but outside the stretch between the neighbouring stops */
         IN_ROUTE_ELSEWHERE,
@@ -51,8 +66,8 @@ public final class UnplacedStopWays {
     /**
      * Where the way of one unplaced stop would go.
      *
-     * @param pathWay the index in {@link Trip#ways()} of the route way it would be put next to (BEFORE, AFTER) or
-     * that already is this way (IN_ROUTE...); -1 for AT_END
+     * @param pathWay the index in {@link Trip#ways()} of the route way it would be put next to (BEFORE, AFTER,
+     * IN_ORDER: after it, -1 for before the first way) or that already is this way (IN_ROUTE...); -1 for AT_END
      * @param previous the placed stop before it, or null
      * @param next the placed stop after it, or null
      */
@@ -99,7 +114,37 @@ public final class UnplacedStopWays {
                 return new Placement(touch == Touch.ENTRY ? Kind.BEFORE : Kind.AFTER, way, k, previous, next);
             }
         }
-        return new Placement(Kind.AT_END, way, -1, previous, next);
+        if (next == null || ways.isEmpty()) {
+            return new Placement(Kind.AT_END, way, -1, previous, next);
+        }
+        if (previous == null) {
+            return new Placement(Kind.IN_ORDER, way, -1, null, next);
+        }
+        return new Placement(Kind.IN_ORDER, way, slotBetween(ways, lo, hi, visit), previous, next);
+    }
+
+    /**
+     * @return the index of the route way after which a way that joins none of them goes, between the ways {@code lo}
+     * and {@code hi} of the neighbouring placed stops: before the first gap there, otherwise after the way nearest
+     * the stop (but not after {@code hi}, which leads to the next stop)
+     */
+    private static int slotBetween(List<TripWay> ways, int lo, int hi, StopVisit visit) {
+        for (int k = lo + 1; k <= hi && k < ways.size(); k++) {
+            if (!ways.get(k).linkedToPrevious()) {
+                return k - 1;
+            }
+        }
+        LatLon at = visit.stop().primitive().getBBox().getCenter();
+        int best = lo;
+        double bestDistance = Double.MAX_VALUE;
+        for (int k = lo; k < hi && k < ways.size(); k++) {
+            double d = StopWayFinder.distanceMetres(at, ways.get(k).way().way());
+            if (d < bestDistance) {
+                bestDistance = d;
+                best = k;
+            }
+        }
+        return best;
     }
 
     /**
@@ -117,14 +162,14 @@ public final class UnplacedStopWays {
         Map<Integer, List<Way>> before = new HashMap<>();
         Map<Integer, List<Way>> after = new HashMap<>();
         List<Way> inPlace = new ArrayList<>();
+        List<Way> inOrder = new ArrayList<>();
         List<Way> atEnd = new ArrayList<>();
         Set<Way> already = new LinkedHashSet<>();
         Set<Way> added = new HashSet<>();
 
-        List<StopVisit> visits = trip.visits();
         List<TripWay> ways = trip.ways();
-        for (int p = 0; p < visits.size(); p++) {
-            StopVisit visit = visits.get(p);
+        // in stop order, so that the ways put at one place keep the order of their stops
+        for (StopVisit visit : trip.visits()) {
             Way way = found.get(visit);
             if (way == null || visit.placed()) {
                 continue;
@@ -136,41 +181,33 @@ public final class UnplacedStopWays {
             if (!added.add(way)) {
                 continue;
             }
-            int lo = 0;
-            int hi = ways.size() - 1;
-            boolean beforeAllPlaced = true;
-            for (int q = p - 1; q >= 0; q--) {
-                if (visits.get(q).placed()) {
-                    lo = visits.get(q).wayIndex();
-                    beforeAllPlaced = false;
+            Placement pl = preview(trip, visit, way);
+            switch (pl.kind()) {
+                case BEFORE:
+                    before.computeIfAbsent(ways.get(pl.pathWay()).memberIndex(), x -> new ArrayList<>()).add(way);
+                    inPlace.add(way);
                     break;
-                }
-            }
-            for (int q = p + 1; q < visits.size(); q++) {
-                if (visits.get(q).placed()) {
-                    hi = visits.get(q).wayIndex();
+                case AFTER:
+                    after.computeIfAbsent(ways.get(pl.pathWay()).memberIndex(), x -> new ArrayList<>()).add(way);
+                    inPlace.add(way);
                     break;
-                }
-            }
-            boolean placedIt = false;
-            for (int k = lo; k <= hi && k < ways.size(); k++) {
-                TripWay tw = ways.get(k);
-                Touch touch = touch(tw.way(), way, beforeAllPlaced);
-                if (touch == Touch.NONE) {
-                    continue;
-                }
-                (touch == Touch.ENTRY ? before : after).computeIfAbsent(tw.memberIndex(), x -> new ArrayList<>())
-                    .add(way);
-                inPlace.add(way);
-                placedIt = true;
-                break;
-            }
-            if (!placedIt) {
-                atEnd.add(way);
+                case IN_ORDER:
+                    if (pl.pathWay() < 0) {
+                        before.computeIfAbsent(ways.get(0).memberIndex(), x -> new ArrayList<>()).add(way);
+                    } else {
+                        after.computeIfAbsent(ways.get(pl.pathWay()).memberIndex(), x -> new ArrayList<>()).add(way);
+                    }
+                    inOrder.add(way);
+                    break;
+                case AT_END:
+                    atEnd.add(way);
+                    break;
+                default:
+                    already.add(way);
             }
         }
 
-        List<RelationMember> out = new ArrayList<>(members.size() + inPlace.size() + atEnd.size());
+        List<RelationMember> out = new ArrayList<>(members.size() + inPlace.size() + inOrder.size() + atEnd.size());
         for (int i = 0; i < members.size(); i++) {
             for (Way w : before.getOrDefault(i, List.of())) {
                 out.add(new RelationMember("", w));
@@ -183,7 +220,7 @@ public final class UnplacedStopWays {
         if (!atEnd.isEmpty()) {
             out = RouteMemberWriter.insertWays(out, -1, atEnd);
         }
-        return new Result(out, List.copyOf(inPlace), List.copyOf(atEnd), List.copyOf(already));
+        return new Result(out, List.copyOf(inPlace), List.copyOf(inOrder), List.copyOf(atEnd), List.copyOf(already));
     }
 
     private enum Touch { NONE, ENTRY, LATER }

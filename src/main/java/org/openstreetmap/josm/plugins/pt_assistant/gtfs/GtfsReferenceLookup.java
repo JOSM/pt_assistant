@@ -85,6 +85,45 @@ public final class GtfsReferenceLookup {
         return new ArrayList<>(FEEDS.values());
     }
 
+    /**
+     * Reads a shape from the feeds loaded in the GTFS browser, so tools that follow a route's GTFS shape (such as
+     * the routing helper) need no GPX layer of it. The track is named "GTFS shape (id)", which gives it the shape id
+     * as its hint. A feed may store the id without the feed prefix of the {@code gtfs:shape_id} tag
+     * ({@code gw:delijn:}), so the part after the last colon is tried as well.
+     *
+     * @return the shape as a track, or {@code null} if no loaded feed has it
+     */
+    public static org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry shapeTrack(
+            String shapeId) {
+        if (shapeId == null || shapeId.isBlank()) {
+            return null;
+        }
+        String id = shapeId.trim();
+        List<String> ids = new ArrayList<>(List.of(id));
+        int colon = id.lastIndexOf(':');
+        if (colon >= 0 && colon < id.length() - 1) {
+            ids.add(id.substring(colon + 1));
+        }
+        List<Feed> feeds = SwingUtilities.isEventDispatchThread() ? new ArrayList<>(FEEDS.values())
+            : org.openstreetmap.josm.gui.util.GuiHelper.runInEDTAndWaitAndReturn(() -> new ArrayList<>(FEEDS.values()));
+        for (Feed feed : feeds) {
+            try {
+                Map<String, List<GtfsModels.GtfsShapePoint>> shapes = feed.data().loadShapes(ids);
+                for (String key : ids) {
+                    List<GtfsModels.GtfsShapePoint> points = shapes.get(key);
+                    if (points != null && points.size() >= 2) {
+                        return new org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry(
+                            "GTFS shape (" + id + ")",
+                            points.stream().map(pt -> new LatLon(pt.getLat(), pt.getLon())).toList());
+                    }
+                }
+            } catch (java.sql.SQLException | RuntimeException e) {
+                Logging.warn(e);
+            }
+        }
+        return null;
+    }
+
     /** Provides the GTFS reference action for the relation editor's members toolbar. */
     public static List<AbstractRelationEditorAction> relationEditorActions(IRelationEditorActionAccess editorAccess) {
         LookupAction action = new LookupAction(editorAccess);

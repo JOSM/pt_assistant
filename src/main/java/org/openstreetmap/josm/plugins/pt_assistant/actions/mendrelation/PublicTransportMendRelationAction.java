@@ -14,6 +14,7 @@ import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
+import java.awt.geom.Area;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -155,7 +156,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** The GPX track of this route, if one is loaded; guides the ranking of the choices. */
     private GpxGuide gpxGuide;
     /** Whether the roads along the whole GPX track are downloaded before starting. */
-    private boolean downloadAlongTrack = true;
+    private boolean downloadAlongTrack = false;
     /** Ways after which the helper removed off-track members itself, so that it fills the gap without asking. */
     private final Set<Way> autoFillAfter = new HashSet<>();
     /** The node each candidate of the latest ranking is entered at. */
@@ -268,16 +269,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             final JCheckBox button1 = new JCheckBox("Around Stops");
             final JCheckBox button2 = new JCheckBox("Around Gaps");
             final JCheckBox button3 = new JCheckBox("On the fly");
-            button1.setSelected(true);
+            button1.setSelected(hasStopsWithoutWays(relation));
             button3.setSelected(true);
             panel.add(new JLabel(tr("How would you want the download to take place?")), GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button1, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button2, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button3, GBC.eol().fill(GBC.HORIZONTAL));
-            final JCheckBox alongTrack = new JCheckBox(tr("Download along GPX track"), true);
-            if (GpxGuide.forRelation(relation, GpxItineraryChecker.collectLoadedGpxTracks()) != null) {
+            final JCheckBox alongTrack = new JCheckBox(tr("Download along GPX track"), false);
+            GpxGuide startGuide = guideFor(relation);
+            if (startGuide != null) {
                 panel.add(alongTrack, GBC.eol().fill(GBC.HORIZONTAL));
+                panel.add(new JLabel(tr("Follows the track {0}", startGuide.track().name())),
+                    GBC.eol().fill(GBC.HORIZONTAL));
             }
 
             int i = JOptionPane.showConfirmDialog(null, panel);
@@ -298,6 +302,34 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             halt = false;
             callNextWay(currentIndex);
         }
+    }
+
+    /** How far a platform may be from a way of the route and still count as served by it. */
+    static final double STOP_WAY_METRES = 30;
+
+    /**
+     * @return whether the route has a stop or platform node that no way of the route passes: a stop_position that is
+     * not a node of a route way, or a platform further than {@link #STOP_WAY_METRES} from every route way
+     */
+    static boolean hasStopsWithoutWays(Relation route) {
+        List<Way> ways = route.getMembers().stream().filter(PublicTransportMendRelationAction::isRouteWayMember)
+            .map(RelationMember::getWay).filter(w -> !w.isIncomplete() && w.getNodesCount() > 1).toList();
+        for (RelationMember rm : route.getMembers()) {
+            if (!rm.isNode() || !(rm.getRole().startsWith("stop") || rm.getRole().startsWith("platform"))) {
+                continue;
+            }
+            Node n = rm.getNode();
+            if (n.isIncomplete() || !n.isLatLonKnown()) {
+                continue;
+            }
+            boolean served = rm.getRole().startsWith("stop")
+                ? n.getParentWays().stream().anyMatch(ways::contains)
+                : ways.stream().anyMatch(w -> StopWayFinder.distanceMetres(n.getCoor(), w) <= STOP_WAY_METRES);
+            if (!served) {
+                return true;
+            }
+        }
+        return false;
     }
 
     static boolean isRouteWayMember(RelationMember rm) {
@@ -384,11 +416,26 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return union;
     }
 
+    /**
+     * The track the helper follows: a loaded GPX layer that matches the route, otherwise the shape named by the
+     * route's {@code gtfs:shape_id} in a feed loaded in the GTFS browser. Without either the helper can only go by
+     * the loaded roads and other routes, which may lead it along the very streets the route should not take.
+     */
+    static GpxGuide guideFor(Relation relation) {
+        GpxGuide guide = GpxGuide.forRelation(relation, GpxItineraryChecker.collectLoadedGpxTracks());
+        if (guide != null || relation == null) {
+            return guide;
+        }
+        org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry shape =
+            org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceLookup.shapeTrack(relation.get("gtfs:shape_id"));
+        return shape == null ? null : new GpxGuide(shape);
+    }
+
     void downloadEntireArea() {
         if (abort)
             return;
 
-        gpxGuide = GpxGuide.forRelation(relation, GpxItineraryChecker.collectLoadedGpxTracks());
+        gpxGuide = guideFor(relation);
         if (gpxGuide == null || !downloadAlongTrack) {
             downloadAreaForRoute();
         } else {
@@ -3628,11 +3675,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
             Way prevWay = members.get(i).getWay();
 
-            if (prevWay == null)
-                break;
-
-            if (!WayUtils.findCommonFirstLastNode(curr, prevWay).filter(node -> node.getParentWays().size() <= 2)
-                    .isPresent()) {
+            if (!continuesEdge(curr, prevWay, i)) {
                 break;
             }
 
@@ -3641,6 +3684,25 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             j = i;
         }
         return lst;
+    }
+
+    /**
+     * Whether the member way at {@code prevIndex} belongs to the same edge as {@code curr}: the two meet at a node
+     * where no other road joins. That is only known where the area around the node has been downloaded: with just
+     * the route's own ways loaded, every node looks like it has no side roads, and the edge would run back to the
+     * start of the route. The route's first way is never part of an earlier way's edge, so the helper keeps a way
+     * to start from.
+     */
+    boolean continuesEdge(Way curr, Way prev, int prevIndex) {
+        if (prev == null || getPreviousWayIndex(prevIndex) == -1) {
+            return false;
+        }
+        Area downloaded = prev.getDataSet() == null ? null : prev.getDataSet().getDataSourceArea();
+        return WayUtils.findCommonFirstLastNode(curr, prev)
+            .filter(node -> node.getParentWays().size() <= 2)
+            .filter(node -> downloaded != null && node.isLatLonKnown()
+                && downloaded.contains(node.lon(), node.lat()))
+            .isPresent();
     }
 
     void removeCurrentEdge() {
@@ -3657,11 +3719,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
             Way prevWay = members.get(i).getWay();
 
-            if (prevWay == null)
-                break;
-
-            if (!WayUtils.findCommonFirstLastNode(curr, prevWay).filter(node -> node.getParentWays().size() <= 2)
-                    .isPresent()) {
+            if (!continuesEdge(curr, prevWay, i)) {
                 break;
             }
 

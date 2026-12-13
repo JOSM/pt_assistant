@@ -2,21 +2,33 @@
 package org.openstreetmap.josm.plugins.pt_assistant.editor;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.Preferences;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.preferences.JosmUrls;
+import org.openstreetmap.josm.spi.preferences.Config;
 
 /** Which selected relations are downloaded before they open in a PT editor. */
 class MemberLoaderTest {
 
     private final DataSet ds = new DataSet();
+
+    @BeforeAll
+    static void initConfig() {
+        Config.setPreferencesInstance(new Preferences());
+        Config.setUrlsProvider(JosmUrls.getInstance());
+    }
 
     private Relation route(long id, boolean complete) {
         Relation r = new Relation(id, 1);
@@ -67,5 +79,15 @@ class MemberLoaderTest {
         ds.addPrimitive(incomplete);
         fresh.addMember(new RelationMember("", incomplete));
         assertEquals(List.of(), MemberLoader.toDownload(List.of(fresh)));
+    }
+
+    @Test
+    void withNothingMissingTheNextStepRunsAtOnce() {
+        Relation complete = route(1, true);
+        Relation fresh = new Relation();
+        ds.addPrimitive(fresh);
+        AtomicBoolean ran = new AtomicBoolean();
+        assertEquals(0, MemberLoader.download(List.of(complete, fresh), () -> ran.set(true)));
+        assertTrue(ran.get());
     }
 }

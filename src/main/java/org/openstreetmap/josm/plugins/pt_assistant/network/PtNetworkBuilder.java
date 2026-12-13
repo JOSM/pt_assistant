@@ -332,7 +332,9 @@ final class PtNetworkBuilder {
 
     /**
      * Places the stops that {@link ComposedBusRoutes} could not place (e.g. beyond a gap), keeping the order: a
-     * stop_position on a node of the path, else a platform on the nearest node of the path.
+     * stop_position on a node of the path, else a platform within {@link #PLATFORM_SNAP_METRES} of the path, at the
+     * nearer node of the closest segment. The distance is to the segment, not to its nodes: on a long way a platform
+     * next to the road can be far from every node.
      */
     private static void snapUnplacedPlatforms(Trip trip) {
         List<StopVisit> visits = trip.mutableVisits();
@@ -379,6 +381,16 @@ final class PtNetworkBuilder {
                             bestWay = w;
                             bestNode = i;
                         }
+                        Node m = i + 1 < nodes.size() ? nodes.get(i + 1) : null;
+                        if (m != null && m.isLatLonKnown()) {
+                            double ds = segmentMetres(at, n.getCoor(), m.getCoor());
+                            if (ds < best) {
+                                best = ds;
+                                bestWay = w;
+                                bestNode = at.greatCircleDistance(n.getCoor()) <= at.greatCircleDistance(m.getCoor())
+                                    ? i : i + 1;
+                            }
+                        }
                     }
                 }
             }
@@ -386,6 +398,17 @@ final class PtNetworkBuilder {
                 visits.set(v, visit(visit.stop(), visit.memberIndex(), ways, bestWay, bestNode));
             }
         }
+    }
+
+    /** @return the distance in metres from {@code p} to the segment {@code a}-{@code b} */
+    static double segmentMetres(LatLon p, LatLon a, LatLon b) {
+        double scale = Math.cos(Math.toRadians(p.lat()));
+        double dx = (b.lon() - a.lon()) * scale;
+        double dy = b.lat() - a.lat();
+        double lenSq = dx * dx + dy * dy;
+        double t = lenSq == 0 ? 0
+            : Math.max(0, Math.min(1, ((p.lon() - a.lon()) * scale * dx + (p.lat() - a.lat()) * dy) / lenSq));
+        return p.greatCircleDistance(new LatLon(a.lat() + t * (b.lat() - a.lat()), a.lon() + t * (b.lon() - a.lon())));
     }
 
     /** @return the way's nodes in the direction of travel, or in its own order if that is unknown */

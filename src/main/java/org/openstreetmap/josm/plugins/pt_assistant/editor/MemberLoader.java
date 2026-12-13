@@ -64,22 +64,34 @@ public final class MemberLoader {
 
     /** Opens each relation in its PT editor, downloading what is missing first. */
     public static void open(Collection<Relation> relations) {
+        download(relations, () -> openNow(relations));
+    }
+
+    /**
+     * Downloads what the relations lack (see {@link #toDownload}) into their layer, then runs {@code then} on the
+     * EDT. When nothing is missing, or it cannot be downloaded, {@code then} runs at once.
+     *
+     * @return the number of relations being downloaded
+     */
+    public static int download(Collection<Relation> relations, Runnable then) {
         List<Relation> missing = toDownload(relations);
         if (missing.isEmpty()) {
-            openNow(relations);
-            return;
+            then.run();
+            return 0;
         }
         DataSet ds = missing.get(0).getDataSet();
         OsmDataLayer layer = MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class).stream()
             .filter(l -> l.getDataSet() == ds).findFirst().orElse(null);
         if (layer == null || ds.isLocked()) {
-            openNow(relations);
-            return;
+            then.run();
+            return 0;
         }
-        List<PrimitiveId> ids = missing.stream().map(r -> (PrimitiveId) r.getPrimitiveId()).toList();
-        // the worker runs one task after the other: open once the download is done
+        List<PrimitiveId> ids = missing.stream().filter(r -> r.getDataSet() == ds)
+            .map(r -> (PrimitiveId) r.getPrimitiveId()).toList();
+        // the worker runs one task after the other: go on once the download is done
         MainApplication.worker.submit(new DownloadPrimitivesTask(layer, ids, true));
-        MainApplication.worker.submit(() -> GuiHelper.runInEDT(() -> openNow(relations)));
+        MainApplication.worker.submit(() -> GuiHelper.runInEDT(then));
+        return ids.size();
     }
 
     private static void openNow(Collection<Relation> relations) {
