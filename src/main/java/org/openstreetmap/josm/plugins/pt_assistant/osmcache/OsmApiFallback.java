@@ -89,6 +89,15 @@ final class OsmApiFallback {
      */
     static AreaDownload downloadAround(Collection<double[]> coords, Collection<String> gtfsRouteIds,
         Collection<String> lineRefs, Consumer<String> progress) {
+        return downloadAround(coords, gtfsRouteIds, lineRefs, progress, ds -> { });
+    }
+
+    /**
+     * As {@link #downloadAround(Collection, Collection, Collection, Consumer)}, handing each area to
+     * {@code arrived} as soon as it is downloaded, so that it can be shown while the rest is still coming.
+     */
+    static AreaDownload downloadAround(Collection<double[]> coords, Collection<String> gtfsRouteIds,
+        Collection<String> lineRefs, Consumer<String> progress, Consumer<DataSet> arrived) {
         Set<String> refs = lineRefs.stream().filter(r -> r != null && !r.isBlank())
             .map(r -> r.trim().toLowerCase(Locale.ROOT)).collect(Collectors.toSet());
         List<OsmCacheDb.BBox> boxes = boxesAround(coords);
@@ -102,12 +111,18 @@ final class OsmApiFallback {
         int done = 0;
         for (OsmCacheDb.BBox box : boxes) {
             progress.accept(tr("OSM cache: downloading area {0} of {1} from the OSM API…", ++done, boxes.size()));
+            DataSet one = new DataSet();
             try {
-                download(box, all);
+                download(box, one);
             } catch (OsmTransferException e) {
                 Logging.warn(e);
                 failed++;
                 lastError = e.getMessage();
+            }
+            // what came, even of an area that was split and failed in part
+            if (!one.allPrimitives().isEmpty()) {
+                merge(all, one);
+                arrived.accept(one);
             }
         }
         // the API's map call returns the routes of the stops, but not the route masters of those routes
@@ -118,8 +133,10 @@ final class OsmApiFallback {
             .limit(MAX_PARENT_LOOKUPS).toList();
         for (Relation r : routes) {
             try {
-                merge(all, new OsmServerBackreferenceReader(r.getUniqueId(), OsmPrimitiveType.RELATION)
-                    .parseOsm(NullProgressMonitor.INSTANCE));
+                DataSet masters = new OsmServerBackreferenceReader(r.getUniqueId(), OsmPrimitiveType.RELATION)
+                    .parseOsm(NullProgressMonitor.INSTANCE);
+                merge(all, masters);
+                arrived.accept(masters);
             } catch (OsmTransferException e) {
                 Logging.warn(e);
                 lastError = e.getMessage();
