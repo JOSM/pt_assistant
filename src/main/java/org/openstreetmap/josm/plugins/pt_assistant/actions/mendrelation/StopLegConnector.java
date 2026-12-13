@@ -1,0 +1,647 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.PriorityQueue;
+import java.util.Set;
+
+import org.openstreetmap.josm.data.Bounds;
+import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.BBox;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
+
+/**
+ * Connects a route stop by stop. Every stop has a way it lies on (the route's own way next to it, or else the way
+ * {@link StopWayFinder} finds); those ways, in the order of the stops, are fixed points. Between two neighbouring
+ * fixed points the route keeps its own ways when they join up (and follow the GPX track, if there is one); otherwise
+ * a path is searched: along the track when there is one, else the shortest drivable one. Route ways on no leg are
+ * proposed for removal.
+ */
+final class StopLegConnector {
+
+    /** How far a stop may be from the way it lies on. */
+    static final double STOP_WAY_METRES = 30;
+    /** Below this share on the GPX track a way does not follow it. */
+    static final double FOLLOW_SHARE = 0.5;
+    private static final double CORRIDOR_METRES = 3 * GpxGuide.FOLLOW_THRESHOLD_METRES;
+    private static final double BACKWARD_METRES = 30;
+    private static final int SEARCH_LIMIT = 50_000;
+    /** Without a track, a leg may be at most this many times as long as the straight line, plus a margin. */
+    private static final double DETOUR_FACTOR = 4;
+    private static final double DETOUR_MARGIN_METRES = 2000;
+    /** Margin around the two stops' ways of a leg downloaded to find its path. */
+    private static final double LEG_MARGIN_DEGREES = 0.002;
+    /** Without a track, the box around a leg is widened by this share of its size on every side. */
+    private static final double LEG_MARGIN_SHARE = 0.5;
+    /** Along the track, a leg is downloaded in pieces this long, with this much on either side. */
+    private static final double TRACK_PIECE_METRES = 1000;
+    private static final double TRACK_BUFFER_METRES = 100;
+    /** Taken beyond the two stops along the track, since a way's middle is not where the leg leaves it. */
+    private static final double TRACK_SLACK_METRES = 200;
+
+    /**
+     * A stop with the way it lies on.
+     *
+     * @param member index of the stop among the route's members
+     * @param routeIndex index of the way among the route's members, or -1 if it is not in the route yet
+     */
+    record Anchor(int member, OsmPrimitive stop, Way way, int routeIndex) {
+        String name() {
+            String n = stop.getName();
+            return n != null ? n : stop.getDisplayName(org.openstreetmap.josm.data.osm.DefaultNameFormatter.getInstance());
+        }
+    }
+
+    /**
+     * The route between two neighbouring stops' ways.
+     *
+     * @param ways the ways between them (neither stop's own way)
+     * @param existing whether these are the route's own ways, already joined up
+     * @param found whether a path was found (false: the route keeps what it has there)
+     * @param followsGpx whether the whole leg follows the GPX track (false without one)
+     * @param replaced the route's own ways between the two stops' ways, which stay if the leg is not taken
+     */
+    record LegPlan(Anchor from, Anchor to, List<Way> ways, boolean existing, boolean found, boolean followsGpx,
+            List<Way> replaced) {
+        /** @return whether taking this leg changes the route */
+        boolean isNew() {
+            return found && !existing && !ways.equals(replaced);
+        }
+    }
+
+    /**
+     * What connecting the stops would change.
+     *
+     * @param chain the route's ways in order, with every leg that was found
+     * @param added ways that are not in the route yet
+     * @param removed route ways on no leg
+     * @param offTrack those of {@code removed} that leave the GPX track, with the short stretches on it that they
+     *        surround in the route: the ones to tick
+     * @param before the route's ways leading onto the first stop's way, which stay
+     * @param after the route's ways on from the last stop's way, which stay
+     */
+    record Plan(List<Anchor> anchors, List<LegPlan> legs, List<Way> chain, List<Way> added, List<Way> removed,
+            Set<Way> offTrack, List<Way> before, List<Way> after) {
+        boolean changes() {
+            return !added.isEmpty() || !removed.isEmpty() || !newLegs().isEmpty();
+        }
+
+        /** @return the legs that change the route, in the order of the stops */
+        List<LegPlan> newLegs() {
+            return legs.stream().filter(LegPlan::isNew).toList();
+        }
+    }
+
+    private StopLegConnector() {
+    }
+
+    private static List<Integer> routeWayIndices(List<RelationMember> ms) {
+        List<Integer> out = new ArrayList<>();
+        for (int i = 0; i < ms.size(); i++) {
+            RelationMember m = ms.get(i);
+            if (PublicTransportMendRelationAction.isRouteWayMember(m) && m.getWay().isUsable()
+                    && m.getWay().getNodesCount() >= 2) {
+                out.add(i);
+            }
+        }
+        return out;
+    }
+
+    private static boolean isStopMember(RelationMember m) {
+        return PTStop.isPTStop(m) || m.getRole().startsWith("stop") || m.getRole().startsWith("platform");
+    }
+
+    private static LatLon position(OsmPrimitive p) {
+        if (p instanceof Node n) {
+            return n.isLatLonKnown() ? n.getCoor() : null;
+        }
+        BBox box = p.getBBox();
+        return box != null && box.isValid() ? box.getCenter() : null;
+    }
+
+    private static boolean follows(GpxGuide guide, Way way) {
+        return guide == null || guide.followShare(List.of(way)) >= FOLLOW_SHARE;
+    }
+
+    /** @return the stops of the route, in order, each with the way it lies on; stops without one are left out */
+    static List<Anchor> anchors(Relation route, GpxGuide guide) {
+        return anchors(route, route.getMembers(), guide);
+    }
+
+    /** @param ms the route's members as they are being edited (the relation gives its tags and data) */
+    static List<Anchor> anchors(Relation route, List<RelationMember> ms, GpxGuide guide) {
+        List<Integer> routeWays = routeWayIndices(ms);
+        List<Anchor> out = new ArrayList<>();
+        int after = -1;
+        for (int i = 0; i < ms.size(); i++) {
+            RelationMember m = ms.get(i);
+            if (!isStopMember(m) || m.getMember() == null || !m.getMember().isUsable()) {
+                continue;
+            }
+            LatLon at = position(m.getMember());
+            if (at == null) {
+                continue;
+            }
+            Anchor a = anchorInRoute(route, ms, routeWays, i, m, at, after, guide);
+            if (a == null) {
+                a = anchorInRoute(route, ms, routeWays, i, m, at, -1, guide);
+            }
+            if (a == null) {
+                Way found = null;
+                for (StopWayFinder.Candidate c : StopWayFinder.candidates(route, m, 10)) {
+                    if (c.distanceMetres() <= STOP_WAY_METRES && follows(guide, c.way())) {
+                        found = c.way();
+                        break;
+                    }
+                }
+                if (found == null) {
+                    continue;
+                }
+                a = new Anchor(i, m.getMember(), found, -1);
+            }
+            if (!out.isEmpty() && out.get(out.size() - 1).way() == a.way()) {
+                continue; // the stop_position and the platform of one stop, or two stops on one way
+            }
+            out.add(a);
+            if (a.routeIndex() >= 0) {
+                after = a.routeIndex();
+            }
+        }
+        return out;
+    }
+
+    private static Anchor anchorInRoute(Relation route, List<RelationMember> ms, List<Integer> routeWays,
+            int member, RelationMember stop,
+            LatLon at, int after, GpxGuide guide) {
+        Integer best = null;
+        double bestDistance = STOP_WAY_METRES;
+        for (int idx : routeWays) {
+            if (idx <= after) {
+                continue;
+            }
+            Way w = ms.get(idx).getWay();
+            if (!follows(guide, w)) {
+                continue;
+            }
+            double d = stop.getMember() instanceof Node n && w.containsNode(n) ? 0
+                : StopWayFinder.distanceMetres(at, w);
+            if (d < bestDistance) {
+                bestDistance = d;
+                best = idx;
+            }
+        }
+        return best == null ? null : new Anchor(member,
+            stop.getMember(), ms.get(best).getWay(), best);
+    }
+
+    /** @return the route's own ways between the two anchors if they join them up (and follow the track), or null */
+    private static List<Way> existingBetween(List<RelationMember> ms, Anchor a, Anchor b, GpxGuide guide) {
+        if (a.routeIndex() < 0 || b.routeIndex() <= a.routeIndex()) {
+            return null;
+        }
+        List<Way> between = new ArrayList<>();
+        Way previous = a.way();
+        for (int idx : routeWayIndices(ms)) {
+            if (idx <= a.routeIndex() || idx > b.routeIndex()) {
+                continue;
+            }
+            Way w = ms.get(idx).getWay();
+            if (!touch(previous, w) || idx < b.routeIndex() && !follows(guide, w)) {
+                return null;
+            }
+            if (idx < b.routeIndex()) {
+                between.add(w);
+            }
+            previous = w;
+        }
+        return between;
+    }
+
+    private static boolean touch(Way a, Way b) {
+        return a.getNodes().stream().anyMatch(b::containsNode);
+    }
+
+    /**
+     * @return the areas to download before connecting, for every leg that the route does not join up yet: around
+     * the two stops' ways, and along the track between them (without a track, a box that much wider); what is
+     * downloaded already is left out
+     */
+    static List<Bounds> downloadsNeeded(Relation route, List<Anchor> anchors, GpxGuide guide) {
+        return downloadsNeeded(route.getMembers(), route.getDataSet(), anchors, guide);
+    }
+
+    /** @param data where the route's ways are, for what is downloaded already */
+    static List<Bounds> downloadsNeeded(List<RelationMember> ms, org.openstreetmap.josm.data.osm.DataSet data,
+            List<Anchor> anchors, GpxGuide guide) {
+        java.awt.geom.Area done = data == null ? null : data.getDataSourceArea();
+        List<Bounds> out = new ArrayList<>();
+        for (int k = 1; k < anchors.size(); k++) {
+            Anchor a = anchors.get(k - 1);
+            Anchor b = anchors.get(k);
+            if (existingBetween(ms, a, b, guide) != null) {
+                continue;
+            }
+            BBox box = new BBox(a.way().getBBox());
+            box.add(b.way().getBBox());
+            double latMargin = LEG_MARGIN_DEGREES;
+            double lonMargin = LEG_MARGIN_DEGREES;
+            if (guide == null) {
+                latMargin = Math.max(latMargin, LEG_MARGIN_SHARE * box.height());
+                lonMargin = Math.max(lonMargin, LEG_MARGIN_SHARE * box.width());
+            }
+            addUnlessDone(out, done, new Bounds(box.getBottomRightLat() - latMargin, box.getTopLeftLon() - lonMargin,
+                box.getTopLeftLat() + latMargin, box.getBottomRightLon() + lonMargin));
+            if (guide != null) {
+                double from = Math.min(progress(guide, a.way()), progress(guide, b.way())) - TRACK_SLACK_METRES;
+                double to = Math.max(progress(guide, a.way()), progress(guide, b.way())) + TRACK_SLACK_METRES;
+                for (Bounds piece : guide.downloadPieces(done, from, to, TRACK_PIECE_METRES, TRACK_BUFFER_METRES)) {
+                    addUnlessDone(out, done, piece);
+                }
+            }
+        }
+        return out;
+    }
+
+    private static void addUnlessDone(List<Bounds> out, java.awt.geom.Area done, Bounds bounds) {
+        if ((done == null || !done.contains(bounds.asRect())) && !out.contains(bounds)) {
+            out.add(bounds);
+        }
+    }
+
+    /** @return how far along the track the middle of {@code way} lies */
+    private static double progress(GpxGuide guide, Way way) {
+        return guide.track().progressMetres(way.getBBox().getCenter());
+    }
+
+    /** @return how the route would run when connected stop by stop */
+    static Plan plan(Relation route, GpxGuide guide) {
+        return plan(route, route.getMembers(), guide);
+    }
+
+    /** @param ms the route's members as they are being edited (the relation gives its tags and data) */
+    static Plan plan(Relation route, List<RelationMember> ms, GpxGuide guide) {
+        List<Anchor> anchors = anchors(route, ms, guide);
+        List<Integer> routeWays = routeWayIndices(ms);
+        List<LegPlan> legs = new ArrayList<>();
+        if (anchors.isEmpty()) {
+            return new Plan(anchors, legs, List.of(), List.of(), List.of(), Set.of(), List.of(), List.of());
+        }
+        Node entry = null;
+        for (int k = 1; k < anchors.size(); k++) {
+            Anchor a = anchors.get(k - 1);
+            Anchor b = anchors.get(k);
+            List<Way> replaced = new ArrayList<>();
+            if (a.routeIndex() >= 0 && b.routeIndex() > a.routeIndex()) {
+                for (int idx : routeWays) {
+                    if (idx > a.routeIndex() && idx < b.routeIndex()) {
+                        replaced.add(ms.get(idx).getWay());
+                    }
+                }
+            }
+            List<Way> existing = existingBetween(ms, a, b, guide);
+            if (existing != null) {
+                legs.add(new LegPlan(a, b, existing, true, true, guide != null && followsAll(guide, existing),
+                    replaced));
+                entry = null;
+                continue;
+            }
+            Search found = search(route, a.way(), exits(a, entry), b.way(), guide);
+            if (found != null) {
+                legs.add(new LegPlan(a, b, found.ways(), false, true, guide != null && followsAll(guide, found.ways()),
+                    replaced));
+                entry = found.entry();
+            } else {
+                // nothing found: the route keeps its own ways between the two stops, if it has them
+                legs.add(new LegPlan(a, b, replaced, false, false, false, replaced));
+                entry = null;
+            }
+        }
+        Set<Way> used = new LinkedHashSet<>();
+        anchors.forEach(a -> used.add(a.way()));
+        legs.forEach(l -> used.addAll(l.ways()));
+        // the route's ways that lead onto the first stop's way, and on from the last one, stay
+        List<Way> before = ends(ms, routeWays, anchors.get(0), -1, guide, used);
+        List<Way> after = ends(ms, routeWays, anchors.get(anchors.size() - 1), 1, guide, used);
+        Plan all = new Plan(anchors, legs, List.of(), List.of(), List.of(), Set.of(), before, after);
+        List<Way> chain = chain(all, all.newLegs());
+        Set<Way> inRoute = new LinkedHashSet<>();
+        routeWays.forEach(idx -> inRoute.add(ms.get(idx).getWay()));
+        List<Way> added = chain.stream().filter(w -> !inRoute.contains(w)).distinct().toList();
+        List<Way> removed = removals(ms, chain);
+        return new Plan(anchors, legs, chain, added, removed, offTrack(ms, removed, guide), before, after);
+    }
+
+    /** Longest stretch on the track, among ways that leave it, that goes along with them. */
+    static final double MAX_ISLAND_METRES = 300;
+
+    /**
+     * @return those of {@code removed} that leave the track, and the stretches on it of at most
+     * {@link #MAX_ISLAND_METRES} that the route has between them: crossings, a bit of the right road on the wrong
+     * itinerary
+     */
+    private static Set<Way> offTrack(List<RelationMember> ms, List<Way> removed, GpxGuide guide) {
+        Set<Way> out = new LinkedHashSet<>();
+        if (guide == null) {
+            return out;
+        }
+        Set<Way> candidates = new LinkedHashSet<>(removed);
+        List<Way> island = new ArrayList<>();
+        double islandMetres = 0;
+        boolean offSeen = false;
+        List<Integer> indices = routeWayIndices(ms);
+        for (int k = 0; k <= indices.size(); k++) {
+            Way w = k < indices.size() ? ms.get(indices.get(k)).getWay() : null;
+            if (w == null || !candidates.contains(w)) {
+                // the end of a stretch the legs leave out: what is on the track after the last way off it goes too
+                if (offSeen && islandMetres <= MAX_ISLAND_METRES) {
+                    out.addAll(island);
+                }
+                island.clear();
+                islandMetres = 0;
+                offSeen = false;
+            } else if (!follows(guide, w)) {
+                if (islandMetres <= MAX_ISLAND_METRES) {
+                    out.addAll(island);
+                }
+                out.add(w);
+                offSeen = true;
+                island.clear();
+                islandMetres = 0;
+            } else {
+                island.add(w);
+                islandMetres += w.getLength();
+            }
+        }
+        return out;
+    }
+
+    /** @return the route's ways in order when {@code accepted} of the plan's new legs are taken */
+    static List<Way> chain(Plan plan, Collection<LegPlan> accepted) {
+        List<Way> chain = new ArrayList<>(plan.before());
+        chain.add(plan.anchors().get(0).way());
+        for (LegPlan leg : plan.legs()) {
+            chain.addAll(!leg.isNew() || accepted.contains(leg) ? leg.ways() : leg.replaced());
+            chain.add(leg.to().way());
+        }
+        chain.addAll(plan.after());
+        List<Way> out = new ArrayList<>();
+        for (Way w : chain) {
+            if (out.isEmpty() || out.get(out.size() - 1) != w) {
+                out.add(w);
+            }
+        }
+        return out;
+    }
+
+    /** @return the route's ways that {@code chain} leaves out */
+    static List<Way> removals(Relation route, List<Way> chain) {
+        return removals(route.getMembers(), chain);
+    }
+
+    static List<Way> removals(List<RelationMember> ms, List<Way> chain) {
+        Set<Way> inChain = new LinkedHashSet<>(chain);
+        Set<Way> out = new LinkedHashSet<>();
+        for (int idx : routeWayIndices(ms)) {
+            Way w = ms.get(idx).getWay();
+            if (!inChain.contains(w)) {
+                out.add(w);
+            }
+        }
+        return new ArrayList<>(out);
+    }
+
+    /**
+     * @return the route's ways before ({@code step} -1) or after ({@code step} 1) the anchor's way, in route order,
+     * as long as they join up with it and follow the track, and are not used elsewhere
+     */
+    private static List<Way> ends(List<RelationMember> ms, List<Integer> routeWays, Anchor anchor, int step, GpxGuide guide,
+            Set<Way> used) {
+        List<Way> out = new ArrayList<>();
+        int at = routeWays.indexOf(anchor.routeIndex());
+        if (at < 0) {
+            return out;
+        }
+        Way previous = anchor.way();
+        for (int k = at + step; k >= 0 && k < routeWays.size(); k += step) {
+            Way w = ms.get(routeWays.get(k)).getWay();
+            if (used.contains(w) || !touch(previous, w) || !follows(guide, w)) {
+                break;
+            }
+            used.add(w);
+            out.add(w);
+            previous = w;
+        }
+        if (step < 0) {
+            java.util.Collections.reverse(out);
+        }
+        return out;
+    }
+
+    private static boolean followsAll(GpxGuide guide, List<Way> ways) {
+        return ways.stream().allMatch(w -> follows(guide, w));
+    }
+
+    /** The nodes a leg may leave the stop's way at: away from where the route came onto it, else either end. */
+    private static List<Node> exits(Anchor a, Node entry) {
+        Way w = a.way();
+        if (entry != null && w.containsNode(entry) && !w.isClosed()) {
+            Node other = w.firstNode() == entry ? w.lastNode() : w.lastNode() == entry ? w.firstNode() : null;
+            if (other != null) {
+                return List.of(other);
+            }
+        }
+        if (w.isClosed()) {
+            return w.getNodes();
+        }
+        return List.of(w.firstNode(), w.lastNode());
+    }
+
+    /** @param entry where the path reaches the target way */
+    private record Search(List<Way> ways, Node entry) {
+    }
+
+    private record Key(Node node, Way way) {
+    }
+
+    private record Step(Node node, Way way, Node from, double cost, Step previous) {
+    }
+
+    /**
+     * Searches the cheapest drivable path from {@code start} (left at one of {@code exits}) to a node of
+     * {@code target}: along the GPX track if there is one (nothing further from it than the corridor, nothing going
+     * back along it), else the shortest. Oneways and turn restrictions are respected.
+     */
+    private static Search search(Relation route, Way start, Collection<Node> exits, Way target, GpxGuide guide) {
+        for (Node e : exits) {
+            if (target.containsNode(e)) {
+                return new Search(List.of(), e);
+            }
+        }
+        double limit = Double.POSITIVE_INFINITY;
+        if (guide == null) {
+            LatLon a = position(start);
+            LatLon b = position(target);
+            if (a != null && b != null) {
+                limit = a.greatCircleDistance(b) * DETOUR_FACTOR + DETOUR_MARGIN_METRES;
+            }
+        }
+        PriorityQueue<Step> queue = new PriorityQueue<>(Comparator.comparingDouble(Step::cost));
+        Map<Key, Double> visited = new HashMap<>();
+        for (Node e : exits) {
+            if (e.isLatLonKnown()) {
+                queue.add(new Step(e, start, null, 0, null));
+            }
+        }
+        int expanded = 0;
+        while (!queue.isEmpty() && expanded < SEARCH_LIMIT) {
+            Step step = queue.remove();
+            Key key = new Key(step.node(), step.way());
+            if (visited.getOrDefault(key, Double.POSITIVE_INFINITY) <= step.cost()) {
+                continue;
+            }
+            visited.put(key, step.cost());
+            expanded++;
+            if (step.way() != start && target.containsNode(step.node())
+                    && PublicTransportMendRelationAction.violatedRestriction(route, target, step.way(), step.node())
+                        == null
+                    && PublicTransportMendRelationAction.checkOneWaySatisfiability(route, target, step.node())) {
+                return new Search(ways(step), step.node());
+            }
+            for (Way candidate : step.node().getParentWays()) {
+                if (candidate == target || candidate == start || !candidate.isUsable()
+                        || candidate.getNodesCount() < 2 || !StopWayFinder.isWaySuitableForMode(route, candidate)) {
+                    continue;
+                }
+                if (candidate != step.way() && step.way() != null && PublicTransportMendRelationAction
+                        .violatedRestriction(route, candidate, step.way(), step.node()) != null) {
+                    continue;
+                }
+                expand(route, queue, step, candidate, guide, limit);
+            }
+        }
+        return null;
+    }
+
+    private static void expand(Relation route, PriorityQueue<Step> queue, Step step, Way candidate, GpxGuide guide,
+            double limit) {
+        List<Node> nodes = candidate.getNodes();
+        boolean ring = candidate.isClosed();
+        int size = ring ? nodes.size() - 1 : nodes.size();
+        int direction = RouteUtils.isOnewayForPublicTransport(candidate, route);
+        for (int i = 0; i < size; i++) {
+            if (nodes.get(i) != step.node()) {
+                continue;
+            }
+            for (int offset : new int[] {1, -1}) {
+                if (offset > 0 && direction < 0 || offset < 0 && direction > 0) {
+                    continue;
+                }
+                int j = i + offset;
+                if (ring) {
+                    j = (j + size) % size;
+                } else if (j < 0 || j >= size) {
+                    continue;
+                }
+                Node next = nodes.get(j);
+                if (!next.isLatLonKnown() || next == step.from()) {
+                    continue;
+                }
+                LatLon a = step.node().getCoor();
+                LatLon b = next.getCoor();
+                double length = a.greatCircleDistance(b);
+                double cost = step.cost() + length;
+                if (guide != null) {
+                    double deviation = guide.edgeDeviation(a, b);
+                    if (deviation > CORRIDOR_METRES || !ring && guide.progressDelta(a, b) < -BACKWARD_METRES) {
+                        continue;
+                    }
+                    double ratio = deviation / GpxGuide.FOLLOW_THRESHOLD_METRES;
+                    cost = step.cost() + length * (1 + ratio * ratio);
+                } else if (cost > limit) {
+                    continue;
+                }
+                queue.add(new Step(next, candidate, step.node(), cost, step));
+            }
+        }
+    }
+
+    /** The distinct ways of the steps leading to {@code last}, in order, without the start way. */
+    private static List<Way> ways(Step last) {
+        List<Way> reversed = new ArrayList<>();
+        for (Step s = last; s != null && s.previous() != null; s = s.previous()) {
+            if (reversed.isEmpty() || reversed.get(reversed.size() - 1) != s.way()) {
+                reversed.add(s.way());
+            }
+        }
+        List<Way> out = new ArrayList<>();
+        for (int i = reversed.size() - 1; i >= 0; i--) {
+            if (out.isEmpty() || out.get(out.size() - 1) != reversed.get(i)) {
+                out.add(reversed.get(i));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * @return the route's members with the accepted legs and removals applied: the stops and other members first,
+     * in their order, then the ways. A leg not taken keeps the route's own ways between its two stops; a route way
+     * whose removal was not accepted stays, after the others.
+     */
+    static List<RelationMember> apply(Relation route, Plan plan, Collection<LegPlan> acceptedLegs,
+            Collection<Way> acceptedRemovals) {
+        return apply(route.getMembers(), plan, acceptedLegs, acceptedRemovals);
+    }
+
+    static List<RelationMember> apply(List<RelationMember> ms, Plan plan, Collection<LegPlan> acceptedLegs,
+            Collection<Way> acceptedRemovals) {
+        List<Way> chain = chain(plan, acceptedLegs);
+        Map<Way, String> roles = new HashMap<>();
+        List<RelationMember> out = new ArrayList<>();
+        for (RelationMember m : ms) {
+            if (PublicTransportMendRelationAction.isRouteWayMember(m)) {
+                roles.putIfAbsent(m.getWay(), m.getRole());
+            } else {
+                out.add(m);
+            }
+        }
+        for (Way w : chain) {
+            out.add(new RelationMember(roles.getOrDefault(w, ""), w));
+        }
+        for (Way w : removals(ms, chain)) {
+            if (!acceptedRemovals.contains(w)) {
+                out.add(new RelationMember(roles.getOrDefault(w, ""), w));
+            }
+        }
+        return out;
+    }
+
+    /** @return whether every two consecutive ways share a node */
+    static boolean continuous(List<Way> ways) {
+        for (int i = 1; i < ways.size(); i++) {
+            if (!touch(ways.get(i - 1), ways.get(i))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static List<Way> routeWays(List<RelationMember> members) {
+        return members.stream().filter(PublicTransportMendRelationAction::isRouteWayMember)
+            .map(RelationMember::getWay).filter(Objects::nonNull).toList();
+    }
+}

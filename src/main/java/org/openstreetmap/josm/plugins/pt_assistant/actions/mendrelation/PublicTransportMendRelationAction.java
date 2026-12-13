@@ -3,9 +3,11 @@ package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 import static org.openstreetmap.josm.tools.I18n.tr;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
+import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Point;
 import java.awt.event.ActionEvent;
@@ -62,6 +64,7 @@ import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.BBox;
 import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.DefaultNameFormatter;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.NodePair;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
@@ -275,6 +278,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             gpxGuide = null;
             aroundStops = false;
             aroundMissingStops = false;
+            stopsConnected = false;
             aroundGaps = false;
             onFly = false;
             missingStops = stopsWithoutWays(relation);
@@ -708,10 +712,186 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
-    /** Starts walking the relation, after bringing its members in line with the GPX track if there is one. */
+    /** Whether the stops were connected leg by leg already in this run of the helper. */
+    private boolean stopsConnected;
+
+    /**
+     * Starts walking the relation, after connecting its stops leg by leg and bringing its members in line with the
+     * GPX track if there is one.
+     */
     void startMending() {
+        if (!stopsConnected) {
+            stopsConnected = true;
+            connectStops(this::walkMembers);
+            return;
+        }
+        walkMembers();
+    }
+
+    private void walkMembers() {
+        if (abort) {
+            return;
+        }
         alignMembersWithTrack();
         callNextWay(currentIndex);
+    }
+
+    /**
+     * Connects the route stop by stop: the way each stop lies on is a fixed point, and between two neighbouring
+     * ones the roads are downloaded (on the fly) and a path is proposed, along the GPX track if there is one. Route
+     * ways on no leg are proposed for removal. Then runs {@code then}.
+     */
+    void connectStops(Runnable then) {
+        if (abort || relation == null || members == null) {
+            then.run();
+            return;
+        }
+        List<StopLegConnector.Anchor> anchors = StopLegConnector.anchors(relation, members, gpxGuide);
+        if (anchors.size() < 2) {
+            then.run();
+            return;
+        }
+        Runnable propose = () -> {
+            proposeLegs();
+            then.run();
+        };
+        List<Bounds> needed = onFly
+            ? StopLegConnector.downloadsNeeded(members, relation.getDataSet(), anchors, gpxGuide) : List.of();
+        if (needed.isEmpty()) {
+            propose.run();
+        } else {
+            downloadBounds(needed, tr("Roads between the stops"), propose);
+        }
+    }
+
+    /** An answer to the proposal of one leg. */
+    enum LegAnswer {
+        ADD, SKIP, ADD_ALL, STOP
+    }
+
+    /** Proposes the legs between the stops that change the route, one by one, then what they leave out. */
+    void proposeLegs() {
+        if (abort) {
+            return;
+        }
+        StopLegConnector.Plan plan = StopLegConnector.plan(relation, members, gpxGuide);
+        if (!plan.changes()) {
+            return;
+        }
+        List<StopLegConnector.LegPlan> legs = plan.newLegs();
+        List<StopLegConnector.LegPlan> accepted = new ArrayList<>();
+        boolean all = false;
+        for (int k = 0; k < legs.size() && !abort; k++) {
+            StopLegConnector.LegPlan leg = legs.get(k);
+            LegAnswer answer = all ? LegAnswer.ADD : askLeg(leg, k + 1, legs.size());
+            if (answer == LegAnswer.STOP) {
+                break;
+            }
+            all |= answer == LegAnswer.ADD_ALL;
+            if (answer != LegAnswer.SKIP) {
+                accepted.add(leg);
+            }
+        }
+        if (abort) {
+            return;
+        }
+        List<Way> candidates = StopLegConnector.removals(members, StopLegConnector.chain(plan, accepted));
+        Collection<Way> removals = candidates.isEmpty() ? List.of() : askRemovals(candidates, plan.offTrack());
+        if (relation.getDataSet() != null) {
+            relation.getDataSet().clearSelection();
+        }
+        if (accepted.isEmpty() && removals.isEmpty()) {
+            return;
+        }
+        applyMembers(StopLegConnector.apply(members, plan, accepted, removals));
+    }
+
+    /** Puts {@code updated} in the editor's member list, and starts the walk over from the first member. */
+    private void applyMembers(List<RelationMember> updated) {
+        memberTableModel.remove(java.util.stream.IntStream.range(0, memberTableModel.getRowCount()).toArray());
+        List<OsmPrimitive> primitives = new ArrayList<>();
+        updated.forEach(m -> primitives.add(m.getMember()));
+        memberTableModel.addMembersAtEnd(primitives);
+        for (int i = 0; i < updated.size(); i++) {
+            memberTableModel.setValue(i, updated.get(i));
+        }
+        members = new ArrayList<>(updated);
+        waysAlreadyPresent.clear();
+        getListOfAllWays();
+        currentIndex = 0;
+    }
+
+    /** Shows the leg on the map, its ways selected, and asks whether to add it. */
+    LegAnswer askLeg(StopLegConnector.LegPlan leg, int number, int count) {
+        if (relation.getDataSet() != null) {
+            relation.getDataSet().setSelected(leg.ways());
+        }
+        List<OsmPrimitive> shown = new ArrayList<>(leg.ways());
+        shown.add(leg.from().way());
+        shown.add(leg.to().way());
+        AutoScaleAction.zoomTo(shown);
+        String message = tr("Leg {0} of {1}: from {2} to {3}", number, count, leg.from().name(), leg.to().name())
+            + "\n" + trn("Add the selected way between these stops?", "Add the {0} selected ways between these stops?",
+                leg.ways().size(), leg.ways().size())
+            + (leg.followsGpx() ? "\n" + tr("They follow the GPX track.") : "")
+            + (leg.replaced().isEmpty() ? "" : "\n" + trn("It replaces {0} way of the route.",
+                "It replaces {0} ways of the route.", leg.replaced().size(), leg.replaced().size()));
+        Object[] options = {tr("Add"), tr("Skip"), tr("Add all"), tr("Stop asking")};
+        int choice = JOptionPane.showOptionDialog(MainApplication.getMainFrame(), message, tr("Connect the stops"),
+            JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+        return switch (choice) {
+            case 0 -> LegAnswer.ADD;
+            case 1 -> LegAnswer.SKIP;
+            case 2 -> LegAnswer.ADD_ALL;
+            default -> LegAnswer.STOP;
+        };
+    }
+
+    /**
+     * Shows the route ways that no leg uses, selected, and asks which to remove: those that leave the GPX track are
+     * ticked.
+     *
+     * @return the ways to remove
+     */
+    Collection<Way> askRemovals(List<Way> candidates, Set<Way> offTrack) {
+        if (relation.getDataSet() != null) {
+            relation.getDataSet().setSelected(candidates);
+        }
+        AutoScaleAction.zoomTo(new ArrayList<>(candidates));
+        JPanel list = new JPanel(new GridBagLayout());
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = 0;
+        c.anchor = GridBagConstraints.WEST;
+        Map<JCheckBox, Way> boxes = new LinkedHashMap<>();
+        for (Way way : candidates) {
+            String label = way.getDisplayName(DefaultNameFormatter.getInstance());
+            if (gpxGuide != null) {
+                label = tr("{0} ({1}% on the GPX track)", label,
+                    Math.round(100 * gpxGuide.followShare(List.of(way))));
+            }
+            JCheckBox box = new JCheckBox(label, offTrack.contains(way));
+            boxes.put(box, way);
+            list.add(box, c);
+        }
+        JPanel panel = new JPanel(new BorderLayout());
+        panel.add(new JLabel(trn("This way of the route is on no leg between the stops. Remove it?",
+            "These {0} ways of the route are on no leg between the stops. Remove the ticked ones?",
+            candidates.size(), candidates.size())), BorderLayout.NORTH);
+        javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(list);
+        scroll.setPreferredSize(new java.awt.Dimension(480, Math.min(400, 30 + 26 * candidates.size())));
+        panel.add(scroll, BorderLayout.CENTER);
+        int answer = JOptionPane.showConfirmDialog(MainApplication.getMainFrame(), panel,
+            tr("Ways the stops do not need"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (answer != JOptionPane.OK_OPTION) {
+            return List.of();
+        }
+        List<Way> chosen = new ArrayList<>();
+        boxes.forEach((box, way) -> {
+            if (box.isSelected()) {
+                chosen.add(way);
+            }
+        });
+        return chosen;
     }
 
     /** A way of which less than this share lies on the track is certainly not travelled. */
@@ -1875,49 +2055,32 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (!onFly || abort || endpoint == null || !endpoint.isLatLonKnown() || !downloadedFrontiers.add(endpoint)) {
             return false;
         }
-        activateRouteLayer();
-        DownloadOsmTask task = new DownloadOsmTask();
-        Future<?> future = task.download(DEFAULT_DOWNLOAD_PARAMS, frontierBounds(endpoint), null);
-        MainApplication.worker.submit(() -> {
-            try {
-                NotificationUtils.downloadWithNotifications(future, tr("Roads beyond the selected way"));
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-                return;
-            } catch (ExecutionException exception) {
-                Logging.error(exception);
-            }
-            SwingUtilities.invokeLater(() -> {
-                if (!abort && MainApplication.getLayerManager().getEditDataSet() == relation.getDataSet()) {
-                    resume.run();
-                }
-            });
-        });
+        downloadBounds(List.of(frontierBounds(endpoint)), tr("Roads beyond the selected way"), resume);
         return true;
+    }
+
+    /**
+     * @return whether the roads around {@code way} may not be loaded yet: it reaches outside the downloaded area, or
+     * no area is recorded as downloaded at all. Data loaded by id (as "Do all" and the OSM cache do) records no area,
+     * and JOSM then counts everything as inside it, so the helper would never download beyond the route's own ways.
+     */
+    static boolean needsDownloadAround(Way way) {
+        if (way == null || way.getDataSet() == null) {
+            return false;
+        }
+        java.awt.geom.Area area = way.getDataSet().getDataSourceArea();
+        return area == null || way.isOutsideDownloadArea();
     }
 
     void downloadAreaAroundWay(Way way, Node node1, Node node2) {
         if (abort)
             return;
 
-        if ((downloadCounter > 160 || way.isOutsideDownloadArea() || way.isNew()) && onFly) {
+        Optional<Bounds> around = BoundsUtils.createBoundsWithPadding(way.getBBox(), .4);
+        if ((downloadCounter > 160 || needsDownloadAround(way) || way.isNew()) && onFly && around.isPresent()) {
             downloadCounter = 0;
-
-            activateRouteLayer();
-            DownloadOsmTask task = new DownloadOsmTask();
-
-            BoundsUtils.createBoundsWithPadding(way.getBBox(), .4).ifPresent(area -> {
-                Future<?> future = task.download(DEFAULT_DOWNLOAD_PARAMS, area, null);
-
-                MainApplication.worker.submit(() -> {
-                    try {
-                        NotificationUtils.downloadWithNotifications(future, tr("Area around way") + " (1)");
-                        SwingUtilities.invokeLater(() -> findNextWayAfterDownload(way, node1, node2));
-                    } catch (InterruptedException | ExecutionException e1) {
-                        Logging.error(e1);
-                    }
-                });
-            });
+            downloadBounds(List.of(around.get()), tr("Area around way"),
+                () -> findNextWayAfterDownload(way, node1, node2));
         } else {
             findNextWayAfterDownload(way, node1, node2);
         }
@@ -1966,25 +2129,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (abort)
             return;
 
-        if (onFly && !previewSources.containsKey(way)
-                && (downloadCounter > 160 || way.isNew() || way.isOutsideDownloadArea())) {
+        Optional<Bounds> around = BoundsUtils.createBoundsWithPadding(way.getBBox(), .2);
+        if (onFly && !previewSources.containsKey(way) && around.isPresent()
+                && (downloadCounter > 160 || way.isNew() || needsDownloadAround(way))) {
             downloadCounter = 0;
-
-            activateRouteLayer();
-            DownloadOsmTask task = new DownloadOsmTask();
-
-            BoundsUtils.createBoundsWithPadding(way.getBBox(), .2).ifPresent(area -> {
-                Future<?> future = task.download(DEFAULT_DOWNLOAD_PARAMS, area, null);
-
-                MainApplication.worker.submit(() -> {
-                    try {
-                        NotificationUtils.downloadWithNotifications(future, tr("Area around way") + " (3)");
-                        SwingUtilities.invokeLater(() -> goToNextWays(way, prevWay, ways));
-                    } catch (InterruptedException | ExecutionException e1) {
-                        Logging.error(e1);
-                    }
-                });
-            });
+            downloadBounds(List.of(around.get()), tr("Area around way"), () -> goToNextWays(way, prevWay, ways));
         } else {
             goToNextWays(way, prevWay, ways);
         }
