@@ -16,7 +16,7 @@ import org.openstreetmap.josm.tools.ImageProvider;
 
 /**
  * Relation editor button: opens the PT route editor for a route, or the line diagram for a route_master. Pending
- * changes in JOSM's editor are applied first.
+ * changes in JOSM's editor are applied first; members that are not loaded are downloaded first.
  */
 public final class OpenPtEditorAction extends AbstractRelationEditorAction {
     private static final long serialVersionUID = 1L;
@@ -61,10 +61,7 @@ public final class OpenPtEditorAction extends AbstractRelationEditorAction {
                 generic.apply();
             }
         }
-        if (isRouteMaster(r)) {
-            LineDiagramDialog.open(r);
-        } else {
-            PtRouteEditorDialog.open(r);
-        }
+        // members that are not loaded are downloaded first
+        MemberLoader.open(java.util.List.of(r));
     }
 }

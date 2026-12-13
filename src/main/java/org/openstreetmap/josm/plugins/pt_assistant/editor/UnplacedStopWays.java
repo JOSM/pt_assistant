@@ -34,7 +34,72 @@ public final class UnplacedStopWays {
     public record Result(List<RelationMember> members, List<Way> inPlace, List<Way> atEnd, List<Way> alreadyInRoute) {
     }
 
+    /** Where a stop's way would go. */
+    public enum Kind {
+        /** just before the route way it joins where the route enters that way */
+        BEFORE,
+        /** just after the route way it joins */
+        AFTER,
+        /** it joins no route way between the neighbouring stops: after the last way */
+        AT_END,
+        /** the way already is in the route, but outside the stretch between the neighbouring stops */
+        IN_ROUTE_ELSEWHERE,
+        /** the way already is in the route, between the neighbouring stops */
+        IN_ROUTE
+    }
+
+    /**
+     * Where the way of one unplaced stop would go.
+     *
+     * @param pathWay the index in {@link Trip#ways()} of the route way it would be put next to (BEFORE, AFTER) or
+     * that already is this way (IN_ROUTE...); -1 for AT_END
+     * @param previous the placed stop before it, or null
+     * @param next the placed stop after it, or null
+     */
+    public record Placement(Kind kind, Way way, int pathWay, StopVisit previous, StopVisit next) {
+    }
+
     private UnplacedStopWays() {
+    }
+
+    /** @return where {@code way}, found for the unplaced {@code visit} of {@code trip}, would go */
+    public static Placement preview(Trip trip, StopVisit visit, Way way) {
+        List<StopVisit> visits = trip.visits();
+        int p = visits.indexOf(visit);
+        StopVisit previous = null;
+        StopVisit next = null;
+        for (int q = p - 1; q >= 0; q--) {
+            if (visits.get(q).placed()) {
+                previous = visits.get(q);
+                break;
+            }
+        }
+        for (int q = p + 1; q < visits.size(); q++) {
+            if (visits.get(q).placed()) {
+                next = visits.get(q);
+                break;
+            }
+        }
+        List<TripWay> ways = trip.ways();
+        int lo = previous == null ? 0 : previous.wayIndex();
+        int hi = next == null ? ways.size() - 1 : next.wayIndex();
+        int inRoute = -1;
+        for (int k = 0; k < ways.size(); k++) {
+            if (ways.get(k).way().way() == way && (inRoute < 0 || k >= lo && k <= hi)) {
+                inRoute = k;
+            }
+        }
+        if (inRoute >= 0) {
+            return new Placement(inRoute >= lo && inRoute <= hi ? Kind.IN_ROUTE : Kind.IN_ROUTE_ELSEWHERE, way,
+                inRoute, previous, next);
+        }
+        for (int k = lo; k <= hi && k < ways.size(); k++) {
+            Touch touch = touch(ways.get(k).way(), way, previous == null);
+            if (touch != Touch.NONE) {
+                return new Placement(touch == Touch.ENTRY ? Kind.BEFORE : Kind.AFTER, way, k, previous, next);
+            }
+        }
+        return new Placement(Kind.AT_END, way, -1, previous, next);
     }
 
     /**

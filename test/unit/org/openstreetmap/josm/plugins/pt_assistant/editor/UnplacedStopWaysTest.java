@@ -190,4 +190,77 @@ class UnplacedStopWaysTest {
         assertEquals(List.of(near, further), found.stream().map(StopWayFinder.Candidate::way).toList());
         assertTrue(found.get(0).distanceMetres() < 3);
     }
+    /** The preview of the selected stop, as the route editor shows it. */
+    private UnplacedStopWays.Placement preview(Relation r, Node stop) {
+        Trip trip = PtNetwork.build(List.of(r)).trip(r);
+        StopVisit v = trip.visits().stream().filter(x -> x.stop().primitive() == stop).findFirst().orElseThrow();
+        assertFalse(v.placed());
+        return UnplacedStopWays.preview(trip, v, StopWayFinder.find(r, r.getMember(v.memberIndex())));
+    }
+
+    @Test
+    void previewSaysWhereTheWayGoesAndBetweenWhichStops() {
+        Node a = stopPosition(0, "A");
+        Node b = node(0.001, 0);
+        Node c = node(0.002, 0);
+        Node d = stopPosition(0.003, "D");
+        Way ab = way(a, b);
+        Way bc = way(b, c);
+        Way cd = way(c, d);
+        Node p = platform(0.0015, 0.00005, "Between");
+        Relation r = route(List.of(a, p, d), ab, cd);
+
+        UnplacedStopWays.Placement pl = preview(r, p);
+        assertEquals(UnplacedStopWays.Kind.AFTER, pl.kind());
+        assertSame(bc, pl.way());
+        assertEquals(0, pl.pathWay()); // right after ab, so it becomes way 2 of 3
+        assertSame(a, pl.previous().stop().primitive());
+        assertSame(d, pl.next().stop().primitive());
+    }
+
+    @Test
+    void previewOfAWayJoiningWhereTheRouteEnters() {
+        Node x = node(-0.001, 0);
+        Node a = node(0, 0);
+        Node b = stopPosition(0.001, "B");
+        way(x, a);
+        Way ab = way(a, b);
+        Node p = platform(-0.0005, 0.00005, "Before");
+        Relation r = route(List.of(p, b), ab);
+
+        UnplacedStopWays.Placement pl = preview(r, p);
+        assertEquals(UnplacedStopWays.Kind.BEFORE, pl.kind());
+        assertEquals(0, pl.pathWay());
+        assertEquals(null, pl.previous());
+    }
+
+    @Test
+    void previewOfAnUnconnectedWay() {
+        Node a = stopPosition(0, "A");
+        Way ab = way(a, node(0.001, 0));
+        way(node(0.01, 0.01), node(0.011, 0.01));
+        Node p = platform(0.0105, 0.01005, "Elsewhere");
+        Relation r = route(List.of(a, p), ab);
+
+        assertEquals(UnplacedStopWays.Kind.AT_END, preview(r, p).kind());
+    }
+
+    /** The stop lies on cd, which the route uses, but it is listed before A: it is listed in the wrong place. */
+    @Test
+    void previewOfAStopListedInTheWrongPlace() {
+        Node a = stopPosition(0, "A");
+        Node b = stopPosition(0.001, "B");
+        Node c = node(0.002, 0);
+        Node d = node(0.003, 0);
+        Way ab = way(a, b);
+        Way bc = way(b, c);
+        Way cd = way(c, d);
+        Node p = platform(0.0025, 0.00005, "Late");
+        Relation r = route(List.of(p, a, b), ab, bc, cd);
+
+        UnplacedStopWays.Placement pl = preview(r, p);
+        assertEquals(UnplacedStopWays.Kind.IN_ROUTE_ELSEWHERE, pl.kind());
+        assertSame(cd, pl.way());
+        assertEquals(2, pl.pathWay());
+    }
 }

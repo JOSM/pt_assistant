@@ -161,7 +161,7 @@ public class RouteExplorer implements DataSelectionListener {
     /** Opens the current relation in the PT route editor window. */
     public void openPtEditor() {
         currentRelation.filter(org.openstreetmap.josm.plugins.pt_assistant.editor.PtRouteEditorDialog::canOpen)
-            .ifPresent(org.openstreetmap.josm.plugins.pt_assistant.editor.PtRouteEditorDialog::open);
+            .ifPresent(r -> org.openstreetmap.josm.plugins.pt_assistant.editor.MemberLoader.open(List.of(r)));
     }
 
     public void goToPreviousLeg() {
