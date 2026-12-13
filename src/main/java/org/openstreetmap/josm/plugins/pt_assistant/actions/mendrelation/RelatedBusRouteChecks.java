@@ -96,7 +96,7 @@ final class RelatedBusRouteChecks {
 
     static List<Relation> candidateRoutesWithIncompleteMembers(Relation activeRoute, Collection<Way> mendedWays) {
         if (activeRoute == null || activeRoute.getDataSet() == null || mendedWays.isEmpty()
-                || !activeRoute.hasTag("route", "bus")) {
+                || !RouteUtils.isBusRoute(activeRoute)) {
             return Collections.emptyList();
         }
         Set<OsmPrimitive> activePrimitives = new LinkedHashSet<>(mendedWays);
@@ -116,7 +116,7 @@ final class RelatedBusRouteChecks {
         List<Relation> incomplete = new ArrayList<>();
         for (Relation candidate : activeRoute.getDataSet().getRelations()) {
             if (candidate.equals(activeRoute) || !candidate.isUsable() || !candidate.hasTag("type", "route")
-                    || !candidate.hasTag("route", "bus") || (!candidate.isIncomplete() && !candidate.hasIncompleteMembers())) {
+                    || !RouteUtils.isBusRoute(candidate) || (!candidate.isIncomplete() && !candidate.hasIncompleteMembers())) {
                 continue;
             }
             boolean related = candidate.getMembers().stream()
@@ -178,7 +178,7 @@ final class RelatedBusRouteChecks {
 
     static List<Issue> findAlternatives(Relation activeRoute, Collection<Way> mendedWays, List<TrackEntry> tracks) {
         List<Issue> alternatives = new ArrayList<>();
-        if (activeRoute.getDataSet() == null || mendedWays.isEmpty() || !activeRoute.hasTag("route", "bus")) {
+        if (activeRoute.getDataSet() == null || mendedWays.isEmpty() || !RouteUtils.isBusRoute(activeRoute)) {
             return alternatives;
         }
         ComposedBusRoutes model = ComposedBusRoutes.forDataSet(activeRoute.getDataSet());
@@ -245,7 +245,7 @@ final class RelatedBusRouteChecks {
 
     static List<Issue> findIssues(Relation activeRoute, Collection<Way> mendedWays) {
         Map<Relation, Issue> found = new LinkedHashMap<>();
-        if (!activeRoute.hasTag("route", "bus")) {
+        if (!RouteUtils.isBusRoute(activeRoute)) {
             return new ArrayList<>();
         }
         for (Way way : mendedWays) {
@@ -255,7 +255,7 @@ final class RelatedBusRouteChecks {
             }
             for (Relation route : Way.getParentRelations(List.of(way))) {
                 if (route.equals(activeRoute) || !route.isUsable() || !route.hasTag("type", "route")
-                        || !route.hasTag("route", "bus")) {
+                        || !RouteUtils.isBusRoute(route)) {
                     continue;
                 }
                 List<RelationMember> members = route.getMembers();

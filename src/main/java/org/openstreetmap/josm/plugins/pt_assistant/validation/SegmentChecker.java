@@ -60,6 +60,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
 import org.openstreetmap.josm.tools.Logging;
 
@@ -688,7 +689,7 @@ public class SegmentChecker extends Checker {
             TestError.Builder builder = entry.getKey();
             PTRouteSegment wrongSegment = entry.getValue();
             Relation relation = wrongSegment.getRelation();
-            ComposedRouteRepair repair = relation.hasTag("route", "bus")
+            ComposedRouteRepair repair = RouteUtils.isBusRoute(relation)
                     ? getOrBuildRepair(relation.getDataSet())
                     : null;
             boolean indexed = repair != null && repair.target(wrongSegment) != null;
@@ -1010,7 +1011,7 @@ public class SegmentChecker extends Checker {
     }
 
     private static DataSet busRouteData(PTRouteSegment segment) {
-        return segment != null && segment.getRelation().hasTag("route", "bus") ? segment.getRelation().getDataSet()
+        return segment != null && RouteUtils.isBusRoute(segment.getRelation()) ? segment.getRelation().getDataSet()
                 : null;
     }
 

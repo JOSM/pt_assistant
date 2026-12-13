@@ -5,10 +5,7 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.awt.event.ActionEvent;
 
-import javax.swing.JOptionPane;
-
 import org.openstreetmap.josm.actions.JosmAction;
-import org.openstreetmap.josm.gui.MainApplication;
 
 /**
  * Menu action opening the DuckDB-powered GTFS Browser dialog.
@@ -27,16 +24,6 @@ public class GtfsBrowserAction extends JosmAction {
 
     @Override
     public void actionPerformed(ActionEvent e) {
-        if (!DuckDbBridge.isAvailable()) {
-            JOptionPane.showMessageDialog(
-                MainApplication.getMainFrame(),
-                tr("The GTFS Browser requires the ''duckdb-geoparquet'' JOSM plugin.\n"
-                    + "Please install and enable duckdb-geoparquet.jar, then restart JOSM."),
-                tr("DuckDB Plugin Required"),
-                JOptionPane.WARNING_MESSAGE
-            );
-            return;
-        }
-        new GtfsBrowserDialog().setVisible(true);
+        DuckDbInstaller.runWithDuckDb(tr("The GTFS Browser"), () -> new GtfsBrowserDialog().setVisible(true));
     }
 }

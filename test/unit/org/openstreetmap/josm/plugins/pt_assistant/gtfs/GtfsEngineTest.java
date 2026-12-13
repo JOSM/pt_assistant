@@ -583,6 +583,8 @@ class GtfsEngineTest {
 
         // Monorail route_type 12 maps to monorail, and invalid regex replacement '$' doesn't throw.
         assertEquals("monorail", GtfsModels.mapRouteTypeToOsm(12));
+        assertEquals("coach", GtfsModels.mapRouteTypeToOsm(200));
+        assertEquals("bus", GtfsModels.mapRouteTypeToOsm(3));
         GtfsNameConverter.Rule badRepl = new GtfsNameConverter.Rule(1, false, true, false, "Foo", "$9bad");
         assertEquals("$9bad Bar", badRepl.apply("Foo Bar"));
 

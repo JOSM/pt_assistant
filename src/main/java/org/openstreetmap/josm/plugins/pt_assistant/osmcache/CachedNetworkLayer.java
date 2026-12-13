@@ -46,6 +46,7 @@ import org.openstreetmap.josm.gui.dialogs.LayerListPopup;
 import org.openstreetmap.josm.gui.layer.Layer;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbInstaller;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.SpiderOffsetCalculator;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.SpiderOffsetCalculator.OffsetPoint;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedNetwork.CachedWay;
@@ -108,7 +109,7 @@ public final class CachedNetworkLayer extends Layer {
 
         @Override
         public void actionPerformed(ActionEvent e) {
-            show();
+            DuckDbInstaller.runWithDuckDb(tr("The cached PT network"), CachedNetworkLayer::show);
         }
     }
 

@@ -48,7 +48,7 @@ public final class RouteUtils {
         return isPTRoute(r) && r.hasTag(PT_VERSION_TAG, "2") && !r.hasTag("bus", "on_demand");
     }
 
-    private static final String[] acceptedRouteTags = {"bus", "trolleybus", "share_taxi", "tram", "light_rail",
+    private static final String[] acceptedRouteTags = {"bus", "coach", "trolleybus", "share_taxi", "tram", "light_rail",
             "subway", "train", "monorail" };
 
     /**
@@ -122,6 +122,14 @@ public final class RouteUtils {
                 }
             }
         }
+    }
+
+    /**
+     * @param r a relation
+     * @return whether it is a route driven by bus on roads: {@code route=bus} or {@code route=coach}
+     */
+    public static boolean isBusRoute(Relation r) {
+        return r != null && r.hasTag(TAG_ROUTE, "bus", "coach");
     }
 
     public static boolean isPTRoute(Relation r) {

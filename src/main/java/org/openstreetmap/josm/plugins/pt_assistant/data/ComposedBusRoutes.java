@@ -26,6 +26,7 @@ import org.openstreetmap.josm.data.osm.event.DataSetListenerAdapter;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType.Direction;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
 /**
@@ -109,7 +110,7 @@ public final class ComposedBusRoutes {
         Map<DirectedWay, Uses> uses = new HashMap<>();
         WayConnectionTypeCalculator calculator = new WayConnectionTypeCalculator();
         for (Relation relation : relations) {
-            boolean isBus = relation.hasTag("route", "bus");
+            boolean isBus = RouteUtils.isBusRoute(relation);
             boolean isOtherPt = allPtModes && relation.hasTag("route",
                 "trolleybus", "share_taxi", "tram", "light_rail", "subway", "train", "railway", "monorail", "ferry");
             boolean isNonPt = includeNonPtRoutes && relation.hasTag("route", "bicycle", "foot", "horse");

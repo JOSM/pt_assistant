@@ -234,8 +234,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         final Relation curRel = relation;
 
         setEnabled(curRel != null && setEnable
-                && ((curRel.hasTag("route", "bus") && curRel.hasTag("public_transport:version", "2"))
-                        || (RouteUtils.isPTRoute(curRel) && !curRel.hasTag("route", "bus"))));
+                && ((RouteUtils.isBusRoute(curRel) && curRel.hasTag("public_transport:version", "2"))
+                        || (RouteUtils.isPTRoute(curRel) && !RouteUtils.isBusRoute(curRel))));
     }
 
     @Override
@@ -294,9 +294,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
             final JPanel panel = new JPanel(new GridBagLayout());
             panel.setBorder(BorderFactory.createEmptyBorder(0, 10, 10, 10));
-            final JCheckBox button1 = new JCheckBox("Around Stops");
-            final JCheckBox button2 = new JCheckBox("Around Gaps");
-            final JCheckBox button3 = new JCheckBox("On the fly");
+            final JCheckBox button1 = new JCheckBox(tr("Around Stops"));
+            final JCheckBox button2 = new JCheckBox(tr("Around Gaps"));
+            final JCheckBox button3 = new JCheckBox(tr("On the fly"));
             final JCheckBox missing = new JCheckBox(trn(
                 "Download the roads around the stop that has no way of the route yet",
                 "Download the roads around the {0} stops that have no way of the route yet",
@@ -1781,7 +1781,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         try {
             for (Way way : sequence) {
                 if (!way.isFirstLastNode(exit) || !checkOneWaySatisfiability(way, exit)
-                        || (relation.hasTag("route", "bus") && !WayUtils.isSuitableForBuses(way))
+                        || (RouteUtils.isBusRoute(relation) && !WayUtils.isSuitableForBuses(way))
                         || isRestricted(way, previous, exit)) {
                     return false;
                 }
@@ -1938,7 +1938,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         candidateEntries.putAll(entries);
         try {
             return BusRouteChoiceRanking.rank(entries.keySet(), entries, previewSources, wayToReachAfterGap,
-                    way -> relation.hasTag("route", "bus") ? WayUtils.isSuitableForBuses(way)
+                    way -> RouteUtils.isBusRoute(relation) ? WayUtils.isSuitableForBuses(way)
                             : isWaySuitableForOtherModes(way),
                     (from, to, via) -> !isRestricted(to, from, via),
                     way -> gpxGuide == null ? Double.NaN : gpxGuide.deviation(way, entries.get(way)),
@@ -1987,7 +1987,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
 
         // check mode of transport, also check if there is no loop
-        if (relation.hasTag("route", "bus")) {
+        if (RouteUtils.isBusRoute(relation)) {
             parentWays.stream().filter(it -> !WayUtils.isSuitableForBuses(it)).forEach(waysToBeRemoved::add);
         } else if (RouteUtils.isPTRoute(relation)) {
             parentWays.stream().filter(it -> !isWaySuitableForOtherModes(it)).forEach(waysToBeRemoved::add);
@@ -2053,7 +2053,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         // check mode of transport, also check if there is no loop
         for (Way w : parentWays) {
-            if (relation.hasTag("route", "bus")) {
+            if (RouteUtils.isBusRoute(relation)) {
                 if (!WayUtils.isSuitableForBuses(w)) {
                     waysToBeRemoved.add(w);
                 }
@@ -2318,16 +2318,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     private static boolean isPsvRoute(Relation route) {
-        return route.hasTag("route", "bus", "trolleybus", "tram");
+        return route.hasTag("route", "bus", "coach", "trolleybus", "tram");
     }
 
     static boolean checkOneWaySatisfiability(Relation relation, Way way, Node node) {
         String[] acceptedTags = new String[] { "yes", "designated" };
 
-        if (((way.hasTag("oneway:bus", acceptedTags) && relation.hasTag("route", "bus"))
+        if (((way.hasTag("oneway:bus", acceptedTags) && RouteUtils.isBusRoute(relation))
                 || (way.hasTag("oneway:trolleybus", acceptedTags) && relation.hasTag("route", "trolleybus"))
                 || (way.hasTag("oneway:psv", acceptedTags) && isPsvRoute(relation)
-                        && !(relation.hasTag("route", "bus") && way.hasTag("oneway:bus", "no"))
+                        && !(RouteUtils.isBusRoute(relation) && way.hasTag("oneway:bus", "no"))
                         && !(relation.hasTag("route", "trolleybus") && way.hasTag("oneway:trolleybus", "no"))))
                 && way.lastNode().equals(node))
             return false;
@@ -3100,7 +3100,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     private boolean isBacktrackVariant(Way w, Node nod) {
-        boolean bus = relation.hasTag("route", "bus");
+        boolean bus = RouteUtils.isBusRoute(relation);
         boolean bicycle = relation.hasTag("route", "bicycle");
         if (!bus && !bicycle) {
             return false;

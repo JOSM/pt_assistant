@@ -28,4 +28,22 @@ class PTAssistantLayerManagerTest {
         shareTaxiV1.put("route", "share_taxi");
         assertFalse(PTAssistantLayerManager.isHighlightableRoute(shareTaxiV1));
     }
+
+    @Test
+    void testCoachRouteV2IsAPublicTransportBusRoute() {
+        Relation coach = new Relation();
+        coach.put("type", "route");
+        coach.put("route", "coach");
+        coach.put("public_transport:version", "2");
+
+        assertTrue(RouteUtils.isPTRoute(coach));
+        assertTrue(RouteUtils.isVersionTwoPTRoute(coach));
+        assertTrue(RouteUtils.isBusRoute(coach));
+        assertTrue(PTAssistantLayerManager.isHighlightableRoute(coach));
+
+        Relation tram = new Relation();
+        tram.put("type", "route");
+        tram.put("route", "tram");
+        assertFalse(RouteUtils.isBusRoute(tram));
+    }
 }

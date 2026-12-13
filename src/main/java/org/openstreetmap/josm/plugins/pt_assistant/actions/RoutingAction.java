@@ -51,8 +51,8 @@ public class RoutingAction extends AbstractRelationEditorAction {
         setEnabled(
             curRel != null &&
                 (
-                    (curRel.hasTag("route", "bus") && curRel.hasTag("public_transport:version", "2")) ||
-                        (RouteUtils.isPTRoute(curRel) && !curRel.hasTag("route", "bus")) || curRel.hasTag("route", "bicycle")
+                    (RouteUtils.isBusRoute(curRel) && curRel.hasTag("public_transport:version", "2")) ||
+                        (RouteUtils.isPTRoute(curRel) && !RouteUtils.isBusRoute(curRel)) || curRel.hasTag("route", "bicycle")
                 )
         );
     }
