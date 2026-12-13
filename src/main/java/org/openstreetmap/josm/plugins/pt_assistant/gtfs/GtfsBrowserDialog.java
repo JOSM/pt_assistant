@@ -410,6 +410,7 @@ public class GtfsBrowserDialog extends JFrame {
         // after the cache work already queued (e.g. the fetch started when the routes were inspected)
         OsmCacheUpdater.submit(() -> {
             List<OsmCacheDb.CachedObject> cached;
+            final DataSet downloaded;
             try {
                 OsmCacheGtfsSync.sync(feedId, feed, profile, variants, lineRefs, fresh);
                 cached = OsmCacheDb.collect(feedId, stopIds, routeIds, lineRefs);
@@ -427,6 +428,9 @@ public class GtfsBrowserDialog extends JFrame {
                     giveUp(k);
                 });
                 return;
+            } finally {
+                // whatever was downloaded goes into the layer, as with any download, even if a later step failed
+                downloaded = OsmCacheUpdater.takeDownloaded();
             }
             GuiHelper.runInEDT(() -> {
                 // only now, with the data in hand, a layer is created if there is none
@@ -438,22 +442,27 @@ public class GtfsBrowserDialog extends JFrame {
                 }
                 final DataSet ds = layer.getDataSet();
                 final String layerName = layer.getName();
+                int fromServer = downloaded.allPrimitives().size();
+                if (fromServer > 0) {
+                    // the current server state first: the cache only fills in what was not downloaded now
+                    layer.mergeFrom(downloaded);
+                }
                 OsmCacheProvisioner.Result r = OsmCacheProvisioner.provision(ds, cached);
                 rematchCurrentRowsWithActiveProfile();
                 applyTableFilter();
                 reselectRows(selectedNumbers);
                 String msg;
-                if (r.found() == 0) {
+                if (r.found() == 0 && fromServer == 0) {
                     msg = tr("OSM has no stops or routes yet for the selected variant(s) (the download worked). "
                         + "They will be created from the GTFS data.");
                 } else {
-                    msg = tr("Loaded {0} OSM object(s) into layer ''{1}''; {2} were already there.",
-                        r.added(), layerName, r.alreadyThere());
+                    msg = tr("Put {0} OSM object(s) downloaded now into layer ''{1}'', and {2} more from the cache.",
+                        fromServer, layerName, r.added());
                     if (r.stale() > 0) {
                         msg += " " + tr("{0} could not be confirmed today and carry fid=<date>.", r.stale());
                     }
                     if (r.added() > 0) {
-                        msg += " " + tr("Undo with Ctrl+Z.");
+                        msg += " " + tr("Ctrl+Z takes the ones from the cache out again.");
                     }
                 }
                 cacheStatusLabel.setText(msg);

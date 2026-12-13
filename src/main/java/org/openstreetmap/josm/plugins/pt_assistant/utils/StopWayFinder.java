@@ -210,28 +210,31 @@ public final class StopWayFinder {
 
     /** @return whether {@code way} can carry the mode of {@code relation} (bus, tram, train, …) */
     public static boolean isWaySuitableForMode(Relation relation, Way way) {
-        if (relation.hasTag("route", "bus", "coach", "share_taxi")) {
+        return isWaySuitableForMode(relation.get("route"), way);
+    }
+
+    /** @return whether {@code way} can carry {@code mode}, a value of {@code route=*} (bus, tram, train, …) */
+    public static boolean isWaySuitableForMode(String mode, Way way) {
+        if (is(mode, "bus", "coach", "share_taxi")) {
             return WayUtils.isSuitableForBuses(way);
         }
-        if (relation.hasTag("route", "tram")) {
+        if (is(mode, "tram")) {
             return way.hasTag("railway", "tram") || way.hasTag("psv", "yes", "designated");
         }
-        if (relation.hasTag("route", "subway")) {
+        if (is(mode, "subway")) {
             return way.hasTag("railway", "subway");
         }
-        if (relation.hasTag("route", "light_rail")) {
+        if (is(mode, "light_rail")) {
             return way.hasTag("railway", "light_rail");
         }
-        if (relation.hasTag("route", "rail")) {
+        if (is(mode, "rail", "train")) {
+            // trains run on railway=rail; there is no railway=train
             return way.hasTag("railway", "rail");
         }
-        if (relation.hasTag("route", "train")) {
-            return way.hasTag("railway", "train");
-        }
-        if (relation.hasTag("route", "monorail")) {
+        if (is(mode, "monorail")) {
             return way.hasTag("railway", "monorail");
         }
-        if (relation.hasTag("route", "trolleybus")) {
+        if (is(mode, "trolleybus")) {
             return !way.hasTag("trolleybus", "no")
                 && (WayUtils.isSuitableForBuses(way)
                     || way.hasTag("trolley_wire", "yes")
@@ -241,6 +244,10 @@ public final class StopWayFinder {
         return false;
     }
 
+    private static boolean is(String mode, String... values) {
+        return mode != null && java.util.Arrays.asList(values).contains(mode);
+    }
+
     /** @return the Overpass filters selecting the ways that can carry {@code mode} (roughly; refined locally) */
     public static List<String> overpassWayFilters(String mode) {
         if (mode == null) {
@@ -248,7 +255,8 @@ public final class StopWayFinder {
         }
         return switch (mode) {
             case "tram" -> List.of("[railway=tram]", "[psv~\"^(yes|designated)$\"]");
-            case "subway", "light_rail", "rail", "train", "monorail" -> List.of("[railway=" + mode + "]");
+            case "train" -> List.of("[railway=rail]");
+            case "subway", "light_rail", "rail", "monorail" -> List.of("[railway=" + mode + "]");
             case "trolleybus" -> List.of("[highway]", "[trolley_wire=yes]");
             default -> List.of("[highway]");
         };
