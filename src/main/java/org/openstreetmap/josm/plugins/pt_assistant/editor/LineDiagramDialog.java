@@ -121,6 +121,8 @@ public final class LineDiagramDialog extends JDialog {
 
     private LineDiagramDialog(DataSet dataSet, Line line) {
         super(MainApplication.getMainFrame(), false);
+        org.openstreetmap.josm.plugins.pt_assistant.utils.LetterIcons.apply(this, "PT",
+            org.openstreetmap.josm.plugins.pt_assistant.utils.LetterIcons.PT);
         this.dataSet = dataSet;
         this.line = line;
         this.lineKey = line.key();

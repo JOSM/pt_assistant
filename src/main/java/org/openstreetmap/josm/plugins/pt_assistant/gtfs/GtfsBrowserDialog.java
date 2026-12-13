@@ -94,6 +94,7 @@ import org.openstreetmap.josm.tools.Logging;
 public class GtfsBrowserDialog extends JFrame {
 
     private static final String PREF_LAST_DIR = "pt_assistant.gtfs.last_dir";
+    private static final String PREF_LAST_FILTER = "pt_assistant.gtfs.last_filter";
 
     private final JTextField dirField = new JTextField(36);
     private final JTextField filterField = new JTextField(18);
@@ -131,6 +132,8 @@ public class GtfsBrowserDialog extends JFrame {
 
     public GtfsBrowserDialog() {
         super(tr("GTFS Browser (DuckDB)"));
+        org.openstreetmap.josm.plugins.pt_assistant.utils.LetterIcons.apply(this, "GTFS",
+            org.openstreetmap.josm.plugins.pt_assistant.utils.LetterIcons.GTFS);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setLayout(new BorderLayout(8, 8));
 
@@ -202,6 +205,34 @@ public class GtfsBrowserDialog extends JFrame {
         JPanel filterPanel = new JPanel(new BorderLayout(4, 0));
         filterPanel.add(new JLabel(tr("Filter:")), BorderLayout.WEST);
         filterPanel.add(filterField, BorderLayout.CENTER);
+        filterField.setText(Config.getPref().get(PREF_LAST_FILTER, ""));
+        // remember the search once typing pauses, so it is there the next time the browser opens
+        javax.swing.Timer saveFilter = new javax.swing.Timer(700,
+            e -> Config.getPref().put(PREF_LAST_FILTER, filterField.getText().trim()));
+        saveFilter.setRepeats(false);
+        filterField.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                saveFilter.restart();
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                saveFilter.restart();
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                saveFilter.restart();
+            }
+        });
+        addWindowListener(new java.awt.event.WindowAdapter() {
+            @Override
+            public void windowClosed(java.awt.event.WindowEvent e) {
+                saveFilter.stop();
+                Config.getPref().put(PREF_LAST_FILTER, filterField.getText().trim());
+            }
+        });
         filterField.getDocument().addDocumentListener(new DocumentListener() {
             @Override
             public void insertUpdate(DocumentEvent e) {
@@ -1075,7 +1106,17 @@ public class GtfsBrowserDialog extends JFrame {
             }, finished);
             Continuation reference = new Continuation(
                 () -> createReferenceLayers(null, rows, applyAndSelect), finished);
-            loadGpxAsync(rows, reference);
+            // the cache has no ways: download the matched routes' members, so the routes are complete before the
+            // GTFS data is applied to them and their ways are on the map
+            List<Relation> matched = rows.stream().map(r -> r.matchedRelation)
+                .filter(r -> r != null && r.getDataSet() != null && !r.isDeleted())
+                .distinct().collect(Collectors.toList());
+            int downloading = org.openstreetmap.josm.plugins.pt_assistant.editor.MemberLoader.download(matched,
+                () -> loadGpxAsync(rows, reference));
+            if (downloading > 0) {
+                statusLabel.setText(trn("Downloading the members of {0} route…",
+                    "Downloading the members of {0} routes…", downloading, downloading));
+            }
         }, finished);
         if (DuckDbBridge.isAvailable()) {
             loadOsmData(selected, true, afterData);
