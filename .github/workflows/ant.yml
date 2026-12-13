@@ -6,10 +6,8 @@ on:
       - master
       - $default-branch
       - $protected-branches
+  # every pull request, also those stacked on another feature branch
   pull_request:
-    branches:
-      - master
-      - $default-branch
   workflow_dispatch:
 
 permissions:
