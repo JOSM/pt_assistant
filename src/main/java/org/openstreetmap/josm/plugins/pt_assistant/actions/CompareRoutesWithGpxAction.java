@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.actions;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
@@ -166,7 +167,9 @@ public class CompareRoutesWithGpxAction extends JosmAction {
         return tracks;
     }
 
-    private static void showResultsDialog(OsmDataLayer editLayer, List<ComparisonResult> results) {
+    private static void showResultsDialog(OsmDataLayer editLayer, List<ComparisonResult> found) {
+        // a row is compared again after its ways change
+        List<ComparisonResult> results = new ArrayList<>(found);
         ComparisonOverlay overlay = new ComparisonOverlay(results);
         if (MainApplication.isDisplayingMapView() && MainApplication.getMap() != null) {
             MainApplication.getMap().mapView.addTemporaryLayer(overlay);
@@ -207,9 +210,34 @@ public class CompareRoutesWithGpxAction extends JosmAction {
                         r.relation().getMembersFor(r.divergingWays())).setVisible(true);
             }
         });
+        JButton removeBtn = new JButton(tr("Remove ways off the track..."));
+        removeBtn.setToolTipText(tr("Remove the ways of the selected route that lie mostly more than {0} m from its "
+                + "GPX track", (int) GpxRouteComparison.DEFAULT_WAY_THRESHOLD_METRES));
+        removeBtn.setEnabled(false);
+        table.getSelectionModel().addListSelectionListener(ev -> {
+            int row = table.getSelectedRow();
+            removeBtn.setEnabled(row >= 0 && row < results.size() && !results.get(row).offTrackWays().isEmpty());
+        });
+        removeBtn.addActionListener(ev -> {
+            int row = table.getSelectedRow();
+            if (row < 0 || row >= results.size()) {
+                return;
+            }
+            ComparisonResult updated = removeOffTrackWays(dialog, results.get(row));
+            if (updated != null) {
+                results.set(row, updated);
+                model.fireTableRowsUpdated(row, row);
+                overlay.setFocused(updated);
+                removeBtn.setEnabled(!updated.offTrackWays().isEmpty());
+                if (MainApplication.isDisplayingMapView() && MainApplication.getMap() != null) {
+                    MainApplication.getMap().mapView.repaint();
+                }
+            }
+        });
         JButton closeBtn = new JButton(tr("Close"));
         closeBtn.addActionListener(ev -> dialog.dispose());
         buttons.add(zoomBtn);
+        buttons.add(removeBtn);
         buttons.add(editBtn);
         buttons.add(closeBtn);
         dialog.add(buttons, BorderLayout.SOUTH);
@@ -230,6 +258,55 @@ public class CompareRoutesWithGpxAction extends JosmAction {
             table.setRowSelectionInterval(0, 0);
         }
         dialog.setVisible(true);
+    }
+
+    /**
+     * Asks, then removes the route's ways that lie mostly off its GPX track, as one undoable command.
+     *
+     * @return the route compared again with the same track, or null if nothing was removed
+     */
+    private static ComparisonResult removeOffTrackWays(java.awt.Component parent, ComparisonResult result) {
+        Relation route = result.relation();
+        List<Way> off = result.offTrackWays().stream().filter(w -> !w.isDeleted()).toList();
+        if (off.isEmpty() || route.isDeleted() || route.getDataSet() == null) {
+            return null;
+        }
+        AutoScaleAction.zoomTo(off);
+        route.getDataSet().setSelected(off);
+        StringBuilder names = new StringBuilder();
+        for (int i = 0; i < off.size() && i < 15; i++) {
+            names.append("\n  • ").append(off.get(i).getDisplayName(DefaultNameFormatter.getInstance()));
+        }
+        if (off.size() > 15) {
+            names.append("\n  ").append(tr("… and {0} more", off.size() - 15));
+        }
+        int kept = result.divergingWays().size() - off.size();
+        String message = tr("Remove {0} way(s) from {1}? More than half of the part the route takes lies over {2} m "
+                + "from the GPX track ''{3}''.", off.size(), route.getDisplayName(DefaultNameFormatter.getInstance()),
+                (int) GpxRouteComparison.DEFAULT_WAY_THRESHOLD_METRES, result.track().name()) + names
+                + (kept > 0 ? "\n\n" + tr("{0} other diverging way(s) mostly follow the track and are kept.", kept) : "")
+                + "\n\n" + tr("The ways are selected on the map. This can be undone.");
+        if (JOptionPane.showConfirmDialog(parent, message, tr("Remove ways off the GPX track"),
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) {
+            return null;
+        }
+        List<org.openstreetmap.josm.data.osm.RelationMember> members = GpxRouteComparison.membersWithout(route, off);
+        if (members.size() == route.getMembersCount()) {
+            return null;
+        }
+        org.openstreetmap.josm.data.UndoRedoHandler.getInstance().add(
+                new org.openstreetmap.josm.command.ChangeMembersCommand(route, members) {
+                    @Override
+                    public String getDescriptionText() {
+                        return trn("Remove {0} way off the GPX track from {1}",
+                                "Remove {0} ways off the GPX track from {1}", off.size(), off.size(),
+                                route.getDisplayName(DefaultNameFormatter.getInstance()));
+                    }
+                });
+        ComparisonResult again = GpxRouteComparison.compareToTrack(ComposedBusRoutes.build(List.of(route)),
+                result.track(), GpxRouteComparison.DEFAULT_WAY_THRESHOLD_METRES,
+                GpxRouteComparison.DEFAULT_STOP_THRESHOLD_METRES);
+        return again != null ? again : result;
     }
 
     private static void zoomToDivergence(ComparisonResult result) {

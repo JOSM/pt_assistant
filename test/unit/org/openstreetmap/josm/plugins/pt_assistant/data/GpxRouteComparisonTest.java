@@ -81,6 +81,8 @@ class GpxRouteComparisonTest {
         assertFalse(res.reversed());
         assertFalse(res.hasGaps());
         assertEquals(List.of(w2, w3), res.divergingWays());
+        // the detour runs up to 110 m from the track: most of it is off the track
+        assertEquals(List.of(w2, w3), res.offTrackWays());
         assertFalse(res.uncoveredGpxSegments().isEmpty());
         assertTrue(res.maxDeviationMetres() > 90.0);
         assertTrue(res.stopIssues().isEmpty());
@@ -178,6 +180,51 @@ class GpxRouteComparisonTest {
                 org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker.checkRelation(
                         validator, farRoute, List.of(trackA, trackB));
         assertTrue(untaggedErrors.isEmpty());
+    }
+
+    /** A way that bulges 30 m from a straight track for a short stretch diverges, but mostly follows the track. */
+    @Test
+    void wayCuttingACornerIsNotOffTheTrack() {
+        DataSet data = new DataSet();
+        Node a = node(data, 50.8500, 4.3500);
+        Node bulge = node(data, 50.85027, 4.3510); // ~30 m north, in the middle
+        Node b = node(data, 50.8500, 4.3520);
+        Node c = node(data, 50.8500, 4.3560);
+        Way curved = way(data, a, bulge);
+        curved.addNode(b);
+        Way straight = way(data, b, c);
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.addMember(new RelationMember("", curved));
+        route.addMember(new RelationMember("", straight));
+        data.addPrimitive(route);
+        TrackEntry track = new TrackEntry("Bus 4", List.of(new LatLon(50.8500, 4.3500), new LatLon(50.8500, 4.3560)));
+
+        ComparisonResult res = GpxRouteComparison.compareToTrack(ComposedBusRoutes.build(List.of(route)), track,
+                25.0, 50.0);
+        assertEquals(List.of(curved), res.divergingWays());
+        assertTrue(res.offTrackWays().isEmpty());
+    }
+
+    @Test
+    void removingWaysKeepsStopsAndPlatforms() {
+        DataSet data = new DataSet();
+        Node a = node(data, 50.85, 4.35);
+        Node b = node(data, 50.85, 4.36);
+        Way road = way(data, a, b);
+        Way platformArea = way(data, node(data, 50.8501, 4.35), node(data, 50.8501, 4.351));
+        Way other = way(data, b, node(data, 50.85, 4.37));
+        Relation route = new Relation();
+        route.addMember(new RelationMember("stop", a));
+        route.addMember(new RelationMember("platform", platformArea));
+        route.addMember(new RelationMember("", road));
+        route.addMember(new RelationMember("", other));
+        route.addMember(new RelationMember("", road));
+        data.addPrimitive(route);
+
+        List<RelationMember> kept = GpxRouteComparison.membersWithout(route, List.of(road, platformArea));
+        assertEquals(List.of(a, platformArea, other), kept.stream().map(RelationMember::getMember).toList());
     }
 
     private static Node node(DataSet data, double lat, double lon) {

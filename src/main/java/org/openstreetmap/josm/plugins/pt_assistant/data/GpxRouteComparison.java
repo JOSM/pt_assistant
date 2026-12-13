@@ -51,6 +51,12 @@ public final class GpxRouteComparison {
     public static final double DEFAULT_WAY_THRESHOLD_METRES = 25.0;
     public static final double DEFAULT_STOP_THRESHOLD_METRES = 50.0;
     public static final double DEFAULT_BBOX_BUFFER_METRES = 500.0;
+    /**
+     * A way lies off the track when less than this share of the part the route takes is within the way threshold of
+     * the track: a way that only cuts a corner of a coarse GTFS shape diverges, but is not off the track.
+     */
+    public static final double OFF_TRACK_MAX_MATCHED_SHARE = 0.5;
+    private static final double SAMPLE_STEP_METRES = 5.0;
     private static final double MAX_SPATIAL_MATCH_MEDIAN_METRES = 500.0;
     private static final double ORDER_TOLERANCE_METRES = 25.0;
     private static final double METRES_PER_DEGREE_LAT = 111_320.0;
@@ -148,6 +154,7 @@ public final class GpxRouteComparison {
         private final double maxDeviationMetres;
         private final double medianDeviationMetres;
         private final List<Way> divergingWays;
+        private List<Way> offTrackWays = List.of();
         private final List<List<LatLon>> uncoveredGpxSegments;
         private final List<StopIssue> stopIssues;
         private final boolean fromCachedShape;
@@ -212,6 +219,14 @@ public final class GpxRouteComparison {
 
         public List<Way> divergingWays() {
             return divergingWays;
+        }
+
+        /**
+         * @return the diverging ways that lie mostly away from the track: less than
+         * {@link #OFF_TRACK_MAX_MATCHED_SHARE} of the part the route takes is near it
+         */
+        public List<Way> offTrackWays() {
+            return offTrackWays;
         }
 
         public List<List<LatLon>> uncoveredGpxSegments() {
@@ -574,6 +589,7 @@ public final class GpxRouteComparison {
 
         boolean hasGaps = cached != null ? cached.hasGaps() : detectGaps(occurrences);
         Set<Way> divergingWays = new LinkedHashSet<>();
+        Set<Way> offTrack = new LinkedHashSet<>();
         List<Double> pointDistances = new ArrayList<>();
         double maxDev = 0;
         if (cached != null) {
@@ -621,6 +637,9 @@ public final class GpxRouteComparison {
             }
             if (diverges) {
                 divergingWays.add(occurrence.way());
+                if (matchedShare(wayCoords, gpxIndexed, wayThresholdMetres) < OFF_TRACK_MAX_MATCHED_SHARE) {
+                    offTrack.add(occurrence.way());
+                }
             }
         }
 
@@ -628,9 +647,65 @@ public final class GpxRouteComparison {
         List<StopIssue> stopIssues = checkStops(route, gpxIndexed, stopThresholdMetres);
         double medianDev = median(pointDistances.stream().mapToDouble(Double::doubleValue).toArray());
 
-        return new ComparisonResult(route.relation(), track, reversed, hasGaps,
+        ComparisonResult result = new ComparisonResult(route.relation(), track, reversed, hasGaps,
                 osmIndexed.totalLength, track.lengthMetres(), maxDev, medianDev,
                 new ArrayList<>(divergingWays), uncovered, stopIssues, cached != null);
+        // a way the route takes more than once is off the track only if it is each time
+        divergingWays.forEach(w -> {
+            if (!offTrack.contains(w)) {
+                return;
+            }
+            for (WayOccurrence o : occurrences) {
+                List<LatLon> coords = o.way() == w ? wayCoordinates(o) : List.of();
+                if (coords.size() >= 2
+                        && matchedShare(coords, gpxIndexed, wayThresholdMetres) >= OFF_TRACK_MAX_MATCHED_SHARE) {
+                    offTrack.remove(w);
+                    return;
+                }
+            }
+        });
+        result.offTrackWays = List.copyOf(offTrack);
+        return result;
+    }
+
+    /** @return the share of the line's length that lies within {@code threshold} metres of the track */
+    private static double matchedShare(List<LatLon> line, IndexedPolyline track, double threshold) {
+        double total = 0;
+        double matched = 0;
+        for (int i = 1; i < line.size(); i++) {
+            LatLon a = line.get(i - 1);
+            LatLon b = line.get(i);
+            double length = a.greatCircleDistance(b);
+            if (length <= 0) {
+                continue;
+            }
+            int steps = Math.max(1, (int) Math.ceil(length / SAMPLE_STEP_METRES));
+            for (int k = 0; k < steps; k++) {
+                double f = (k + 0.5) / steps;
+                LatLon at = new LatLon(a.lat() + (b.lat() - a.lat()) * f, a.lon() + (b.lon() - a.lon()) * f);
+                if (track.project(at).distance <= threshold) {
+                    matched += length / steps;
+                }
+            }
+            total += length;
+        }
+        return total <= 0 ? 1 : matched / total;
+    }
+
+    /**
+     * @return the route's members without the given ways; members with a stop or platform role stay, as a platform
+     * can be drawn as a way
+     */
+    public static List<RelationMember> membersWithout(Relation route, Collection<Way> ways) {
+        Set<Way> remove = new HashSet<>(ways);
+        List<RelationMember> out = new ArrayList<>(route.getMembersCount());
+        for (RelationMember m : route.getMembers()) {
+            boolean stopRole = m.getRole().startsWith("platform") || m.getRole().startsWith("stop");
+            if (!(m.isWay() && remove.contains(m.getWay()) && !stopRole)) {
+                out.add(m);
+            }
+        }
+        return out;
     }
 
     private static List<List<LatLon>> findUncoveredSegments(List<LatLon> gpx, IndexedPolyline osmIndexed,
