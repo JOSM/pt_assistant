@@ -234,9 +234,39 @@ public class CompareRoutesWithGpxAction extends JosmAction {
                 }
             }
         });
+        JButton rerouteBtn = new JButton(tr("Reroute along the track..."));
+        rerouteBtn.setToolTipText(tr("Replace the stretches of the selected route that leave its GPX track (or run "
+                + "against it) by the roads along the track, splitting ways where needed"));
+        rerouteBtn.setEnabled(false);
+        table.getSelectionModel().addListSelectionListener(ev -> {
+            int row = table.getSelectedRow();
+            rerouteBtn.setEnabled(row >= 0 && row < results.size() && !results.get(row).fromCachedShape()
+                    && !results.get(row).relation().isDeleted());
+        });
+        rerouteBtn.addActionListener(ev -> {
+            int row = table.getSelectedRow();
+            if (row < 0 || row >= results.size()) {
+                return;
+            }
+            ComparisonResult current = results.get(row);
+            GpxRerouteSupport.reroute(dialog, current, updated -> {
+                int at = results.indexOf(current);
+                if (at < 0) {
+                    return;
+                }
+                results.set(at, updated);
+                model.fireTableRowsUpdated(at, at);
+                overlay.setFocused(updated);
+                removeBtn.setEnabled(!updated.offTrackWays().isEmpty());
+                if (MainApplication.isDisplayingMapView() && MainApplication.getMap() != null) {
+                    MainApplication.getMap().mapView.repaint();
+                }
+            });
+        });
         JButton closeBtn = new JButton(tr("Close"));
         closeBtn.addActionListener(ev -> dialog.dispose());
         buttons.add(zoomBtn);
+        buttons.add(rerouteBtn);
         buttons.add(removeBtn);
         buttons.add(editBtn);
         buttons.add(closeBtn);
@@ -252,7 +282,7 @@ public class CompareRoutesWithGpxAction extends JosmAction {
             }
         });
         dialog.setDefaultCloseOperation(JDialog.DISPOSE_ON_CLOSE);
-        dialog.setSize(860, 320);
+        dialog.setSize(1000, 320);
         dialog.setLocationRelativeTo(MainApplication.getMainFrame());
         if (!results.isEmpty()) {
             table.setRowSelectionInterval(0, 0);
