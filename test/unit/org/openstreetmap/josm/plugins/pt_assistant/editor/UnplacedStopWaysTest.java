@@ -158,6 +158,77 @@ class UnplacedStopWaysTest {
         assertFalse(result.members().isEmpty());
     }
 
+    /** Ten ways in a row along one street, w0 .. w9, and a platform ~6 m from the middle of way {@code i}. */
+    private Way[] street() {
+        Way[] w = new Way[10];
+        Node previous = node(0, 0);
+        for (int i = 0; i < w.length; i++) {
+            Node next = node(0.001 * (i + 1), 0);
+            w[i] = way(previous, next);
+            previous = next;
+        }
+        return w;
+    }
+
+    private Node platformAt(int i, String name) {
+        return platform(0.001 * i + 0.0005, 0.00005, name);
+    }
+
+    /**
+     * After most of a route's ways were removed, only w4 and w5 are left, with the stops C and D next to them. The
+     * ways found for A and B, whose stops come first, go before w4, and those for E and F after w5, each in the order
+     * of the stops; none of them joins w4 or w5. They used to all go at the end.
+     */
+    @Test
+    void waysThatJoinNothingFollowTheOrderOfTheStops() {
+        Way[] w = street();
+        Node a = platformAt(0, "A");
+        Node b = platformAt(2, "B");
+        Node c = platformAt(4, "C");
+        Node d = platformAt(5, "D");
+        Node e = platformAt(7, "E");
+        Node f = platformAt(9, "F");
+        Relation r = route(List.of(a, b, c, d, e, f), w[4], w[5]);
+
+        UnplacedStopWays.Result result = run(r);
+        assertEquals(List.of(w[0], w[2], w[4], w[5], w[7], w[9]), ways(result.members()));
+        assertEquals(List.of(w[0], w[2]), result.inOrder());
+        assertEquals(List.of(w[7], w[9]), result.atEnd());
+        assertEquals(4, result.added());
+        // the stops stay first, in their order
+        assertEquals(List.of(a, b, c, d, e, f), result.members().subList(0, 6).stream()
+            .map(RelationMember::getMember).toList());
+    }
+
+    /** The route has w0 w1 and w8 w9 with a gap between; the stop between goes into the gap, not at the end. */
+    @Test
+    void aWayForAStopBetweenPlacedStopsGoesIntoTheGapBetweenThem() {
+        Way[] w = street();
+        Node a = platformAt(0, "A");
+        Node m = platformAt(5, "Middle");
+        Node f = platformAt(9, "F");
+        Relation r = route(List.of(a, m, f), w[0], w[1], w[8], w[9]);
+
+        assertEquals(List.of(w[0], w[1], w[5], w[8], w[9]), ways(run(r).members()));
+
+        UnplacedStopWays.Placement pl = preview(r, m);
+        assertEquals(UnplacedStopWays.Kind.IN_ORDER, pl.kind());
+        assertEquals(1, pl.pathWay()); // after w1, the way before the gap
+    }
+
+    @Test
+    void previewOfAWayBeforeEveryPlacedStop() {
+        Way[] w = street();
+        Node a = platformAt(0, "A");
+        Node c = platformAt(4, "C");
+        Relation r = route(List.of(a, c), w[4]);
+
+        UnplacedStopWays.Placement pl = preview(r, a);
+        assertEquals(UnplacedStopWays.Kind.IN_ORDER, pl.kind());
+        assertEquals(-1, pl.pathWay());
+        assertSame(c, pl.next().stop().primitive());
+    }
+
     @Test
     void routeWithoutWaysGetsTheWaysInStopOrder() {
         Node a = node(0, 0);

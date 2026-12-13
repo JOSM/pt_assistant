@@ -135,6 +135,8 @@ public final class PtRouteEditorDialog extends JDialog {
 
     private PtRouteEditorDialog(Relation relation) {
         super(MainApplication.getMainFrame(), false);
+        org.openstreetmap.josm.plugins.pt_assistant.utils.LetterIcons.apply(this, "PT",
+            org.openstreetmap.josm.plugins.pt_assistant.utils.LetterIcons.PT);
         this.relation = relation;
         this.dataSet = relation.getDataSet();
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
@@ -577,6 +579,16 @@ public final class PtRouteEditorDialog extends JDialog {
                     pl.kind() == UnplacedStopWays.Kind.AFTER ? tr("right after") : tr("right before"),
                     RouteStripPanel.wayName(next.way().way()));
             }
+            case IN_ORDER:
+                if (pl.pathWay() < 0) {
+                    return why + " " + tr("It lies on {0}, which is not in the route and joins none of its ways. Its stop "
+                        + "comes before the others, so added, it becomes the first way: the route then needs the ways "
+                        + "from there to way 2.", way);
+                }
+                return why + " " + tr("It lies on {0}, which is not in the route and joins none of the route''s ways "
+                    + "{1}. Added in the order of the stops, it becomes way {2} of {3}, after {4}: the route then needs "
+                    + "the ways around it.", way, between, pl.pathWay() + 2, total + 1,
+                    RouteStripPanel.wayName(strip.trip().ways().get(pl.pathWay()).way().way()));
             case AT_END:
                 return why + " " + tr("It lies on {0}, which is not in the route and joins none of the route''s ways "
                     + "{1}. Added, it goes after the last way (way {2}): the route then needs the ways in between.",
@@ -608,7 +620,7 @@ public final class PtRouteEditorDialog extends JDialog {
             return;
         }
         UnplacedStopWays.Result result = UnplacedStopWays.plan(relation, strip.trip(), Map.of(v, selectedStopWay));
-        if (result.inPlace().isEmpty() && result.atEnd().isEmpty()) {
+        if (result.added() == 0) {
             return;
         }
         stopOutcomes.put(v.memberIndex(), tr("way added: {0}", RouteStripPanel.wayName(selectedStopWay)));
@@ -758,7 +770,7 @@ public final class PtRouteEditorDialog extends JDialog {
             return;
         }
         UnplacedStopWays.Result result = UnplacedStopWays.plan(relation, trip, found);
-        int added = result.inPlace().size() + result.atEnd().size();
+        int added = result.added();
         if (added > 0) {
             apply(result.members(), trn("Add {0} way for stops not on the route", "Add {0} ways for stops not on the route",
                 added, added));
@@ -768,10 +780,18 @@ public final class PtRouteEditorDialog extends JDialog {
             msg.append(tr("No ways added."));
         } else {
             msg.append(trn("{0} way added", "{0} ways added", added, added));
+            List<String> notes = new ArrayList<>();
+            if (!result.inOrder().isEmpty()) {
+                notes.add(trn("{0} in the order of the stops: it joins no way of the route yet",
+                    "{0} in the order of the stops: they join no way of the route yet", result.inOrder().size(),
+                    result.inOrder().size()));
+            }
             if (!result.atEnd().isEmpty()) {
-                msg.append(" (").append(trn("{0} at the end: it joins no way of the route near its stop",
-                    "{0} at the end: they join no way of the route near their stops", result.atEnd().size(),
-                    result.atEnd().size())).append(')');
+                notes.add(trn("{0} at the end: its stop comes after the others", "{0} at the end: their stops come "
+                    + "after the others", result.atEnd().size(), result.atEnd().size()));
+            }
+            if (!notes.isEmpty()) {
+                msg.append(" (").append(String.join("; ", notes)).append(')');
             }
             msg.append('.');
         }
@@ -804,6 +824,9 @@ public final class PtRouteEditorDialog extends JDialog {
                 return tr("lies on {0}, used elsewhere in the route: listed in the wrong place?", name);
             case IN_ROUTE:
                 return tr("lies on {0}, already in the route here: check its position", name);
+            case IN_ORDER:
+                return added ? tr("way added in stop order: {0}", name)
+                    : tr("its way {0} would go in stop order (it joins no way of the route yet)", name);
             case AT_END:
                 return added ? tr("way added at the end: {0}", name) : tr("its way {0} would go at the end", name);
             default:
