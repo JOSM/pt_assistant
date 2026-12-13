@@ -44,15 +44,14 @@ final class StopLegConnector {
     /** Without a track, a leg may be at most this many times as long as the straight line, plus a margin. */
     private static final double DETOUR_FACTOR = 4;
     private static final double DETOUR_MARGIN_METRES = 2000;
-    /** Margin around the two stops' ways of a leg downloaded to find its path. */
-    private static final double LEG_MARGIN_DEGREES = 0.002;
-    /** Without a track, the box around a leg is widened by this share of its size on every side. */
-    private static final double LEG_MARGIN_SHARE = 0.5;
-    /** Along the track, a leg is downloaded in pieces this long, with this much on either side. */
-    private static final double TRACK_PIECE_METRES = 1000;
-    private static final double TRACK_BUFFER_METRES = 100;
-    /** Taken beyond the two stops along the track, since a way's middle is not where the leg leaves it. */
-    private static final double TRACK_SLACK_METRES = 200;
+    /**
+     * Along the track, a leg is downloaded as a narrow corridor: pieces this long, with this much on either side
+     * (as much as around a stop without a way).
+     */
+    private static final double TRACK_PIECE_METRES = 150;
+    private static final double TRACK_BUFFER_METRES = STOP_WAY_METRES;
+    /** Taken beyond the two stops along the track, to reach the junctions just past them. */
+    private static final double TRACK_SLACK_METRES = 50;
 
     /**
      * A stop with the way it lies on.
@@ -237,55 +236,44 @@ final class StopLegConnector {
     }
 
     /**
-     * @return the areas to download before connecting, for every leg that the route does not join up yet: around
-     * the two stops' ways, and along the track between them (without a track, a box that much wider); what is
-     * downloaded already is left out
+     * @return the areas to download before connecting: a narrow corridor along the track between the two stops of
+     * every leg that cannot be found with the roads loaded already. What is downloaded already, or asked for by
+     * another leg, is left out: downloads are costly. Without a track, nothing: a box around two stops far apart
+     * would be huge, and the walk downloads at the loose ends it reaches.
      */
-    static List<Bounds> downloadsNeeded(Relation route, List<Anchor> anchors, GpxGuide guide) {
-        return downloadsNeeded(route.getMembers(), route.getDataSet(), anchors, guide);
+    static List<Bounds> downloadsNeeded(Relation route, GpxGuide guide) {
+        return downloadsNeeded(plan(route, guide), route.getDataSet(), guide);
     }
 
     /** @param data where the route's ways are, for what is downloaded already */
-    static List<Bounds> downloadsNeeded(List<RelationMember> ms, org.openstreetmap.josm.data.osm.DataSet data,
-            List<Anchor> anchors, GpxGuide guide) {
-        java.awt.geom.Area done = data == null ? null : data.getDataSourceArea();
+    static List<Bounds> downloadsNeeded(Plan plan, org.openstreetmap.josm.data.osm.DataSet data, GpxGuide guide) {
         List<Bounds> out = new ArrayList<>();
-        for (int k = 1; k < anchors.size(); k++) {
-            Anchor a = anchors.get(k - 1);
-            Anchor b = anchors.get(k);
-            if (existingBetween(ms, a, b, guide) != null) {
+        if (guide == null) {
+            return out;
+        }
+        java.awt.geom.Area done = data == null ? null : data.getDataSourceArea();
+        java.awt.geom.Area covered = done == null ? new java.awt.geom.Area() : new java.awt.geom.Area(done);
+        for (LegPlan leg : plan.legs()) {
+            if (leg.found()) {
                 continue;
             }
-            BBox box = new BBox(a.way().getBBox());
-            box.add(b.way().getBBox());
-            double latMargin = LEG_MARGIN_DEGREES;
-            double lonMargin = LEG_MARGIN_DEGREES;
-            if (guide == null) {
-                latMargin = Math.max(latMargin, LEG_MARGIN_SHARE * box.height());
-                lonMargin = Math.max(lonMargin, LEG_MARGIN_SHARE * box.width());
+            LatLon pa = position(leg.from().stop());
+            LatLon pb = position(leg.to().stop());
+            if (pa == null || pb == null) {
+                continue;
             }
-            addUnlessDone(out, done, new Bounds(box.getBottomRightLat() - latMargin, box.getTopLeftLon() - lonMargin,
-                box.getTopLeftLat() + latMargin, box.getBottomRightLon() + lonMargin));
-            if (guide != null) {
-                double from = Math.min(progress(guide, a.way()), progress(guide, b.way())) - TRACK_SLACK_METRES;
-                double to = Math.max(progress(guide, a.way()), progress(guide, b.way())) + TRACK_SLACK_METRES;
-                for (Bounds piece : guide.downloadPieces(done, from, to, TRACK_PIECE_METRES, TRACK_BUFFER_METRES)) {
-                    addUnlessDone(out, done, piece);
+            double from = Math.min(guide.track().progressMetres(pa), guide.track().progressMetres(pb))
+                - TRACK_SLACK_METRES;
+            double to = Math.max(guide.track().progressMetres(pa), guide.track().progressMetres(pb))
+                + TRACK_SLACK_METRES;
+            for (Bounds piece : guide.downloadPieces(done, from, to, TRACK_PIECE_METRES, TRACK_BUFFER_METRES)) {
+                if (!covered.contains(piece.asRect())) {
+                    out.add(piece);
+                    covered.add(new java.awt.geom.Area(piece.asRect()));
                 }
             }
         }
         return out;
-    }
-
-    private static void addUnlessDone(List<Bounds> out, java.awt.geom.Area done, Bounds bounds) {
-        if ((done == null || !done.contains(bounds.asRect())) && !out.contains(bounds)) {
-            out.add(bounds);
-        }
-    }
-
-    /** @return how far along the track the middle of {@code way} lies */
-    private static double progress(GpxGuide guide, Way way) {
-        return guide.track().progressMetres(way.getBBox().getCenter());
     }
 
     /** @return how the route would run when connected stop by stop */

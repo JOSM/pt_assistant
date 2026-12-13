@@ -213,18 +213,62 @@ class StopLegConnectorTest {
     }
 
     /**
-     * Data loaded by id, as "Do all" does, records no downloaded area; JOSM then counts every way as inside it, and
-     * the helper never downloaded the roads next to the route's ways.
+     * The walk downloads only at a loose end: where no other suitable way joins the loaded roads. Data loaded by id,
+     * as "Do all" does, records no downloaded area, so the ends count as not downloaded; an end that other ways join
+     * needs nothing, and neither does one downloaded around already.
      */
     @Test
-    void withoutADownloadedAreaTheRoadsAroundAWayAreDownloaded() {
+    void theWalkDownloadsOnlyWhereTheLoadedRoadsStop() {
         Relation route = onlyStopWays();
         Way way = StopLegConnector.routeWays(route.getMembers()).get(0);
-        assertTrue(PublicTransportMendRelationAction.needsDownloadAround(way));
+        List<Node> ends = PublicTransportMendRelationAction.looseEnds(route, way, java.util.Set.of());
+        assertFalse(ends.isEmpty(), "only the stops' ways are loaded: nothing joins them");
+        assertTrue(PublicTransportMendRelationAction.looseEnds(route, way, new HashSet<>(ends)).isEmpty(),
+            "not twice");
         BBox box = way.getBBox();
         route.getDataSet().addDataSource(new DataSource(new Bounds(box.getBottomRightLat() - 0.01,
             box.getTopLeftLon() - 0.01, box.getTopLeftLat() + 0.01, box.getBottomRightLon() + 0.01), "test"));
-        assertFalse(PublicTransportMendRelationAction.needsDownloadAround(way));
+        assertTrue(PublicTransportMendRelationAction.looseEnds(route, way, java.util.Set.of()).isEmpty(),
+            "downloaded around before");
+
+        Relation all = loadedCopy(full, w -> true);
+        RoutingHelperHarness.apiFrom(world, all.getDataSet()).accept(new Bounds(-89, -179, 89, 179));
+        for (Way w : StopLegConnector.routeWays(all.getMembers())) {
+            boolean deadEnd = w.firstNode().getParentWays().size() == 1 || w.lastNode().getParentWays().size() == 1;
+            if (!deadEnd) {
+                assertTrue(PublicTransportMendRelationAction.looseEnds(all, w, java.util.Set.of()).isEmpty(),
+                    "the roads joining " + w.getUniqueId() + " are loaded: no download");
+            }
+        }
+    }
+
+    /**
+     * A stop that the route does not pass yet, but with its road loaded (the stop on the other side of the road from
+     * one downloaded around before, say), needs no download.
+     */
+    @Test
+    void aStopWithItsRoadLoadedIsNotAskedAbout() {
+        Relation route = onlyStopWays();
+        RoutingHelperHarness.apiFrom(world, route.getDataSet()).accept(new Bounds(-89, -179, 89, 179));
+        List<Node> without = PublicTransportMendRelationAction.stopsWithoutWays(route);
+        Relation sparse = loadedCopy(full, w -> false);
+        List<Node> nothingLoaded = PublicTransportMendRelationAction.stopsNeedingRoads(sparse);
+        assertFalse(nothingLoaded.isEmpty(), "with no road loaded, the stops need a download");
+        assertTrue(PublicTransportMendRelationAction.stopsNeedingRoads(route).size() < without.size()
+            || without.isEmpty(), "with the roads loaded, fewer");
+        for (Node stop : PublicTransportMendRelationAction.stopsNeedingRoads(route)) {
+            RelationMember m = route.getMembers().stream().filter(x -> x.getMember() == stop).findFirst().orElseThrow();
+            assertTrue(StopWayFinder.candidates(route, m, StopLegConnector.STOP_WAY_METRES).isEmpty(),
+                stop.getName() + " has a road loaded");
+        }
+    }
+
+    /** When the loaded roads already connect the stops, nothing is downloaded between them. */
+    @Test
+    void whatTheLoadedRoadsConnectNeedsNoDownload() {
+        Relation route = onlyStopWays();
+        RoutingHelperHarness.apiFrom(world, route.getDataSet()).accept(new Bounds(-89, -179, 89, 179));
+        assertTrue(StopLegConnector.downloadsNeeded(route, guide).isEmpty());
     }
 
     @Test
@@ -239,15 +283,53 @@ class StopLegConnectorTest {
         StopLegConnector.Plan plan = StopLegConnector.plan(route, guide);
         assertTrue(plan.legs().stream().anyMatch(l -> !l.found()), "without the roads between, legs are missing");
 
-        List<Bounds> needed = StopLegConnector.downloadsNeeded(route, anchors, guide);
+        List<Bounds> needed = StopLegConnector.downloadsNeeded(route, guide);
         assertFalse(needed.isEmpty());
         for (StopLegConnector.LegPlan leg : plan.legs()) {
-            if (!leg.existing()) {
-                assertTrue(needed.stream().anyMatch(b -> b.contains(leg.from().way().getBBox().getCenter())
-                    && b.contains(leg.to().way().getBBox().getCenter())),
-                    "the roads between " + leg.from().name() + " and " + leg.to().name() + " are asked for");
+            if (!leg.found()) {
+                for (StopLegConnector.Anchor end : List.of(leg.from(), leg.to())) {
+                    assertTrue(needed.stream().anyMatch(box -> box.contains(end.stop().getBBox().getCenter())),
+                        "the corridor of " + leg.from().name() + " -> " + leg.to().name() + " reaches " + end.name());
+                }
             }
         }
+        assertSmall(needed);
+    }
+
+    /** No download is much more than the corridor along the track: a piece of it with 30 m on either side. */
+    private static void assertSmall(List<Bounds> downloads) {
+        for (Bounds b : downloads) {
+            double height = b.getHeight() * 111_320;
+            double width = b.getWidth() * 111_320 * Math.cos(Math.toRadians(b.getCenter().lat()));
+            assertTrue(height <= 250 && width <= 250, String.format("a small area, not %.0f x %.0f m", width, height));
+        }
+    }
+
+    /**
+     * As after "Do all": every way of the route is loaded, but no downloaded area is recorded. The helper asks for
+     * the roads around the stops without a way (30 m), then for a narrow corridor along the track where the route
+     * does not join its stops up: never a big area.
+     */
+    @Test
+    void afterDoAllOnlySmallAreasAreDownloaded() throws Exception {
+        Relation route = loadedCopy(full, w -> true);
+        List<Node> missing = PublicTransportMendRelationAction.stopsWithoutWays(route);
+        assertFalse(missing.isEmpty());
+        RoutingHelperHarness h = helperOn(route);
+        h.missingStops = missing;
+        h.aroundMissingStops = true;
+        h.downloadEntireArea();
+
+        assertEquals(missing.size(), h.startDownloads().size(), "first the stops without a way");
+        assertSmall(h.apiDownloads);
+        assertFollowsTheTrack(StopLegConnector.routeWays(h.members));
+    }
+
+    /** Without a GPX track, nothing is downloaded between the stops: two stops far apart would make a huge box. */
+    @Test
+    void withoutATrackNothingIsDownloadedBetweenTheStops() {
+        Relation route = onlyStopWays();
+        assertTrue(StopLegConnector.downloadsNeeded(route, null).isEmpty());
     }
 
     /** Phase 2: the roads between the stops arrive; every leg joins up along the track, in the order of the stops. */
@@ -256,7 +338,7 @@ class StopLegConnectorTest {
         Relation route = onlyStopWays();
         List<StopLegConnector.Anchor> anchors = StopLegConnector.anchors(route, guide);
         var api = RoutingHelperHarness.apiFrom(world, route.getDataSet());
-        StopLegConnector.downloadsNeeded(route, anchors, guide).forEach(api);
+        StopLegConnector.downloadsNeeded(route, guide).forEach(api);
 
         StopLegConnector.Plan plan = StopLegConnector.plan(route, guide);
         List<StopLegConnector.LegPlan> missing = plan.legs().stream().filter(l -> !l.found()).toList();
@@ -285,7 +367,7 @@ class StopLegConnectorTest {
     void phase3WaysLeavingTheTrackAreProposedForRemoval() {
         Relation route = loadedCopy(full, w -> true);
         var api = RoutingHelperHarness.apiFrom(world, route.getDataSet());
-        StopLegConnector.downloadsNeeded(route, StopLegConnector.anchors(route, guide), guide).forEach(api);
+        StopLegConnector.downloadsNeeded(route, guide).forEach(api);
 
         StopLegConnector.Plan plan = StopLegConnector.plan(route, guide);
         assertFalse(plan.offTrack().isEmpty(), "the other itinerary leaves the track");

@@ -99,6 +99,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         h.queries = new ArrayList<>();
         h.apiDownloads = new ArrayList<>();
         h.downloadsAtStart = -1;
+        h.apiLabels = new ArrayList<>();
         h.askedLegs = new ArrayList<>();
         h.offeredRemovals = new ArrayList<>();
         h.noLinkToPreviousWay = true;
@@ -182,7 +183,16 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
 
     /** Lets the helper follow {@code track}, as it does when a GPX layer of the route is loaded. */
     void useGpx(org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry track) throws Exception {
-        set(this, "gpxGuide", new org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide(track));
+        testGuide = new org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide(track);
+        set(this, "gpxGuide", testGuide);
+    }
+
+    /** The track given with {@link #useGpx}, which the helper finds as if its GPX layer were loaded. */
+    org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide testGuide;
+
+    @Override
+    org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide findGuide() {
+        return testGuide;
     }
 
     void declineSplitOf(Way preview) {
@@ -257,6 +267,8 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     java.util.function.Consumer<org.openstreetmap.josm.data.Bounds> apiSimulator;
     /** The areas the helper downloaded from the OSM API. */
     List<org.openstreetmap.josm.data.Bounds> apiDownloads;
+    /** What each of {@link #apiDownloads} was for, as the helper's notification names it. */
+    List<String> apiLabels;
     /** How many of {@link #apiDownloads} were made before the walk started (-1: it has not). */
     int downloadsAtStart = -1;
 
@@ -277,6 +289,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     void downloadBounds(List<org.openstreetmap.josm.data.Bounds> pieces, String label, Runnable next) {
         for (org.openstreetmap.josm.data.Bounds b : pieces) {
             apiDownloads.add(b);
+            apiLabels.add(label);
             if (apiSimulator != null) {
                 apiSimulator.accept(b);
             }
