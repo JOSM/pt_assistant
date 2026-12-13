@@ -135,37 +135,22 @@ class RoutingHelperCrossingSplitTest {
                 "both parts of Side Street are in the relation");
     }
 
+    /**
+     * The white way and the next way of the route cross at a node inside both. The helper splits both there
+     * without asking, keeps the part of the white way connected to the previous way and the part of the crossing
+     * way that leads to the way after it, whatever it thinks the exit node of the white way is.
+     */
     @Test
-    void selectionKeepsThePartOfTheWhiteWayThatIsConnectedToThePreviousWayEvenIfTheExitNodeIsUnclear()
-            throws Exception {
+    void theWhiteWayAndTheCrossingWayAreSplitWithoutAsking() throws Exception {
         Way previous = previousWay();
         Relation route = RoutingHelperHarness.busRoute(ds, previous, a, b, c);
         RoutingHelperHarness helper = RoutingHelperHarness.on(route);
         helper.currentIndex = 1;
+        // the exit node of the white way is unclear: the previous way decides
+        helper.currentNode = a.lastNode();
         helper.callNextWay(1);
-        List<Way> choice = !helper.proposals.isEmpty() ? helper.proposals.get(0) : helper.multiWayProposals.get(0);
-        // when the helper lost track of which end of the white way is the exit, the previous way still decides
-        helper.currentNode = a.firstNode();
-        helper.getNextWayAfterSelection(choice);
 
-        assertKeepsOnlyThePartsConnectedToThePreviousWay(
-                helper.members.stream().map(m -> m.getWay()).toList(), previous, junction);
-    }
-
-    @Test
-    void optionEightKeepsThePartOfTheWhiteWayThatIsConnectedToThePreviousWayEvenIfTheExitNodeIsUnclear()
-            throws Exception {
-        Way previous = previousWay();
-        Relation route = RoutingHelperHarness.busRoute(ds, previous, a, b, c);
-        RoutingHelperHarness helper = RoutingHelperHarness.on(route);
-        helper.currentIndex = 1;
-        helper.callNextWay(1);
-        Way turn = helper.backtrackVariants(a, junction).stream()
-                .filter(w -> w.firstNode().equals(junction)).findFirst().orElseThrow();
-        helper.currentNode = junction;
-        helper.previousCurrentNode = a.firstNode();
-        helper.applyBacktrackChoice(turn);
-
+        assertTrue(helper.proposals.isEmpty() && helper.multiWayProposals.isEmpty(), "nothing to choose");
         assertKeepsOnlyThePartsConnectedToThePreviousWay(
                 helper.members.stream().map(m -> m.getWay()).toList(), previous, junction);
     }

@@ -164,6 +164,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private GpxGuide gpxGuide;
     /** Whether the roads along the whole GPX track are downloaded before starting. */
     private boolean downloadAlongTrack = false;
+    /** Whether the roads along the track between stops that the loaded roads do not connect may be downloaded. */
+    boolean downloadBetweenStops = true;
     /** Ways after which the helper removed off-track members itself, so that it fills the gap without asking. */
     private final Set<Way> autoFillAfter = new HashSet<>();
     /** The node each candidate of the latest ranking is entered at. */
@@ -281,11 +283,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             stopsConnected = false;
             aroundGaps = false;
             onFly = false;
+            downloadBetweenStops = true;
             missingStops = stopsNeedingRoads(relation);
-            GpxGuide startGuide = guideFor(relation);
+            GpxGuide startGuide = findGuide();
+            // the pieces along the track the stop-by-stop connection would download: asked for, not just done
+            int betweenStops = startGuide == null ? 0 : StopLegConnector.downloadsNeeded(
+                StopLegConnector.plan(relation, members, startGuide), relation.getDataSet(), startGuide).size();
 
-            if (missingStops.isEmpty()) {
-                // nothing to propose: only "On the fly" would be ticked, so start without asking
+            if (missingStops.isEmpty() && betweenStops == 0) {
+                // nothing to download first: only "On the fly" would be ticked, so start without asking
                 onFly = true;
                 downloadAlongTrack = false;
                 downloadEntireArea();
@@ -301,10 +307,21 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 "Download the roads around the stop that has no way of the route yet",
                 "Download the roads around the {0} stops that have no way of the route yet",
                 missingStops.size(), missingStops.size()), true);
+            final JCheckBox between = new JCheckBox(trn(
+                "Download the roads along the track where the loaded roads do not connect the stops ({0} small area)",
+                "Download the roads along the track where the loaded roads do not connect the stops ({0} small areas)",
+                betweenStops, betweenStops), true);
             button3.setSelected(true);
             panel.add(new JLabel(tr("How would you want the download to take place?")), GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
-            panel.add(missing, GBC.eol().fill(GBC.HORIZONTAL));
+            if (!missingStops.isEmpty()) {
+                panel.add(missing, GBC.eol().fill(GBC.HORIZONTAL));
+            } else {
+                missing.setSelected(false);
+            }
+            if (betweenStops > 0) {
+                panel.add(between, GBC.eol().fill(GBC.HORIZONTAL));
+            }
             panel.add(button1, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button2, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button3, GBC.eol().fill(GBC.HORIZONTAL));
@@ -321,6 +338,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     aroundStops = true;
                 }
                 aroundMissingStops = missing.isSelected();
+                downloadBetweenStops = betweenStops == 0 || between.isSelected();
                 if (button2.isSelected()) {
                     aroundGaps = true;
                 }
@@ -565,6 +583,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     return;
                 }
                 DownloadOsmTask task = new DownloadOsmTask();
+                task.setZoomAfterDownload(false); // no jumping to each downloaded area
                 try {
                     task.download(DEFAULT_DOWNLOAD_PARAMS, piece, null).get();
                 } catch (InterruptedException exception) {
@@ -700,6 +719,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         new Notification(tr("Download started: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
             .setDuration(Notification.TIME_SHORT).show();
         DownloadOsmTask task = new DownloadOsmTask();
+        task.setZoomAfterDownload(false); // no jumping to each downloaded area
         final Future<?> future = task.download(
                 new OverpassDownloadReader(area, OverpassDownloadReader.OVERPASS_SERVER.get(), query),
                 DEFAULT_DOWNLOAD_PARAMS, area, null);
@@ -789,7 +809,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             then.run();
         };
         // what the loaded roads connect already needs no download: only the legs that cannot be found yet
-        List<Bounds> needed = onFly ? StopLegConnector.downloadsNeeded(
+        List<Bounds> needed = onFly && downloadBetweenStops ? StopLegConnector.downloadsNeeded(
             StopLegConnector.plan(relation, members, gpxGuide), relation.getDataSet(), gpxGuide) : List.of();
         if (needed.isEmpty()) {
             propose.run();
@@ -1241,6 +1261,17 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
 
             this.wayToReachAfterGap = members.get(j).getWay();
+
+            // the white and the grey way meet at a node inside one of them: split there instead of searching
+            if (joinAtSharedNode(i, j)) {
+                way = members.get(i).getWay();
+                j = getNextWayIndex(i);
+                if (j >= members.size()) {
+                    deleteExtraWays();
+                    return;
+                }
+                this.wayToReachAfterGap = members.get(j).getWay();
+            }
 
             // if some ways are invalid then remove them
             Node node = checkValidityOfWays(way, j);
@@ -2171,6 +2202,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         activateRouteLayer();
         DownloadOsmTask task = new DownloadOsmTask();
+        task.setZoomAfterDownload(false); // no jumping to each downloaded area
 
         BoundsUtils.createBoundsWithPadding(wayList, .4).ifPresent(area -> {
             Future<?> future = task.download(DEFAULT_DOWNLOAD_PARAMS, area, null);
@@ -3743,6 +3775,151 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         keepOnlyPart(travelled, parts);
         mendedWays.add(travelled);
         return true;
+    }
+
+    /**
+     * The node where {@code white} and {@code grey} meet without being joined end to end: a node both contain,
+     * where at least one of them does not end. Walking from {@code entry} along {@code white}, the first such node.
+     * @return null if they share no node, or are already joined at an end node of both, or one of them is closed
+     */
+    static Node sharedJoinNode(Way white, Way grey, Node entry) {
+        if (white == null || grey == null || white == grey || white.isClosed() || grey.isClosed()
+                || WayUtils.findNumberOfCommonFirstLastNodes(white, grey) > 0) {
+            return null;
+        }
+        List<Node> nodes = new ArrayList<>(white.getNodes());
+        if (entry != null && entry.equals(white.lastNode())) {
+            Collections.reverse(nodes);
+        }
+        return nodes.stream().filter(grey::containsNode).findFirst().orElse(null);
+    }
+
+    /**
+     * Of the parts a way was split into at {@code split}, the one whose other end is nearest to {@code target}.
+     * @return null if there is no target or no part
+     */
+    static Way partReaching(List<Way> parts, Node split, OsmPrimitive target) {
+        if (target == null) {
+            return null;
+        }
+        Way best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (Way part : parts) {
+            Node far = split.equals(part.firstNode()) ? part.lastNode() : part.firstNode();
+            double d = org.openstreetmap.josm.tools.Geometry.getDistance(far, target);
+            if (!Double.isNaN(d) && d < bestDistance) {
+                bestDistance = d;
+                best = part;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * When the white way (member {@code index}) and the next way of the route, the grey one (member
+     * {@code nextIndex}), share a node but are not joined end to end, splits both there. Of the white way it keeps
+     * the part the route comes from (connected to the way before it, or else nearest to it, or for the first way
+     * nearest to the first stop); of the grey way the part whose other end is nearest to the way after it (or for
+     * the last way, to the last stop). The other parts leave the route.
+     * @return whether any way was split
+     */
+    boolean joinAtSharedNode(int index, int nextIndex) {
+        Way white = members.get(index).getWay();
+        Way grey = members.get(nextIndex).getWay();
+        if (WayUtils.isRoundabout(white) || WayUtils.isRoundabout(grey)) {
+            return false;
+        }
+        // where the route comes onto the white way; currentNode is where it leaves it, which may be unclear
+        Node entry = connectionToPreviousMember(index);
+        Node join = sharedJoinNode(white, grey, entry);
+        if (join == null) {
+            return false;
+        }
+        boolean split = false;
+        if (white.isInnerNode(join)) {
+            List<Way> parts = splitAt(white, join);
+            if (parts.isEmpty()) {
+                return false;
+            }
+            Way keep = parts.stream()
+                .filter(p -> entry != null && !entry.equals(join) && p.isFirstLastNode(entry))
+                .findFirst().orElse(null);
+            if (keep == null) {
+                keep = partConnectedToPreviousWay(parts, index);
+            }
+            if (keep == null) {
+                int prev = getPreviousWayIndex(index);
+                keep = partReaching(parts, join, prev >= 0 ? members.get(prev).getWay() : firstOrLastStop(true));
+            }
+            if (keep == null) {
+                UndoRedoHandler.getInstance().undo();
+                return false;
+            }
+            keepOnlyPart(keep, parts);
+            mendedWays.add(keep);
+            currentWay = keep;
+            split = true;
+        }
+        int greyIndex = getNextWayIndex(index);
+        if (greyIndex < members.size() && grey.isInnerNode(join) && members.get(greyIndex).getWay() == grey) {
+            List<Way> parts = splitAt(grey, join);
+            if (!parts.isEmpty()) {
+                int after = getNextWayIndex(greyIndex);
+                Way keep = partReaching(parts, join,
+                    after < members.size() ? members.get(after).getWay() : firstOrLastStop(false));
+                if (keep == null) {
+                    UndoRedoHandler.getInstance().undo();
+                } else {
+                    keepOnlyPart(keep, parts);
+                    mendedWays.add(keep);
+                    split = true;
+                }
+            }
+        }
+        if (split) {
+            save();
+            new Notification(tr("Split the ways where they meet, and kept the parts the route uses."))
+                .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(Notification.TIME_SHORT).show();
+        }
+        return split;
+    }
+
+    /** Splits {@code way} at {@code node} as one undoable step. @return all its parts, or empty if it failed */
+    private static List<Way> splitAt(Way way, Node node) {
+        SplitWayCommand split = SplitWayCommand.split(way, Collections.singletonList(node), Collections.emptyList());
+        if (split == null) {
+            return List.of();
+        }
+        UndoRedoHandler.getInstance().add(split);
+        return Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
+            .collect(Collectors.toList());
+    }
+
+    /** @return the one part joined end to end to the route way before member {@code index}, or null */
+    private Way partConnectedToPreviousWay(List<Way> parts, int index) {
+        int prevIndex = getPreviousWayIndex(index);
+        if (prevIndex < 0) {
+            return null;
+        }
+        Way prev = members.get(prevIndex).getWay();
+        List<Way> connected = parts.stream()
+            .filter(part -> part != prev && WayUtils.findNumberOfCommonFirstLastNodes(part, prev) > 0)
+            .collect(Collectors.toList());
+        return connected.size() == 1 ? connected.get(0) : null;
+    }
+
+    /** @return the first (or last) stop of the route, or null */
+    private OsmPrimitive firstOrLastStop(boolean first) {
+        OsmPrimitive found = null;
+        for (RelationMember m : members) {
+            if (PTStop.isPTStop(m) && m.getMember() != null && m.getMember().isUsable()) {
+                found = m.getMember();
+                if (first) {
+                    break;
+                }
+            }
+        }
+        return found;
     }
 
     void getNextWayAfterBackTrackSelection(Way way) {

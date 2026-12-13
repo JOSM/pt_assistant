@@ -266,11 +266,10 @@ final class StopLegConnector {
                 - TRACK_SLACK_METRES;
             double to = Math.max(guide.track().progressMetres(pa), guide.track().progressMetres(pb))
                 + TRACK_SLACK_METRES;
-            for (Bounds piece : guide.downloadPieces(done, from, to, TRACK_PIECE_METRES, TRACK_BUFFER_METRES)) {
-                if (!covered.contains(piece.asRect())) {
-                    out.add(piece);
-                    covered.add(new java.awt.geom.Area(piece.asRect()));
-                }
+            // what earlier legs already ask for counts as covered too
+            for (Bounds piece : guide.downloadPieces(covered, from, to, TRACK_PIECE_METRES, TRACK_BUFFER_METRES)) {
+                out.add(piece);
+                covered.add(new java.awt.geom.Area(piece.asRect()));
             }
         }
         return out;

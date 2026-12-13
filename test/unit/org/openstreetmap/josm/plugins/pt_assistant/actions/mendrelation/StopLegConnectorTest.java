@@ -387,4 +387,35 @@ class StopLegConnectorTest {
         List<RelationMember> members = StopLegConnector.apply(route, plan, plan.newLegs(), plan.removed());
         assertFollowsTheTrack(StopLegConnector.routeWays(members));
     }
+
+    /**
+     * As in the recording of 2026-12-13: the helper downloads the roads between the stops, the legs still do not join
+     * up (here: nothing arrives), and the helper is started again. It must not download the same stretches again,
+     * even though the legs, and so the pieces, are the same or cut differently.
+     */
+    @Test
+    void aSecondStartDoesNotDownloadTheSameRoadsAgain() {
+        Relation route = onlyStopWays();
+        DataSet data = route.getDataSet();
+        List<Bounds> first = StopLegConnector.downloadsNeeded(route, guide);
+        assertFalse(first.isEmpty());
+        // downloaded, so the areas count as loaded, but no roads came back
+        first.forEach(b -> data.addDataSource(new DataSource(b, "test")));
+
+        assertTrue(StopLegConnector.plan(route, guide).legs().stream().anyMatch(l -> !l.found()),
+            "the legs are still not connected");
+        assertEquals(List.of(), StopLegConnector.downloadsNeeded(route, guide), "nothing is downloaded twice");
+    }
+
+    /** Neighbouring legs share the stretch around their common stop: it is asked for once. */
+    @Test
+    void neighbouringLegsDoNotAskForTheSameStretchTwice() {
+        Relation route = onlyStopWays();
+        List<Bounds> pieces = StopLegConnector.downloadsNeeded(route, guide);
+        for (int i = 0; i < pieces.size(); i++) {
+            for (int k = i + 1; k < pieces.size(); k++) {
+                assertFalse(pieces.get(i).equals(pieces.get(k)), "the same piece twice: " + pieces.get(i));
+            }
+        }
+    }
 }
