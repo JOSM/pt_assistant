@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
@@ -95,6 +96,8 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         h.extraWaysToBeDeleted = new ArrayList<>();
         h.waysAlreadyPresent = new HashMap<>();
         h.backNodes = new ArrayList<>();
+        h.queries = new ArrayList<>();
+        h.apiDownloads = new ArrayList<>();
         h.noLinkToPreviousWay = true;
         h.memberTableModel = new MemberTableModel(route, null, new TaggingPresetHandler() {
             @Override
@@ -191,6 +194,113 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     @Override
     public void save() {
         memberTableModel.applyToRelation(relation);
+    }
+
+    /** Answers the helper's Overpass downloads, instead of the server; null: no download expected. */
+    java.util.function.BiConsumer<org.openstreetmap.josm.data.Bounds, String> downloadSimulator;
+    /** The Overpass queries the helper sent. */
+    List<String> queries;
+
+    /** Whether Overpass answers with a server error, as it often does when it is busy. */
+    boolean overpassFails;
+
+    @Override
+    void overpassDownload(org.openstreetmap.josm.data.Bounds area, String query, String label,
+            java.util.function.Consumer<List<String>> done) {
+        queries.add(query);
+        if (overpassFails) {
+            done.accept(List.of("HTTP 502 Bad Gateway"));
+            return;
+        }
+        if (downloadSimulator == null) {
+            throw new AssertionError("unexpected Overpass download: " + label);
+        }
+        downloadSimulator.accept(area, query);
+        done.accept(List.of());
+    }
+
+    /**
+     * A download simulator that answers like Overpass from {@code world}: the roads (as the helper's way selector
+     * filters them) with a node or segment within the queried radius of each queried point, with their nodes,
+     * merged into {@code target}.
+     */
+    static java.util.function.BiConsumer<org.openstreetmap.josm.data.Bounds, String> overpassFrom(DataSet world,
+            DataSet target) {
+        java.util.regex.Pattern around = java.util.regex.Pattern.compile("around:(\\d+),([-\\d.]+),([-\\d.]+)");
+        return (area, query) -> {
+            java.util.regex.Matcher m = around.matcher(query);
+            Set<Way> found = new LinkedHashSet<>();
+            while (m.find()) {
+                double radius = Double.parseDouble(m.group(1));
+                org.openstreetmap.josm.data.coor.LatLon at = new org.openstreetmap.josm.data.coor.LatLon(
+                        Double.parseDouble(m.group(2)), Double.parseDouble(m.group(3)));
+                for (Way w : world.getWays()) {
+                    String highway = w.get("highway");
+                    if (highway == null || "footway".equals(highway) || "path".equals(highway)
+                            || "cycleway".equals(highway) || w.isIncomplete() || w.getNodesCount() < 2) {
+                        continue;
+                    }
+                    if (org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder.distanceMetres(at, w)
+                            <= radius) {
+                        found.add(w);
+                    }
+                }
+            }
+            mergeWays(found, target);
+        };
+    }
+
+    /** Answers the helper's downloads from the OSM API, instead of the server; null: none expected. */
+    java.util.function.Consumer<org.openstreetmap.josm.data.Bounds> apiSimulator;
+    /** The areas the helper downloaded from the OSM API. */
+    List<org.openstreetmap.josm.data.Bounds> apiDownloads;
+
+    @Override
+    void downloadBounds(List<org.openstreetmap.josm.data.Bounds> pieces, String label, Runnable next) {
+        if (apiSimulator == null) {
+            throw new AssertionError("unexpected download: " + label);
+        }
+        for (org.openstreetmap.josm.data.Bounds b : pieces) {
+            apiDownloads.add(b);
+            apiSimulator.accept(b);
+        }
+        next.run();
+    }
+
+    /**
+     * A download simulator that answers like the OSM API from {@code world}: the ways with a node in the area, with
+     * all their nodes, merged into {@code target}.
+     */
+    static java.util.function.Consumer<org.openstreetmap.josm.data.Bounds> apiFrom(DataSet world, DataSet target) {
+        return area -> {
+            Set<Way> found = new LinkedHashSet<>();
+            for (Way w : world.getWays()) {
+                if (!w.isIncomplete() && w.getNodes().stream().anyMatch(n -> n.isLatLonKnown() && area.contains(n.getCoor()))) {
+                    found.add(w);
+                }
+            }
+            mergeWays(found, target);
+        };
+    }
+
+    private static void mergeWays(Collection<Way> ways, DataSet target) {
+        DataSet answer = new DataSet();
+        Map<Long, Node> nodes = new HashMap<>();
+        for (Way w : ways) {
+            List<Node> copies = new ArrayList<>();
+            for (Node n : w.getNodes()) {
+                copies.add(nodes.computeIfAbsent(n.getUniqueId(), id -> {
+                    Node c = new Node(n);
+                    answer.addPrimitive(c);
+                    return c;
+                }));
+            }
+            Way c = new Way(w.getUniqueId(), w.getVersion());
+            c.setKeys(w.getKeys());
+            c.setNodes(copies);
+            answer.addPrimitive(c);
+        }
+        new org.openstreetmap.josm.data.osm.DataSetMerger(target, answer).merge();
     }
 
     /** The relation members as the editor would show them, as way ids. */

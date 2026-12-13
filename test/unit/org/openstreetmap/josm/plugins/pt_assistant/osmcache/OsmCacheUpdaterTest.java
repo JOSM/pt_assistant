@@ -4,6 +4,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -11,6 +12,7 @@ import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
 
 class OsmCacheUpdaterTest {
 
@@ -77,5 +79,25 @@ class OsmCacheUpdaterTest {
         assertEquals("runtime error: Query timed out in \"query\" at line 3 after 180 seconds.",
             OsmCacheUpdater.remarkError("<osm><remark> runtime error: Query timed out in \"query\" at line 3 "
                 + "after 180 seconds. </remark></osm>"));
+    }
+    /** After Overpass failed once in the session it is not asked again: the callers go to the OSM API at once. */
+    @Test
+    void overpassIsNotAskedAgainAfterItFailedInThisSession() {
+        OverpassStatus.failed("HTTP 502: Bad Gateway");
+        try {
+            java.io.IOException e = assertThrows(java.io.IOException.class,
+                () -> OsmCacheUpdater.runOverpass("[out:xml];node(1);out;"));
+            assertTrue(e.getMessage().contains("HTTP 502"), e.getMessage());
+        } finally {
+            OverpassStatus.reset();
+        }
+    }
+    @Test
+    void aServersErrorPageBecomesOneShortLine() {
+        String page = "ResponseCode=502, Error Body=<html>\n<head><title>502 Bad Gateway</title></head>\n<body>"
+            + "<h1>Gateway Timeout</h1>\n</body></html>";
+        assertEquals("ResponseCode=502, Error Body= 502 Bad Gateway Gateway Timeout",
+            OverpassStatus.shortMessage(page).replaceAll("\\s+", " "));
+        assertTrue(OverpassStatus.shortMessage("x".repeat(500)).length() <= 160);
     }
 }
