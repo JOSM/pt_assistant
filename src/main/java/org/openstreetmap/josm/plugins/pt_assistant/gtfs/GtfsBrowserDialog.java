@@ -407,17 +407,38 @@ public class GtfsBrowserDialog extends JFrame {
         cacheStatusLabel.setText(trn("OSM cache: getting the OSM data of {0} variant (cache, Overpass or OSM API)…",
             "OSM cache: getting the OSM data of {0} variants (cache, Overpass or OSM API)…", variants.size(),
             variants.size()));
+        // the layer first, as with any download: what is downloaded is shown as it arrives
+        OsmDataLayer target = MainApplication.getLayerManager().getEditLayer();
+        final boolean newLayer = target == null;
+        if (newLayer) {
+            target = new OsmDataLayer(new DataSet(), tr("GTFS: OSM data"), null);
+            MainApplication.getLayerManager().addLayer(target);
+            MainApplication.getLayerManager().setActiveLayer(target);
+        }
+        final OsmDataLayer layer = target;
+        final java.util.concurrent.atomic.AtomicInteger fromServer = new java.util.concurrent.atomic.AtomicInteger();
         // after the cache work already queued (e.g. the fetch started when the routes were inspected)
         OsmCacheUpdater.submit(() -> {
             List<OsmCacheDb.CachedObject> cached;
-            final DataSet downloaded;
+            OsmCacheUpdater.streamDownloadsTo(part -> {
+                fromServer.addAndGet(part.allPrimitives().size());
+                GuiHelper.runInEDT(() -> {
+                    if (MainApplication.getLayerManager().containsLayer(layer)) {
+                        layer.mergeFrom(part);
+                    }
+                });
+            });
             try {
                 OsmCacheGtfsSync.sync(feedId, feed, profile, variants, lineRefs, fresh);
                 cached = OsmCacheDb.collect(feedId, stopIds, routeIds, lineRefs);
             } catch (Exception e) {
                 Logging.warn(e);
                 GuiHelper.runInEDT(() -> {
-                    // no layer is created and nothing is changed: do not go on as if there were no OSM data
+                    // a layer this made that got nothing goes again: nothing changed
+                    if (newLayer && MainApplication.getLayerManager().containsLayer(layer)
+                        && layer.getDataSet().allPrimitives().isEmpty()) {
+                        MainApplication.getLayerManager().removeLayer(layer);
+                    }
                     String msg = tr("Could not get the OSM data: {0}", e.getMessage());
                     cacheStatusLabel.setText(msg);
                     JOptionPane.showMessageDialog(this, msg + "\n" + (k != null
@@ -429,35 +450,34 @@ public class GtfsBrowserDialog extends JFrame {
                 });
                 return;
             } finally {
-                // whatever was downloaded goes into the layer, as with any download, even if a later step failed
-                downloaded = OsmCacheUpdater.takeDownloaded();
+                OsmCacheUpdater.streamDownloadsTo(null);
             }
             GuiHelper.runInEDT(() -> {
-                // only now, with the data in hand, a layer is created if there is none
-                OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
-                if (layer == null) {
-                    layer = new OsmDataLayer(new DataSet(), tr("GTFS: OSM data"), null);
-                    MainApplication.getLayerManager().addLayer(layer);
-                    MainApplication.getLayerManager().setActiveLayer(layer);
+                // the downloads were merged as they came (queued before this); the cache fills in the rest
+                OsmDataLayer into = layer;
+                if (!MainApplication.getLayerManager().containsLayer(into)) {
+                    // closed meanwhile
+                    into = MainApplication.getLayerManager().getEditLayer();
+                    if (into == null) {
+                        into = new OsmDataLayer(new DataSet(), tr("GTFS: OSM data"), null);
+                        MainApplication.getLayerManager().addLayer(into);
+                        MainApplication.getLayerManager().setActiveLayer(into);
+                    }
                 }
-                final DataSet ds = layer.getDataSet();
-                final String layerName = layer.getName();
-                int fromServer = downloaded.allPrimitives().size();
-                if (fromServer > 0) {
-                    // the current server state first: the cache only fills in what was not downloaded now
-                    layer.mergeFrom(downloaded);
-                }
+                final DataSet ds = into.getDataSet();
+                final String layerName = into.getName();
+                final int downloadedNow = fromServer.get();
                 OsmCacheProvisioner.Result r = OsmCacheProvisioner.provision(ds, cached);
                 rematchCurrentRowsWithActiveProfile();
                 applyTableFilter();
                 reselectRows(selectedNumbers);
                 String msg;
-                if (r.found() == 0 && fromServer == 0) {
+                if (r.found() == 0 && downloadedNow == 0) {
                     msg = tr("OSM has no stops or routes yet for the selected variant(s) (the download worked). "
                         + "They will be created from the GTFS data.");
                 } else {
                     msg = tr("Put {0} OSM object(s) downloaded now into layer ''{1}'', and {2} more from the cache.",
-                        fromServer, layerName, r.added());
+                        downloadedNow, layerName, r.added());
                     if (r.stale() > 0) {
                         msg += " " + tr("{0} could not be confirmed today and carry fid=<date>.", r.stale());
                     }

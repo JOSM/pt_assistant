@@ -75,6 +75,8 @@ public final class OsmCacheUpdater {
     private static final AtomicBoolean RESCAN_QUEUED = new AtomicBoolean();
     /** Everything downloaded since the last {@link #takeDownloaded}: like any download, it belongs in a layer. */
     private static DataSet downloaded = new DataSet();
+    /** Where downloads go as they arrive, while "Do all" shows them in a layer; null: kept for later. */
+    private static java.util.function.Consumer<DataSet> liveSink;
     private static DataSetListenerAdapter listener;
 
     private OsmCacheUpdater() {
@@ -88,8 +90,24 @@ public final class OsmCacheUpdater {
 
     /** Keeps what was downloaded, to be put in the data layer ({@link #takeDownloaded}). */
     static synchronized void keepDownloaded(DataSet answer) {
-        if (answer != null && !answer.allPrimitives().isEmpty()) {
+        if (answer == null || answer.allPrimitives().isEmpty()) {
+            return;
+        }
+        if (liveSink != null) {
+            liveSink.accept(answer);
+        } else {
             new DataSetMerger(downloaded, answer).merge();
+        }
+    }
+
+    /**
+     * Hands every download to {@code sink} as soon as it arrives, starting with what was kept so far; null goes
+     * back to keeping them for {@link #takeDownloaded}. The sink is called on the cache thread.
+     */
+    public static synchronized void streamDownloadsTo(java.util.function.Consumer<DataSet> sink) {
+        liveSink = sink;
+        if (sink != null && !downloaded.allPrimitives().isEmpty()) {
+            sink.accept(takeDownloaded());
         }
     }
 
@@ -324,7 +342,8 @@ public final class OsmCacheUpdater {
         List<double[]> coords = OsmCacheDb.gtfsStopCoords(feedId, aroundStops);
         OsmCacheStatus.set(tr("OSM cache: Overpass failed ({0}); downloading the areas around {1} stop(s) from the "
             + "OSM API instead…", overpassProblem, coords.size()));
-        OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(coords, routes, lineRefs, OsmCacheStatus::set);
+        OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(coords, routes, lineRefs, OsmCacheStatus::set,
+            OsmCacheUpdater::keepDownloaded);
         if (d.boxes() > 0 && d.failedBoxes() == d.boxes()) {
             String msg = tr("Overpass failed ({0}) and so did the OSM API ({1}).", overpassProblem, d.lastError());
             OsmCacheStatus.set(tr("OSM cache: {0}", msg));
@@ -337,7 +356,6 @@ public final class OsmCacheUpdater {
             // the API returns everything in the boxes around the stops, so also the roads next to them
             storeAdjacency(d.dataSet());
         }
-        keepDownloaded(d.dataSet());
         if (d.complete()) {
             OsmCacheDb.recordFetchAttempt(feedId, "stop", stops);
             OsmCacheDb.recordFetchAttempt(feedId, "route", routes);
