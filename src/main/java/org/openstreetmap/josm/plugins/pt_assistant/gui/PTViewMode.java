@@ -11,7 +11,8 @@ import java.util.Arrays;
 public enum PTViewMode {
     DEFAULT("default", marktr("Default (validation & direction)")),
     SPIDER_BUNDLES("spider_bundles", marktr("Spider diagram (line bundles)")),
-    RAINBOW_STOPS("rainbow_stops", marktr("Rainbow stops & segments"));
+    RAINBOW_STOPS("rainbow_stops", marktr("Rainbow stops & segments")),
+    NETWORK_LEVELS("network_levels", marktr("Network levels (stops, segments, legs)"));
 
     private final String key;
     private final String labelKey;

@@ -112,6 +112,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         switch (PTProperties.getPaintViewMode()) {
             case SPIDER_BUNDLES -> visitSpiderBundles(List.of(r));
             case RAINBOW_STOPS -> visitRainbowStops(r);
+            case NETWORK_LEVELS -> visitNetworkLevels(r);
             case DEFAULT -> visitDefault(r);
         }
     }
@@ -311,6 +312,100 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
     }
 
+    /**
+     * Levels 1 to 3 of the network model for one route: bundle segments in their own colours with a tick where one
+     * ends, the legs as a thin line beside them, the ways on both sides of a split at or near a stop in two colours,
+     * and each stop once with the numbers of its visits.
+     */
+    private void visitNetworkLevels(Relation r) {
+        Trip trip = r != null && r.getDataSet() != null && RouteUtils.isPTRoute(r)
+            ? PtNetwork.forDataSet(r.getDataSet()).trip(r) : null;
+        if (trip == null) {
+            visitDefault(r);
+            return;
+        }
+        boolean showStops = PTProperties.isShowStops(PTViewMode.NETWORK_LEVELS);
+        boolean showLabels = PTProperties.isShowStopLabels(PTViewMode.NETWORK_LEVELS);
+        int opacity = PTProperties.getModeOpacity(PTViewMode.NETWORK_LEVELS);
+        NetworkLevelsPlanner.Plan plan = NetworkLevelsPlanner.plan(trip);
+
+        BasicStroke segmentStroke = new BasicStroke(5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
+        for (NetworkLevelsPlanner.SegmentPiece piece : plan.segments()) {
+            drawPolyline(screenPoints(piece.nodes(), false), withOpacity(piece.colour(), opacity), segmentStroke);
+        }
+        BasicStroke splitStroke = new BasicStroke(7f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
+        for (NetworkLevelsPlanner.StopSplit split : plan.splits()) {
+            drawPolyline(screenPoints(split.arriving().getNodes(), false),
+                withOpacity(NetworkLevelsPlanner.ARRIVING, Math.max(opacity, 70)), splitStroke);
+            drawPolyline(screenPoints(split.leaving().getNodes(), false),
+                withOpacity(NetworkLevelsPlanner.LEAVING, Math.max(opacity, 70)), splitStroke);
+        }
+        for (NetworkLevelsPlanner.SegmentEnd end : plan.segmentEnds()) {
+            drawSegmentEnd(end);
+        }
+        BasicStroke legStroke = new BasicStroke(2.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
+        BasicStroke gapLegStroke = new BasicStroke(2.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f,
+            new float[] {6f, 4f}, 0f);
+        for (NetworkLevelsPlanner.LegPiece leg : plan.legs()) {
+            drawPolyline(SpiderOffsetCalculator.offsetPolyline(screenPoints(leg.nodes(), false), 8.0),
+                withOpacity(leg.colour(), Math.max(opacity, 70)), leg.leg().gap() ? gapLegStroke : legStroke);
+        }
+        trip.ways().stream().map(tw -> tw.way().way()).distinct().forEach(this::drawWayOnewayTriangles);
+        if (showStops) {
+            for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
+                if (!mark.placed()) {
+                    drawUnplacedStop(mark.primitive());
+                    continue;
+                }
+                drawStop(mark.primitive(), mark.stopPosition(), withOpacity(new Color(0x1565C0), Math.max(opacity, 60)));
+                if (showLabels && labelsAtThisScale()) {
+                    drawVisitNumbers(mark);
+                }
+            }
+        }
+    }
+
+    private void drawSegmentEnd(NetworkLevelsPlanner.SegmentEnd end) {
+        if (!(g instanceof Graphics2D g2d) || !end.at().isDrawable() || !end.towards().isDrawable()) {
+            return;
+        }
+        Point a = mv.getPoint(end.at());
+        Point b = mv.getPoint(end.towards());
+        double dx = a.x - b.x;
+        double dy = a.y - b.y;
+        double len = Math.hypot(dx, dy);
+        if (len < 1e-6) {
+            return;
+        }
+        double nx = -dy / len * 9;
+        double ny = dx / len * 9;
+        Stroke prevStroke = g2d.getStroke();
+        Color prevColor = g2d.getColor();
+        g2d.setColor(Color.BLACK);
+        g2d.setStroke(new BasicStroke(2.5f));
+        g2d.drawLine((int) Math.round(a.x - nx), (int) Math.round(a.y - ny),
+            (int) Math.round(a.x + nx), (int) Math.round(a.y + ny));
+        g2d.setStroke(prevStroke);
+        g2d.setColor(prevColor);
+    }
+
+    private void drawVisitNumbers(NetworkLevelsPlanner.StopMark mark) {
+        if (mark.primitive().getBBox() == null || mark.primitive().getBBox().getCenter() == null) {
+            return;
+        }
+        Point p = mv.getPoint(mark.primitive().getBBox().getCenter());
+        String text = mark.visits().stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
+        Color prevColor = g.getColor();
+        Font prevFont = g.getFont();
+        g.setFont(prevFont.deriveFont(Font.BOLD, 11f));
+        g.setColor(Color.WHITE);
+        g.drawString(text, p.x + 11, p.y - 9);
+        g.setColor(Color.BLACK);
+        g.drawString(text, p.x + 10, p.y - 10);
+        g.setFont(prevFont);
+        g.setColor(prevColor);
+    }
+
     private List<SpiderOffsetCalculator.OffsetPoint> screenPoints(List<Node> nodes, boolean reversed) {
         List<SpiderOffsetCalculator.OffsetPoint> pts = new ArrayList<>(nodes.size());
         for (Node node : nodes) {
@@ -434,13 +529,17 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     }
 
     private void drawPolyline(List<SpiderOffsetCalculator.OffsetPoint> points, Color color) {
+        drawPolyline(points, color, new BasicStroke(4.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+    }
+
+    private void drawPolyline(List<SpiderOffsetCalculator.OffsetPoint> points, Color color, Stroke stroke) {
         if (points.size() < 2 || !(g instanceof Graphics2D g2d)) {
             return;
         }
         Stroke prevStroke = g2d.getStroke();
         Color prevColor = g2d.getColor();
         g2d.setColor(color);
-        g2d.setStroke(new BasicStroke(4.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g2d.setStroke(stroke);
         Path2D.Double path = new Path2D.Double();
         path.moveTo(points.get(0).x(), points.get(0).y());
         for (int i = 1; i < points.size(); i++) {
