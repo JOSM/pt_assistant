@@ -349,12 +349,56 @@ public final class GpxGuide {
             }
         }
         List<Bounds> result = new ArrayList<>();
-        for (Bounds piece : splitIntoPieces(stretch, pieceMetres, bufferMetres)) {
-            if (covered == null || !covered.contains(piece.asRect())) {
-                result.add(piece);
-            }
+        for (List<LatLon> run : uncoveredRuns(stretch, covered, bufferMetres)) {
+            result.addAll(splitIntoPieces(run, pieceMetres, bufferMetres));
         }
         return result;
+    }
+
+    /** How often the track is checked for being downloaded already. */
+    static final double COVERAGE_SAMPLE_METRES = 10;
+
+    /**
+     * The stretches of {@code points} that are not downloaded yet: a point counts as downloaded when the square of
+     * {@code bufferMetres} around it lies inside {@code covered}. Checking points rather than whole pieces means a
+     * second run asks only for what is really missing, however the pieces of the first run were cut.
+     */
+    static List<List<LatLon>> uncoveredRuns(List<LatLon> points, Area covered, double bufferMetres) {
+        List<List<LatLon>> runs = new ArrayList<>();
+        if (points == null || points.isEmpty()) {
+            return runs;
+        }
+        List<LatLon> run = new ArrayList<>();
+        for (LatLon p : densify(points, COVERAGE_SAMPLE_METRES)) {
+            // a little less than the buffer: a square exactly on the edge of the downloaded area counts as inside
+            if (covered != null && covered.contains(toBounds(startBox(p), bufferMetres * 0.9).asRect())) {
+                if (!run.isEmpty()) {
+                    runs.add(run);
+                    run = new ArrayList<>();
+                }
+            } else {
+                run.add(p);
+            }
+        }
+        if (!run.isEmpty()) {
+            runs.add(run);
+        }
+        return runs;
+    }
+
+    /** @return the points with extra points in between, so that no two are more than {@code step} metres apart */
+    static List<LatLon> densify(List<LatLon> points, double step) {
+        List<LatLon> out = new ArrayList<>();
+        out.add(points.get(0));
+        for (int i = 1; i < points.size(); i++) {
+            LatLon a = points.get(i - 1);
+            LatLon b = points.get(i);
+            int n = (int) Math.ceil(a.greatCircleDistance(b) / step);
+            for (int k = 1; k <= n; k++) {
+                out.add(interpolate(a, b, (double) k / n));
+            }
+        }
+        return out;
     }
 
     public List<Bounds> downloadPieces(Area covered) {

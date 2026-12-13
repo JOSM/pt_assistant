@@ -103,6 +103,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         h.askedLegs = new ArrayList<>();
         h.offeredRemovals = new ArrayList<>();
         h.noLinkToPreviousWay = true;
+        h.downloadBetweenStops = true; // allocateInstance skips the field initialisers
         h.memberTableModel = new MemberTableModel(route, null, new TaggingPresetHandler() {
             @Override
             public Collection<OsmPrimitive> getSelection() {

@@ -150,4 +150,33 @@ class GpxGuideTest {
         data.addPrimitive(way);
         return way;
     }
+
+    /** A second run, with the pieces cut differently, asks for nothing that the first one downloaded. */
+    @Test
+    void aSecondRunWithOtherPiecesDownloadsNothingTwice() {
+        GpxGuide guide = new GpxGuide(eastwardTrack());
+        List<Bounds> first = guide.downloadPieces(null, 0, 1400, 150, 30);
+        assertFalse(first.isEmpty());
+        Area covered = new Area();
+        first.forEach(b -> covered.add(new Area(b.asRect())));
+
+        assertTrue(guide.downloadPieces(covered, 0, 1400, 100, 30).isEmpty(), "other piece lengths");
+        assertTrue(guide.downloadPieces(covered, 230, 870, 150, 30).isEmpty(), "another stretch inside it");
+        List<Bounds> beyond = guide.downloadPieces(covered, 0, 2000, 150, 30);
+        assertTrue(beyond.isEmpty(), "the track ends at about 1.4 km, so nothing is left: " + beyond);
+    }
+
+    /** Only the stretch that is not downloaded yet is asked for, not a piece that is mostly there already. */
+    @Test
+    void onlyTheMissingStretchIsDownloaded() {
+        GpxGuide guide = new GpxGuide(eastwardTrack());
+        Area covered = new Area();
+        guide.downloadPieces(null, 0, 700, 150, 30).forEach(b -> covered.add(new Area(b.asRect())));
+
+        List<Bounds> rest = guide.downloadPieces(covered, 0, 1400, 150, 30);
+        assertFalse(rest.isEmpty());
+        for (Bounds b : rest) {
+            assertTrue(b.getMinLon() > 4.0085, "starts near 700 m, not at the start: " + b);
+        }
+    }
 }
