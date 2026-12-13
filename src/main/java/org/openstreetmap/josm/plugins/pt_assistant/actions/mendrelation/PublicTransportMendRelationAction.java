@@ -94,6 +94,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecke
 import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
@@ -144,6 +145,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     boolean onFly = false;
     boolean aroundGaps = false;
     boolean aroundStops = false;
+    /** Whether to download around {@link #missingStops}: the stops that have no way of the route yet. */
+    boolean aroundMissingStops = false;
+    List<Node> missingStops = List.of();
     Node previousCurrentNode = null;
     HashMap<Way, Character> wayColoring;
     HashMap<Character, List<Way>> wayListColoring;
@@ -178,13 +182,22 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return "[\"highway\"][\"highway\"!=\"footway\"][\"highway\"!=\"path\"][\"highway\"!=\"cycleway\"]";
     }
 
-    public final String getOverpassAPIQuery() {
-        final String waySelectionLines = Stream.concat(
+    /** How far around each point the Overpass query looks for roads. */
+    static final int OVERPASS_AROUND_METRES = 50;
+
+    /** @return the points around which the Overpass query looks for roads: the gaps and/or the stops */
+    final List<Node> overpassNodes() {
+        return Stream.concat(
             aroundGaps ? getBrokenNodes().stream() : Stream.empty(),
-            aroundStops ? members.stream().filter(RelationMember::isNode).map(RelationMember::getNode) : Stream.empty()
-        )
-            .filter(Objects::nonNull)
-            .map(it -> String.format(Locale.ENGLISH, "  way(around:%d,%.6f,%.6f)%s;", 50 /* meters */, it.lat(), it.lon(), getOverpassApiWaySelectorString()))
+            aroundStops ? members.stream().filter(RelationMember::isNode).map(RelationMember::getNode)
+                : aroundMissingStops ? missingStops.stream() : Stream.empty()
+        ).filter(Objects::nonNull).toList();
+    }
+
+    public final String getOverpassAPIQuery() {
+        final String waySelectionLines = overpassNodes().stream()
+            .map(it -> String.format(Locale.ENGLISH, "  way(around:%d,%.6f,%.6f)%s;", OVERPASS_AROUND_METRES,
+                it.lat(), it.lon(), getOverpassApiWaySelectorString()))
             .collect(Collectors.joining("\n"));
 
         if (waySelectionLines.isEmpty()) {
@@ -261,23 +274,37 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             autoFillAfter.clear();
             gpxGuide = null;
             aroundStops = false;
+            aroundMissingStops = false;
             aroundGaps = false;
             onFly = false;
+            missingStops = stopsWithoutWays(relation);
+            GpxGuide startGuide = guideFor(relation);
+
+            if (missingStops.isEmpty()) {
+                // nothing to propose: only "On the fly" would be ticked, so start without asking
+                onFly = true;
+                downloadAlongTrack = false;
+                downloadEntireArea();
+                return;
+            }
 
             final JPanel panel = new JPanel(new GridBagLayout());
             panel.setBorder(BorderFactory.createEmptyBorder(0, 10, 10, 10));
             final JCheckBox button1 = new JCheckBox("Around Stops");
             final JCheckBox button2 = new JCheckBox("Around Gaps");
             final JCheckBox button3 = new JCheckBox("On the fly");
-            button1.setSelected(hasStopsWithoutWays(relation));
+            final JCheckBox missing = new JCheckBox(trn(
+                "Download the roads around the stop that has no way of the route yet",
+                "Download the roads around the {0} stops that have no way of the route yet",
+                missingStops.size(), missingStops.size()), true);
             button3.setSelected(true);
             panel.add(new JLabel(tr("How would you want the download to take place?")), GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+            panel.add(missing, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button1, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button2, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button3, GBC.eol().fill(GBC.HORIZONTAL));
             final JCheckBox alongTrack = new JCheckBox(tr("Download along GPX track"), false);
-            GpxGuide startGuide = guideFor(relation);
             if (startGuide != null) {
                 panel.add(alongTrack, GBC.eol().fill(GBC.HORIZONTAL));
                 panel.add(new JLabel(tr("Follows the track {0}", startGuide.track().name())),
@@ -289,6 +316,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 if (button1.isSelected()) {
                     aroundStops = true;
                 }
+                aroundMissingStops = missing.isSelected();
                 if (button2.isSelected()) {
                     aroundGaps = true;
                 }
@@ -307,11 +335,17 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** How far a platform may be from a way of the route and still count as served by it. */
     static final double STOP_WAY_METRES = 30;
 
-    /**
-     * @return whether the route has a stop or platform node that no way of the route passes: a stop_position that is
-     * not a node of a route way, or a platform further than {@link #STOP_WAY_METRES} from every route way
-     */
+    /** @return whether the route has a stop or platform node that no way of the route passes */
     static boolean hasStopsWithoutWays(Relation route) {
+        return !stopsWithoutWays(route).isEmpty();
+    }
+
+    /**
+     * @return the route's stop and platform nodes that no way of the route passes: a stop_position that is not a node
+     * of a route way, or a platform further than {@link #STOP_WAY_METRES} from every route way
+     */
+    static List<Node> stopsWithoutWays(Relation route) {
+        List<Node> out = new ArrayList<>();
         List<Way> ways = route.getMembers().stream().filter(PublicTransportMendRelationAction::isRouteWayMember)
             .map(RelationMember::getWay).filter(w -> !w.isIncomplete() && w.getNodesCount() > 1).toList();
         for (RelationMember rm : route.getMembers()) {
@@ -325,11 +359,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             boolean served = rm.getRole().startsWith("stop")
                 ? n.getParentWays().stream().anyMatch(ways::contains)
                 : ways.stream().anyMatch(w -> StopWayFinder.distanceMetres(n.getCoor(), w) <= STOP_WAY_METRES);
-            if (!served) {
-                return true;
+            if (!served && !out.contains(n)) {
+                out.add(n);
             }
         }
-        return false;
+        return out;
     }
 
     static boolean isRouteWayMember(RelationMember rm) {
@@ -454,108 +488,224 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             next.run();
             return;
         }
-        String label = tr("Roads along GPX track {0}", guide.track().name());
+        downloadBounds(pieces, tr("Roads along GPX track {0}", guide.track().name()), next);
+    }
+
+    /**
+     * How far around a stop that has no way of the route yet is downloaded: as far as a platform may be from its
+     * road ({@link #STOP_WAY_METRES}), no more.
+     */
+    static final double STOP_BOX_METRES = STOP_WAY_METRES;
+
+    /** @return a square of about {@code 2 * metres} around each node, for a download from the OSM API */
+    static List<Bounds> boxesAround(List<Node> nodes, double metres) {
+        List<Bounds> boxes = new ArrayList<>();
+        for (Node n : nodes) {
+            if (n == null || !n.isLatLonKnown()) {
+                continue;
+            }
+            double dLat = metres / 111_320.0;
+            double dLon = dLat / Math.max(0.01, Math.cos(Math.toRadians(n.lat())));
+            boxes.add(new Bounds(n.lat() - dLat, n.lon() - dLon, n.lat() + dLat, n.lon() + dLon));
+        }
+        return boxes;
+    }
+
+    /**
+     * Downloads the {@code pieces} from the OSM API one after the other into the route's own layer, and then runs
+     * {@code next} on the event dispatch thread unless the helper was stopped. Pieces that fail are reported; the
+     * others still count, and the helper downloads on demand anyway.
+     */
+    void downloadBounds(List<Bounds> pieces, String label, Runnable next) {
         new Notification(tr("Download started: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
             .setDuration(Notification.TIME_SHORT).show();
+        activateRouteLayer();
         // a plain thread waits for the downloads: the JOSM worker runs them and must not be blocked
         Thread waiter = new Thread(() -> {
+            List<String> errors = new ArrayList<>();
             for (Bounds piece : pieces) {
                 if (abort) {
                     return;
                 }
+                DownloadOsmTask task = new DownloadOsmTask();
                 try {
-                    new DownloadOsmTask().download(DEFAULT_DOWNLOAD_PARAMS, piece, null).get();
+                    task.download(DEFAULT_DOWNLOAD_PARAMS, piece, null).get();
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
                     return;
                 } catch (ExecutionException exception) {
-                    // keep going: the next pieces may still succeed, and the helper downloads on demand anyway
                     Logging.error(exception);
+                    errors.add(String.valueOf(exception.getCause()));
                 }
+                errors.addAll(errorsOf(task));
             }
             SwingUtilities.invokeLater(() -> {
                 if (!abort) {
-                    new Notification(tr("Download finished: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
-                        .setDuration(Notification.TIME_SHORT).show();
+                    reportDownload(label, errors);
                     next.run();
                 }
             });
-        }, "pt_assistant-gpx-download");
+        }, "pt_assistant-download");
         waiter.setDaemon(true);
         waiter.start();
+    }
+
+    /**
+     * JOSM keeps the errors of a download task on the task: the download action shows them, a task started like
+     * this does not, so the helper has to.
+     */
+    private static List<String> errorsOf(DownloadOsmTask task) {
+        List<String> out = new ArrayList<>();
+        for (Object error : task.getErrorObjects()) {
+            out.add(OverpassStatus.shortMessage(error instanceof Throwable t && t.getMessage() != null ? t.getMessage()
+                : String.valueOf(error)));
+        }
+        return out;
+    }
+
+    private static void reportDownload(String label, List<String> errors) {
+        if (errors.isEmpty()) {
+            new Notification(tr("Download finished: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
+                .setDuration(Notification.TIME_SHORT).show();
+        } else {
+            new Notification(tr("<html>Download failed: {0}<br>{1}</html>", label,
+                    org.openstreetmap.josm.tools.Utils.escapeReservedCharactersHTML(errors.get(0))))
+                .setIcon(JOptionPane.WARNING_MESSAGE).setDuration(Notification.TIME_LONG).show();
+        }
     }
 
     private void downloadAreaForRoute() {
         if (abort)
             return;
+        if (aroundMissingStops && !aroundStops && missingStops != null && !missingStops.isEmpty()) {
+            // small boxes from the OSM API around just those stops, then go on with what else was chosen
+            List<Bounds> boxes = boxesAround(missingStops, STOP_BOX_METRES);
+            aroundMissingStops = false;
+            downloadBounds(boxes, trn("Roads around {0} stop without a way", "Roads around {0} stops without a way",
+                missingStops.size(), missingStops.size()), this::downloadAreaForRoute);
+            return;
+        }
 
-        DownloadOsmTask task = new DownloadOsmTask();
         List<Way> wayList = getListOfAllWays();
         final String query = getOverpassAPIQuery();
         Logging.debug(query);
 
         if (!hasRouteWays()) {
             Optional<Bounds> stopArea = stopDownloadBounds();
-            if ((aroundStops || aroundGaps) && query != null && stopArea.isPresent()) {
-                Bounds area = stopArea.get();
-                final Future<?> future = task.download(
-                        new OverpassDownloadReader(area, OverpassDownloadReader.OVERPASS_SERVER.get(), query),
-                        DEFAULT_DOWNLOAD_PARAMS, area, null);
-
-                MainApplication.worker.submit(() -> {
-                    try {
-                        NotificationUtils.downloadWithNotifications(future, tr("Entire area"));
-                        SwingUtilities.invokeLater(this::seedWaysAndStart);
-                    } catch (InterruptedException e1) {
-                        Thread.currentThread().interrupt();
-                        Logging.error(e1);
-                    } catch (ExecutionException e1) {
-                        Logging.error(e1);
-                    }
-                });
+            if ((aroundStops || aroundMissingStops || aroundGaps) && query != null && stopArea.isPresent()) {
+                downloadQuery(stopArea.get(), query, overpassNodes(), tr("Around the stops"), this::seedWaysAndStart);
             } else {
                 seedWaysAndStart();
             }
             return;
         }
 
-        if ((aroundStops || aroundGaps) && query != null) {
+        if ((aroundStops || aroundMissingStops || aroundGaps) && query != null) {
             BBox areaBox = null;
             for (Way way : wayList) {
                 if (way.getBBox().isValid()) {
                     areaBox = areaBox == null ? new BBox(way.getBBox()) : unionOf(areaBox, way.getBBox());
                 }
             }
-            if (aroundStops) {
+            if (aroundStops || aroundMissingStops) {
                 for (RelationMember member : members) {
                     OsmPrimitive stop = member.getMember();
-                    if (PTStop.isPTStop(member) && stop != null && stop.isUsable() && stop.getBBox().isValid()) {
+                    if (PTStop.isPTStop(member) && stop != null && stop.isUsable() && stop.getBBox().isValid()
+                            && (aroundStops || missingStops.contains(stop))) {
                         areaBox = areaBox == null ? new BBox(stop.getBBox()) : unionOf(areaBox, stop.getBBox());
                     }
                 }
             }
-            BoundsUtils.createBoundsWithPadding(areaBox, .1).ifPresent(area -> {
-                final Future<?> future = task.download(
-                        new OverpassDownloadReader(area, OverpassDownloadReader.OVERPASS_SERVER.get(), query),
-                        DEFAULT_DOWNLOAD_PARAMS, area, null);
-
-                MainApplication.worker.submit(() -> {
-                    try {
-                        NotificationUtils.downloadWithNotifications(future, tr("Entire area"));
-                        SwingUtilities.invokeLater(() -> {
-                            if (!abort) {
-                                startMending();
-                            }
-                        });
-                    } catch (InterruptedException | ExecutionException e1) {
-                        Logging.error(e1);
-                    }
-                });
-            });
+            Optional<Bounds> area = BoundsUtils.createBoundsWithPadding(areaBox, .1);
+            if (area.isPresent()) {
+                downloadQuery(area.get(), query, overpassNodes(), aroundStops || aroundMissingStops
+                    ? tr("Around the stops") : tr("Around the gaps"), this::startMending);
+            } else {
+                startMending();
+            }
         } else {
             startMending();
         }
 
+    }
+
+    /**
+     * Downloads what the Overpass {@code query} returns into the route's own data layer, then runs {@code then} on the
+     * event dispatch thread unless the helper was stopped. If Overpass fails, or failed earlier in this session, the
+     * roads around {@code around} come from the OSM API instead, in small areas.
+     */
+    void downloadQuery(Bounds area, String query, List<Node> around, String label, Runnable then) {
+        List<Bounds> boxes = boxesAround(around, OVERPASS_AROUND_METRES);
+        if (!OverpassStatus.usable()) {
+            downloadBounds(boxes, label, then);
+            return;
+        }
+        overpassDownload(area, query, label, errors -> {
+            if (errors.isEmpty()) {
+                reportDownload(label, errors);
+                then.run();
+                return;
+            }
+            OverpassStatus.failed(errors.get(0));
+            new Notification(tr("<html>Overpass failed: {0}<br>Downloading from the OSM API instead, for the rest "
+                    + "of this session.</html>", org.openstreetmap.josm.tools.Utils.escapeReservedCharactersHTML(
+                    errors.get(0)))).setIcon(JOptionPane.WARNING_MESSAGE).setDuration(Notification.TIME_LONG).show();
+            downloadBounds(boxes, label, then);
+        });
+    }
+
+    /**
+     * Runs the Overpass {@code query} into the route's own data layer, then hands the errors (none if it worked) to
+     * {@code done} on the event dispatch thread, unless the helper was stopped.
+     */
+    void overpassDownload(Bounds area, String query, String label, java.util.function.Consumer<List<String>> done) {
+        activateRouteLayer();
+        new Notification(tr("Download started: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
+            .setDuration(Notification.TIME_SHORT).show();
+        DownloadOsmTask task = new DownloadOsmTask();
+        final Future<?> future = task.download(
+                new OverpassDownloadReader(area, OverpassDownloadReader.OVERPASS_SERVER.get(), query),
+                DEFAULT_DOWNLOAD_PARAMS, area, null);
+        MainApplication.worker.submit(() -> {
+            List<String> errors = new ArrayList<>();
+            try {
+                future.get();
+            } catch (InterruptedException e1) {
+                Thread.currentThread().interrupt();
+                Logging.error(e1);
+                return;
+            } catch (ExecutionException e1) {
+                Logging.error(e1);
+                errors.add(String.valueOf(e1.getCause()));
+            }
+            errors.addAll(errorsOf(task));
+            SwingUtilities.invokeLater(() -> {
+                if (!abort) {
+                    done.accept(errors);
+                }
+            });
+        });
+    }
+
+    /**
+     * Makes the layer holding the route the active one. JOSM merges a download into the active data layer, so
+     * without this the roads would land in another layer when that one is active, and the route would not see them.
+     */
+    void activateRouteLayer() {
+        DataSet routeData = relation == null ? null : relation.getDataSet();
+        if (routeData == null || MainApplication.getLayerManager() == null) {
+            return;
+        }
+        OsmDataLayer edit = MainApplication.getLayerManager().getEditLayer();
+        if (edit != null && edit.getDataSet() == routeData) {
+            return;
+        }
+        for (OsmDataLayer layer : MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class)) {
+            if (layer.getDataSet() == routeData) {
+                MainApplication.getLayerManager().setActiveLayer(layer);
+                return;
+            }
+        }
     }
 
     /** Starts walking the relation, after bringing its members in line with the GPX track if there is one. */
@@ -1725,6 +1875,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (!onFly || abort || endpoint == null || !endpoint.isLatLonKnown() || !downloadedFrontiers.add(endpoint)) {
             return false;
         }
+        activateRouteLayer();
         DownloadOsmTask task = new DownloadOsmTask();
         Future<?> future = task.download(DEFAULT_DOWNLOAD_PARAMS, frontierBounds(endpoint), null);
         MainApplication.worker.submit(() -> {
@@ -1752,6 +1903,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if ((downloadCounter > 160 || way.isOutsideDownloadArea() || way.isNew()) && onFly) {
             downloadCounter = 0;
 
+            activateRouteLayer();
             DownloadOsmTask task = new DownloadOsmTask();
 
             BoundsUtils.createBoundsWithPadding(way.getBBox(), .4).ifPresent(area -> {
@@ -1778,6 +1930,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (downloadCounter > 160 && onFly) {
             downloadCounter = 0;
 
+            activateRouteLayer();
             DownloadOsmTask task = new DownloadOsmTask();
             BoundsUtils.createBoundsWithPadding(way.getBBox(), .1).ifPresent(area -> {
                 Future<?> future = task.download(DEFAULT_DOWNLOAD_PARAMS, area, null);
@@ -1817,6 +1970,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 && (downloadCounter > 160 || way.isNew() || way.isOutsideDownloadArea())) {
             downloadCounter = 0;
 
+            activateRouteLayer();
             DownloadOsmTask task = new DownloadOsmTask();
 
             BoundsUtils.createBoundsWithPadding(way.getBBox(), .2).ifPresent(area -> {
@@ -1847,6 +2001,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         downloadCounter = 0;
 
+        activateRouteLayer();
         DownloadOsmTask task = new DownloadOsmTask();
 
         BoundsUtils.createBoundsWithPadding(wayList, .4).ifPresent(area -> {

@@ -1,6 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -84,6 +85,19 @@ class StopsWithoutWaysTest {
         way(b, c);
         Relation r = route(List.of(new RelationMember("stop", c)), ab);
         assertTrue(PublicTransportMendRelationAction.hasStopsWithoutWays(r));
+    }
+
+    /** Only the stops without a way are proposed for the download, each once. */
+    @Test
+    void theStopsWithoutWaysAreListed() {
+        Node a = node(0, 0);
+        Node b = node(0.001, 0);
+        Way ab = way(a, b);
+        Node near = node(0.0005, 0.0001);
+        Node far = node(0.005, 0.0001);
+        Relation r = route(List.of(new RelationMember("stop", a), new RelationMember("platform", near),
+            new RelationMember("platform", far), new RelationMember("platform", far)), ab);
+        assertEquals(List.of(far), PublicTransportMendRelationAction.stopsWithoutWays(r));
     }
 
     @Test

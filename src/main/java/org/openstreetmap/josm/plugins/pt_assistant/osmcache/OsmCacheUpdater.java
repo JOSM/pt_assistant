@@ -44,6 +44,7 @@ import org.openstreetmap.josm.gui.progress.NullProgressMonitor;
 import org.openstreetmap.josm.io.IllegalDataException;
 import org.openstreetmap.josm.io.OsmReader;
 import org.openstreetmap.josm.io.OverpassDownloadReader;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
 import org.openstreetmap.josm.tools.HttpClient;
 import org.openstreetmap.josm.tools.Logging;
@@ -445,7 +446,29 @@ public final class OsmCacheUpdater {
     record OverpassResult(DataSet dataSet, String error) {
     }
 
+    /**
+     * Runs the query on Overpass. After Overpass failed once in this session it is not asked again: this throws at
+     * once, and the callers fall back to the OSM API. A failure, or an answer that Overpass marks as incomplete,
+     * is recorded in {@link OverpassStatus}.
+     */
     static OverpassResult runOverpass(String query) throws IOException, IllegalDataException {
+        if (!OverpassStatus.usable()) {
+            throw new IOException(tr("not asked: Overpass failed earlier in this session ({0})",
+                OverpassStatus.failure()));
+        }
+        try {
+            OverpassResult result = runOverpassNow(query);
+            if (result.error() != null) {
+                OverpassStatus.failed(result.error());
+            }
+            return result;
+        } catch (IOException e) {
+            OverpassStatus.failed(e.getMessage());
+            throw e;
+        }
+    }
+
+    private static OverpassResult runOverpassNow(String query) throws IOException, IllegalDataException {
         String server = OverpassDownloadReader.OVERPASS_SERVER.get();
         if (!server.endsWith("/")) {
             server += "/";
