@@ -53,7 +53,7 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
 
     private static final Set<String> PLATFORM_DETAIL_KEYS = Set.of(
             "name", "ref", "local_ref", "network", "operator", "wheelchair", "shelter", "bench", "covered", "bin",
-            "bus", "tram", "trolleybus", "share_taxi", "train", "light_rail", "subway", "monorail", "ferry");
+            "bus", "coach", "tram", "trolleybus", "share_taxi", "train", "light_rail", "subway", "monorail", "ferry");
 
     /**
      * Creates a new PlatformAction

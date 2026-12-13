@@ -43,6 +43,7 @@ import org.openstreetmap.josm.gui.mappaint.styleelement.placement.OnLineStrategy
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.tools.ColorHelper;
 import org.openstreetmap.josm.tools.ImageProvider;
 import org.openstreetmap.josm.tools.Logging;
@@ -165,7 +166,7 @@ public class PublicTransportLayer extends Layer {
         final boolean includeNonPt = PTProperties.INCLUDE_NON_PT_ROUTES.get();
         for (final Relation relation : selectedRelations) {
             if (geographicBusRoutes && relation.hasTag("type", "route")
-                    && (relation.hasTag("route", "bus")
+                    && (RouteUtils.isBusRoute(relation)
                             || (includeNonPt && relation.hasTag("route", "bicycle", "foot", "horse")))) {
                 continue;
             }

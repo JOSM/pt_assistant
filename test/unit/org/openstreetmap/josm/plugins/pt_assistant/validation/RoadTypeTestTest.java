@@ -67,4 +67,29 @@ class RoadTypeTestTest {
         assertTrue(checker.getErrors().isEmpty(),
                 "trolleybus route should be allowed on bus-suitable road without trolley_wire=yes");
     }
+
+    @Test
+    void testCoachRouteIsCheckedLikeABusRoute() {
+        DataSet ds = new DataSet();
+        Node n1 = new Node(new LatLon(50.0, 4.0));
+        Node n2 = new Node(new LatLon(50.001, 4.0));
+        Way footway = new Way();
+        footway.put("highway", "footway");
+        footway.setNodes(List.of(n1, n2));
+        ds.addPrimitive(n1);
+        ds.addPrimitive(n2);
+        ds.addPrimitive(footway);
+
+        Relation coachRoute = new Relation();
+        coachRoute.put("type", "route");
+        coachRoute.put("route", "coach");
+        coachRoute.put("public_transport:version", "2");
+        coachRoute.addMember(new RelationMember("", footway));
+        ds.addPrimitive(coachRoute);
+
+        WayChecker checker = new WayChecker(coachRoute, new PTAssistantValidatorTest());
+        checker.performRoadTypeTest();
+        assertEquals(1, checker.getErrors().size(), "a coach route on a footway");
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE, checker.getErrors().get(0).getCode());
+    }
 }

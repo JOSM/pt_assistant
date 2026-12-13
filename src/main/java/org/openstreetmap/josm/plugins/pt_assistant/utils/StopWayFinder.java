@@ -210,7 +210,7 @@ public final class StopWayFinder {
 
     /** @return whether {@code way} can carry the mode of {@code relation} (bus, tram, train, …) */
     public static boolean isWaySuitableForMode(Relation relation, Way way) {
-        if (relation.hasTag("route", "bus", "share_taxi")) {
+        if (relation.hasTag("route", "bus", "coach", "share_taxi")) {
             return WayUtils.isSuitableForBuses(way);
         }
         if (relation.hasTag("route", "tram")) {

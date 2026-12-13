@@ -41,7 +41,7 @@ public class WayChecker extends Checker {
 
     protected void performRoadTypeTest() {
 
-        if (!relation.hasTag(RouteUtils.TAG_ROUTE, "bus") && !relation.hasTag(RouteUtils.TAG_ROUTE, "trolleybus")
+        if (!RouteUtils.isBusRoute(relation) && !relation.hasTag(RouteUtils.TAG_ROUTE, "trolleybus")
                 && !relation.hasTag(RouteUtils.TAG_ROUTE, "share_taxi")) {
             return;
         }
@@ -58,7 +58,7 @@ public class WayChecker extends Checker {
                 if (way.hasKey("construction")) {
                     isUnderConstruction = true;
                 }
-                if (relation.hasTag(RouteUtils.TAG_ROUTE, "bus") || relation.hasTag(RouteUtils.TAG_ROUTE, "share_taxi")) {
+                if (RouteUtils.isBusRoute(relation) || relation.hasTag(RouteUtils.TAG_ROUTE, "share_taxi")) {
                     if (!RouteUtils.isWaySuitableForBuses(way)) {
                         isCorrectRoadType = false;
                     }

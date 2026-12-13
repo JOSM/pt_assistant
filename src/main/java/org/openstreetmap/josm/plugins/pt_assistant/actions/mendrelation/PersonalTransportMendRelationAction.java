@@ -1097,9 +1097,9 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     public void makepanelanddownloadArea() {
         final JPanel panel = new JPanel(new GridBagLayout());
         panel.setBorder(BorderFactory.createEmptyBorder(0, 10, 10, 10));
-        final JCheckBox button1 = new JCheckBox("Around Stops");
-        final JCheckBox button2 = new JCheckBox("Around Gaps");
-        final JCheckBox button3 = new JCheckBox("On the fly");
+        final JCheckBox button1 = new JCheckBox(tr("Around Stops"));
+        final JCheckBox button2 = new JCheckBox(tr("Around Gaps"));
+        final JCheckBox button3 = new JCheckBox(tr("On the fly"));
         button3.setSelected(true);
         panel.add(new JLabel(tr("How would you want the download to take place?")), GBC.eol().fill(GBC.HORIZONTAL));
         panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
