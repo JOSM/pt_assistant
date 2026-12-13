@@ -28,6 +28,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.DataSetMerger;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.event.AbstractDatasetChangedEvent;
 import org.openstreetmap.josm.data.osm.event.DataChangedEvent;
@@ -60,6 +61,9 @@ public final class OsmCacheUpdater {
 
     /** Above this many missing stop ids, all tagged stops in the feed's box are fetched instead of a long regex. */
     static final int MAX_LISTED_STOPS = 2000;
+    /** The highway values no bus stops on, left out of the ways downloaded next to the stops. */
+    static final String NOT_FOR_VEHICLES = "footway|path|cycleway|steps|pedestrian|bridleway|corridor|elevator|"
+        + "platform|proposed|construction|abandoned|razed|via_ferrata";
     /** Ids per regex in the Overpass query; keeps each regex a manageable size. */
     static final int IDS_PER_REGEX = 300;
 
@@ -69,6 +73,8 @@ public final class OsmCacheUpdater {
         return t;
     });
     private static final AtomicBoolean RESCAN_QUEUED = new AtomicBoolean();
+    /** Everything downloaded since the last {@link #takeDownloaded}: like any download, it belongs in a layer. */
+    private static DataSet downloaded = new DataSet();
     private static DataSetListenerAdapter listener;
 
     private OsmCacheUpdater() {
@@ -78,6 +84,39 @@ public final class OsmCacheUpdater {
     @FunctionalInterface
     public interface Job {
         void run() throws Exception;
+    }
+
+    /** Keeps what was downloaded, to be put in the data layer ({@link #takeDownloaded}). */
+    static synchronized void keepDownloaded(DataSet answer) {
+        if (answer != null && !answer.allPrimitives().isEmpty()) {
+            new DataSetMerger(downloaded, answer).merge();
+        }
+    }
+
+    /**
+     * @return everything downloaded for the cache since the last call (stops, routes with their ways, the roads and
+     * stop_positions next to the stops), to merge into the data layer; afterwards it is no longer kept here
+     */
+    public static synchronized DataSet takeDownloaded() {
+        DataSet d = downloaded;
+        downloaded = new DataSet();
+        return d;
+    }
+
+    /**
+     * Finds and stores, for every stop in a complete download, the way(s) next to it and its stop_position
+     * ({@link StopAdjacency}).
+     */
+    static void storeAdjacency(DataSet answer) throws SQLException {
+        List<StopAdjacency.Result> results;
+        answer.getReadLock().lock();
+        try {
+            results = StopAdjacency.of(answer.allPrimitives().stream()
+                .filter(p -> !p.isNew() && !p.isIncomplete() && p.isVisible() && OsmCacheDb.isStop(p)).toList());
+        } finally {
+            answer.getReadLock().unlock();
+        }
+        OsmCacheDb.storeStopAdjacency(results);
     }
 
     /** Runs a job on the cache thread, after the jobs submitted before it. Failures are logged and shown. */
@@ -227,16 +266,20 @@ public final class OsmCacheUpdater {
         }
         Set<String> stops = OsmCacheDb.missingStopIds(feedId, gtfsStopIds);
         Set<String> routes = OsmCacheDb.missingRouteIds(feedId, gtfsRouteIds);
-        if (stops.isEmpty() && routes.isEmpty()) {
+        // stops cached before their adjacent ways and stop_position were stored: asked for once more
+        Set<String> unlinked = OsmCacheDb.unlinkedStopIds(feedId, gtfsStopIds);
+        unlinked.removeAll(stops);
+        if (stops.isEmpty() && routes.isEmpty() && unlinked.isEmpty()) {
             OsmCacheStatus.set(tr("OSM cache: nothing missing for these GTFS stops and routes."));
             return null;
         }
-        boolean allStops = stops.size() > MAX_LISTED_STOPS;
+        boolean allStops = stops.size() + unlinked.size() > MAX_LISTED_STOPS;
         OsmCacheStatus.set(allStops
             ? tr("OSM cache: fetching all stops of the feed''s area and {0} route(s) from Overpass…", routes.size())
             : tr("OSM cache: fetching {0} stop(s) and {1} route(s) from Overpass…", stops.size(), routes.size()));
         // the routes are found through their stops, so then all stops of the variants are asked for
         Set<String> queryStops = new LinkedHashSet<>(stops);
+        queryStops.addAll(unlinked);
         if (!routes.isEmpty()) {
             queryStops.addAll(gtfsStopIds);
         }
@@ -254,6 +297,11 @@ public final class OsmCacheUpdater {
             // keep whatever came, even from an incomplete answer
             stored = OsmCacheDb.ingest(result.dataSet().allPrimitives());
             overpassProblem = result.error();
+            if (overpassProblem == null) {
+                // only from a complete answer: a stop whose roads did not come would be stored as having none
+                storeAdjacency(result.dataSet());
+            }
+            keepDownloaded(result.dataSet());
         } catch (IOException | IllegalDataException e) {
             Logging.warn(e);
             overpassProblem = e.getMessage();
@@ -285,6 +333,11 @@ public final class OsmCacheUpdater {
         OsmCacheStatus.set(tr("OSM cache: picking the stops and routes out of {0} downloaded objects…",
             d.dataSet().allPrimitives().size()));
         OsmCacheDb.IngestResult api = OsmCacheDb.ingest(d.dataSet().allPrimitives());
+        if (d.complete()) {
+            // the API returns everything in the boxes around the stops, so also the roads next to them
+            storeAdjacency(d.dataSet());
+        }
+        keepDownloaded(d.dataSet());
         if (d.complete()) {
             OsmCacheDb.recordFetchAttempt(feedId, "stop", stops);
             OsmCacheDb.recordFetchAttempt(feedId, "route", routes);
@@ -356,6 +409,7 @@ public final class OsmCacheUpdater {
             OsmCacheStatus.set(tr("OSM cache: {0} Nothing removed.", e.getMessage()));
             throw e;
         }
+        keepDownloaded(answer);
         int removed = applyRefresh(stale, answer);
         OsmCacheStatus.set(tr("OSM cache: checked {0} old object(s); {1} were deleted or retagged on the server "
             + "and were removed.", stale.size(), removed));
@@ -389,6 +443,7 @@ public final class OsmCacheUpdater {
             OsmCacheStatus.set(tr("OSM cache: {0}", e.getMessage()));
             throw e;
         }
+        keepDownloaded(answer);
         int removed = applyRefresh(old, answer);
         OsmCacheStatus.set(tr("OSM cache: {0} object(s) brought up to date; {1} no longer exist(s) on the server.",
             old.size() - removed, removed));
@@ -570,6 +625,23 @@ public final class OsmCacheUpdater {
             sets.add(".masters;");
             sets.add(".routenodes;");
             sets.add(".routeways;");
+        }
+        if (anyStop) {
+            // what lies next to the stops: the roads and rails vehicles stop on, and the stop_positions
+            q.append(routeIds.isEmpty() ? "(.stops;)->.near;\n" : "(.stops; .routenodes;)->.near;\n");
+            q.append(String.format(Locale.ROOT, "way(around.near:%.0f)[highway][highway!~\"^(%s)$\"]->.nearways;%n",
+                StopAdjacency.WAY_RADIUS_METRES, NOT_FOR_VEHICLES));
+            q.append(String.format(Locale.ROOT,
+                "way(around.near:%.0f)[railway~\"^(tram|rail|light_rail|subway|monorail)$\"]->.nearrails;%n",
+                StopAdjacency.WAY_RADIUS_METRES));
+            q.append(String.format(Locale.ROOT,
+                "node(around.near:%.0f)[public_transport=stop_position]->.nearpos;%n",
+                StopAdjacency.STOP_POSITION_RADIUS_METRES));
+            q.append("node(r.areas)[public_transport=stop_position]->.areapos;\n");
+            sets.add(".nearways;");
+            sets.add(".nearrails;");
+            sets.add(".nearpos;");
+            sets.add(".areapos;");
         }
         q.append("(").append(String.join(" ", sets)).append(")->.all;\n");
         q.append(".all out meta;\n");

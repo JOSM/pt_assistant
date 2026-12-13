@@ -616,6 +616,8 @@ public final class OsmCacheDb {
                         + "AND osm_stop_ref.osm_id = rm.osm_id");
                     st.execute("DELETE FROM osm_stop_way USING rm WHERE osm_stop_way.stop_type = rm.osm_type "
                         + "AND osm_stop_way.stop_id = rm.osm_id");
+                    st.execute("DELETE FROM osm_stop_link USING rm WHERE osm_stop_link.stop_type = rm.osm_type "
+                        + "AND osm_stop_link.stop_id = rm.osm_id");
                     st.execute("DELETE FROM osm_way_node USING rm WHERE rm.osm_type = 'w' "
                         + "AND osm_way_node.way_id = rm.osm_id");
                     for (String table : RELATION_TABLES) {
@@ -927,6 +929,95 @@ public final class OsmCacheDb {
                 }
             }
         }
+    }
+
+    /**
+     * Replaces, for each stop of {@code results}, the ways stored near it (the chosen ones marked) and its
+     * stop_position; a stop with neither is still recorded as looked at.
+     */
+    public static void storeStopAdjacency(List<StopAdjacency.Result> results) throws SQLException {
+        if (results.isEmpty()) {
+            return;
+        }
+        List<ObjRef> stops = new ArrayList<>();
+        List<StopWayRow> rows = new ArrayList<>();
+        for (StopAdjacency.Result r : results) {
+            stops.add(new ObjRef(typeCode(r.stop()), r.stop().getUniqueId()));
+            for (int i = 0; i < r.candidates().size(); i++) {
+                Way w = r.candidates().get(i).way();
+                if (!w.isNew()) {
+                    rows.add(stopWayRow(r.stop(), w, i, r.candidates().get(i).distanceMetres(),
+                        r.chosen().contains(w)));
+                }
+            }
+        }
+        storeStopWays(stops, rows);
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                conn.setAutoCommit(false);
+                try (PreparedStatement del = conn.prepareStatement(
+                        "DELETE FROM osm_stop_link WHERE stop_type = ? AND stop_id = ?");
+                     PreparedStatement ins = conn.prepareStatement(
+                         "INSERT INTO osm_stop_link VALUES (?,?,?,?,?,?)")) {
+                    Timestamp now = Timestamp.from(Instant.now());
+                    for (StopAdjacency.Result r : results) {
+                        String type = typeCode(r.stop());
+                        long id = r.stop().getUniqueId();
+                        del.setString(1, type);
+                        del.setLong(2, id);
+                        del.addBatch();
+                        ins.setString(1, type);
+                        ins.setLong(2, id);
+                        Node p = r.stopPosition();
+                        if (p == null || p.isNew()) {
+                            ins.setNull(3, Types.BIGINT);
+                            ins.setNull(4, Types.DOUBLE);
+                            ins.setNull(5, Types.BOOLEAN);
+                        } else {
+                            ins.setLong(3, p.getUniqueId());
+                            ins.setDouble(4, r.stopPositionMetres());
+                            ins.setBoolean(5, r.inStopArea());
+                        }
+                        ins.setTimestamp(6, now);
+                        ins.addBatch();
+                    }
+                    del.executeBatch();
+                    ins.executeBatch();
+                    conn.commit();
+                } catch (SQLException | RuntimeException e) {
+                    conn.rollback();
+                    throw e;
+                }
+            }
+        }
+    }
+
+    /**
+     * @return the subset of the feed's stop ids whose cached OSM stops were never looked at for their adjacent ways
+     * and stop_position (cached before that was stored)
+     */
+    public static Set<String> unlinkedStopIds(String feedId, Collection<String> gtfsStopIds) throws SQLException {
+        Set<String> result = new LinkedHashSet<>();
+        if (gtfsStopIds.isEmpty()) {
+            return result;
+        }
+        Set<String> wanted = new HashSet<>(gtfsStopIds);
+        synchronized (LOCK) {
+            try (Connection conn = open();
+                 PreparedStatement ps = conn.prepareStatement("SELECT DISTINCT r.ref_value FROM v_feed_stop_ref r "
+                     + "WHERE r.feed_id = ? AND NOT EXISTS (SELECT 1 FROM osm_stop_link l "
+                     + "WHERE l.stop_type = r.osm_type AND l.stop_id = r.osm_id)")) {
+                ps.setString(1, feedId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (wanted.contains(rs.getString(1))) {
+                            result.add(rs.getString(1));
+                        }
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     /** Tables holding the network model of each route (see {@link TripSnap}), keyed by relation_id. */
@@ -1617,6 +1708,8 @@ public final class OsmCacheDb {
         m.put("v_bundle_segment", "Stretches travelled in one direction by the same routes (bundle segments), "
             + "over all cached routes with a stored path; most lines first");
         m.put("v_line_shared", "Pairs of lines and the metres of street they share");
+        m.put("v_stop_adjacent", "Stops: the way(s) next to them that vehicles stop on, and their stop_position; "
+            + "missing ones first");
         m.put("v_cache_summary", "Number of cached objects");
         REPORT_VIEWS = Collections.unmodifiableMap(m);
     }
@@ -1709,10 +1802,13 @@ public final class OsmCacheDb {
             + "way_from INTEGER, way_to INTEGER, length_m DOUBLE, gap BOOLEAN)",
         "CREATE TABLE IF NOT EXISTS osm_path_way (way_id BIGINT, version INTEGER, shape VARCHAR, length_m DOUBLE, "
             + "min_lat DOUBLE, min_lon DOUBLE, max_lat DOUBLE, max_lon DOUBLE)",
-        // ways found near stops that are not on their route's path (StopWayFetcher), nearest first
+        // ways found near stops, nearest first; chosen: the one or two a vehicle stopping there runs on
         "CREATE TABLE IF NOT EXISTS osm_stop_way (stop_type VARCHAR, stop_id BIGINT, way_id BIGINT, "
             + "way_version INTEGER, rank INTEGER, distance_m DOUBLE, chosen BOOLEAN, shape VARCHAR, "
             + "fetched_at TIMESTAMP)",
+        // one row per stop whose surroundings were looked at (StopAdjacency); stop_position_id is null if none
+        "CREATE TABLE IF NOT EXISTS osm_stop_link (stop_type VARCHAR, stop_id BIGINT, stop_position_id BIGINT, "
+            + "stop_position_distance_m DOUBLE, in_stop_area BOOLEAN, checked_at TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS osm_route_master (osm_id BIGINT, version INTEGER, name VARCHAR, ref VARCHAR, "
             + "operator VARCHAR, network VARCHAR, gtfs_route_id VARCHAR, tags_json VARCHAR, fetched_at TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS osm_route_master_member (relation_id BIGINT, seq INTEGER, member_type VARCHAR, "
@@ -2000,13 +2096,28 @@ public final class OsmCacheDb {
             + "LEFT JOIN v_route_stop_issues i ON i.relation_id = m.relation_id "
             + "LEFT JOIN x ON x.relation_id = m.relation_id ORDER BY problems DESC, rt.ref, m.relation_id",
 
+        "CREATE OR REPLACE VIEW v_stop_adjacent AS "
+            + "SELECT s.osm_type, s.osm_id, s.kind, s.name, s.ref, "
+            + "string_agg(CAST(w.way_id AS VARCHAR), ';' ORDER BY w.rank) FILTER (WHERE w.chosen) AS way_ids, "
+            + "min(w.distance_m) FILTER (WHERE w.chosen) AS way_distance_m, "
+            + "l.stop_position_id, l.stop_position_distance_m, l.in_stop_area, l.checked_at "
+            + "FROM osm_stop s JOIN osm_stop_link l ON l.stop_type = s.osm_type AND l.stop_id = s.osm_id "
+            + "LEFT JOIN osm_stop_way w ON w.stop_type = s.osm_type AND w.stop_id = s.osm_id "
+            + "GROUP BY s.osm_type, s.osm_id, s.kind, s.name, s.ref, l.stop_position_id, "
+            + "l.stop_position_distance_m, l.in_stop_area, l.checked_at "
+            + "ORDER BY (way_ids IS NULL) DESC, (l.stop_position_id IS NULL) DESC, s.name",
+
         "CREATE OR REPLACE VIEW v_cache_summary AS "
             + "SELECT 'stops' AS what, count(*) AS n, max(fetched_at) AS newest FROM osm_stop "
             + "UNION ALL SELECT 'route relations', count(*), max(fetched_at) FROM osm_route "
             + "UNION ALL SELECT 'route shapes', count(shape), NULL FROM osm_route "
             + "UNION ALL SELECT 'routes with path and stops', count(*), max(computed_at) FROM osm_trip_meta "
             + "UNION ALL SELECT 'ways of route paths', count(*), NULL FROM osm_path_way "
-            + "UNION ALL SELECT 'ways found near unplaced stops', count(*), max(fetched_at) FROM osm_stop_way "
+            + "UNION ALL SELECT 'ways found near stops', count(*), max(fetched_at) FROM osm_stop_way "
+            + "UNION ALL SELECT 'stops with their adjacent way', count(DISTINCT (stop_type, stop_id)), NULL "
+            + "FROM osm_stop_way WHERE chosen "
+            + "UNION ALL SELECT 'stops with a stop_position', count(stop_position_id), max(checked_at) "
+            + "FROM osm_stop_link "
             + "UNION ALL SELECT 'route_master relations', count(*), max(fetched_at) FROM osm_route_master "
             + "UNION ALL SELECT 'stop_area relations', count(*), max(fetched_at) FROM osm_stop_area "
             + "UNION ALL SELECT 'GTFS feeds', count(*), max(synced_at) FROM gtfs_feed "

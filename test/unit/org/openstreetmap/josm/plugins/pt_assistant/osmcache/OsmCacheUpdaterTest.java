@@ -35,8 +35,13 @@ class OsmCacheUpdaterTest {
     void manyStopsAreFetchedByKey() {
         String q = OsmCacheUpdater.buildQuery(BOX, java.util.Map.of("ref:De_Lijn", Set.of("1")), Set.of(), List.of(), true);
         assertTrue(q.contains("nwr[\"ref:De_Lijn\"];"), q);
-        assertFalse(q.contains("~"), q);
+        assertFalse(q.contains("\"ref:De_Lijn\"~"), q);
         assertFalse(q.contains(".routes"), q);
+        // the roads and stop_positions next to the stops come along
+        assertTrue(q.contains("(.stops;)->.near;"), q);
+        assertTrue(q.contains("way(around.near:20)[highway][highway!~"), q);
+        assertTrue(q.contains("node(around.near:30)[public_transport=stop_position]->.nearpos;"), q);
+        assertTrue(q.contains(".nearways; .nearrails; .nearpos; .areapos;)->.all;"), q);
     }
 
     @Test
