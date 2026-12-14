@@ -878,11 +878,17 @@ public final class OsmCacheDb {
      * @param chosen whether it is the way the route was given for the stop
      */
     public record StopWayRow(String stopType, long stopId, long wayId, int wayVersion, int rank, double distanceMetres,
-        boolean chosen, String shape) {
+        boolean chosen, String shape, Boolean arrive, Boolean depart) {
     }
 
     /** @return a row for a way near a stop, with the way's simplified geometry */
     public static StopWayRow stopWayRow(OsmPrimitive stop, Way way, int rank, double distanceMetres, boolean chosen) {
+        return stopWayRow(stop, way, rank, distanceMetres, chosen, null, null);
+    }
+
+    /** @return a row for a way near a stop, saying whether vehicles stopping there arrive or depart on it */
+    public static StopWayRow stopWayRow(OsmPrimitive stop, Way way, int rank, double distanceMetres, boolean chosen,
+        Boolean arrive, Boolean depart) {
         List<LatLon> points = new ArrayList<>();
         for (Node n : way.getNodes()) {
             if (n.isLatLonKnown()) {
@@ -890,7 +896,8 @@ public final class OsmCacheDb {
             }
         }
         return new StopWayRow(typeCode(stop), stop.getUniqueId(), way.getUniqueId(), way.getVersion(), rank,
-            distanceMetres, chosen, ShapeCodec.encode(ShapeCodec.simplify(points, ShapeCodec.TOLERANCE_M)));
+            distanceMetres, chosen, ShapeCodec.encode(ShapeCodec.simplify(points, ShapeCodec.TOLERANCE_M)), arrive,
+            depart);
     }
 
     /** Replaces the ways stored for the stops of {@code rows} (and for {@code stops} that got none). */
@@ -901,7 +908,8 @@ public final class OsmCacheDb {
                 try (PreparedStatement del = conn.prepareStatement(
                         "DELETE FROM osm_stop_way WHERE stop_type = ? AND stop_id = ?");
                      PreparedStatement ins = conn.prepareStatement(
-                         "INSERT INTO osm_stop_way VALUES (?,?,?,?,?,?,?,?,?)")) {
+                         "INSERT INTO osm_stop_way (stop_type, stop_id, way_id, way_version, rank, distance_m, chosen, "
+                             + "shape, fetched_at, arrive, depart) VALUES (?,?,?,?,?,?,?,?,?,?,?)")) {
                     for (ObjRef s : stops) {
                         del.setString(1, s.type());
                         del.setLong(2, s.id());
@@ -919,6 +927,8 @@ public final class OsmCacheDb {
                         ins.setBoolean(7, r.chosen());
                         ins.setString(8, r.shape());
                         ins.setTimestamp(9, now);
+                        setBoolean(ins, 10, r.arrive());
+                        setBoolean(ins, 11, r.depart());
                         ins.addBatch();
                     }
                     ins.executeBatch();
@@ -946,8 +956,9 @@ public final class OsmCacheDb {
             for (int i = 0; i < r.candidates().size(); i++) {
                 Way w = r.candidates().get(i).way();
                 if (!w.isNew()) {
+                    boolean known = r.arrive() != null;
                     rows.add(stopWayRow(r.stop(), w, i, r.candidates().get(i).distanceMetres(),
-                        r.chosen().contains(w)));
+                        r.chosen().contains(w), known ? w == r.arrive() : null, known ? w == r.depart() : null));
                 }
             }
         }
@@ -958,7 +969,9 @@ public final class OsmCacheDb {
                 try (PreparedStatement del = conn.prepareStatement(
                         "DELETE FROM osm_stop_link WHERE stop_type = ? AND stop_id = ?");
                      PreparedStatement ins = conn.prepareStatement(
-                         "INSERT INTO osm_stop_link VALUES (?,?,?,?,?,?)")) {
+                         "INSERT INTO osm_stop_link (stop_type, stop_id, stop_position_id, "
+                             + "stop_position_distance_m, in_stop_area, checked_at, arrive_way_id, depart_way_id, ways_from) "
+                             + "VALUES (?,?,?,?,?,?,?,?,?)")) {
                     Timestamp now = Timestamp.from(Instant.now());
                     for (StopAdjacency.Result r : results) {
                         String type = typeCode(r.stop());
@@ -979,6 +992,9 @@ public final class OsmCacheDb {
                             ins.setBoolean(5, r.inStopArea());
                         }
                         ins.setTimestamp(6, now);
+                        setWayId(ins, 7, r.arrive());
+                        setWayId(ins, 8, r.depart());
+                        ins.setString(9, r.waysFrom());
                         ins.addBatch();
                     }
                     del.executeBatch();
@@ -989,6 +1005,22 @@ public final class OsmCacheDb {
                     throw e;
                 }
             }
+        }
+    }
+
+    private static void setBoolean(PreparedStatement ps, int i, Boolean value) throws SQLException {
+        if (value == null) {
+            ps.setNull(i, Types.BOOLEAN);
+        } else {
+            ps.setBoolean(i, value);
+        }
+    }
+
+    private static void setWayId(PreparedStatement ps, int i, Way way) throws SQLException {
+        if (way == null || way.isNew()) {
+            ps.setNull(i, Types.BIGINT);
+        } else {
+            ps.setLong(i, way.getUniqueId());
         }
     }
 
@@ -1006,7 +1038,7 @@ public final class OsmCacheDb {
             try (Connection conn = open();
                  PreparedStatement ps = conn.prepareStatement("SELECT DISTINCT r.ref_value FROM v_feed_stop_ref r "
                      + "WHERE r.feed_id = ? AND NOT EXISTS (SELECT 1 FROM osm_stop_link l "
-                     + "WHERE l.stop_type = r.osm_type AND l.stop_id = r.osm_id)")) {
+                     + "WHERE l.stop_type = r.osm_type AND l.stop_id = r.osm_id AND l.ways_from IS NOT NULL)")) {
                 ps.setString(1, feedId);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -1708,7 +1740,8 @@ public final class OsmCacheDb {
         m.put("v_bundle_segment", "Stretches travelled in one direction by the same routes (bundle segments), "
             + "over all cached routes with a stored path; most lines first");
         m.put("v_line_shared", "Pairs of lines and the metres of street they share");
-        m.put("v_stop_adjacent", "Stops: the way(s) next to them that vehicles stop on, and their stop_position; "
+        m.put("v_stop_adjacent", "Stops: the way(s) next to them that vehicles stop on, the ones they arrive and depart on, "
+            + "and their stop_position; "
             + "missing ones first");
         m.put("v_cache_summary", "Number of cached objects");
         REPORT_VIEWS = Collections.unmodifiableMap(m);
@@ -1806,9 +1839,16 @@ public final class OsmCacheDb {
         "CREATE TABLE IF NOT EXISTS osm_stop_way (stop_type VARCHAR, stop_id BIGINT, way_id BIGINT, "
             + "way_version INTEGER, rank INTEGER, distance_m DOUBLE, chosen BOOLEAN, shape VARCHAR, "
             + "fetched_at TIMESTAMP)",
+        // arrive / depart: the way a vehicle stopping there arrives on and departs on (both for a single way)
+        "ALTER TABLE osm_stop_way ADD COLUMN IF NOT EXISTS arrive BOOLEAN",
+        "ALTER TABLE osm_stop_way ADD COLUMN IF NOT EXISTS depart BOOLEAN",
         // one row per stop whose surroundings were looked at (StopAdjacency); stop_position_id is null if none
         "CREATE TABLE IF NOT EXISTS osm_stop_link (stop_type VARCHAR, stop_id BIGINT, stop_position_id BIGINT, "
             + "stop_position_distance_m DOUBLE, in_stop_area BOOLEAN, checked_at TIMESTAMP)",
+        // ways_from: how they were found (StopAdjacency.SOURCE_*); null for stops looked at before it was stored
+        "ALTER TABLE osm_stop_link ADD COLUMN IF NOT EXISTS arrive_way_id BIGINT",
+        "ALTER TABLE osm_stop_link ADD COLUMN IF NOT EXISTS depart_way_id BIGINT",
+        "ALTER TABLE osm_stop_link ADD COLUMN IF NOT EXISTS ways_from VARCHAR",
         "CREATE TABLE IF NOT EXISTS osm_route_master (osm_id BIGINT, version INTEGER, name VARCHAR, ref VARCHAR, "
             + "operator VARCHAR, network VARCHAR, gtfs_route_id VARCHAR, tags_json VARCHAR, fetched_at TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS osm_route_master_member (relation_id BIGINT, seq INTEGER, member_type VARCHAR, "
@@ -2100,10 +2140,12 @@ public final class OsmCacheDb {
             + "SELECT s.osm_type, s.osm_id, s.kind, s.name, s.ref, "
             + "string_agg(CAST(w.way_id AS VARCHAR), ';' ORDER BY w.rank) FILTER (WHERE w.chosen) AS way_ids, "
             + "min(w.distance_m) FILTER (WHERE w.chosen) AS way_distance_m, "
+            + "l.arrive_way_id, l.depart_way_id, l.ways_from, "
             + "l.stop_position_id, l.stop_position_distance_m, l.in_stop_area, l.checked_at "
             + "FROM osm_stop s JOIN osm_stop_link l ON l.stop_type = s.osm_type AND l.stop_id = s.osm_id "
             + "LEFT JOIN osm_stop_way w ON w.stop_type = s.osm_type AND w.stop_id = s.osm_id "
-            + "GROUP BY s.osm_type, s.osm_id, s.kind, s.name, s.ref, l.stop_position_id, "
+            + "GROUP BY s.osm_type, s.osm_id, s.kind, s.name, s.ref, l.arrive_way_id, l.depart_way_id, l.ways_from, "
+            + "l.stop_position_id, "
             + "l.stop_position_distance_m, l.in_stop_area, l.checked_at "
             + "ORDER BY (way_ids IS NULL) DESC, (l.stop_position_id IS NULL) DESC, s.name",
 
