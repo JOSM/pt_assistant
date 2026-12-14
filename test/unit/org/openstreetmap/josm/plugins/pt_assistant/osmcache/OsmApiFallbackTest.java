@@ -64,10 +64,43 @@ class OsmApiFallbackTest {
     }
 
     @Test
-    void stopsAreGroupedPerCell() {
+    void stopsCloseTogetherShareOneArea() {
+        // a street with a stop every 250 m: the margins overlap, so it is one download, not one per stop
+        List<double[]> street = new java.util.ArrayList<>();
+        for (int k = 0; k < 6; k++) {
+            street.add(new double[] {51.0, 4.0 + k * 0.0035});
+        }
+        street.add(new double[] {51.2, 4.5}); // a stop far away
+        List<OsmCacheDb.BBox> areas = OsmApiFallback.boxesAround(street);
+        assertEquals(2, areas.size());
+        OsmCacheDb.BBox one = areas.get(0);
+        assertTrue(one.minLon() < 4.0 && one.maxLon() > 4.0175, one.toString());
+    }
+
+    @Test
+    void areasStayWithinTheSizeLimit() {
+        // stops every 250 m along 11 km: several areas, none wider than the limit, every stop covered
+        List<double[]> line = new java.util.ArrayList<>();
+        for (int k = 0; k < 45; k++) {
+            line.add(new double[] {51.0, 4.0 + k * 0.0035});
+        }
+        List<OsmCacheDb.BBox> areas = OsmApiFallback.boxesAround(line);
+        assertTrue(areas.size() >= 4 && areas.size() <= 8, String.valueOf(areas.size()));
+        double limit = OsmApiFallback.MAX_SPAN_DEG / Math.cos(Math.toRadians(51.0));
+        for (OsmCacheDb.BBox area : areas) {
+            assertTrue(area.maxLon() - area.minLon() <= limit + 1e-9, area.toString());
+        }
+        for (double[] stop : line) {
+            assertTrue(areas.stream().anyMatch(a -> a.minLat() < stop[0] && a.maxLat() > stop[0]
+                && a.minLon() < stop[1] && a.maxLon() > stop[1]), stop[1] + " is not covered");
+        }
+    }
+
+    @Test
+    void theAreaReaches150mAroundTheStops() {
         List<OsmCacheDb.BBox> boxes = OsmApiFallback.boxesAround(List.of(
-            new double[] {51.0001, 4.0001}, new double[] {51.0005, 4.0007}, // same cell
-            new double[] {51.0501, 4.0501}));                                 // another cell
+            new double[] {51.0001, 4.0001}, new double[] {51.0005, 4.0007}, // close together
+            new double[] {51.0501, 4.0501}));                                 // far away
         assertEquals(2, boxes.size());
         OsmCacheDb.BBox first = boxes.get(0);
         // 150 m around the stops
