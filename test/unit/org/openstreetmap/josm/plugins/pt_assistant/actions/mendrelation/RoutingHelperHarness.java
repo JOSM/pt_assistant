@@ -294,6 +294,15 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         super.startMending();
     }
 
+    /** The nodes whose parent ways the helper asked the server for, one list per request. */
+    final List<List<Node>> parentDownloads = new ArrayList<>();
+
+    @Override
+    void downloadParentWays(List<Node> nodes, String label, Runnable next) {
+        parentDownloads.add(nodes);
+        next.run();
+    }
+
     @Override
     void downloadBounds(List<org.openstreetmap.josm.data.Bounds> pieces, String label, Runnable next) {
         for (org.openstreetmap.josm.data.Bounds b : pieces) {

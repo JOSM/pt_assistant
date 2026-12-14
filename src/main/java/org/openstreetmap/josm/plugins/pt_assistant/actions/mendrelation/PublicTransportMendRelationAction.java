@@ -3007,63 +3007,113 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         downloadBounds(boxesAround(ends, STOP_BOX_METRES), tr("Roads joining the route"), next);
     }
 
+    /** Nodes whose parent ways were asked for already in this run. */
+    private Set<Node> parentsAsked;
+
     /**
-     * @param exits the ends of the white way from which the route may go on
-     * @return the nodes at the gap that lie where nothing was downloaded yet: those ends of the white way, and the
-     * end of the grey way nearest to them. The roads that could close the gap are not all loaded there, so what the
-     * helper would offer is not the whole choice. Nodes downloaded around before are left out.
+     * @return the nodes of the white and the grey way that lie where nothing was downloaded yet (all of them when the
+     * data has no downloaded area at all, as after loading by id). Ways that join there may be missing from the
+     * data, so what the helper would offer at the gap is not the whole choice. New nodes, which the server does not
+     * know, and nodes asked about before are left out.
      */
-    static List<Node> undownloadedGapEnds(Way white, List<Node> exits, Way grey, Set<Node> downloadedAlready) {
-        List<Node> ends = new ArrayList<>();
+    static List<Node> undownloadedNodes(Way white, Way grey, Set<Node> askedAlready) {
+        List<Node> out = new ArrayList<>();
         if (white == null || white.getDataSet() == null) {
-            return ends;
-        }
-        exits.stream().filter(Objects::nonNull).forEach(ends::add);
-        if (grey != null && grey != white && grey.getNodesCount() >= 2) {
-            Node nearest = null;
-            double best = Double.MAX_VALUE;
-            for (Node end : List.of(grey.firstNode(), grey.lastNode())) {
-                for (Node exit : ends) {
-                    if (end.isLatLonKnown() && exit.isLatLonKnown()
-                            && end.getCoor().greatCircleDistance(exit.getCoor()) < best) {
-                        best = end.getCoor().greatCircleDistance(exit.getCoor());
-                        nearest = end;
-                    }
-                }
-            }
-            if (nearest != null && !ends.contains(nearest)) {
-                ends.add(nearest);
-            }
+            return out;
         }
         Area area = white.getDataSet().getDataSourceArea();
-        if (area == null) {
-            // loaded by id, as "Do all" does: no area to go by; the loose ends decide there
-            return new ArrayList<>();
+        for (Way way : grey == null || grey == white ? List.of(white) : List.of(white, grey)) {
+            for (Node node : way.getNodes()) {
+                if (!node.isNew() && node.isLatLonKnown() && !askedAlready.contains(node) && !out.contains(node)
+                        && (area == null || !area.contains(node.lon(), node.lat()))) {
+                    out.add(node);
+                }
+            }
         }
-        ends.removeIf(end -> !end.isLatLonKnown() || downloadedAlready.contains(end)
-            || area.contains(end.lon(), end.lat()));
-        return ends;
+        return out;
     }
 
-    /** Downloads around the ends of the gap that lie where nothing was downloaded yet, if any; then {@code next}. */
-    private void downloadGapEnds(Way way, Node node1, Node node2, Runnable next) {
-        List<Node> ends = !onFly || node1 == null ? List.<Node>of() : undownloadedGapEnds(way,
-            node2 == null ? List.of(node1) : List.of(node1, node2), wayToReachAfterGap, downloadedFrontiers);
-        if (ends.isEmpty()) {
+    /** @return the Overpass query for all the ways that have one of {@code nodes}, with their nodes */
+    static String parentWaysQuery(List<Node> nodes) {
+        return "[out:xml][timeout:60];node(id:" + nodes.stream().map(n -> Long.toString(n.getUniqueId()))
+            .collect(Collectors.joining(",")) + ");way(bn);(._;>;);out meta;";
+    }
+
+    /**
+     * Downloads all the ways that have one of {@code nodes} into the route's data, then runs {@code next} on the
+     * event dispatch thread unless the helper was stopped. No area counts as downloaded for it: only those ways
+     * arrive, not all there is around. If Overpass cannot be used, the areas around the nodes come from the OSM API.
+     */
+    void downloadParentWays(List<Node> nodes, String label, Runnable next) {
+        if (!OverpassStatus.usable()) {
+            downloadBounds(boxesAround(nodes, STOP_BOX_METRES), label, next);
+            return;
+        }
+        DataSet target = relation.getDataSet();
+        Bounds around = new Bounds(nodes.get(0).getCoor());
+        nodes.forEach(node -> around.extend(node.getCoor()));
+        new Notification(tr("Download started: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
+            .setDuration(Notification.TIME_SHORT).show();
+        Thread waiter = new Thread(() -> {
+            DataSet answer = null;
+            String error = null;
+            try {
+                answer = new OverpassDownloadReader(around, OverpassDownloadReader.OVERPASS_SERVER.get(),
+                    parentWaysQuery(nodes)).parseOsm(org.openstreetmap.josm.gui.progress.NullProgressMonitor.INSTANCE);
+            } catch (org.openstreetmap.josm.io.OsmTransferException | RuntimeException exception) {
+                Logging.error(exception);
+                error = OverpassStatus.shortMessage(String.valueOf(exception.getMessage()));
+            }
+            DataSet arrived = answer;
+            String failure = error;
+            SwingUtilities.invokeLater(() -> {
+                if (abort) {
+                    return;
+                }
+                if (failure != null || arrived == null) {
+                    OverpassStatus.failed(String.valueOf(failure));
+                    noteDownload(label, nodes.size(), false, () -> tr("Overpass failed: {0}", failure));
+                    downloadBounds(boxesAround(nodes, STOP_BOX_METRES), label, next);
+                    return;
+                }
+                // the primitives only: the answer's bounds must not count as a downloaded area
+                new org.openstreetmap.josm.data.osm.DataSetMerger(target, arrived).merge();
+                reportDownload(label, List.of());
+                next.run();
+            });
+        }, "pt_assistant-download");
+        waiter.setDaemon(true);
+        waiter.start();
+    }
+
+    /**
+     * Before a way across the gap is looked for: if the white or the grey way lies (partly) where nothing was
+     * downloaded yet, gets all the ways that have one of their nodes there; then {@code next}.
+     */
+    private void downloadParentsAtGap(Way way, Runnable next) {
+        if (parentsAsked == null) {
+            parentsAsked = new HashSet<>();
+        }
+        List<Node> nodes = onFly ? undownloadedNodes(way, wayToReachAfterGap, parentsAsked) : List.<Node>of();
+        if (nodes.isEmpty()) {
             next.run();
             return;
         }
-        downloadedFrontiers.addAll(ends);
-        noteDownload(tr("Roads at the gap"), ends.size(), false, () -> tr("the gap after {0} lies where nothing was "
-            + "downloaded yet, so the roads that could close it may not all be loaded",
-            names(Collections.singletonList(way))));
-        downloadBounds(boxesAround(ends, STOP_BOX_METRES), tr("Roads at the gap"), next);
+        parentsAsked.addAll(nodes);
+        Way grey = wayToReachAfterGap;
+        noteDownload(tr("Ways at the gap"), 1, OverpassStatus.usable(), () -> trn(
+            "{0} node of {1} lies where nothing was downloaded yet; all the ways that have it are fetched, so that "
+                + "every road that joins there is known",
+            "{0} nodes of {1} lie where nothing was downloaded yet; all the ways that have one of them are fetched, "
+                + "so that every road that joins there is known",
+            nodes.size(), nodes.size(), names(grey == null || grey == way ? List.of(way) : List.of(way, grey))));
+        downloadParentWays(nodes, tr("Ways at the gap"), next);
     }
 
     void downloadAreaAroundWay(Way way, Node node1, Node node2) {
         if (abort)
             return;
-        downloadGapEnds(way, node1, node2,
+        downloadParentsAtGap(way,
             () -> downloadLooseEnds(way, () -> findNextWayAfterDownload(way, node1, node2)));
     }
 

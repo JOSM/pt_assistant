@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -174,33 +175,39 @@ class RoutingHelperStopWayTest {
     }
 
     @Test
-    void theEndsOfAGapOutsideTheDownloadedAreaAreDownloadedAround() {
+    void theNodesOfAGapOutsideTheDownloadedAreaGetTheirParentWays() {
         DataSet ds = new DataSet();
-        Node exit = new Node(new LatLon(50.0, 4.002));
-        Node entry = new Node(new LatLon(50.0, 4.004));
-        Way main = new Way();
+        List<Node> nodes = new ArrayList<>();
+        for (int k = 0; k < 5; k++) {
+            Node node = new Node(100 + k, 1);
+            node.setCoor(new LatLon(50.0, 4.0 + k * 0.002));
+            nodes.add(node);
+            ds.addPrimitive(node);
+        }
+        Node fresh = new Node(new LatLon(50.0, 4.003));
+        ds.addPrimitive(fresh);
+        Way white = new Way();
         Way grey = new Way();
-        List<Node> nodes = List.of(new Node(new LatLon(50.0, 4.0)), exit, entry, new Node(new LatLon(50.0, 4.006)));
-        nodes.forEach(ds::addPrimitive);
-        main.setNodes(nodes.subList(0, 2));
-        grey.setNodes(nodes.subList(2, 4));
-        ds.addPrimitive(main);
+        white.setNodes(List.of(nodes.get(0), nodes.get(1)));
+        grey.setNodes(List.of(nodes.get(2), fresh, nodes.get(3), nodes.get(4)));
+        ds.addPrimitive(white);
         ds.addPrimitive(grey);
 
-        assertTrue(PublicTransportMendRelationAction.undownloadedGapEnds(main, List.of(exit), grey, Set.of()).isEmpty(),
-            "loaded by id: no downloaded area to go by");
+        assertEquals(nodes, PublicTransportMendRelationAction.undownloadedNodes(white, grey, Set.of()),
+            "loaded by id: nothing counts as downloaded; the new node is unknown to the server");
 
-        // downloaded around the white way only
-        ds.addDataSource(new DataSource(new Bounds(49.999, 3.999, 50.001, 4.0025), "test"));
-        assertEquals(List.of(entry),
-            PublicTransportMendRelationAction.undownloadedGapEnds(main, List.of(exit), grey, Set.of()),
-            "the near end of the grey way lies outside");
-        assertTrue(PublicTransportMendRelationAction.undownloadedGapEnds(main, List.of(exit), grey, Set.of(entry)).isEmpty(),
+        // downloaded around the white way and the start of the grey one
+        ds.addDataSource(new DataSource(new Bounds(49.999, 3.999, 50.001, 4.005), "test"));
+        assertEquals(nodes.subList(3, 5), PublicTransportMendRelationAction.undownloadedNodes(white, grey, Set.of()),
+            "the grey way lies partly outside");
+        assertTrue(PublicTransportMendRelationAction.undownloadedNodes(white, grey, Set.copyOf(nodes)).isEmpty(),
             "not twice");
+        assertEquals("[out:xml][timeout:60];node(id:103,104);way(bn);(._;>;);out meta;",
+            PublicTransportMendRelationAction.parentWaysQuery(nodes.subList(3, 5)));
 
-        ds.addDataSource(new DataSource(new Bounds(49.999, 4.0025, 50.001, 4.005), "test"));
-        assertTrue(PublicTransportMendRelationAction.undownloadedGapEnds(main, List.of(exit), grey, Set.of()).isEmpty(),
-            "both ends are in the downloaded area now; the far end of the grey way does not count");
+        ds.addDataSource(new DataSource(new Bounds(49.999, 4.005, 50.001, 4.009), "test"));
+        assertTrue(PublicTransportMendRelationAction.undownloadedNodes(white, grey, Set.of()).isEmpty(),
+            "all downloaded now");
     }
 
     @Test
