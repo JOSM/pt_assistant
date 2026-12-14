@@ -4,7 +4,11 @@ package org.openstreetmap.josm.plugins.pt_assistant.routeexplorer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+
 import java.awt.Color;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -12,6 +16,7 @@ import javax.swing.JButton;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.HelperJournal;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 
 class RoutingHelperChoicePanelTest {
@@ -40,5 +45,26 @@ class RoutingHelperChoicePanelTest {
         assertEquals("1: Main Street", firstButton.getText());
         firstButton.doClick();
         assertTrue(clicked.get());
+        assertNull(panel.logText(), "no journal, no log");
+    }
+
+    @Test
+    void testPanelShowsWhatTheHelperDidWithoutTakingTheKeyboard() {
+        HelperJournal.Verbosity[] level = {HelperJournal.Verbosity.BRIEF};
+        HelperJournal journal = new HelperJournal().withVerbosity(() -> level[0]).withBubbles(new ArrayList<String>()::add);
+        journal.changed(HelperJournal.Kind.ADDED, 1, "Added to the route: Main Street", () -> "you chose it");
+        RoutingHelperChoicePanel panel = new RoutingHelperChoicePanel(null,
+            List.of(new ChoiceOption('1', "Main Street", Color.GREEN, () -> {})),
+            List.of(new ChoiceOption('7', "Skip", null, () -> {})), journal);
+
+        assertEquals("Added to the route: Main Street", panel.logText());
+        assertTrue(panel.isLogVisible());
+        assertFalse(panel.logTakesFocus(), "the choices are made with keys on the map view");
+        RoutingHelperChoicePanel choices = (RoutingHelperChoicePanel) panel.getComponent(0);
+        assertEquals("1: Main Street", ((JButton) choices.getComponent(1)).getText());
+
+        level[0] = HelperJournal.Verbosity.OFF;
+        RoutingHelperChoicePanel quiet = new RoutingHelperChoicePanel(null, List.of(), List.of(), journal);
+        assertFalse(quiet.isLogVisible(), "switched off: only the selector is left");
     }
 }

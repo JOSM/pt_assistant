@@ -1,6 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.routeexplorer;
 
+import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
@@ -8,17 +9,24 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.Insets;
+import java.util.Collections;
 import java.util.List;
 
 import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
+import javax.swing.JTextArea;
 
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapFrame;
+import org.openstreetmap.josm.gui.datatransfer.ClipboardUtils;
+import org.openstreetmap.josm.gui.util.GuiHelper;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.HelperJournal;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GuiUtils;
 import org.openstreetmap.josm.tools.I18n;
@@ -32,6 +40,126 @@ public class RoutingHelperChoicePanel extends JPanel {
 
     public RoutingHelperChoicePanel(List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions) {
         this(null, variantOptions, actionOptions);
+    }
+
+    /** How many lines of the journal are visible without scrolling. */
+    private static final int LOG_ROWS = 4;
+
+    private HelperJournal journal;
+    private JTextArea log;
+    private JScrollPane logScroll;
+    private final Runnable journalListener = () -> GuiHelper.runInEDT(this::refreshLog);
+
+    /**
+     * A panel with the choices, and below them what the helper did so far and why.
+     *
+     * @param infoText a line above the choices, or null
+     * @param variantOptions the ways to choose from
+     * @param actionOptions what else the mapper can do
+     * @param journal what the helper did so far; null for a panel without it
+     */
+    public RoutingHelperChoicePanel(String infoText, List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions,
+            HelperJournal journal) {
+        this(journal == null ? infoText : null, journal == null ? variantOptions : Collections.emptyList(),
+            journal == null ? actionOptions : Collections.emptyList());
+        if (journal == null) {
+            return;
+        }
+        this.journal = journal;
+        removeAll();
+        setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
+        RoutingHelperChoicePanel choices = new RoutingHelperChoicePanel(infoText, variantOptions, actionOptions);
+        choices.setOpaque(false);
+        choices.setAlignmentX(Component.LEFT_ALIGNMENT);
+        add(choices);
+        add(createLogRow());
+        refreshLog();
+    }
+
+
+    private JPanel createLogRow() {
+        JPanel row = new JPanel(new BorderLayout(6, 0));
+        row.setOpaque(false);
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+
+        log = new JTextArea(LOG_ROWS, 40);
+        log.setEditable(false);
+        // the choices are made with keys on the map view: the log must never take the keyboard focus from it
+        log.setFocusable(false);
+        log.setLineWrap(true);
+        log.setWrapStyleWord(true);
+        logScroll = new JScrollPane(log);
+        row.add(logScroll, BorderLayout.CENTER);
+
+        JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
+        controls.setOpaque(false);
+        JLabel label = GuiUtils.createJLabel(false);
+        label.setText(I18n.tr("Explain:"));
+        controls.add(label);
+        JComboBox<HelperJournal.Verbosity> level = new JComboBox<>(HelperJournal.Verbosity.values());
+        level.setSelectedItem(journal.verbosity());
+        level.setFocusable(false);
+        level.setToolTipText(I18n.tr("How much the routing helper tells about what it does to the data, and why"));
+        level.addActionListener(e -> {
+            HelperJournal.LEVEL.put((HelperJournal.Verbosity) level.getSelectedItem());
+            refreshLog();
+            MapFrame map = MainApplication.getMap();
+            if (map != null) {
+                map.mapView.requestFocus();
+            }
+        });
+        controls.add(level);
+        JButton copy = GuiUtils.createJButton(I18n.tr("Copy"), () -> ClipboardUtils.copyString(journal.text()));
+        copy.setFocusable(false);
+        copy.setToolTipText(I18n.tr("Copy everything the routing helper explained during this run"));
+        controls.add(copy);
+        row.add(controls, BorderLayout.EAST);
+        return row;
+    }
+
+    private void refreshLog() {
+        if (log == null) {
+            return;
+        }
+        boolean show = journal.verbosity() != HelperJournal.Verbosity.OFF && !journal.entries().isEmpty();
+        log.setText(journal.text());
+        log.setCaretPosition(log.getDocument().getLength());
+        if (logScroll.isVisible() != show) {
+            logScroll.setVisible(show);
+            revalidate();
+        }
+    }
+
+    @Override
+    public void addNotify() {
+        super.addNotify();
+        if (journal != null) {
+            journal.addListener(journalListener);
+            refreshLog();
+        }
+    }
+
+    @Override
+    public void removeNotify() {
+        if (journal != null) {
+            journal.removeListener(journalListener);
+        }
+        super.removeNotify();
+    }
+
+    /** @return the text of the journal as the panel shows it, or null when the panel has none */
+    public String logText() {
+        return log == null ? null : log.getText();
+    }
+
+    /** @return whether the lines of the journal are visible */
+    public boolean isLogVisible() {
+        return logScroll != null && logScroll.isVisible();
+    }
+
+    /** @return whether a component of the journal part could take the keyboard focus from the map */
+    public boolean logTakesFocus() {
+        return log != null && log.isFocusable();
     }
 
     public RoutingHelperChoicePanel(String infoText, List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions) {
@@ -163,6 +291,22 @@ public class RoutingHelperChoicePanel extends JPanel {
         map.removeTopPanel(RoutingHelperChoicePanel.class);
         map.addTopPanel(panel);
         map.mapView.requestFocus();
+    }
+
+    /**
+     * Shows what the helper did, without any choices: while it is downloading, and after it ended.
+     *
+     * @param journal what the helper did so far
+     */
+    public static void showLogOnly(HelperJournal journal) {
+        MapFrame map = MainApplication.getMap();
+        if (map == null) {
+            return;
+        }
+        ChoiceOption close = new ChoiceOption('⎋', I18n.tr("Close"), null, RoutingHelperChoicePanel::hideFromMap);
+        map.removeTopPanel(RoutingHelperChoicePanel.class);
+        map.addTopPanel(new RoutingHelperChoicePanel(null, Collections.emptyList(), Collections.singletonList(close),
+            journal));
     }
 
     public static void hideFromMap() {

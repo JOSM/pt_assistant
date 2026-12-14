@@ -40,6 +40,10 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     /** Proposals shown by option 8 (backtrack), per backtracked node. */
     final Map<Node, List<Way>> backtrackProposals = new HashMap<>();
     private Way declinedSplit;
+    /** The notification bubbles the journal raised, instead of showing them. */
+    final List<String> bubbles = new ArrayList<>();
+    /** How much the helper explains in this test. */
+    HelperJournal.Verbosity explain;
 
     private RoutingHelperHarness() {
         super(null);
@@ -129,6 +133,9 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         set(h, "proposals", new ArrayList<List<Way>>());
         set(h, "multiWayProposals", new ArrayList<List<Way>>());
         set(h, "backtrackProposals", new HashMap<Node, List<Way>>());
+        set(h, "bubbles", new ArrayList<String>());
+        h.explain = HelperJournal.Verbosity.BRIEF;
+        h.journal = new HelperJournal().withVerbosity(() -> h.explain).withBubbles(h.bubbles::add);
         return h;
     }
 

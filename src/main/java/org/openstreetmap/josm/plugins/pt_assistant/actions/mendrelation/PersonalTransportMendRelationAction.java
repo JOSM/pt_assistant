@@ -11,6 +11,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -743,9 +744,11 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                     }
 
                     if (w1 != null && !brk) {
+                        int others = otherRelationsOf(w1);
                         SplitWayCommand result = SplitWayCommand.split(w1, breakNode, Collections.emptyList());
                         if (result != null) {
                             UndoRedoHandler.getInstance().add(result);
+                            noteSplit(w1, others, () -> tr("the route uses only the part of this way that you chose"));
                             if (result.getOriginalWay().getNodes().contains(w.firstNode())
                                     && result.getOriginalWay().getNodes().contains(w.lastNode()))
                                 w = result.getOriginalWay();
@@ -840,6 +843,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             super.memberTableModel.addMembersAfterIdx(ways, i);
             super.memberTableModel.updateRole(idx, s);
             super.members.addAll(i + 1, c);
+            noteAdded(ways);
             save();
             super.currentNode = getOtherNode(w, super.currentNode);
             links = connectionTypeCalculator.updateLinks(super.members);
@@ -937,6 +941,8 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                     int[] x = { i };
                     super.memberTableModel.remove(x);
                     super.members.remove(i);
+                    noteRemoved(Collections.singletonList(way), () -> tr("the way is added earlier in the route now, "
+                        + "and where it was listed it did not join both its neighbours"));
                     break;
                 }
             }
@@ -1009,6 +1015,8 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                     }
                 }
             }
+            noteRemoved(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()),
+                () -> tr("you chose to remove them"));
             super.memberTableModel.remove(lst);
             for (int i = 0; i < lst.length; i++) {
                 super.members.remove(lst[i] - i);
@@ -1041,6 +1049,9 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                 cmdlst.add(new ChangePropertyCommand(Collections.singleton(w), newKeys));
             }
             UndoRedoHandler.getInstance().add(new SequenceCommand("Add tags", cmdlst));
+            journal().changed(HelperJournal.Kind.TAGS, lst.length, tr("Set oneway=bicycle=no on {0}",
+                names(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()))),
+                () -> tr("you chose it: the route runs against the oneway direction there"));
             // OK.actionPerformed(null);
             save();
             if (super.currentIndex < super.members.size() - 1) {
@@ -1062,6 +1073,8 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             }
             // remove all the ways
             int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
+            noteRemoved(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()),
+                () -> tr("you chose to remove them and to go back to the way before"));
             super.memberTableModel.remove(lst);
             for (int i = 0; i < lst.length; i++) {
                 super.members.remove(lst[i] - i);
