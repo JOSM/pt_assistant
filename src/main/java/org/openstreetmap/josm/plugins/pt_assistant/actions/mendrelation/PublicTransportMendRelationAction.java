@@ -591,10 +591,21 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** The roads offered at a stop, each with the colour of its choice; painted while the question is open. */
     private Map<Way, Color> stopWayColors = Map.of();
 
+    /** Where the stop that is asked about lies; an orange circle is drawn around it while the question is open. */
+    private LatLon askedStopAt;
+
     private class StopWayLayer extends AbstractMapViewPaintable {
         @Override
         public void paint(Graphics2D g, MapView mv, Bounds bbox) {
             new MendRelationPaintVisitor(g, mv).drawWays(stopWayColors);
+            if (askedStopAt != null) {
+                Point at = mv.getPoint(askedStopAt);
+                int radius = 18;
+                g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                g.setColor(Color.ORANGE);
+                g.setStroke(new java.awt.BasicStroke(4));
+                g.drawOval(at.x - radius, at.y - radius, 2 * radius, 2 * radius);
+            }
         }
     }
 
@@ -622,6 +633,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             colors.put(offered.get(k).way(), ColorPalette.FIVE_COLORS[k]);
         }
         stopWayColors = colors;
+        askedStopAt = stop.getMember().getBBox().isValid() ? stop.getMember().getBBox().getCenter() : null;
         temporaryLayer = new StopWayLayer();
         MapView mapView = MainApplication.getMap().mapView;
         mapView.addTemporaryLayer(temporaryLayer);
@@ -630,6 +642,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         java.util.function.Consumer<StopWayAnswer> answer = given -> {
             removeKeyListenerAndTemporaryLayer(holder[0]);
             stopWayColors = Map.of();
+            askedStopAt = null;
             if (data != null) {
                 data.clearSelection();
             }
@@ -711,6 +724,18 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 noteStopWay(stop.member(), stop.doubt(), new StopWayAnswer(stop.candidates().get(0).way(), true), false);
                 continue;
             }
+            // a road the route runs over already, or that another of its stops lies on: the bus plainly serves
+            // this stop from it too
+            Set<Way> served = servedWays();
+            Way same = stop.candidates().stream().map(StopWayFinder.Candidate::way).filter(served::contains)
+                .findFirst().orElse(null);
+            if (same != null) {
+                stopWays().put(stop.member().getMember(), same);
+                journal().reasoned(HelperJournal.Kind.DECISION, () -> tr("Stop {0}: took {1} without asking, the "
+                    + "route runs over that road for another stop already", stopName(stop.member()),
+                    names(Collections.singletonList(same))));
+                continue;
+            }
             int next = k + 1;
             askStopWay(stop.member(), stop.candidates(), stop.doubt(), answer -> {
                 noteStopWay(stop.member(), stop.doubt(), answer, true);
@@ -723,16 +748,38 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
+    /** The roads of stops that needed no question; filled when a route without ways gets its first ones. */
+    private Set<Way> settledStopWays;
+
+    /** @return the roads the route is known to use: its own ways, and those settled or chosen for its stops */
+    private Set<Way> servedWays() {
+        Set<Way> served = new HashSet<>(StopLegConnector.routeWays(members));
+        stopWays().values().stream().filter(Objects::nonNull).forEach(served::add);
+        if (settledStopWays != null) {
+            served.addAll(settledStopWays);
+        }
+        return served;
+    }
+
     /** @return the stops of a route without ways whose road would be a guess, with the roads near each */
     List<StopLegConnector.StopDoubt> seedDoubts() {
         List<StopLegConnector.StopDoubt> out = new ArrayList<>();
+        settledStopWays = new HashSet<>();
         for (RelationMember member : relation.getMembers()) {
-            if (!PTStop.isPTStop(member) || StopWayFinder.certain(relation, member) != null) {
+            if (!PTStop.isPTStop(member)) {
+                continue;
+            }
+            Way certain = StopWayFinder.certain(relation, member);
+            if (certain != null) {
+                settledStopWays.add(certain);
                 continue;
             }
             List<StopWayFinder.Candidate> near = StopWayFinder.candidates(relation, member,
                 StopWayFinder.MAX_DISTANCE_METRES);
             StopWayFinder.Pick pick = StopWayFinder.pick(relation, near);
+            if (pick.doubt() == null && pick.way() != null) {
+                settledStopWays.add(pick.way());
+            }
             if (pick.doubt() != null) {
                 // the road that would be taken comes first
                 List<StopWayFinder.Candidate> choice = new ArrayList<>(near);

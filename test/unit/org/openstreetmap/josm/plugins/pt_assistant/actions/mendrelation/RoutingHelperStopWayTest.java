@@ -211,6 +211,21 @@ class RoutingHelperStopWayTest {
     }
 
     @Test
+    void aSecondStopAlongARoadChosenBeforeIsNotAskedAbout() throws Exception {
+        RoutingHelperHarness h = helperWith(stopByTheDriveway());
+        h.explain = Verbosity.DETAILED;
+        // another stop where the driveway is nearest again, a little further along the main road
+        h.relation.addMember(1, stop(50.00012, 4.00101));
+        h.stopWayAnswers = (stop, roads) -> new StopWayAnswer(main, false);
+
+        assertEquals(List.of(main), h.seedWaysAsking());
+
+        assertEquals(1, h.askedStops.size(), "asked for the first stop only");
+        assertTrue(h.journal().text().contains("without asking, the route runs over that road for another stop"),
+            h.journal().text());
+    }
+
+    @Test
     void aClearChoiceIsNotAskedAbout() throws Exception {
         // some twenty metres from the main road, the driveway more than ten metres further
         RoutingHelperHarness h = helperWith(stop(50.0002, 4.0005));
