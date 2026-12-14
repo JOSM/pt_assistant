@@ -49,6 +49,12 @@ public class RoutingHelperChoicePanel extends JPanel {
     private JTextArea log;
     private JScrollPane logScroll;
     private final Runnable journalListener = () -> GuiHelper.runInEDT(this::refreshLog);
+    private JLabel progress;
+
+    /** @return the progress of the route as the panel shows it; empty when it shows none */
+    public String progressText() {
+        return progress == null ? "" : progress.getText().trim();
+    }
 
     /**
      * A panel with the choices, and below them what the helper did so far and why.
@@ -93,6 +99,10 @@ public class RoutingHelperChoicePanel extends JPanel {
 
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 4, 0));
         controls.setOpaque(false);
+        progress = GuiUtils.createJLabel(true);
+        progress.setToolTipText(I18n.tr("How far the route is: how much of the GPX track its ways cover, or without "
+            + "a track how many of the stretches between stops its ways connect"));
+        controls.add(progress);
         JLabel label = GuiUtils.createJLabel(false);
         label.setText(I18n.tr("Explain:"));
         controls.add(label);
@@ -121,6 +131,8 @@ public class RoutingHelperChoicePanel extends JPanel {
         if (log == null) {
             return;
         }
+        String far = journal.progress();
+        progress.setText(far == null ? "" : far + "   ");
         boolean show = journal.verbosity() != HelperJournal.Verbosity.OFF && !journal.entries().isEmpty();
         log.setText(journal.text());
         log.setCaretPosition(log.getDocument().getLength());

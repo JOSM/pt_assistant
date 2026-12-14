@@ -357,6 +357,23 @@ public final class HelperJournal {
         listeners.remove(listener);
     }
 
+    private String progress;
+
+    /**
+     * @param text how far the route is, for the panel to show; null when nothing can be told
+     */
+    public void progress(String text) {
+        if (!java.util.Objects.equals(progress, text)) {
+            progress = text;
+            listeners.forEach(Runnable::run);
+        }
+    }
+
+    /** @return how far the route is, as last told; null when unknown */
+    public String progress() {
+        return progress;
+    }
+
     private void add(Entry entry) {
         entries.add(entry);
         listeners.forEach(Runnable::run);

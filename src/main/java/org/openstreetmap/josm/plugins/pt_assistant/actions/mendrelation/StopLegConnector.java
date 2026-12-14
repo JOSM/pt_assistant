@@ -289,6 +289,21 @@ final class StopLegConnector {
         return between;
     }
 
+    /**
+     * @return {connected, all}: of the stretches between neighbouring stops (by the way each stop lies on), how
+     * many the route's own ways join up already
+     */
+    static int[] connectedLegs(Relation route, List<RelationMember> ms, Map<OsmPrimitive, Way> decided) {
+        List<Anchor> anchors = anchors(route, ms, null, decided);
+        int connected = 0;
+        for (int k = 1; k < anchors.size(); k++) {
+            if (existingBetween(ms, anchors.get(k - 1), anchors.get(k), null) != null) {
+                connected++;
+            }
+        }
+        return new int[] {connected, Math.max(0, anchors.size() - 1)};
+    }
+
     private static boolean touch(Way a, Way b) {
         return a.getNodes().stream().anyMatch(b::containsNode);
     }

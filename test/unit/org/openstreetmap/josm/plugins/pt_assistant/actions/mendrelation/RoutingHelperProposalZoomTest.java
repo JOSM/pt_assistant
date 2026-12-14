@@ -89,7 +89,29 @@ class RoutingHelperProposalZoomTest {
     }
 
     @Test
-    void aShortSharedStretchStillShowsTheWhiteAndTheGreyWay() {
+    void whatTheProposalsShareAtTheirEndIsLeftOutToo() {
+        Node w0 = node(51.0, 3.99);
+        Node s = node(51.0, 4.0);
+        Node top = node(51.0008, 4.001);
+        Node bottom = node(50.9992, 4.001);
+        Node j = node(51.0, 4.002);
+        Node far = node(51.0, 4.02); // 1.2 km of road they share again
+        Way white = way(w0, s);
+        Way grey = way(far, node(51.0, 4.03));
+        Way up = way(s, top, j);
+        Way down = way(s, bottom, j);
+        Way sharedEnd = way(j, node(51.0, 4.01), far);
+
+        Bounds b = PublicTransportMendRelationAction.proposalView(white, grey, s,
+            List.of(List.of(up, sharedEnd), List.of(down, sharedEnd)));
+        for (Node n : List.of(s, top, bottom, j)) {
+            assertTrue(inside(b, n), "where they differ: " + n);
+        }
+        assertFalse(inside(b, far), "not the stretch they share after coming together");
+    }
+
+    @Test
+    void aShortSharedStretchIsLeftOutAsWell() {
         Node w0 = node(51.0, 3.999);
         Node s = node(51.0, 4.0);
         Node f = node(51.0, 4.0005); // about 35 m
@@ -102,7 +124,8 @@ class RoutingHelperProposalZoomTest {
 
         Bounds b = PublicTransportMendRelationAction.proposalView(white, grey, s,
             List.of(List.of(shared, up), List.of(shared, down)));
-        assertTrue(inside(b, w0) && inside(b, s));
+        assertTrue(inside(b, f) && inside(b, d), "from where they part to where they meet");
+        assertFalse(inside(b, w0), "not the white way: the proposals do not differ there");
     }
 
     @Test

@@ -402,10 +402,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 "Download the roads around the stop that has no way of the route yet",
                 "Download the roads around the {0} stops that have no way of the route yet",
                 missingStops.size(), missingStops.size()), true);
-            final JCheckBox between = new JCheckBox(trn(
-                "Download the roads along the track where the loaded roads do not connect the stops ({0} small area)",
-                "Download the roads along the track where the loaded roads do not connect the stops ({0} small areas)",
-                betweenStops, betweenStops), true);
             button3.setSelected(true);
             panel.add(new JLabel(tr("How would you want the download to take place?")), GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
@@ -414,13 +410,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             } else {
                 missing.setSelected(false);
             }
-            if (betweenStops > 0) {
-                panel.add(between, GBC.eol().fill(GBC.HORIZONTAL));
-            }
             panel.add(button1, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button2, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button3, GBC.eol().fill(GBC.HORIZONTAL));
-            final JCheckBox alongTrack = new JCheckBox(tr("Download along GPX track"), false);
+            // one offer for the track: the whole of it; ticked when the loaded roads do not connect the stops yet
+            final JCheckBox alongTrack = new JCheckBox(tr("Download the roads along the GPX track"), betweenStops > 0);
             if (startGuide != null) {
                 panel.add(alongTrack, GBC.eol().fill(GBC.HORIZONTAL));
                 panel.add(new JLabel(tr("Follows the track {0}", startGuide.track().name())),
@@ -433,7 +427,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     aroundStops = true;
                 }
                 aroundMissingStops = missing.isSelected();
-                downloadBetweenStops = betweenStops == 0 || between.isSelected();
+                // unticked: nothing is downloaded along the track, not the missing stretches between stops either
+                downloadBetweenStops = betweenStops == 0 || alongTrack.isSelected();
                 if (button2.isSelected()) {
                     aroundGaps = true;
                 }
@@ -887,6 +882,58 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      */
     static final double STOP_BOX_METRES = STOP_WAY_METRES;
 
+    /** Areas to download that lie no further apart than this are fetched as one. */
+    static final double JOIN_GAP_METRES = 100;
+    /** Joined areas stay within this width and height, so that the OSM API does not refuse them as too big. */
+    static final double MAX_AREA_METRES = 1500;
+
+    /**
+     * Joins the areas that overlap or lie within {@link #JOIN_GAP_METRES} of each other, as long as the result stays
+     * within {@link #MAX_AREA_METRES}: a few larger downloads instead of many very small ones that overlap.
+     */
+    static List<Bounds> joinAreas(List<Bounds> pieces) {
+        List<double[]> boxes = new ArrayList<>();
+        for (Bounds b : pieces) {
+            boxes.add(new double[] {b.getMinLat(), b.getMinLon(), b.getMaxLat(), b.getMaxLon()});
+        }
+        boolean joined = true;
+        while (joined) {
+            joined = false;
+            for (int i = 0; i < boxes.size(); i++) {
+                double[] a = boxes.get(i);
+                double lonScale = Math.max(0.01, Math.cos(Math.toRadians((a[0] + a[2]) / 2)));
+                double gapLat = JOIN_GAP_METRES / 111_320.0;
+                double gapLon = gapLat / lonScale;
+                double maxLatSpan = MAX_AREA_METRES / 111_320.0;
+                double maxLonSpan = maxLatSpan / lonScale;
+                for (int j = boxes.size() - 1; j > i; j--) {
+                    double[] b = boxes.get(j);
+                    if (b[1] > a[3] + gapLon || b[3] < a[1] - gapLon || b[0] > a[2] + gapLat || b[2] < a[0] - gapLat) {
+                        continue; // apart
+                    }
+                    double minLat = Math.min(a[0], b[0]);
+                    double minLon = Math.min(a[1], b[1]);
+                    double maxLat = Math.max(a[2], b[2]);
+                    double maxLon = Math.max(a[3], b[3]);
+                    boolean inside = minLat == a[0] && minLon == a[1] && maxLat == a[2] && maxLon == a[3];
+                    if (inside || maxLat - minLat <= maxLatSpan && maxLon - minLon <= maxLonSpan) {
+                        a[0] = minLat;
+                        a[1] = minLon;
+                        a[2] = maxLat;
+                        a[3] = maxLon;
+                        boxes.remove(j);
+                        joined = true;
+                    }
+                }
+            }
+        }
+        List<Bounds> out = new ArrayList<>();
+        for (double[] e : boxes) {
+            out.add(new Bounds(e[0], e[1], e[2], e[3]));
+        }
+        return out;
+    }
+
     /** @return a square of about {@code 2 * metres} around each node, for a download from the OSM API */
     static List<Bounds> boxesAround(List<Node> nodes, double metres) {
         List<Bounds> boxes = new ArrayList<>();
@@ -913,7 +960,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         // a plain thread waits for the downloads: the JOSM worker runs them and must not be blocked
         Thread waiter = new Thread(() -> {
             List<String> errors = new ArrayList<>();
-            for (Bounds piece : pieces) {
+            for (Bounds piece : joinAreas(pieces)) {
                 if (abort) {
                     return;
                 }
@@ -2817,12 +2864,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
-    /** Proposals that run together for at least this long are shown from where they part. */
-    static final double LONG_OVERLAP_METRES = 150;
-
     /**
-     * Shows the proposals: the white and the grey way fit in the map; when the proposals first run together for
-     * {@link #LONG_OVERLAP_METRES} or more, from where they part to where they reach the grey way.
+     * Shows the proposals where they differ: from where they part to where they come together again. The stretches
+     * they share do not help to choose. Proposals that share nothing are shown with the white and the grey way.
      */
     private void zoomToProposals(List<List<Way>> variants, Collection<? extends OsmPrimitive> fallback) {
         Way white = currentWay != null ? currentWay
@@ -2849,12 +2893,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         List<LatLon> points = new ArrayList<>();
         int shared = paths.size() >= 2 ? sharedPrefix(paths) : 0;
-        if (shared > 0 && pathLength(paths.get(0).subList(0, shared + 1)) >= LONG_OVERLAP_METRES) {
-            // from the bifurcation: each proposal from where they part to where it reaches the grey way
+        int tail = paths.size() >= 2 ? sharedSuffix(paths, shared) : 0;
+        if (shared > 0 || tail > 0) {
+            // where the proposals differ: each from where they part to where they come together again; the
+            // stretches they share say nothing about which to choose
             for (List<Node> p : paths) {
-                addPoints(points, p.subList(shared, p.size()));
+                addPoints(points, p.subList(shared, p.size() - tail));
             }
-        } else {
+        }
+        if (points.size() < 2) {
+            points.clear();
             for (Way w : new Way[] {white, grey}) {
                 if (w != null) {
                     addPoints(points, w.getNodes());
@@ -2920,6 +2968,27 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /** @return the index of the last node all paths share from their start (the bifurcation), 0 if only the start */
+    /**
+     * @param prefix what {@link #sharedPrefix} gave for the paths
+     * @return how many nodes can be left off the end of every path, because the paths run together there: the
+     * node where they come together stays
+     */
+    static int sharedSuffix(List<List<Node>> paths, int prefix) {
+        int n = 0;
+        while (true) {
+            int next = n + 1;
+            for (List<Node> p : paths) {
+                List<Node> first = paths.get(0);
+                if (p.size() - 1 - next <= prefix || first.size() - 1 - next <= prefix
+                        || p.get(p.size() - 1 - next) != first.get(first.size() - 1 - next)
+                        || p.get(p.size() - 1) != first.get(first.size() - 1)) {
+                    return n;
+                }
+            }
+            n = next;
+        }
+    }
+
     static int sharedPrefix(List<List<Node>> paths) {
         int n = 0;
         while (true) {
@@ -4263,6 +4332,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     return;
                 }
                 char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
+                Runnable keyAction = mapKeyActions().get(typedKeyUpperCase);
+                if (keyAction != null && !allowedCharacters.contains(typedKeyUpperCase)) {
+                    e.consume();
+                    keyAction.run();
+                    return;
+                }
                 if (allowedCharacters.contains(typedKeyUpperCase)) {
                     e.consume();
                     int idx = typedKeyUpperCase - 65;
@@ -4310,6 +4385,17 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
             }
         };
+
+        char duplicatesKey = numeric ? '6' : 'U';
+        int duplicates = duplicateWayMembers(members).size();
+        if (duplicates > 0) {
+            mapKeyActions().put(duplicatesKey, () -> {
+                removeKeyListenerAndTemporaryLayer(keyListener);
+                removeDuplicateWays();
+            });
+        } else {
+            mapKeyActions().remove(duplicatesKey);
+        }
 
         char firstChar = numeric ? '1' : 'A';
         List<ChoiceOption> variantOptions = new ArrayList<>(candidates.size());
@@ -4363,6 +4449,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }));
         }
         actionOptions.addAll(extraActions);
+        if (duplicates > 0) {
+            actionOptions.add(new ChoiceOption(duplicatesKey, trn("Remove {0} duplicate", "Remove {0} duplicates",
+                duplicates, duplicates), null, mapKeyActions().get(duplicatesKey)));
+        }
+        showProgress();
         actionOptions.add(new ChoiceOption('\u238B', tr("Cancel"), null, () -> onEscapeKeyPressed(keyListener)));
 
         RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(infoText, variantOptions, actionOptions,
@@ -4370,6 +4461,82 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         MainApplication.getMap().mapView.requestFocus();
         MainApplication.getMap().mapView.addKeyListener(keyListener);
         return keyListener;
+    }
+
+    /** Keys of buttons that are offered with every choice, beside those of the choice itself. */
+    private Map<Character, Runnable> mapKeyActions;
+
+    private Map<Character, Runnable> mapKeyActions() {
+        if (mapKeyActions == null) {
+            mapKeyActions = new HashMap<>();
+        }
+        return mapKeyActions;
+    }
+
+    /**
+     * @return the indices of the members that list a way of the route again: every occurrence after the first.
+     * A way that is in a route twice is almost always a mistake.
+     */
+    static List<Integer> duplicateWayMembers(List<RelationMember> members) {
+        Set<Way> seen = new HashSet<>();
+        List<Integer> out = new ArrayList<>();
+        for (int k = 0; k < members.size(); k++) {
+            if (isRouteWayMember(members.get(k)) && !seen.add(members.get(k).getWay())) {
+                out.add(k);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Removes every later occurrence of a way that is in the route more than once, and goes on from the white way.
+     * Where a way was meant to be in the route twice, the gap this leaves is found again in the next run.
+     */
+    void removeDuplicateWays() {
+        List<Integer> doubles = duplicateWayMembers(members);
+        if (doubles.isEmpty()) {
+            callNextWay(currentIndex);
+            return;
+        }
+        List<Way> ways = new ArrayList<>();
+        for (int k = doubles.size() - 1; k >= 0; k--) {
+            int index = doubles.get(k);
+            ways.add(0, members.get(index).getWay());
+            memberTableModel.remove(new int[] {index});
+            members.remove(index);
+            if (index <= currentIndex) {
+                currentIndex--;
+            }
+        }
+        journal().changed(HelperJournal.Kind.REMOVED, doubles.size(), trn(
+            "Removed {0} member that listed a way a second time: {1}",
+            "Removed {0} members that listed a way a second time: {1}", doubles.size(), doubles.size(),
+            names(ways.stream().distinct().collect(Collectors.toList()))), () -> tr("you chose it: the first "
+            + "occurrence of each way stays; a way that is in a route twice is almost always a mistake"));
+        save();
+        currentNode = null;
+        nextIndex = false;
+        callNextWay(Math.max(0, currentIndex));
+    }
+
+    /**
+     * @return how far the route is, in a line: with a GPX track, the share of the track that the route's ways lie
+     * on; without one, the share of the stretches between neighbouring stops that the route's ways connect. Null
+     * when neither can be told.
+     */
+    String progressText() {
+        if (gpxGuide != null) {
+            double share = gpxGuide.coverage(StopLegConnector.routeWays(members));
+            return Double.isNaN(share) ? null : tr("{0}% of the track is covered by the route''s ways",
+                Math.round(share * 100));
+        }
+        int[] legs = StopLegConnector.connectedLegs(relation, members, stopWays());
+        return legs[1] == 0 ? null : tr("{0} of {1} stretches between stops connected ({2}%)", legs[0], legs[1],
+            Math.round(100.0 * legs[0] / legs[1]));
+    }
+
+    private void showProgress() {
+        journal().progress(progressText());
     }
 
     /** @return a marker for a candidate whose start follows the GPX track, otherwise an empty string */
