@@ -134,6 +134,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         set(h, "multiWayProposals", new ArrayList<List<Way>>());
         set(h, "backtrackProposals", new HashMap<Node, List<Way>>());
         set(h, "bubbles", new ArrayList<String>());
+        set(h, "askedStops", new ArrayList<RelationMember>());
         h.explain = HelperJournal.Verbosity.BRIEF;
         h.journal = new HelperJournal().withVerbosity(() -> h.explain).withBubbles(h.bubbles::add);
         return h;
@@ -351,6 +352,29 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     List<StopLegConnector.LegPlan> askedLegs;
     /** The ways proposed for removal; those that leave the track are removed, as their boxes are ticked. */
     List<Way> offeredRemovals;
+
+    /** The stops the mapper was asked about, as their road would have been a guess. */
+    final List<RelationMember> askedStops = new ArrayList<>();
+    /** Answers to those questions; by default the nearest road, as the helper took it before it asked. */
+    java.util.function.BiFunction<RelationMember, List<org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder.Candidate>,
+        StopWayAnswer> stopWayAnswers;
+
+    @Override
+    void askStopWay(RelationMember stop,
+            List<org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder.Candidate> candidates,
+            org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder.Doubt doubt,
+            java.util.function.Consumer<StopWayAnswer> then) {
+        askedStops.add(stop);
+        then.accept(stopWayAnswers == null ? new StopWayAnswer(candidates.get(0).way(), false)
+            : stopWayAnswers.apply(stop, candidates));
+    }
+
+    /** Asks about the stops of a route without ways, as the helper does at its start, then gives their roads. */
+    List<Way> seedWaysAsking() {
+        List<Way> seeded = new ArrayList<>();
+        decideStopWays(seedDoubts(), 0, () -> seeded.addAll(seedWays()));
+        return seeded;
+    }
 
     @Override
     LegAnswer askLeg(StopLegConnector.LegPlan leg, int number, int count) {

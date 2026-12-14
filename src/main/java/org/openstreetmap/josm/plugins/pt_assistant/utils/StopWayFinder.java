@@ -36,8 +36,135 @@ public final class StopWayFinder {
     private StopWayFinder() {
     }
 
+    /** Two roads whose distances to a stop differ by less than this are about as near. */
+    public static final double CLOSE_CALL_METRES = 8.0;
+
     /** @return the way {@code route} most likely serves the stop on, or null */
     public static Way find(Relation route, RelationMember stopMember) {
+        return find(route, stopMember, true);
+    }
+
+    /**
+     * @return the way the stop is known to be served on: one that another route of the same mode serving this stop
+     * uses, or one through its stop_position; null when the nearest road would be a guess
+     */
+    public static Way certain(Relation route, RelationMember stopMember) {
+        return find(route, stopMember, false);
+    }
+
+    /**
+     * @return whether a vehicle on the way cannot drive on at one of its ends: no other way that suits the route
+     * joins there. Only said of ends inside the downloaded area; elsewhere the roads may just not be loaded.
+     */
+    public static boolean isDeadEnd(Relation route, Way way) {
+        if (way == null || way.isClosed() || way.getNodesCount() < 2 || way.getDataSet() == null
+                || way.getDataSet().getDataSourceArea() == null) {
+            return false;
+        }
+        for (Node end : List.of(way.firstNode(), way.lastNode())) {
+            if (end.isOutsideDownloadArea()) {
+                continue;
+            }
+            boolean joined = end.getParentWays().stream()
+                .anyMatch(other -> other != way && other.isUsable() && isWaySuitableForMode(route, other));
+            if (!joined) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Why the nearest road may not be the one a stop is served on. */
+    public enum Doubt {
+        /** The nearest road is a service road. */
+        SERVICE_ROAD,
+        /** The nearest road is a dead end. */
+        DEAD_END,
+        /** Another road is about as near. */
+        CLOSE_CALL
+    }
+
+    /**
+     * The road taken for a stop.
+     *
+     * @param way the road; null when there is none near
+     * @param doubt why it is a guess, or null when it is the clear choice
+     */
+    public record Pick(Way way, Doubt doubt) {
+    }
+
+    /** @return whether another route of the same mode as {@code route} has the way among its members */
+    public static boolean isUsedByOtherRoute(Relation route, Way way) {
+        String mode = route.get("route");
+        return way.getReferrers().stream().anyMatch(r -> r instanceof Relation other && other != route
+            && !other.isDeleted() && other.hasTag("type", "route") && mode != null && other.hasTag("route", mode));
+    }
+
+    /**
+     * @return whether the way is closed to general traffic and open to the buses of {@code route}: a busway, or
+     * {@code access}, {@code vehicle} or {@code motor_vehicle=no} with {@code bus} or {@code psv} allowed. Only said
+     * for bus, coach and trolleybus routes.
+     */
+    public static boolean isReservedForMode(Relation route, Way way) {
+        if (!route.hasTag("route", "bus", "coach", "trolleybus")) {
+            return false;
+        }
+        if (way.hasTag("highway", "busway", "bus_guideway")) {
+            return true;
+        }
+        boolean closed = way.hasTag("access", "no") || way.hasTag("vehicle", "no") || way.hasTag("motor_vehicle", "no");
+        return closed && (way.hasTag("bus", "yes", "designated") || way.hasTag("psv", "yes", "designated"));
+    }
+
+    /**
+     * Chooses the road for a stop among those near it, and says whether that is a guess.
+     *
+     * <p>Often it is plain which road it is: the stop_position is on it, it is the only road near that suits the
+     * mode, it is closed to all traffic but buses (the nearest such road wins), or other routes of the same mode
+     * run over it already (that road wins over a nearer one). It is a guess
+     * when none of that holds and the nearest road is a dead end or a service road, or when two roads are about as
+     * near, among those other routes use if there are any.
+     *
+     * @param nearestFirst the roads near a stop, as {@link #candidates} gives them
+     */
+    public static Pick pick(Relation route, List<Candidate> nearestFirst) {
+        if (nearestFirst.isEmpty()) {
+            return new Pick(null, null);
+        }
+        Candidate best = nearestFirst.get(0);
+        if (nearestFirst.size() == 1
+                || best.distanceMetres() == 0 && nearestFirst.get(1).distanceMetres() > 0) {
+            return new Pick(best.way(), null);
+        }
+        Candidate reserved = nearestFirst.stream().filter(c -> isReservedForMode(route, c.way())).findFirst().orElse(null);
+        if (reserved != null) {
+            return new Pick(reserved.way(), null);
+        }
+        List<Candidate> used = nearestFirst.stream().filter(c -> isUsedByOtherRoute(route, c.way())).toList();
+        if (!used.isEmpty()) {
+            boolean close = used.size() > 1
+                && used.get(1).distanceMetres() - used.get(0).distanceMetres() < CLOSE_CALL_METRES;
+            return new Pick(used.get(0).way(), close ? Doubt.CLOSE_CALL : null);
+        }
+        if (isDeadEnd(route, best.way())) {
+            return new Pick(best.way(), Doubt.DEAD_END);
+        }
+        if (best.way().hasTag("highway", "service")) {
+            return new Pick(best.way(), Doubt.SERVICE_ROAD);
+        }
+        return new Pick(best.way(), nearestFirst.get(1).distanceMetres() - best.distanceMetres() < CLOSE_CALL_METRES
+            ? Doubt.CLOSE_CALL : null);
+    }
+
+    /**
+     * @param nearestFirst the roads near a stop, as {@link #candidates} gives them
+     * @return why the road taken for the stop is a guess, or null when it is the clear choice
+     */
+    public static Doubt doubt(Relation route, List<Candidate> nearestFirst) {
+        return pick(route, nearestFirst).doubt();
+    }
+
+    private static Way find(Relation route, RelationMember stopMember, boolean nearestToo) {
         if (route == null || route.getDataSet() == null || stopMember == null) {
             return null;
         }
@@ -93,7 +220,7 @@ public final class StopWayFinder {
                 }
             }
         }
-        if (stopCenter == null) {
+        if (stopCenter == null || !nearestToo) {
             return null;
         }
         return pickNearestSuitableWay(route, dataSet.getWays(), stopNodes, stopCenter);

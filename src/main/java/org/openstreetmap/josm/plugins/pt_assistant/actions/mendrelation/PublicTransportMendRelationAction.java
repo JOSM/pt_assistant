@@ -544,11 +544,242 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return BoundsUtils.createBoundsWithPadding(bbox, .1);
     }
 
+    /** The way the mapper chose for a stop where the nearest road would be a guess; null: the stop gets no way. */
+    private Map<OsmPrimitive, Way> stopWays;
+    /** Whether the mapper said to stop asking about the roads at stops and to take the nearest. */
+    private boolean nearestRoadAtStops;
+
+    /** @return the ways the mapper chose for stops, by stop; made on first use, as the tests skip the constructor */
+    final Map<OsmPrimitive, Way> stopWays() {
+        if (stopWays == null) {
+            stopWays = new HashMap<>();
+        }
+        return stopWays;
+    }
+
+    /**
+     * An answer to the question which road a stop is served on.
+     *
+     * @param way the road; null for none of those offered
+     * @param stopAsking whether to take the nearest road for the stops still to come, without asking
+     */
+    record StopWayAnswer(Way way, boolean stopAsking) {
+    }
+
+    /** @return how the road is described where the mapper chooses between the roads at a stop */
+    private String roadAtStopLabel(StopWayFinder.Candidate candidate) {
+        Way way = candidate.way();
+        String label = tr("{0} — highway={1}, {2} m from the stop", names(Collections.singletonList(way)),
+            String.valueOf(way.get("highway")), Math.round(candidate.distanceMetres()));
+        label += usedBadge(way);
+        return StopWayFinder.isDeadEnd(relation, way) ? tr("{0}, dead end", label) : label;
+    }
+
+    private static String stopName(RelationMember stop) {
+        OsmPrimitive primitive = stop.getMember();
+        String name = primitive.getName();
+        return name != null ? name
+            : primitive.getDisplayName(org.openstreetmap.josm.data.osm.DefaultNameFormatter.getInstance());
+    }
+
+    private static String doubtText(StopWayFinder.Doubt doubt) {
+        switch (doubt) {
+        case DEAD_END:
+            return tr("The nearest road is a dead end, and no other route uses a road here.");
+        case SERVICE_ROAD:
+            return tr("The nearest road is a service road, and no other route uses a road here.");
+        default:
+            return tr("Two roads are about as near.");
+        }
+    }
+
+    /** The roads offered at a stop, each with the colour of its choice; painted while the question is open. */
+    private Map<Way, Color> stopWayColors = Map.of();
+
+    private class StopWayLayer extends AbstractMapViewPaintable {
+        @Override
+        public void paint(Graphics2D g, MapView mv, Bounds bbox) {
+            new MendRelationPaintVisitor(g, mv).drawWays(stopWayColors);
+        }
+    }
+
+    /**
+     * Shows the stop and the roads near it, each in the colour of its choice, and asks in the helper's panel which
+     * one the route uses there. The map stays free: the mapper can zoom in or look at the imagery before answering.
+     *
+     * @param then gets the answer
+     */
+    void askStopWay(RelationMember stop, List<StopWayFinder.Candidate> candidates, StopWayFinder.Doubt doubt,
+            java.util.function.Consumer<StopWayAnswer> then) {
+        removeTemporarylayers();
+        DataSet data = relation.getDataSet();
+        List<OsmPrimitive> shown = new ArrayList<>();
+        shown.add(stop.getMember());
+        candidates.forEach(candidate -> shown.add(candidate.way()));
+        AutoScaleAction.zoomTo(shown);
+        if (data != null) {
+            data.setSelected(stop.getMember());
+        }
+        boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
+        List<StopWayFinder.Candidate> offered = candidates.subList(0, Math.min(candidates.size(), ColorPalette.FIVE_COLORS.length));
+        Map<Way, Color> colors = new LinkedHashMap<>();
+        for (int k = 0; k < offered.size(); k++) {
+            colors.put(offered.get(k).way(), ColorPalette.FIVE_COLORS[k]);
+        }
+        stopWayColors = colors;
+        temporaryLayer = new StopWayLayer();
+        MapView mapView = MainApplication.getMap().mapView;
+        mapView.addTemporaryLayer(temporaryLayer);
+
+        KeyListener[] holder = new KeyListener[1];
+        java.util.function.Consumer<StopWayAnswer> answer = given -> {
+            removeKeyListenerAndTemporaryLayer(holder[0]);
+            stopWayColors = Map.of();
+            if (data != null) {
+                data.clearSelection();
+            }
+            then.accept(given);
+        };
+        char first = numeric ? '1' : 'A';
+        char noneKey = numeric ? '8' : 'N';
+        char nearestKey = numeric ? '9' : 'X';
+        List<ChoiceOption> variants = new ArrayList<>();
+        for (int k = 0; k < offered.size(); k++) {
+            Way way = offered.get(k).way();
+            variants.add(new ChoiceOption((char) (first + k), roadAtStopLabel(offered.get(k)), ColorPalette.FIVE_COLORS[k],
+                () -> answer.accept(new StopWayAnswer(way, false))));
+        }
+        List<ChoiceOption> actions = new ArrayList<>();
+        actions.add(new ChoiceOption(noneKey, tr("None of these"), null, () -> answer.accept(new StopWayAnswer(null, false))));
+        actions.add(new ChoiceOption(nearestKey, tr("Stop asking, take the likeliest road"), null,
+            () -> answer.accept(new StopWayAnswer(offered.get(0).way(), true))));
+        actions.add(new ChoiceOption('⎋', tr("Cancel"), null, () -> onEscapeKeyPressed(holder[0])));
+        holder[0] = new KeyAdapter() {
+            @Override
+            public void keyPressed(KeyEvent e) {
+                if (abort) {
+                    removeKeyListenerAndTemporaryLayer(this);
+                    return;
+                }
+                if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+                    e.consume();
+                    onEscapeKeyPressed(this);
+                    return;
+                }
+                char typed = Character.toUpperCase(e.getKeyChar());
+                Stream.concat(variants.stream(), actions.stream())
+                    .filter(option -> option.key() == typed).findFirst().ifPresent(option -> {
+                        e.consume();
+                        option.onSelect().run();
+                    });
+            }
+        };
+        mapView.addKeyListener(holder[0]);
+        RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(
+            tr("Which road does the route use at the stop {0}? {1}", stopName(stop), doubtText(doubt)),
+            variants, actions, journal()));
+    }
+
+    /** Remembers the answer about a stop for the rest of the run, and writes it in the journal. */
+    private void noteStopWay(RelationMember stop, StopWayFinder.Doubt doubt, StopWayAnswer answer, boolean asked) {
+        nearestRoadAtStops |= answer.stopAsking();
+        stopWays().put(stop.getMember(), answer.way());
+        journal().reasoned(HelperJournal.Kind.DECISION, () -> !asked
+            ? tr("Stop {0}: took the likeliest road, {1}, without asking, as you said. {2}", stopName(stop),
+                names(Collections.singletonList(answer.way())), doubtText(doubt))
+            : answer.way() == null
+                ? tr("Stop {0}: you chose none of the roads near it. {1}", stopName(stop), doubtText(doubt))
+                : tr("Stop {0}: you chose {1} as its road. {2}", stopName(stop),
+                    names(Collections.singletonList(answer.way())), doubtText(doubt)));
+    }
+
+    /** @return the road as the mapper sees it where they choose: with what speaks for it */
+    private String usedBadge(Way way) {
+        return StopWayFinder.isUsedByOtherRoute(relation, way) ? " · " + tr("other routes use it") : "";
+    }
+
+    /**
+     * Settles, one stop after the other, the road of each stop where the nearest one would be a guess: asks the
+     * mapper, unless they said to stop asking, and remembers the answers for the rest of the run. Then runs
+     * {@code then}, unless the helper was stopped.
+     */
+    void decideStopWays(List<StopLegConnector.StopDoubt> doubts, int from, Runnable then) {
+        for (int k = from; k < doubts.size(); k++) {
+            if (abort) {
+                return;
+            }
+            StopLegConnector.StopDoubt stop = doubts.get(k);
+            if (stopWays().containsKey(stop.member().getMember())) {
+                continue;
+            }
+            if (nearestRoadAtStops) {
+                noteStopWay(stop.member(), stop.doubt(), new StopWayAnswer(stop.candidates().get(0).way(), true), false);
+                continue;
+            }
+            int next = k + 1;
+            askStopWay(stop.member(), stop.candidates(), stop.doubt(), answer -> {
+                noteStopWay(stop.member(), stop.doubt(), answer, true);
+                decideStopWays(doubts, next, then);
+            });
+            return;
+        }
+        if (!abort) {
+            then.run();
+        }
+    }
+
+    /** @return the stops of a route without ways whose road would be a guess, with the roads near each */
+    List<StopLegConnector.StopDoubt> seedDoubts() {
+        List<StopLegConnector.StopDoubt> out = new ArrayList<>();
+        for (RelationMember member : relation.getMembers()) {
+            if (!PTStop.isPTStop(member) || StopWayFinder.certain(relation, member) != null) {
+                continue;
+            }
+            List<StopWayFinder.Candidate> near = StopWayFinder.candidates(relation, member,
+                StopWayFinder.MAX_DISTANCE_METRES);
+            StopWayFinder.Pick pick = StopWayFinder.pick(relation, near);
+            if (pick.doubt() != null) {
+                // the road that would be taken comes first
+                List<StopWayFinder.Candidate> choice = new ArrayList<>(near);
+                choice.sort(Comparator.comparingInt(c -> c.way() == pick.way() ? 0 : 1));
+                out.add(new StopLegConnector.StopDoubt(member, choice, pick.doubt()));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * The road at each stop of a route that has no ways yet, in the order of the stops: the one the mapper chose
+     * where they were asked, else the one the stop is known to be on, else the nearest.
+     */
+    List<Way> seedWays() {
+        List<Way> seeded = new ArrayList<>();
+        for (RelationMember member : relation.getMembers()) {
+            if (!PTStop.isPTStop(member)) {
+                continue;
+            }
+            Way chosen = stopWays().containsKey(member.getMember()) ? stopWays().get(member.getMember())
+                : StopWayFinder.certain(relation, member);
+            if (chosen == null && !stopWays().containsKey(member.getMember())) {
+                chosen = StopWayFinder.pick(relation, StopWayFinder.candidates(relation, member,
+                    StopWayFinder.MAX_DISTANCE_METRES)).way();
+            }
+            if (chosen != null && (seeded.isEmpty() || !seeded.get(seeded.size() - 1).equals(chosen))) {
+                seeded.add(chosen);
+            }
+        }
+        return seeded;
+    }
+
     private void seedWaysAndStart() {
         if (abort) {
             return;
         }
-        List<Way> seeded = seedWaysFromStops(relation);
+        decideStopWays(seedDoubts(), 0, this::seedAndStart);
+    }
+
+    private void seedAndStart() {
+        List<Way> seeded = seedWays();
         if (seeded.isEmpty()) {
             new Notification(tr("No suitable ways found near the stops.")).show();
             setEnable = true;
@@ -914,7 +1145,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             then.run();
             return;
         }
-        List<StopLegConnector.Anchor> anchors = StopLegConnector.anchors(relation, members, gpxGuide);
+        decideStopWays(StopLegConnector.doubtfulStops(relation, members, gpxGuide), 0, () -> connectDecidedStops(then));
+    }
+
+    private void connectDecidedStops(Runnable then) {
+        List<StopLegConnector.Anchor> anchors = StopLegConnector.anchors(relation, members, gpxGuide, stopWays());
         if (anchors.size() < 2) {
             then.run();
             return;
@@ -925,7 +1160,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         };
         // what the loaded roads connect already needs no download: only the legs that cannot be found yet
         List<Bounds> needed = onFly && downloadBetweenStops ? StopLegConnector.downloadsNeeded(
-            StopLegConnector.plan(relation, members, gpxGuide), relation.getDataSet(), gpxGuide) : List.of();
+            StopLegConnector.plan(relation, members, gpxGuide, stopWays()), relation.getDataSet(), gpxGuide) : List.of();
         if (needed.isEmpty()) {
             propose.run();
         } else {
@@ -945,7 +1180,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (abort) {
             return;
         }
-        StopLegConnector.Plan plan = StopLegConnector.plan(relation, members, gpxGuide);
+        StopLegConnector.Plan plan = StopLegConnector.plan(relation, members, gpxGuide, stopWays());
         if (!plan.changes()) {
             return;
         }
@@ -1078,7 +1313,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 "\"Add all\" adds this leg and the {0} after it without showing it first.",
                 "\"Add all\" adds this leg and the {0} after it without showing them first.",
                 count - number, count - number)
-                + "\n" + tr("The routing helper's log then lists each leg it added.")
+                + "\n" + tr("The routing helper''s log then lists each leg it added.")
                 + "\n" + tr("\"Stop asking\" adds neither this leg nor the ones after it."));
         Object[] options = {tr("Add"), tr("Skip"), tr("Add all"), tr("Stop asking")};
         int choice = JOptionPane.showOptionDialog(MainApplication.getMainFrame(), message, tr("Connect the stops"),
@@ -1485,12 +1720,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
             this.wayToReachAfterGap = members.get(j).getWay();
 
-            // a way further down the list touches the white way, and the next member does not: bring it up
-            if (pullUpConnectedMembers(i, j)) {
-                j = getNextWayIndex(i);
-                this.wayToReachAfterGap = members.get(j).getWay();
-            }
-
             // the white and the grey way meet at a node inside one of them: split there instead of searching
             if (joinAtSharedNode(i, j)) {
                 way = members.get(i).getWay();
@@ -1564,23 +1793,46 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
-     * When the white way (member {@code index}) shares no node with the next way member, but a way further down the
-     * member list does, moves that way up to right after the white way, together with the ways listed after it that
-     * are joined to it end to end. That is what sorting the members below the white way does by hand: the route
-     * often has the right ways, only not in the order they are driven.
+     * Members further down the list that could be moved up to right after the white way.
      *
-     * <p>Nothing is moved when it is not clear which way to take: when several ways further down touch the white way
-     * at different places, or when the way would take the route back along the GPX track.
+     * @param first index of the first member to move
+     * @param last index of the last member to move
+     * @param ways the ways of those members
+     * @param evidence why the move is right, for the mapper
+     */
+    record PullUp(int first, int last, List<Way> ways, String evidence) {
+    }
+
+    /** The move offered as a choice at the current gap, or null. */
+    private PullUp pullUpOffer;
+
+    /**
+     * When the white way (member {@code index}) shares no node with the next way member, but a way further down the
+     * member list does, that way could be moved up to right after the white way, together with the ways listed after
+     * it that are joined to it end to end. That is what sorting the members below the white way does by hand: the
+     * route often has the right ways, only not in the order they are driven.
+     *
+     * <p>The move is only worth offering when something shows that it is right:
+     * <ul>
+     * <li>with a GPX track: the ways follow the track, and lie on it after the white way and before the next member;
+     * <li>without one: the stops are then served more in the order they are listed, or just as much while the moved
+     * ways join the next member end to end, so that the gap is closed altogether.
+     * </ul>
+     * Nothing is found either when ways further down touch the white way at different nodes.
      *
      * @param index the white way
      * @param nextIndex the next way member
-     * @return whether members were moved
+     * @return what to move, or null
      */
-    boolean pullUpConnectedMembers(int index, int nextIndex) {
+    PullUp findPullUp(int index, int nextIndex) {
+        if (index < 0 || nextIndex >= members.size() || !isRouteWayMember(members.get(index))
+                || !isRouteWayMember(members.get(nextIndex))) {
+            return null;
+        }
         Way white = members.get(index).getWay();
         Way grey = members.get(nextIndex).getWay();
-        if (white == null || grey == null || !white.isUsable() || white.getNodes().stream().anyMatch(grey::containsNode)) {
-            return false;
+        if (!white.isUsable() || white.getNodes().stream().anyMatch(grey::containsNode)) {
+            return null;
         }
         // where the route leaves the white way: its other end than the one the previous member joins, if that is known
         Node entry = connectionToPreviousMember(index);
@@ -1602,7 +1854,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
             if (found >= 0 && !shared.equals(at)) {
                 // two ways further down touch the white way at different nodes: no telling which one comes first
-                return false;
+                journal().reasonedOnce(HelperJournal.Kind.DECISION, () -> tr("Ways further down the member list touch "
+                    + "{0} at different nodes: moving one of them up is not offered, as it is not clear which",
+                    names(Collections.singletonList(white))));
+                return null;
             }
             if (found < 0) {
                 found = k;
@@ -1610,35 +1865,101 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
         }
         if (found < 0) {
-            return false;
-        }
-        Way first = members.get(found).getWay();
-        if (gpxGuide != null && progressOf(first) < progressOf(white) - SAME_PLACE_METRES) {
-            return false;
+            return null;
         }
         int last = found;
         while (last + 1 < members.size() && isRouteWayMember(members.get(last + 1))
                 && WayUtils.findNumberOfCommonFirstLastNodes(members.get(last).getWay(), members.get(last + 1).getWay()) == 1) {
             last++;
         }
-        List<RelationMember> run = new ArrayList<>(members.subList(found, last + 1));
-        List<Way> ways = run.stream().map(RelationMember::getWay).collect(Collectors.toList());
-        int from = found + 1;
+        List<Way> ways = members.subList(found, last + 1).stream().map(RelationMember::getWay).collect(Collectors.toList());
+        String evidence = pullUpEvidence(index, found, last, white, grey, ways);
+        if (evidence == null) {
+            int member = found + 1;
+            journal().reasonedOnce(HelperJournal.Kind.DECISION, () -> tr("{0} (member {1}) touches {2}, but moving it up is "
+                + "not offered — {3}", names(ways), member, names(Collections.singletonList(white)), gpxGuide != null
+                    ? tr("on the GPX track it does not come between {0} and the member after it",
+                        names(Collections.singletonList(white)))
+                    : tr("the stops would not be served more in the order they are listed, and it does not join the "
+                        + "member after {0}", names(Collections.singletonList(white)))));
+            return null;
+        }
+        return new PullUp(found, last, ways, evidence);
+    }
+
+    /** @return what shows that moving members {@code first} to {@code last} up to after {@code index} is right, or null */
+    private String pullUpEvidence(int index, int first, int last, Way white, Way grey, List<Way> ways) {
+        if (gpxGuide != null) {
+            double start = progressOf(ways.get(0));
+            boolean between = gpxGuide.followsPath(ways) && start >= progressOf(white) - SAME_PLACE_METRES
+                && (!gpxGuide.followsPath(Collections.singletonList(grey)) || start <= progressOf(grey) + SAME_PLACE_METRES);
+            return between ? tr("the GPX track passes them right after {0}", names(Collections.singletonList(white))) : null;
+        }
+        List<Way> before = StopLegConnector.routeWays(members);
+        List<RelationMember> moved = new ArrayList<>(members);
+        List<RelationMember> run = new ArrayList<>(moved.subList(first, last + 1));
+        moved.subList(first, last + 1).clear();
+        moved.addAll(index + 1, run);
+        List<Way> after = StopLegConnector.routeWays(moved);
+        int faultsBefore = stopOrderFaults(before);
+        int faultsAfter = stopOrderFaults(after);
+        if (faultsAfter < faultsBefore) {
+            return faultsAfter == 0 ? tr("the stops are then served in the order they are listed")
+                : tr("the stops are then served more in the order they are listed");
+        }
+        boolean closes = WayUtils.findNumberOfCommonFirstLastNodes(ways.get(ways.size() - 1), grey) == 1;
+        return faultsAfter == faultsBefore && closes
+            ? tr("they join both {0} and the member after it, so the gap is closed", names(Collections.singletonList(white)))
+            : null;
+    }
+
+    /**
+     * @param ways the ways of the route in some order
+     * @return how often a stop is served before the stop listed ahead of it: each stop counts where the way nearest
+     * to it comes, and stops with no way within {@link #STOP_ROAD_METRES} do not count
+     */
+    int stopOrderFaults(List<Way> ways) {
+        int faults = 0;
+        int previous = -1;
+        for (LatLon stop : stopPositions()) {
+            int position = -1;
+            double nearest = STOP_ROAD_METRES;
+            for (int k = 0; k < ways.size(); k++) {
+                double distance = ways.get(k).isUsable() ? distanceToWay(stop, ways.get(k)) : Double.MAX_VALUE;
+                if (distance < nearest) {
+                    nearest = distance;
+                    position = k;
+                }
+            }
+            if (position < 0) {
+                continue;
+            }
+            if (position < previous) {
+                faults++;
+            }
+            previous = position;
+        }
+        return faults;
+    }
+
+    /** Moves the members of {@code move} up to right after member {@code index}, keeping their roles. */
+    void applyPullUp(int index, PullUp move) {
+        Way white = members.get(index).getWay();
+        List<RelationMember> run = new ArrayList<>(members.subList(move.first(), move.last() + 1));
+        int from = move.first() + 1;
         journal().changed(HelperJournal.Kind.REORDERED, run.size(), trn("Moved {1} up from member {2}, to right after {3}",
-            "Moved {0} ways ({1}) up from member {2}, to right after {3}", run.size(), run.size(), names(ways), from,
-            names(Collections.singletonList(white))), () -> tr("{0} does not touch the member after it ({1}), but {2} "
-            + "further down the list shares a node with it: the ways were there, only not in the order they are "
-            + "driven", names(Collections.singletonList(white)), names(Collections.singletonList(grey)),
-            names(Collections.singletonList(first))));
-        memberTableModel.remove(IntStream.rangeClosed(found, last).toArray());
-        memberTableModel.addMembersAfterIdx(ways, index);
+            "Moved {0} ways ({1}) up from member {2}, to right after {3}", run.size(), run.size(), names(move.ways()),
+            from, names(Collections.singletonList(white))), () -> tr("you chose it: {0} did not touch the member after "
+            + "it, these ways further down the list do, and {1}", names(Collections.singletonList(white)),
+            move.evidence()));
+        memberTableModel.remove(IntStream.rangeClosed(move.first(), move.last()).toArray());
+        memberTableModel.addMembersAfterIdx(move.ways(), index);
         for (int k = 0; k < run.size(); k++) {
             memberTableModel.setValue(index + 1 + k, run.get(k));
-            members.remove(found);
+            members.remove(move.first());
         }
         members.addAll(index + 1, run);
         save();
-        return true;
     }
 
     Node checkValidityOfWays(Way way, int nextWayIndex) {
@@ -1912,12 +2233,34 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         lookBackAnchors.clear();
         bypassedMembers.clear();
+        pullUpOffer = null;
         List<Way> gpxPath = findGpxPath(way, node1, node2);
         if (autoFillAfter.remove(way) && !gpxPath.isEmpty()) {
             // the helper itself took out the ways that were here: put the path on the track in without asking
             nextIndex = true;
             autoFilling = true;
             getNextWayAfterSelection(gpxPath);
+            return;
+        }
+        PullUp move = currentIndex < members.size() && isRouteWayMember(members.get(currentIndex))
+            && members.get(currentIndex).getWay() == way ? findPullUp(currentIndex, getNextWayIndex(currentIndex)) : null;
+        if (move != null) {
+            // the route has the ways already, further down the list: offer to move them up, ahead of any new road
+            pullUpOffer = move;
+            List<List<Way>> variants = new ArrayList<>();
+            variants.add(move.ways());
+            if (gpxPath.size() > 1 && !variants.contains(gpxPath)) {
+                variants.add(gpxPath);
+            }
+            for (Way parent : parentWays) {
+                List<Way> option = Collections.singletonList(parent);
+                if (!variants.contains(option)) {
+                    variants.add(option);
+                }
+            }
+            showOption0 = false;
+            nextIndex = false;
+            displayFixVariantsWithOverlappingWays(variants);
             return;
         }
         if (gpxPath.size() > 1) {
@@ -2664,10 +3007,64 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         downloadBounds(boxesAround(ends, STOP_BOX_METRES), tr("Roads joining the route"), next);
     }
 
+    /**
+     * @param exits the ends of the white way from which the route may go on
+     * @return the nodes at the gap that lie where nothing was downloaded yet: those ends of the white way, and the
+     * end of the grey way nearest to them. The roads that could close the gap are not all loaded there, so what the
+     * helper would offer is not the whole choice. Nodes downloaded around before are left out.
+     */
+    static List<Node> undownloadedGapEnds(Way white, List<Node> exits, Way grey, Set<Node> downloadedAlready) {
+        List<Node> ends = new ArrayList<>();
+        if (white == null || white.getDataSet() == null) {
+            return ends;
+        }
+        exits.stream().filter(Objects::nonNull).forEach(ends::add);
+        if (grey != null && grey != white && grey.getNodesCount() >= 2) {
+            Node nearest = null;
+            double best = Double.MAX_VALUE;
+            for (Node end : List.of(grey.firstNode(), grey.lastNode())) {
+                for (Node exit : ends) {
+                    if (end.isLatLonKnown() && exit.isLatLonKnown()
+                            && end.getCoor().greatCircleDistance(exit.getCoor()) < best) {
+                        best = end.getCoor().greatCircleDistance(exit.getCoor());
+                        nearest = end;
+                    }
+                }
+            }
+            if (nearest != null && !ends.contains(nearest)) {
+                ends.add(nearest);
+            }
+        }
+        Area area = white.getDataSet().getDataSourceArea();
+        if (area == null) {
+            // loaded by id, as "Do all" does: no area to go by; the loose ends decide there
+            return new ArrayList<>();
+        }
+        ends.removeIf(end -> !end.isLatLonKnown() || downloadedAlready.contains(end)
+            || area.contains(end.lon(), end.lat()));
+        return ends;
+    }
+
+    /** Downloads around the ends of the gap that lie where nothing was downloaded yet, if any; then {@code next}. */
+    private void downloadGapEnds(Way way, Node node1, Node node2, Runnable next) {
+        List<Node> ends = !onFly || node1 == null ? List.<Node>of() : undownloadedGapEnds(way,
+            node2 == null ? List.of(node1) : List.of(node1, node2), wayToReachAfterGap, downloadedFrontiers);
+        if (ends.isEmpty()) {
+            next.run();
+            return;
+        }
+        downloadedFrontiers.addAll(ends);
+        noteDownload(tr("Roads at the gap"), ends.size(), false, () -> tr("the gap after {0} lies where nothing was "
+            + "downloaded yet, so the roads that could close it may not all be loaded",
+            names(Collections.singletonList(way))));
+        downloadBounds(boxesAround(ends, STOP_BOX_METRES), tr("Roads at the gap"), next);
+    }
+
     void downloadAreaAroundWay(Way way, Node node1, Node node2) {
         if (abort)
             return;
-        downloadLooseEnds(way, () -> findNextWayAfterDownload(way, node1, node2));
+        downloadGapEnds(way, node1, node2,
+            () -> downloadLooseEnds(way, () -> findNextWayAfterDownload(way, node1, node2)));
     }
 
     void downloadAreaAroundWay(Way way) {
@@ -3872,7 +4269,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             variantOptions.add(new ChoiceOption(
                 key,
                 RoutingHelperChoicePanel.describeWays(candidates.get(i)) + gpxBadge(candidates.get(i))
-                    + donorBadge(candidates.get(i)),
+                    + donorBadge(candidates.get(i)) + pullUpBadge(candidates.get(i)),
                 ColorPalette.FIVE_COLORS[i],
                 () -> {
                     downloadCounter = 0;
@@ -3926,6 +4323,13 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /** @return a marker for a candidate whose start follows the GPX track, otherwise an empty string */
+    /** @return for the choice that moves members up: that these ways are in the route already, and from where */
+    private String pullUpBadge(List<Way> candidate) {
+        PullUp move = pullUpOffer;
+        return move == null || !candidate.equals(move.ways()) ? ""
+            : " · " + tr("in the route already: move up from member {0}", move.first() + 1);
+    }
+
     private String gpxBadge(List<Way> candidate) {
         if (gpxGuide == null || candidate.isEmpty()) {
             return "";
@@ -4527,6 +4931,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void getNextWayAfterSelection(List<Way> ways) {
+        PullUp move = pullUpOffer;
+        pullUpOffer = null;
+        if (ways != null && move != null && ways.equals(move.ways())) {
+            // the ways are in the route already: they only change places, and the walk goes on from the white way
+            applyPullUp(currentIndex, move);
+            callNextWay(currentIndex);
+            return;
+        }
         if (ways != null) {
             /*
              * check if the selected way is not a complete way but rather a part of a parent
@@ -4949,6 +5361,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         void drawOptionsToRemoveWays() {
             drawFixVariantsWithParallelLines(false);
+        }
+
+        /** Draws each way in its colour, and nothing else. */
+        void drawWays(Map<Way, Color> ways) {
+            ways.forEach((way, color) -> drawSegmentsWithParallelLines(way.getNodePairs(false), color));
         }
 
         void drawMultipleVariants(Map<Character, List<Way>> fixVariants) {
