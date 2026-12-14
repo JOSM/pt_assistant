@@ -2110,6 +2110,140 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
+    /** Proposals that run together for at least this long are shown from where they part. */
+    static final double LONG_OVERLAP_METRES = 150;
+
+    /**
+     * Shows the proposals: the white and the grey way fit in the map; when the proposals first run together for
+     * {@link #LONG_OVERLAP_METRES} or more, from where they part to where they reach the grey way.
+     */
+    private void zoomToProposals(List<List<Way>> variants, Collection<? extends OsmPrimitive> fallback) {
+        Way white = currentWay != null ? currentWay
+            : currentIndex >= 0 && currentIndex < members.size() ? members.get(currentIndex).getWay() : null;
+        Bounds view = proposalView(white, wayToReachAfterGap, currentNode, variants);
+        if (view != null && MainApplication.isDisplayingMapView() && MainApplication.getMap() != null) {
+            MainApplication.getMap().mapView.zoomTo(view);
+        } else {
+            zoomToDecisionArea(currentNode, fallback);
+        }
+    }
+
+    /**
+     * @return the area to show for the proposals (see {@link #zoomToProposals}), with a margin; null if nothing
+     * has a position
+     */
+    static Bounds proposalView(Way white, Way grey, Node start, List<List<Way>> variants) {
+        List<List<Node>> paths = new ArrayList<>();
+        for (List<Way> v : variants) {
+            List<Node> p = pathNodes(start, v, grey);
+            if (p.size() >= 2) {
+                paths.add(p);
+            }
+        }
+        List<LatLon> points = new ArrayList<>();
+        int shared = paths.size() >= 2 ? sharedPrefix(paths) : 0;
+        if (shared > 0 && pathLength(paths.get(0).subList(0, shared + 1)) >= LONG_OVERLAP_METRES) {
+            // from the bifurcation: each proposal from where they part to where it reaches the grey way
+            for (List<Node> p : paths) {
+                addPoints(points, p.subList(shared, p.size()));
+            }
+        } else {
+            for (Way w : new Way[] {white, grey}) {
+                if (w != null) {
+                    addPoints(points, w.getNodes());
+                }
+            }
+        }
+        if (points.isEmpty()) {
+            return null;
+        }
+        Bounds b = new Bounds(points.get(0));
+        points.forEach(b::extend);
+        // a margin, so that the ends are not on the edge of the map
+        double latPad = Math.max(b.getHeight() * 0.1, 30 / 111_320.0);
+        double lonPad = Math.max(b.getWidth() * 0.1,
+            30 / (111_320.0 * Math.max(0.01, Math.cos(Math.toRadians(b.getCenter().lat())))));
+        return new Bounds(b.getMinLat() - latPad, b.getMinLon() - lonPad, b.getMaxLat() + latPad,
+            b.getMaxLon() + lonPad);
+    }
+
+    /**
+     * @return the nodes a proposal runs through from {@code start}, in order: each way from where the path enters
+     * it to the node it shares with the next one; the last way up to where it meets the grey way, or to its far end
+     */
+    static List<Node> pathNodes(Node start, List<Way> ways, Way grey) {
+        List<Node> out = new ArrayList<>();
+        Node entry = start;
+        for (int i = 0; i < ways.size(); i++) {
+            Way w = ways.get(i);
+            List<Node> nodes = w.getNodes();
+            int from = entry == null ? -1 : nodes.indexOf(entry);
+            int to = -1;
+            if (i + 1 < ways.size()) {
+                Way next = ways.get(i + 1);
+                for (int k = 0; k < nodes.size(); k++) {
+                    if (k != from && next.containsNode(nodes.get(k)) && (to < 0 || from < 0
+                            || Math.abs(k - from) > Math.abs(to - from))) {
+                        to = k;
+                    }
+                }
+            } else if (grey != null && grey != w) {
+                for (int k = 0; k < nodes.size(); k++) {
+                    if (k != from && grey.containsNode(nodes.get(k)) && (to < 0 || from < 0
+                            || Math.abs(k - from) < Math.abs(to - from))) {
+                        to = k;
+                    }
+                }
+            }
+            if (from < 0) {
+                from = to == 0 ? nodes.size() - 1 : 0;
+            }
+            if (to < 0) {
+                to = from == 0 ? nodes.size() - 1 : 0;
+            }
+            int step = to >= from ? 1 : -1;
+            for (int k = from; k != to + step; k += step) {
+                if (out.isEmpty() || out.get(out.size() - 1) != nodes.get(k)) {
+                    out.add(nodes.get(k));
+                }
+            }
+            entry = nodes.get(to);
+        }
+        return out;
+    }
+
+    /** @return the index of the last node all paths share from their start (the bifurcation), 0 if only the start */
+    static int sharedPrefix(List<List<Node>> paths) {
+        int n = 0;
+        while (true) {
+            int next = n + 1;
+            for (List<Node> p : paths) {
+                if (next >= p.size() || p.get(next) != paths.get(0).get(next)) {
+                    return n;
+                }
+            }
+            n = next;
+        }
+    }
+
+    private static double pathLength(List<Node> nodes) {
+        double length = 0;
+        for (int i = 1; i < nodes.size(); i++) {
+            if (nodes.get(i - 1).isLatLonKnown() && nodes.get(i).isLatLonKnown()) {
+                length += nodes.get(i - 1).getCoor().greatCircleDistance(nodes.get(i).getCoor());
+            }
+        }
+        return length;
+    }
+
+    private static void addPoints(List<LatLon> points, List<Node> nodes) {
+        for (Node n : nodes) {
+            if (n.isLatLonKnown()) {
+                points.add(n.getCoor());
+            }
+        }
+    }
+
     /**
      * A small box around the end of the loaded roads: the OSM API returns every way with a node in the box, so all
      * the ways that join there come along.
@@ -2425,7 +2559,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
 
         // zoom to problem:
-        zoomToDecisionArea(currentNode, fixVariants);
+        zoomToProposals(fixVariants.stream().map(w -> List.of(w)).collect(Collectors.toList()), fixVariants);
 
         // display the fix variants:
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
@@ -2479,7 +2613,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
 
         // zoom to problem:
-        zoomToDecisionArea(currentNode, fixVariants);
+        zoomToProposals(fixVariants.stream().map(w -> List.of(w)).collect(Collectors.toList()), fixVariants);
 
         // display the fix variants:
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
@@ -3455,7 +3589,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
 
         // zoom to problem:
-        zoomToDecisionArea(currentNode, fixVariants.stream().flatMap(Collection::stream).collect(Collectors.toList()));
+        zoomToProposals(fixVariants, fixVariants.stream().flatMap(Collection::stream).collect(Collectors.toList()));
 
         // display the fix variants:
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddMultipleLayer();

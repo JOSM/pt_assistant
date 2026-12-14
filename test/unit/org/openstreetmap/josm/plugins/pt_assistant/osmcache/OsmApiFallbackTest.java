@@ -111,4 +111,38 @@ class OsmApiFallbackTest {
         assertTrue(OsmCacheDb.isStop(n));
         assertTrue(new LatLon(51.0, 4.0).greatCircleDistance(n.getCoor()) < 10);
     }
+
+    /** Each area is handed over as soon as it is downloaded, before the next one is asked for. */
+    @Test
+    void eachAreaArrivesAsSoonAsItIsDownloaded() {
+        fakeApi(1);
+        List<Integer> requestsWhenArrived = new ArrayList<>();
+        List<DataSet> arrived = new ArrayList<>();
+        OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(List.of(new double[] {51.0, 4.0},
+            new double[] {52.0, 5.0}), Set.of(), Set.of(), s -> { }, ds -> {
+                requestsWhenArrived.add(requests.size());
+                arrived.add(ds);
+            });
+        assertEquals(List.of(1, 2), requestsWhenArrived, "the first area is shown before the second is asked for");
+        assertEquals(2, d.dataSet().getNodes().size(), "all of it is also in the result");
+        assertTrue(arrived.stream().allMatch(ds -> ds.getNodes().size() == 1));
+    }
+
+    /** An area that fails sends nothing; the others still arrive. */
+    @Test
+    void aFailedAreaSendsNothing() {
+        AtomicInteger calls = new AtomicInteger();
+        fakeApi(1);
+        OsmApiFallback.BoxReader ok = OsmApiFallback.boxReader;
+        OsmApiFallback.boxReader = b -> {
+            if (calls.incrementAndGet() == 1) {
+                throw new OsmApiException(500, "Internal Server Error", null);
+            }
+            return ok.read(b);
+        };
+        List<DataSet> arrived = new ArrayList<>();
+        OsmApiFallback.downloadAround(List.of(new double[] {51.0, 4.0}, new double[] {52.0, 5.0}), Set.of(),
+            Set.of(), s -> { }, arrived::add);
+        assertEquals(1, arrived.size());
+    }
 }
