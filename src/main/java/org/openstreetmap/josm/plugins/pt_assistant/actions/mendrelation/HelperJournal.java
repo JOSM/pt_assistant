@@ -241,6 +241,21 @@ public final class HelperJournal {
     }
 
     /**
+     * Records a line that sums up what the lines after it are about, and raises a bubble for it.
+     *
+     * @param text the line
+     */
+    public void summary(String text) {
+        if (quiet > 0 || verbosity() == Verbosity.OFF) {
+            return;
+        }
+        add(new Entry(Kind.DECISION, text, null));
+        if (batchDepth == 0) {
+            bubbles.accept(text);
+        }
+    }
+
+    /**
      * Starts a run of steps the helper takes without asking. At {@link Verbosity#BRIEF} they are
      * counted and reported as one line by {@link #endBatch()}.
      *

@@ -958,16 +958,29 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         List<StopLegConnector.LegPlan> legs = plan.newLegs();
         List<StopLegConnector.LegPlan> accepted = new ArrayList<>();
+        // the number of each accepted leg, and of the leg at which "Add all" was chosen (0: never)
+        List<Integer> numbers = new ArrayList<>();
+        int allFrom = 0;
         boolean all = false;
         for (int k = 0; k < legs.size() && !abort; k++) {
             StopLegConnector.LegPlan leg = legs.get(k);
-            LegAnswer answer = all ? LegAnswer.ADD : askLeg(leg, k + 1, legs.size());
+            int number = k + 1;
+            LegAnswer answer = all ? LegAnswer.ADD : askLeg(leg, number, legs.size());
             if (answer == LegAnswer.STOP) {
+                journal().reasoned(HelperJournal.Kind.DECISION, () -> tr("Legs {0} to {1} between the stops were not "
+                    + "proposed: you chose \"Stop asking\"", number, legs.size()));
                 break;
             }
-            all |= answer == LegAnswer.ADD_ALL;
+            if (answer == LegAnswer.ADD_ALL) {
+                all = true;
+                allFrom = number;
+            }
             if (answer != LegAnswer.SKIP) {
                 accepted.add(leg);
+                numbers.add(number);
+            } else {
+                journal().reasoned(HelperJournal.Kind.DECISION, () -> tr("Leg {0} of {1}, {2} to {3}: not added, you "
+                    + "chose \"Skip\"", number, legs.size(), leg.from().name(), leg.to().name()));
             }
         }
         if (abort) {
@@ -982,34 +995,55 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
         }
         List<RelationMember> updated = StopLegConnector.apply(members, plan, accepted, removals);
-        noteLegs(updated, accepted.size(), legs.size(), all);
+        noteLegs(updated, accepted, numbers, legs.size(), allFrom);
         applyMembers(updated);
     }
 
-    /** Writes in the journal what connecting the stops leg by leg changes in the member list. */
-    private void noteLegs(List<RelationMember> updated, int accepted, int offered, boolean all) {
-        List<Way> before = members.stream().filter(PublicTransportMendRelationAction::isRouteWayMember)
-            .map(RelationMember::getWay).collect(Collectors.toList());
-        List<Way> after = updated.stream().filter(PublicTransportMendRelationAction::isRouteWayMember)
-            .map(RelationMember::getWay).collect(Collectors.toList());
-        List<Way> added = after.stream().filter(way -> !before.contains(way)).distinct().collect(Collectors.toList());
-        List<Way> removed = before.stream().filter(way -> !after.contains(way)).distinct().collect(Collectors.toList());
+    /**
+     * Writes in the journal what connecting the stops changes in the member list: a line for each leg that was
+     * added, also for those that "Add all" took without asking, then what was removed.
+     *
+     * @param numbers the number of each accepted leg, as it was or would have been shown to the mapper
+     * @param allFrom the number of the leg at which the mapper chose "Add all"; 0 if they never did
+     */
+    private void noteLegs(List<RelationMember> updated, List<StopLegConnector.LegPlan> accepted, List<Integer> numbers,
+            int count, int allFrom) {
+        List<Way> before = StopLegConnector.routeWays(members);
+        List<Way> after = StopLegConnector.routeWays(updated);
         HelperJournal j = journal();
-        j.batch(tr("Connected the stops"));
-        because(() -> all ? tr("you chose \"Add all\": {0} of the {1} proposed legs between stops were added, the later "
-                + "ones without asking", accepted, offered)
-            : tr("you accepted {0} of the {1} proposed legs between stops", accepted, offered));
-        noteAdded(added);
-        because(null);
-        noteRemoved(removed, () -> tr("they are on no leg between the stops, and you left them ticked for removal, or "
-            + "an accepted leg replaces them"));
+        int unasked = allFrom == 0 ? 0 : (int) numbers.stream().filter(number -> number > allFrom).count();
+        if (unasked > 0) {
+            j.summary(trn("\"Add all\" at leg {1} of {2}: the {0} leg after it was added without asking. It is "
+                + "listed below.", "\"Add all\" at leg {1} of {2}: the {0} legs after it were added without asking. "
+                + "They are listed below.", unasked, unasked, allFrom, count));
+        }
+        Set<Way> known = new HashSet<>(before);
+        for (int k = 0; k < accepted.size(); k++) {
+            StopLegConnector.LegPlan leg = accepted.get(k);
+            int number = numbers.get(k);
+            List<Way> fresh = leg.ways().stream().filter(after::contains).filter(known::add)
+                .collect(Collectors.toList());
+            String what = tr("Leg {0} of {1}, {2} to {3}: added {4}", number, count, leg.from().name(),
+                leg.to().name(), fresh.isEmpty() ? tr("no new ways, only another order") : names(fresh));
+            int replaced = leg.replaced().size();
+            if (replaced > 0) {
+                what = trn("{0}, in place of {1} way of the route", "{0}, in place of {1} ways of the route", replaced,
+                    what, replaced);
+            }
+            j.changed(HelperJournal.Kind.ADDED, fresh.size(), what, () -> {
+                String why = allFrom > 0 && number > allFrom
+                    ? tr("not asked: you chose \"Add all\" at leg {0}", allFrom) : tr("you accepted it");
+                return leg.followsGpx() ? tr("{0}; the whole leg follows the GPX track", why) : why;
+            });
+        }
+        noteRemoved(before.stream().filter(way -> !after.contains(way)).distinct().collect(Collectors.toList()),
+            () -> tr("they are on no leg between the stops and you left them ticked for removal, or a leg that "
+                + "was added takes their place"));
         if (!before.equals(after)) {
             j.reasoned(HelperJournal.Kind.DECISION, () -> tr("The member list was rebuilt: the stops and other "
                 + "members first, in the order they had, then the ways in the order they are driven"));
         }
-        j.endBatch();
     }
-
     /** Puts {@code updated} in the editor's member list, and starts the walk over from the first member. */
     private void applyMembers(List<RelationMember> updated) {
         memberTableModel.remove(java.util.stream.IntStream.range(0, memberTableModel.getRowCount()).toArray());
@@ -1039,7 +1073,13 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 leg.ways().size(), leg.ways().size())
             + (leg.followsGpx() ? "\n" + tr("They follow the GPX track.") : "")
             + (leg.replaced().isEmpty() ? "" : "\n" + trn("It replaces {0} way of the route.",
-                "It replaces {0} ways of the route.", leg.replaced().size(), leg.replaced().size()));
+                "It replaces {0} ways of the route.", leg.replaced().size(), leg.replaced().size()))
+            + (number == count ? "" : "\n\n" + trn(
+                "\"Add all\" adds this leg and the {0} after it without showing it first.",
+                "\"Add all\" adds this leg and the {0} after it without showing them first.",
+                count - number, count - number)
+                + "\n" + tr("The routing helper's log then lists each leg it added.")
+                + "\n" + tr("\"Stop asking\" adds neither this leg nor the ones after it."));
         Object[] options = {tr("Add"), tr("Skip"), tr("Add all"), tr("Stop asking")};
         int choice = JOptionPane.showOptionDialog(MainApplication.getMainFrame(), message, tr("Connect the stops"),
             JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
