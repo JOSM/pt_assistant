@@ -1183,12 +1183,15 @@ public class GtfsBrowserDialog extends JFrame {
         }
 
         List<String> colorChanges = new ArrayList<>();
+        List<OsmPrimitive> touched = new ArrayList<>();
         for (Map.Entry<GtfsLine, List<GtfsOsmIntegrator.VariantApplySpec>> entry : specsByLine.entrySet()) {
             GtfsOsmIntegrator.LineApplyResult res = GtfsOsmIntegrator.buildApplyLine(
                 ds, entry.getKey(), entry.getValue(), currentStops, createMissing, profile);
             UndoRedoHandler.getInstance().add(res.getCommand());
             colorChanges.addAll(res.getColourChangeNotes());
+            touched.addAll(res.getCommand().getParticipatingPrimitives());
         }
+        GtfsFixmeTodo.offerLater(activeLayer, touched);
         if (!colorChanges.isEmpty()) {
             new Notification(tr("GTFS color overrode existing OSM color:\n{0}", String.join("\n", colorChanges)))
                 .setIcon(JOptionPane.WARNING_MESSAGE)

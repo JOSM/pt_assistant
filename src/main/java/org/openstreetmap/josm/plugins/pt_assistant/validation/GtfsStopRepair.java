@@ -42,6 +42,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.Route;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.WayOccurrence;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsFixmeTodo;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOsmIntegrator;
 import org.openstreetmap.josm.spi.preferences.Config;
@@ -163,7 +164,7 @@ final class GtfsStopRepair {
                                 if (!stop.getStopName().isBlank()) {
                                     node.put("name", snapshot.profile().normalizeStopName(stop));
                                 }
-                                node.put("fixme", "Position from GTFS; verify in OpenStreetMap");
+                                node.put("fixme", GtfsFixmeTodo.FIXME_POSITION);
                                 commands.add(new AddCommand(layer.data, node));
                                 return node;
                             });
@@ -190,6 +191,7 @@ final class GtfsStopRepair {
                 if (needsReview) {
                     message(tr("The missing stops were added and selected. Review the itinerary where no unique connecting route segment was found."));
                 }
+                GtfsFixmeTodo.offerLater(layer, created.values());
             });
         });
     }

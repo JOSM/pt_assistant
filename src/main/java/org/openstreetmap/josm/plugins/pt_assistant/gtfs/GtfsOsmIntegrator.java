@@ -304,7 +304,7 @@ public final class GtfsOsmIntegrator {
                         }
                     }
                     n.put("gtfs:stop_id", stop.getStopId());
-                    n.put("fixme", "Position from GTFS; verify in OpenStreetMap");
+                    n.put("fixme", GtfsFixmeTodo.FIXME_POSITION);
                     commands.add(new AddCommand(dataSet, n));
                     return n;
                 });
@@ -553,7 +553,7 @@ public final class GtfsOsmIntegrator {
                             }
                         }
                         n.put("gtfs:stop_id", stop.getStopId());
-                        n.put("fixme", "Position from GTFS; verify in OpenStreetMap");
+                        n.put("fixme", GtfsFixmeTodo.FIXME_POSITION);
                         commands.add(new AddCommand(dataSet, n));
                         return n;
                     });
