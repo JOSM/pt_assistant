@@ -9,6 +9,7 @@ import java.awt.FlowLayout;
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
@@ -18,6 +19,7 @@ import org.openstreetmap.josm.data.preferences.BooleanProperty;
 import org.openstreetmap.josm.gui.help.HelpUtil;
 import org.openstreetmap.josm.gui.preferences.DefaultTabPreferenceSetting;
 import org.openstreetmap.josm.gui.preferences.PreferenceTabbedPane;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.HelperJournal;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.tools.GBC;
 
@@ -41,6 +43,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     private final JCheckBox splitWay2;
     private final JCheckBox hideLabelsAboveScale;
     private final JSpinner labelMaxScaleSpinner;
+    private final JComboBox<HelperJournal.Verbosity> helperExplains;
     public static final BooleanProperty TRANSFER_DETAILS = new BooleanProperty("pt_assistant.transfer-details-action", false);
     public static final BooleanProperty NUMERICAL_OPTIONS = new BooleanProperty("pt_assistant.keep-options-numerical-in-mend-action", false);
     public static final BooleanProperty COMPARE_FROM_TAG = new BooleanProperty("pt_assistant.compare-name-from-tag", false);
@@ -73,6 +76,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         hideLabelsAboveScale = new JCheckBox(tr("Hide stop/route labels when zoomed out beyond map scale (m/px):"));
         labelMaxScaleSpinner = new JSpinner(new SpinnerNumberModel(0.7, 0.0, 1000.0, 0.1));
         hideLabelsAboveScale.addActionListener(e -> labelMaxScaleSpinner.setEnabled(hideLabelsAboveScale.isSelected()));
+        helperExplains = new JComboBox<>(HelperJournal.Verbosity.values());
+        helperExplains.setToolTipText(tr("Brief: one line for each change to the data. Detailed: also the reason, and why ways are offered or left out."));
         // CHECKSTYLE.ON: LineLength
     }
 
@@ -104,6 +109,11 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
 
         mainPanel.add(new JLabel("<html><b>"+tr("Routing Assistant :")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(optionsForMendAction);
+        JPanel explainPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        explainPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        explainPanel.add(new JLabel(tr("Explain what the routing helper does to the data, and why:") + " "));
+        explainPanel.add(helperExplains);
+        mainPanel.add(explainPanel);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
         mainPanel.add(new JLabel("<html><b>"+tr("Split way at start/end of route relations mapping mode :")+"</b></html>"),
@@ -133,6 +143,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         PTProperties.STOP_AREA_TESTS.put(this.stopArea.isSelected());
         TRANSFER_DETAILS.put(this.transferDetails.isSelected());
         NUMERICAL_OPTIONS.put(this.optionsForMendAction.isSelected());
+        HelperJournal.LEVEL.put((HelperJournal.Verbosity) this.helperExplains.getSelectedItem());
         PTProperties.SUBSTITUTE_PLATFORMWAY_RELATION.put(this.substitutePlatformRelation.isSelected());
         PTProperties.TRANSFER_STOPPOSITION_TAG.put(this.stopPositionNodeTag.isSelected());
         PTProperties.TRANSFER_PLATFORMWAY_TAG.put(this.platformWayDetailsTag.isSelected());
@@ -157,6 +168,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         transferDetails.setSelected(TRANSFER_DETAILS.get());
 
         optionsForMendAction.setSelected(NUMERICAL_OPTIONS.get());
+
+        helperExplains.setSelectedItem(HelperJournal.LEVEL.get());
 
         substitutePlatformRelation.setSelected(PTProperties.SUBSTITUTE_PLATFORMWAY_RELATION.get());
 
