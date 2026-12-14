@@ -85,6 +85,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheReportDialog
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheStatus;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheUpdater;
 import org.openstreetmap.josm.tools.Logging;
+import org.openstreetmap.josm.tools.Utils;
 
 /**
  * Interactive GTFS Browser dialog powered by DuckDB ({@code duckdb-geoparquet} plugin).
@@ -451,6 +452,7 @@ public class GtfsBrowserDialog extends JFrame {
                 rematchCurrentRowsWithActiveProfile();
                 applyTableFilter();
                 reselectRows(selectedNumbers);
+                SwingUtilities.invokeLater(this::proposeStopKey);
                 String msg;
                 if (r.found() == 0 && fromServer == 0) {
                     msg = tr("OSM has no stops or routes yet for the selected variant(s) (the download worked). "
@@ -501,36 +503,110 @@ public class GtfsBrowserDialog extends JFrame {
     }
 
     private void openProfileEditor() {
+        openProfileEditor(selectedProfile());
+    }
+
+    /** Opens the profile editor on {@code profile}, which may be a draft that is not saved yet. */
+    private void openProfileEditor(GtfsOperatorProfile profile) {
         List<String> samples = currentStops.values().stream()
             .map(GtfsStop::getStopName)
             .filter(s -> !s.isBlank())
             .distinct()
             .sorted()
             .collect(Collectors.toList());
-        GtfsProfileEditorDialog editor = new GtfsProfileEditorDialog(this, selectedProfile(), samples);
+        GtfsProfileEditorDialog editor = new GtfsProfileEditorDialog(this, profile, samples);
         editor.setVisible(true);
         if (editor.isSavedOrReset()) {
-            availableProfiles = GtfsOperatorProfile.loadAllProfiles();
-            suppressProfileEvent = true;
-            try {
-                profileCombo.removeAllItems();
-                GtfsOperatorProfile toSelect = null;
-                for (GtfsOperatorProfile p : availableProfiles) {
-                    profileCombo.addItem(p);
-                    if (p.getId().equals(editor.getSelectedProfileId())) {
-                        toSelect = p;
-                    }
+            reloadProfiles(editor.getSelectedProfileId());
+        }
+    }
+
+    /** Reads the profiles again after one was saved, selects the one with {@code id} and matches again with it. */
+    private void reloadProfiles(String id) {
+        availableProfiles = GtfsOperatorProfile.loadAllProfiles();
+        suppressProfileEvent = true;
+        try {
+            profileCombo.removeAllItems();
+            GtfsOperatorProfile toSelect = null;
+            for (GtfsOperatorProfile p : availableProfiles) {
+                profileCombo.addItem(p);
+                if (p.getId().equals(id)) {
+                    toSelect = p;
                 }
-                if (toSelect != null) {
-                    profileCombo.setSelectedItem(toSelect);
-                }
-            } finally {
-                suppressProfileEvent = false;
             }
-            rebuildLines();
-            rematchCurrentRowsWithActiveProfile();
-            applyTableFilter();
-            statusLabel.setText(tr("Reloaded operator profile ''{0}''.", selectedProfile().getName()));
+            if (toSelect != null) {
+                profileCombo.setSelectedItem(toSelect);
+            }
+        } finally {
+            suppressProfileEvent = false;
+        }
+        rebuildLines();
+        rematchCurrentRowsWithActiveProfile();
+        applyTableFilter();
+        statusLabel.setText(tr("Reloaded operator profile ''{0}''.", selectedProfile().getName()));
+    }
+
+    /** Feed, profile and tag for which the mapper was asked already in this session. */
+    private final Set<String> stopKeyProposals = new HashSet<>();
+
+    /**
+     * Looks under which tag the platforms in the edit layer carry the stops of the inspected lines. If that is a tag
+     * the profile does not look at, proposes to add it to the profile, or to make a profile for this feed.
+     */
+    private void proposeStopKey() {
+        OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
+        if (layer == null || currentStops.isEmpty() || currentFeedId == null || !isShowing()) {
+            return;
+        }
+        GtfsOperatorProfile profile = selectedProfile();
+        GtfsStopKeyDetector.Finding found = GtfsStopKeyDetector.propose(layer.getDataSet(), currentStops.values(), profile);
+        if (found == null || !stopKeyProposals.add(currentFeedId + "|" + profile.getId() + "|" + found.key())) {
+            return;
+        }
+        List<String> keys = new ArrayList<>();
+        keys.add(found.key());
+        keys.addAll(profile.getStopRefKeys());
+        boolean generic = GtfsOperatorProfile.GENERIC.getId().equals(profile.getId());
+        String message = "<html>" + trn(
+            "{0} stop in the OSM data carries a stop of this feed in the tag <b>{1}</b>",
+            "{0} stops in the OSM data carry a stop of this feed in the tag <b>{1}</b>",
+            found.matches(), found.matches(), Utils.escapeReservedCharactersHTML(found.key()))
+            + " " + tr("({0} as stop_id, {1} as stop_code).", found.byStopId(), found.byCode())
+            + "<br>" + tr("The profile ''{0}'' does not look at that tag. It looks at: {1}.",
+                Utils.escapeReservedCharactersHTML(profile.getName()),
+                Utils.escapeReservedCharactersHTML(String.join(", ", profile.getStopRefKeys())))
+            + "<br>" + tr("Without it the stops are matched by distance only, which goes wrong where stops are close together.")
+            + (generic ? "<br><br>" + tr("''{0}'' is used for every feed without a profile of its own.",
+                Utils.escapeReservedCharactersHTML(profile.getName())) : "") + "</html>";
+        String add = tr("Add the tag to ''{0}''", profile.getName());
+        String create = tr("Create a profile for this feed...");
+        String edit = tr("Edit the profile...");
+        String later = tr("Not now");
+        Object[] options = generic ? new Object[] {create, add, later} : new Object[] {add, edit, later};
+        int choice = JOptionPane.showOptionDialog(this, message, tr("Tag of the GTFS stops"),
+            JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+        if (choice < 0 || options[choice] == later) {
+            return;
+        }
+        if (options[choice] == add) {
+            try {
+                GtfsOperatorProfile updated = profile.withStopRefKeys(keys);
+                GtfsOperatorProfile.saveToUserDirectory(updated);
+                reloadProfiles(updated.getId());
+                statusLabel.setText(tr("Added the tag ''{0}'' to the profile ''{1}''.", found.key(), updated.getName()));
+            } catch (java.io.IOException e) {
+                Logging.warn(e);
+                JOptionPane.showMessageDialog(this, tr("Could not save the profile:\n{0}", e.getMessage()),
+                    tr("Profile Save Error"), JOptionPane.ERROR_MESSAGE);
+            }
+        } else if (options[choice] == create) {
+            String feedName = currentFeedSource == null ? currentFeedId : currentFeedSource.getFileName().toString();
+            String id = feedName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+            String prefix = GtfsOperatorProfile.commonRouteIdPrefix(
+                allRoutes.stream().map(GtfsRoute::getRouteId).collect(Collectors.toList()));
+            openProfileEditor(profile.asProfileFor(id.isEmpty() ? "feed" : id, feedName, prefix).withStopRefKeys(keys));
+        } else {
+            openProfileEditor(profile.withStopRefKeys(keys));
         }
     }
 
@@ -784,6 +860,7 @@ public class GtfsBrowserDialog extends JFrame {
                     syncOsmCache(feedIdSnapshot, feedSnapshot, profileSnapshot, data.rows);
                     inspectedDataSet = data.dataSet;
                     applyTableFilter();
+                    SwingUtilities.invokeLater(GtfsBrowserDialog.this::proposeStopKey);
                     long matchedCount = currentRows.stream().filter(r -> r.matchedRelation != null).count();
                     statusLabel.setText(trn("Found {0} variant ({1} matched to active OSM layer).",
                         "Found {0} variants ({1} matched to active OSM layer).",

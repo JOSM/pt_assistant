@@ -270,6 +270,52 @@ public final class GtfsOperatorProfile {
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left);
     }
 
+    /**
+     * @param keys the tags to look at for a stop's identifier, the most telling first
+     * @return a copy of this profile with those tags
+     */
+    public GtfsOperatorProfile withStopRefKeys(List<String> keys) {
+        return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, keys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic);
+    }
+
+    /**
+     * @param newId the id of the new profile
+     * @param newName its name
+     * @param routeIdPrefix what the route_id values of its feed start with, so that it is chosen for that feed
+     * @return a copy of this profile under another id, as the start of a profile for one feed
+     */
+    public GtfsOperatorProfile asProfileFor(String newId, String newName, String routeIdPrefix) {
+        return new GtfsOperatorProfile(newId, newName, routeIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic);
+    }
+
+    /**
+     * @param routeIds route_id values of a feed
+     * @return what they all start with, up to and including the last separator: {@code "gr:delijn:"} for
+     * {@code gr:delijn:1} and {@code gr:delijn:20}; empty when they share no such start
+     */
+    public static String commonRouteIdPrefix(List<String> routeIds) {
+        if (routeIds == null || routeIds.size() < 2) {
+            return "";
+        }
+        String prefix = routeIds.get(0);
+        for (String id : routeIds) {
+            int n = 0;
+            while (n < prefix.length() && n < id.length() && prefix.charAt(n) == id.charAt(n)) {
+                n++;
+            }
+            prefix = prefix.substring(0, n);
+        }
+        int end = prefix.length();
+        while (end > 0 && Character.isLetterOrDigit(prefix.charAt(end - 1))) {
+            end--;
+        }
+        return prefix.substring(0, end);
+    }
+
     public Map<String, String> getNetworkDisplayNames() {
         return networkDisplayNames;
     }
