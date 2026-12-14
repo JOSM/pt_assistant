@@ -1485,6 +1485,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
             this.wayToReachAfterGap = members.get(j).getWay();
 
+            // a way further down the list touches the white way, and the next member does not: bring it up
+            if (pullUpConnectedMembers(i, j)) {
+                j = getNextWayIndex(i);
+                this.wayToReachAfterGap = members.get(j).getWay();
+            }
+
             // the white and the grey way meet at a node inside one of them: split there instead of searching
             if (joinAtSharedNode(i, j)) {
                 way = members.get(i).getWay();
@@ -1555,6 +1561,84 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         } else if (nextIndex) {
             callNextWay(++currentIndex);
         }
+    }
+
+    /**
+     * When the white way (member {@code index}) shares no node with the next way member, but a way further down the
+     * member list does, moves that way up to right after the white way, together with the ways listed after it that
+     * are joined to it end to end. That is what sorting the members below the white way does by hand: the route
+     * often has the right ways, only not in the order they are driven.
+     *
+     * <p>Nothing is moved when it is not clear which way to take: when several ways further down touch the white way
+     * at different places, or when the way would take the route back along the GPX track.
+     *
+     * @param index the white way
+     * @param nextIndex the next way member
+     * @return whether members were moved
+     */
+    boolean pullUpConnectedMembers(int index, int nextIndex) {
+        Way white = members.get(index).getWay();
+        Way grey = members.get(nextIndex).getWay();
+        if (white == null || grey == null || !white.isUsable() || white.getNodes().stream().anyMatch(grey::containsNode)) {
+            return false;
+        }
+        // where the route leaves the white way: its other end than the one the previous member joins, if that is known
+        Node entry = connectionToPreviousMember(index);
+        Node exit = entry != null && white.isFirstLastNode(entry) && !white.isClosed() ? getOtherNode(white, entry) : null;
+        int found = -1;
+        Node at = null;
+        for (int k = nextIndex + 1; k < members.size(); k++) {
+            if (!isRouteWayMember(members.get(k))) {
+                continue;
+            }
+            Way way = members.get(k).getWay();
+            if (way == white || !way.isUsable()) {
+                continue;
+            }
+            Node shared = exit != null ? (way.containsNode(exit) ? exit : null)
+                : white.getNodes().stream().filter(n -> !n.equals(entry) && way.containsNode(n)).findFirst().orElse(null);
+            if (shared == null) {
+                continue;
+            }
+            if (found >= 0 && !shared.equals(at)) {
+                // two ways further down touch the white way at different nodes: no telling which one comes first
+                return false;
+            }
+            if (found < 0) {
+                found = k;
+                at = shared;
+            }
+        }
+        if (found < 0) {
+            return false;
+        }
+        Way first = members.get(found).getWay();
+        if (gpxGuide != null && progressOf(first) < progressOf(white) - SAME_PLACE_METRES) {
+            return false;
+        }
+        int last = found;
+        while (last + 1 < members.size() && isRouteWayMember(members.get(last + 1))
+                && WayUtils.findNumberOfCommonFirstLastNodes(members.get(last).getWay(), members.get(last + 1).getWay()) == 1) {
+            last++;
+        }
+        List<RelationMember> run = new ArrayList<>(members.subList(found, last + 1));
+        List<Way> ways = run.stream().map(RelationMember::getWay).collect(Collectors.toList());
+        int from = found + 1;
+        journal().changed(HelperJournal.Kind.REORDERED, run.size(), trn("Moved {1} up from member {2}, to right after {3}",
+            "Moved {0} ways ({1}) up from member {2}, to right after {3}", run.size(), run.size(), names(ways), from,
+            names(Collections.singletonList(white))), () -> tr("{0} does not touch the member after it ({1}), but {2} "
+            + "further down the list shares a node with it: the ways were there, only not in the order they are "
+            + "driven", names(Collections.singletonList(white)), names(Collections.singletonList(grey)),
+            names(Collections.singletonList(first))));
+        memberTableModel.remove(IntStream.rangeClosed(found, last).toArray());
+        memberTableModel.addMembersAfterIdx(ways, index);
+        for (int k = 0; k < run.size(); k++) {
+            memberTableModel.setValue(index + 1 + k, run.get(k));
+            members.remove(found);
+        }
+        members.addAll(index + 1, run);
+        save();
+        return true;
     }
 
     Node checkValidityOfWays(Way way, int nextWayIndex) {
