@@ -42,8 +42,11 @@ public final class StopWayFetcher {
             Logging.warn("Overpass failed, asking the OSM API: " + e.getMessage());
         }
         try {
-            for (LatLon p : points) {
-                OsmApiFallback.download(box(p, API_BOX_METRES), ds);
+            // stops close together share one area
+            for (OsmCacheDb.BBox area : OsmApiFallback.clusterBoxes(
+                    points.stream().map(p -> new double[] {p.lat(), p.lon()}).toList(),
+                    API_BOX_METRES, OsmApiFallback.MAX_SPAN_DEG)) {
+                OsmApiFallback.download(area, ds);
             }
         } catch (org.openstreetmap.josm.io.OsmTransferException e) {
             throw new IOException(e.getMessage(), e);

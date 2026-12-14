@@ -6,6 +6,7 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -34,8 +35,12 @@ import org.openstreetmap.josm.tools.Logging;
  */
 final class OsmApiFallback {
 
-    /** Stops close together are grouped per grid cell of this size (about 300 m); one request per cell. */
-    static final double CELL_DEG = 0.003;
+    /**
+     * Areas around stops that overlap are joined into one request as long as the result stays within this size
+     * (about 2 km): fewer and larger downloads, and nothing is fetched twice where the margins overlap. The API
+     * refuses an area with too many nodes; such an area is then split in four.
+     */
+    static final double MAX_SPAN_DEG = 0.02;
     /** Margin around the stops of a cell, in metres: enough to catch the platform, stop position and route ways. */
     static final double PAD_M = 150;
     /** Areas are not split below this size. */
@@ -63,24 +68,63 @@ final class OsmApiFallback {
         }
     }
 
-    /** @return one box per grid cell that has stops: the stops' extent plus {@link #PAD_M} */
+    /** @return the areas to download around the stops: {@link #PAD_M} around each, joined where they overlap */
     static List<OsmCacheDb.BBox> boxesAround(Collection<double[]> coords) {
-        Map<String, double[]> cells = new LinkedHashMap<>();
-        for (double[] c : coords) {
-            String cell = Math.floor(c[0] / CELL_DEG) + ":" + Math.floor(c[1] / CELL_DEG);
-            double[] e = cells.computeIfAbsent(cell, k -> new double[] {c[0], c[1], c[0], c[1]});
-            e[0] = Math.min(e[0], c[0]);
-            e[1] = Math.min(e[1], c[1]);
-            e[2] = Math.max(e[2], c[0]);
-            e[3] = Math.max(e[3], c[1]);
+        return clusterBoxes(coords, PAD_M, MAX_SPAN_DEG);
+    }
+
+    /**
+     * Groups points that lie close together.
+     *
+     * @param coords the points, as {lat, lon}
+     * @param padMetres the margin wanted around each point
+     * @param maxSpanDeg no area gets wider or higher than this, in degrees of latitude (the width is scaled to the
+     * same distance), unless a single point's margin already is
+     * @return areas that cover every point with its margin. Two areas are joined when they overlap and the result
+     * stays within the size limit, so only areas at that limit still overlap, by their margins.
+     */
+    static List<OsmCacheDb.BBox> clusterBoxes(Collection<double[]> coords, double padMetres, double maxSpanDeg) {
+        // the points sorted west to east, then south to north: neighbours meet early, and the result is stable
+        List<double[]> points = new ArrayList<>(coords);
+        points.sort(Comparator.<double[]>comparingDouble(c -> c[1]).thenComparingDouble(c -> c[0]));
+        List<double[]> boxes = new ArrayList<>();
+        for (double[] c : points) {
+            double padLat = padMetres / 111_320.0;
+            double padLon = padMetres / (111_320.0 * Math.max(0.01, Math.cos(Math.toRadians(c[0]))));
+            boxes.add(new double[] {c[0] - padLat, c[1] - padLon, c[0] + padLat, c[1] + padLon});
         }
-        List<OsmCacheDb.BBox> boxes = new ArrayList<>();
-        for (double[] e : cells.values()) {
-            double padLat = PAD_M / 111_320.0;
-            double padLon = PAD_M / (111_320.0 * Math.max(0.01, Math.cos(Math.toRadians((e[0] + e[2]) / 2))));
-            boxes.add(new OsmCacheDb.BBox(e[0] - padLat, e[1] - padLon, e[2] + padLat, e[3] + padLon));
+        boolean joined = true;
+        while (joined) {
+            joined = false;
+            for (int i = 0; i < boxes.size(); i++) {
+                double[] a = boxes.get(i);
+                double maxLonSpan = maxSpanDeg / Math.max(0.01, Math.cos(Math.toRadians((a[0] + a[2]) / 2)));
+                for (int j = boxes.size() - 1; j > i; j--) {
+                    double[] b = boxes.get(j);
+                    if (b[1] > a[3] || b[3] < a[1] || b[0] > a[2] || b[2] < a[0]) {
+                        continue; // apart
+                    }
+                    double minLat = Math.min(a[0], b[0]);
+                    double minLon = Math.min(a[1], b[1]);
+                    double maxLat = Math.max(a[2], b[2]);
+                    double maxLon = Math.max(a[3], b[3]);
+                    boolean inside = minLat == a[0] && minLon == a[1] && maxLat == a[2] && maxLon == a[3];
+                    if (inside || maxLat - minLat <= maxSpanDeg && maxLon - minLon <= maxLonSpan) {
+                        a[0] = minLat;
+                        a[1] = minLon;
+                        a[2] = maxLat;
+                        a[3] = maxLon;
+                        boxes.remove(j);
+                        joined = true;
+                    }
+                }
+            }
         }
-        return boxes;
+        List<OsmCacheDb.BBox> out = new ArrayList<>();
+        for (double[] e : boxes) {
+            out.add(new OsmCacheDb.BBox(e[0], e[1], e[2], e[3]));
+        }
+        return out;
     }
 
     /**
