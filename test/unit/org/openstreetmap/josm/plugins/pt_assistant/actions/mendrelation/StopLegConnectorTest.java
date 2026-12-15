@@ -164,6 +164,11 @@ class StopLegConnectorTest {
         assertTrue(walked[0], "the walk goes on afterwards");
         assertFalse(h.apiDownloads.isEmpty(), "the roads between the stops were downloaded");
         assertEquals(1, h.askedLegs.size(), "\"Add all\" at the first leg takes the others without asking");
+        String log = h.journal().text();
+        long legLines = h.journal().entries().stream().filter(entry -> entry.what().startsWith("Leg ")).count();
+        assertTrue(legLines > 1, "each leg that was added has its own line, also those not asked about: " + log);
+        assertTrue(log.contains("\"Add all\" at leg 1 of"), log);
+        assertTrue(h.bubbles.stream().anyMatch(bubble -> bubble.contains("without asking")), h.bubbles.toString());
         assertFollowsTheTrack(StopLegConnector.routeWays(h.members));
         assertEquals(h.members, rows(h), "the editor's member list shows the same");
         assertEquals(route.getMembers().stream().filter(m -> !m.isWay()).toList(),

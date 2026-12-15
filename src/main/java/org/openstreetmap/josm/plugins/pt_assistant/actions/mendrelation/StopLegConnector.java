@@ -144,6 +144,65 @@ final class StopLegConnector {
 
     /** @param ms the route's members as they are being edited (the relation gives its tags and data) */
     static List<Anchor> anchors(Relation route, List<RelationMember> ms, GpxGuide guide) {
+        return anchors(route, ms, guide, Map.of());
+    }
+
+    /**
+     * A stop for which no way of the route is near, and for which the nearest road would be a guess.
+     *
+     * @param member the stop
+     * @param candidates the roads near it, nearest first
+     * @param doubt why the first of them may not be the one
+     */
+    record StopDoubt(RelationMember member, List<StopWayFinder.Candidate> candidates, StopWayFinder.Doubt doubt) {
+    }
+
+    /** @return the roads near a stop that has no way of the route next to it, nearest first */
+    private static List<StopWayFinder.Candidate> roadsAt(Relation route, RelationMember stop, GpxGuide guide) {
+        List<StopWayFinder.Candidate> out = new ArrayList<>();
+        for (StopWayFinder.Candidate c : StopWayFinder.candidates(route, stop, STOP_WAY_METRES)) {
+            if (follows(guide, c.way())) {
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * @return the stops whose way would be a guess: no way of the route is next to them, and the nearest road is a
+     * dead end or a service road, or another road is about as near
+     */
+    static List<StopDoubt> doubtfulStops(Relation route, List<RelationMember> ms, GpxGuide guide) {
+        List<Integer> routeWays = routeWayIndices(ms);
+        List<StopDoubt> out = new ArrayList<>();
+        for (int i = 0; i < ms.size(); i++) {
+            RelationMember m = ms.get(i);
+            if (!isStopMember(m) || m.getMember() == null || !m.getMember().isUsable()) {
+                continue;
+            }
+            LatLon at = position(m.getMember());
+            if (at == null || anchorInRoute(route, ms, routeWays, i, m, at, -1, guide) != null
+                    || StopWayFinder.certain(route, m) != null) {
+                continue;
+            }
+            List<StopWayFinder.Candidate> roads = roadsAt(route, m, guide);
+            StopWayFinder.Pick pick = StopWayFinder.pick(route, roads);
+            StopWayFinder.Doubt doubt = pick.doubt();
+            if (doubt != null) {
+                // the road that would be taken first, then what else is within reach of the stop, to choose from
+                List<StopWayFinder.Candidate> choice = new ArrayList<>(roads);
+                choice.sort(Comparator.comparingInt(c -> c.way() == pick.way() ? 0 : 1));
+                out.add(new StopDoubt(m, choice, doubt));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * @param decided the way the mapper chose for a stop where the nearest road would be a guess; a stop with the
+     *        value null gets no way
+     */
+    static List<Anchor> anchors(Relation route, List<RelationMember> ms, GpxGuide guide, Map<OsmPrimitive, Way> decided) {
         List<Integer> routeWays = routeWayIndices(ms);
         List<Anchor> out = new ArrayList<>();
         int after = -1;
@@ -161,14 +220,13 @@ final class StopLegConnector {
                 a = anchorInRoute(route, ms, routeWays, i, m, at, -1, guide);
             }
             if (a == null) {
-                Way found = null;
-                for (StopWayFinder.Candidate c : StopWayFinder.candidates(route, m, 10)) {
-                    if (c.distanceMetres() <= STOP_WAY_METRES && follows(guide, c.way())) {
-                        found = c.way();
-                        break;
-                    }
+                Way found;
+                if (decided.containsKey(m.getMember())) {
+                    found = decided.get(m.getMember());
+                } else {
+                    found = StopWayFinder.pick(route, roadsAt(route, m, guide)).way();
                 }
-                if (found == null) {
+                if (found == null || !found.isUsable()) {
                     continue;
                 }
                 a = new Anchor(i, m.getMember(), found, -1);
@@ -231,6 +289,21 @@ final class StopLegConnector {
         return between;
     }
 
+    /**
+     * @return {connected, all}: of the stretches between neighbouring stops (by the way each stop lies on), how
+     * many the route's own ways join up already
+     */
+    static int[] connectedLegs(Relation route, List<RelationMember> ms, Map<OsmPrimitive, Way> decided) {
+        List<Anchor> anchors = anchors(route, ms, null, decided);
+        int connected = 0;
+        for (int k = 1; k < anchors.size(); k++) {
+            if (existingBetween(ms, anchors.get(k - 1), anchors.get(k), null) != null) {
+                connected++;
+            }
+        }
+        return new int[] {connected, Math.max(0, anchors.size() - 1)};
+    }
+
     private static boolean touch(Way a, Way b) {
         return a.getNodes().stream().anyMatch(b::containsNode);
     }
@@ -282,7 +355,12 @@ final class StopLegConnector {
 
     /** @param ms the route's members as they are being edited (the relation gives its tags and data) */
     static Plan plan(Relation route, List<RelationMember> ms, GpxGuide guide) {
-        List<Anchor> anchors = anchors(route, ms, guide);
+        return plan(route, ms, guide, Map.of());
+    }
+
+    /** @param decided the ways the mapper chose for stops, as for {@link #anchors(Relation, List, GpxGuide, Map)} */
+    static Plan plan(Relation route, List<RelationMember> ms, GpxGuide guide, Map<OsmPrimitive, Way> decided) {
+        List<Anchor> anchors = anchors(route, ms, guide, decided);
         List<Integer> routeWays = routeWayIndices(ms);
         List<LegPlan> legs = new ArrayList<>();
         if (anchors.isEmpty()) {

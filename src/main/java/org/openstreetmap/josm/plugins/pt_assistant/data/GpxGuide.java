@@ -226,6 +226,28 @@ public final class GpxGuide {
         return (double) near / points.size();
     }
 
+    /**
+     * @return the share (0 to 1) of the track that the {@code ways} lie on: how much of the track a route with
+     *     these ways covers already; {@code NaN} when the track has no points
+     */
+    public double coverage(List<Way> ways) {
+        if (track.points().isEmpty()) {
+            return Double.NaN;
+        }
+        List<LatLon> samples = new ArrayList<>();
+        for (Way way : ways) {
+            List<LatLon> coordinates = new ArrayList<>();
+            way.getNodes().stream().filter(Node::isLatLonKnown).forEach(node -> coordinates.add(node.getCoor()));
+            for (LatLon point : sampleAlong(coordinates, MEMBER_SAMPLE_SPACING_METRES)) {
+                // only where the way is on the track: a way that merely crosses it covers nothing
+                if (track.distanceMetres(point) <= FOLLOW_THRESHOLD_METRES) {
+                    samples.add(point);
+                }
+            }
+        }
+        return shareCovered(track, samples);
+    }
+
     /** @return whether (nearly) all of the ways in {@code path} lie on the track */
     public boolean followsPath(List<Way> path) {
         double share = followShare(path);
