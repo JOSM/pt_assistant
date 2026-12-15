@@ -5195,7 +5195,38 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return selections;
     }
 
+    /**
+     * Whether the member table of the relation editor lists the same objects, in the same order, as the list the
+     * helper walks. The two are changed side by side; the editor's can still change alone, for instance when it
+     * drops members whose object was deleted in the meantime.
+     */
+    boolean inStepWithEditor() {
+        if (memberTableModel.getRowCount() != members.size()) {
+            return false;
+        }
+        for (int i = 0; i < members.size(); i++) {
+            if (memberTableModel.getValue(i).getMember() != members.get(i).getMember()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Stops the helper because the editor's member table no longer matches its own list. */
+    private void stopOutOfStepWithEditor() {
+        Logging.warn("Routing helper: the editor lists " + memberTableModel.getRowCount() + " members, the helper "
+            + members.size() + "; at member " + currentIndex);
+        new Notification(tr("The member list in the relation editor changed. Run Routing Assistant again.")).show();
+        because(null);
+        finishJournal(tr("the member list in the relation editor was changed in the meantime"));
+        stop();
+    }
+
     void getNextWayAfterSelection(List<Way> ways) {
+        if (ways != null && !inStepWithEditor()) {
+            stopOutOfStepWithEditor();
+            return;
+        }
         PullUp move = pullUpOffer;
         pullUpOffer = null;
         if (ways != null && move != null && ways.equals(move.ways())) {
@@ -5375,6 +5406,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     ind++;
                 }
             }
+            // a way that could not be added leaves the count ahead of the list: the walk cannot go on from there
+            if (ind >= members.size() || !inStepWithEditor()) {
+                stopOutOfStepWithEditor();
+                return;
+            }
             Way way = members.get(currentIndex).getWay();
             if (ind > currentIndex) {
                 mendedWays.add(way);
@@ -5499,9 +5535,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void removeTemporarylayers() {
-        List<MapViewPaintable> tempLayers = MainApplication.getMap().mapView.getTemporaryLayers();
-        for (final MapViewPaintable tempLayer : tempLayers) {
-            MainApplication.getMap().mapView.removeTemporaryLayer(tempLayer);
+        if (MainApplication.getMap() != null) {
+            for (final MapViewPaintable tempLayer : MainApplication.getMap().mapView.getTemporaryLayers()) {
+                MainApplication.getMap().mapView.removeTemporaryLayer(tempLayer);
+            }
         }
         hideChoices();
     }
