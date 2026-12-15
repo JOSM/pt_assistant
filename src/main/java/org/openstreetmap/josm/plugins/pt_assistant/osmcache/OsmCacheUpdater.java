@@ -44,7 +44,7 @@ import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.progress.NullProgressMonitor;
 import org.openstreetmap.josm.io.IllegalDataException;
 import org.openstreetmap.josm.io.OsmReader;
-import org.openstreetmap.josm.io.OverpassDownloadReader;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
 import org.openstreetmap.josm.tools.HttpClient;
@@ -293,8 +293,10 @@ public final class OsmCacheUpdater {
         }
         boolean allStops = stops.size() + unlinked.size() > MAX_LISTED_STOPS;
         OsmCacheStatus.set(allStops
-            ? tr("OSM cache: fetching all stops of the feed''s area and {0} route(s) from Overpass…", routes.size())
-            : tr("OSM cache: fetching {0} stop(s) and {1} route(s) from Overpass…", stops.size(), routes.size()));
+            ? tr("OSM cache: fetching all stops of the feed''s area and {0} route(s) from Overpass ({1})…",
+                routes.size(), OverpassServer.name())
+            : tr("OSM cache: fetching {0} stop(s) and {1} route(s) from Overpass ({2})…", stops.size(), routes.size(),
+                OverpassServer.name()));
         // the routes are found through their stops, so then all stops of the variants are asked for
         Set<String> queryStops = new LinkedHashSet<>(stops);
         queryStops.addAll(unlinked);
@@ -542,11 +544,7 @@ public final class OsmCacheUpdater {
     }
 
     private static OverpassResult runOverpassNow(String query) throws IOException, IllegalDataException {
-        String server = OverpassDownloadReader.OVERPASS_SERVER.get();
-        if (!server.endsWith("/")) {
-            server += "/";
-        }
-        HttpClient client = HttpClient.create(new URL(server + "interpreter"), "POST")
+        HttpClient client = HttpClient.create(new URL(OverpassServer.url() + "interpreter"), "POST")
             .setHeader("Content-Type", "application/x-www-form-urlencoded")
             .setRequestBody(("data=" + URLEncoder.encode(query, StandardCharsets.UTF_8))
                 .getBytes(StandardCharsets.UTF_8));
