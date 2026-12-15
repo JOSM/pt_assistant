@@ -98,6 +98,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecke
 import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
@@ -1159,7 +1160,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         DownloadOsmTask task = new DownloadOsmTask();
         task.setZoomAfterDownload(false); // no jumping to each downloaded area
         final Future<?> future = task.download(
-                new OverpassDownloadReader(area, OverpassDownloadReader.OVERPASS_SERVER.get(), query),
+                new OverpassDownloadReader(area, OverpassServer.url(), query),
                 DEFAULT_DOWNLOAD_PARAMS, area, null);
         MainApplication.worker.submit(() -> {
             List<String> errors = new ArrayList<>();
@@ -3174,7 +3175,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             DataSet answer = null;
             String error = null;
             try {
-                answer = new OverpassDownloadReader(around, OverpassDownloadReader.OVERPASS_SERVER.get(),
+                answer = new OverpassDownloadReader(around, OverpassServer.url(),
                     parentWaysQuery(nodes)).parseOsm(org.openstreetmap.josm.gui.progress.NullProgressMonitor.INSTANCE);
             } catch (org.openstreetmap.josm.io.OsmTransferException | RuntimeException exception) {
                 Logging.error(exception);
