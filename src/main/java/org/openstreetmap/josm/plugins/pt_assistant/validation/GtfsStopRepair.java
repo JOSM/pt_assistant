@@ -25,7 +25,6 @@ import org.openstreetmap.josm.command.AddCommand;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SequenceCommand;
-import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -157,13 +156,9 @@ final class GtfsStopRepair {
                         }
                         if (platform == null && stop != null && stop.hasValidCoords()) {
                             platform = created.computeIfAbsent(id, key -> {
-                                Node node = new Node(new LatLon(stop.getLat(), stop.getLon()));
-                                node.put("public_transport", "platform");
-                                node.put(relation.get("route"), "yes");
-                                node.put("gtfs:stop_id", key);
-                                if (!stop.getStopName().isBlank()) {
-                                    node.put("name", snapshot.profile().normalizeStopName(stop));
-                                }
+                                String ref = reference.entry().route().getShortName();
+                                Node node = GtfsOsmIntegrator.newStopNode(stop, relation.get("route"), snapshot.profile(),
+                                        snapshot.profile().isRouteRefExcluded(ref) ? "" : ref);
                                 node.put("fixme", GtfsFixmeTodo.FIXME_POSITION);
                                 commands.add(new AddCommand(layer.data, node));
                                 return node;

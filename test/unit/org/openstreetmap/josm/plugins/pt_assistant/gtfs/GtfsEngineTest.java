@@ -4,6 +4,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
@@ -238,6 +239,27 @@ class GtfsEngineTest {
     }
 
     @Test
+    void newStopGetsAllLinesOfTheFeedAndNoBusTagsOnATramLine() {
+        GtfsOperatorProfile delijn = GtfsOperatorProfile.loadAllProfiles().stream()
+            .filter(p -> "be-delijn".equals(p.getId())).findFirst().orElseThrow();
+        GtfsRoute tram = new GtfsRoute("gr:delijn:10030", "3", "Tram 3", 0, "", "");
+        GtfsModels.GtfsLine line = GtfsModels.GtfsLine.groupRoutes(List.of(tram), delijn).get(0);
+        GtfsVariant variant = new GtfsVariant("gr:delijn:10030", List.of("s1"), 20, "sh0", "Zwijndrecht");
+        DataSet ds = new DataSet();
+        GtfsOsmIntegrator.LineApplyResult res = GtfsOsmIntegrator.buildApplyLine(ds, line,
+            List.of(new GtfsOsmIntegrator.VariantApplySpec(tram, variant, null, null)),
+            Map.of("s1", new GtfsStop("s1", "101", "Antwerpen Groenplaats", 51.219, 4.401)), true, delijn,
+            Map.of("s1", "3;5;9"));
+        assertTrue(res.getCommand().executeCommand());
+        Node stop = ds.getNodes().iterator().next();
+        assertEquals("3;5;9", stop.get("route_ref:De_Lijn"));
+        assertEquals("De Lijn", stop.get("operator"));
+        assertEquals("yes", stop.get("tram"));
+        assertNull(stop.get("bus"));
+        assertNull(stop.get("highway"));
+    }
+
+    @Test
     void createsAndUpdatesRouteMasterCopyingSharedTags() {
         List<GtfsOperatorProfile> profiles = GtfsOperatorProfile.loadAllProfiles();
         GtfsRoute dir0 = new GtfsRoute("gr:delijn:30160", "16", "Leuven - Lubbeek", 3, "0099CC", "FFFFFF");
@@ -262,6 +284,15 @@ class GtfsEngineTest {
 
         // Shared missing stops only create 2 placeholder nodes total (not 4).
         assertEquals(2, ds.getNodes().size());
+        // The new stops are tagged as the operator profile says.
+        for (Node stop : ds.getNodes()) {
+            assertEquals("De Lijn", stop.get("operator"));
+            assertEquals("16", stop.get("route_ref:De_Lijn"));
+            assertEquals("bus_stop", stop.get("highway"));
+            assertEquals("yes", stop.get("bus"));
+            assertNull(stop.get("network"), "the profile takes network off stops");
+            assertNull(stop.get("route_ref"));
+        }
         List<Relation> masters = ds.getRelations().stream()
             .filter(r -> "route_master".equals(r.get("type")))
             .toList();

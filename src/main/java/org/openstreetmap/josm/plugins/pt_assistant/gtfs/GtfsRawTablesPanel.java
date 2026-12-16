@@ -575,30 +575,7 @@ public class GtfsRawTablesPanel extends JPanel {
                     gtfsName.isEmpty() ? stopId : gtfsName, stopId),
                 tr("Stop Not Found in OSM"), JOptionPane.YES_NO_OPTION);
             if (create == JOptionPane.YES_OPTION && gtfsCoor != null) {
-                Node n = new Node(gtfsCoor);
-                n.put("public_transport", "platform");
-                for (Map.Entry<String, String> tag : profile.getStopDefaultTags().entrySet()) {
-                    if (!tag.getKey().isBlank() && !tag.getValue().isBlank()) {
-                        n.put(tag.getKey(), tag.getValue());
-                    }
-                }
-                if (!profile.getOperatorTag().isEmpty() && (n.get("operator") == null || n.get("operator").isBlank())) {
-                    n.put("operator", profile.getOperatorTag());
-                }
-                if (!gtfsName.isEmpty()) {
-                    n.put("name", gtfsName);
-                }
-                if (!gtfsStop.getEffectiveRef().isEmpty()) {
-                    if (!profile.getOperatorRefKey().isEmpty()) {
-                        n.put(profile.getOperatorRefKey(), gtfsStop.getEffectiveRef());
-                    } else {
-                        n.put("ref", gtfsStop.getEffectiveRef());
-                    }
-                }
-                if (!gtfsRouteRef.isEmpty()) {
-                    n.put(profile.getStopRouteRefKey(), gtfsRouteRef);
-                }
-                n.put("gtfs:stop_id", stopId);
+                Node n = GtfsOsmIntegrator.newStopNode(gtfsStop, "", profile, gtfsRouteRef);
                 UndoRedoHandler.getInstance().add(new AddCommand(ds, n));
                 ds.setSelected(n);
             }
