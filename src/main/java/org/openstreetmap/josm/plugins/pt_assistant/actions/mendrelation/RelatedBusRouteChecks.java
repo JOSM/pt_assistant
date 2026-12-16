@@ -195,7 +195,7 @@ final class RelatedBusRouteChecks {
             RoutePath other = new RoutePath(route);
             for (StopSpan span : activePath.sharedSpans(other, repaired)) {
                 List<Way> different = other.findDifferentPath(span);
-                if (!different.isEmpty()) {
+                if (!different.isEmpty() && !sameButForTheEnds(different, span.ways)) {
                     Issue alternative = trimmedAlternative(route.relation(), different, span.ways,
                             span.from.name(), span.to.name());
                     if (!contradictsGpx(alternative, tracks)) {
@@ -217,6 +217,19 @@ final class RelatedBusRouteChecks {
         }
         GpxGuide guide = GpxGuide.forRelation(alternative.route, tracks);
         return guide != null && guide.followsPath(alternative.ways) && !guide.followsPath(alternative.replacementWays);
+    }
+
+    /**
+     * @return whether one path is the other with more ways before or after it. Both go the same way then: the stop
+     * at that end is only found on another way, as at a terminus where one route arrives over the way before the
+     * stop and the other starts at the stop.
+     */
+    static boolean sameButForTheEnds(List<Way> a, List<Way> b) {
+        List<Way> longer = a.size() >= b.size() ? a : b;
+        List<Way> shorter = longer == a ? b : a;
+        int extra = longer.size() - shorter.size();
+        return extra > 0 && (longer.subList(0, shorter.size()).equals(shorter)
+            || longer.subList(extra, longer.size()).equals(shorter));
     }
 
     private static Issue trimmedAlternative(Relation route, List<Way> different, List<Way> repairedWays,
