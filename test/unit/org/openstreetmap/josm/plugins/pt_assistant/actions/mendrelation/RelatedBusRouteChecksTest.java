@@ -77,12 +77,12 @@ class RelatedBusRouteChecksTest {
         Node from = stop(data, "Engels Plein");
         Node to = stop(data, "Station");
         Node later = stop(data, "Next stop");
-        Node activeMiddle = stop(data, "Local stop");
+        Node activeMiddle = node(data);
         Way bridge = way(data, from, activeMiddle);
         Way exit = way(data, activeMiddle, to);
         Way continuation = way(data, to, later);
         Relation active = route(data, bridge, exit, continuation);
-        addStops(active, from, activeMiddle, to, later);
+        addStops(active, from, to, later);
 
         Node extra = node(data);
         Way alternativeEntry = way(data, from, extra);
@@ -122,6 +122,33 @@ class RelatedBusRouteChecksTest {
                 new RelationMember("stop", to),
                 new RelationMember("", bridge),
                 new RelationMember("", exit)), alternative.getMembers());
+    }
+
+    /**
+     * The repaired route serves a stop on an island between two stops that the other route serves as well. The
+     * other route does not call there and runs straight on: that is no difference to review.
+     *
+     * <pre>
+     *        island
+     *        /    \
+     *   first ---- third
+     * </pre>
+     */
+    @Test
+    void doesNotOfferTheDetourByAStopThatTheOtherRouteDoesNotServe() {
+        DataSet data = new DataSet();
+        Node first = stop(data, "First");
+        Node island = stop(data, "Island");
+        Node third = stop(data, "Third");
+        Way in = way(data, first, island);
+        Way out = way(data, island, third);
+        Relation active = route(data, in, out);
+        addStops(active, first, island, third);
+        Relation direct = route(data, way(data, first, third));
+        addStops(direct, first, third);
+
+        assertEquals(List.of(), RelatedBusRouteChecks.findAlternatives(active, List.of(in)));
+        assertEquals(List.of(), RelatedBusRouteChecks.findAlternatives(active, List.of(in, out)));
     }
 
     @Test

@@ -428,6 +428,9 @@ final class RelatedBusRouteChecks {
             LocatedStop from = null;
             for (LocatedStop to : stops) {
                 if (to.identity.stream().noneMatch(otherStops::contains)) {
+                    // a stop the other route does not serve: it need not pass there, so its own way from the
+                    // stop before to the stop after is no fault
+                    from = null;
                     continue;
                 }
                 if (from != null && !from.matches(to)) {
