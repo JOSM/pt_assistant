@@ -75,9 +75,16 @@ final class StopLegConnector {
      * @param found whether a path was found (false: the route keeps what it has there)
      * @param followsGpx whether the whole leg follows the GPX track (false without one)
      * @param replaced the route's own ways between the two stops' ways, which stay if the leg is not taken
+     * @param learnedFrom the id of the route whose ways between the same two stops these are ({@link LearnedHops});
+     *        0 if they were searched for
      */
     record LegPlan(Anchor from, Anchor to, List<Way> ways, boolean existing, boolean found, boolean followsGpx,
-            List<Way> replaced) {
+            List<Way> replaced, long learnedFrom) {
+        LegPlan(Anchor from, Anchor to, List<Way> ways, boolean existing, boolean found, boolean followsGpx,
+                List<Way> replaced) {
+            this(from, to, ways, existing, found, followsGpx, replaced, 0);
+        }
+
         /** @return whether taking this leg changes the route */
         boolean isNew() {
             return found && !existing && !ways.equals(replaced);
@@ -387,12 +394,13 @@ final class StopLegConnector {
                 continue;
             }
             Search found = learned(route, a, b, entry, guide);
+            long learnedFrom = found == null ? 0 : found.learnedFrom();
             if (found == null) {
                 found = search(route, a.way(), exits(a, entry), b.way(), guide);
             }
             if (found != null) {
                 legs.add(new LegPlan(a, b, found.ways(), false, true, guide != null && followsAll(guide, found.ways()),
-                    replaced));
+                    replaced, learnedFrom));
                 entry = found.entry();
             } else {
                 // nothing found: the route keeps its own ways between the two stops, if it has them
@@ -541,7 +549,10 @@ final class StopLegConnector {
     }
 
     /** @param entry where the path reaches the target way */
-    private record Search(List<Way> ways, Node entry) {
+    private record Search(List<Way> ways, Node entry, long learnedFrom) {
+        Search(List<Way> ways, Node entry) {
+            this(ways, entry, 0);
+        }
     }
 
     /**
@@ -560,7 +571,7 @@ final class StopLegConnector {
         }
         Way last = path.ways().isEmpty() ? a.way() : path.ways().get(path.ways().size() - 1);
         Node onto = b.way().getNodes().stream().filter(last::containsNode).findFirst().orElse(null);
-        return onto == null ? null : new Search(path.ways(), onto);
+        return onto == null ? null : new Search(path.ways(), onto, path.relationId());
     }
 
     private record Key(Node node, Way way) {

@@ -168,6 +168,10 @@ class StopLegConnectorTest {
         long legLines = h.journal().entries().stream().filter(entry -> entry.what().startsWith("Leg ")).count();
         assertTrue(legLines > 1, "each leg that was added has its own line, also those not asked about: " + log);
         assertTrue(log.contains("\"Add all\" at leg 1 of"), log);
+        // the legs the mapper did not see come with the reason they were added; the one they accepted has no line
+        assertTrue(log.contains("is served after"), log);
+        assertFalse(log.contains("Leg 1 of"), log);
+        assertFalse(log.contains("you "), log);
         assertTrue(h.bubbles.stream().anyMatch(bubble -> bubble.contains("without asking")), h.bubbles.toString());
         assertFollowsTheTrack(StopLegConnector.routeWays(h.members));
         assertEquals(h.members, rows(h), "the editor's member list shows the same");

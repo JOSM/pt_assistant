@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -101,7 +102,7 @@ class RoutingHelperPullUpTest {
         }
         assertEquals(1, h.journal().total(Kind.REORDERED));
         assertEquals(0, h.journal().total(Kind.ADDED), "the way was moved, not added");
-        assertTrue(h.journal().text().contains("Moved Second up from member 3, to right after First"), h.journal().text());
+        assertTrue(h.journal().entries().isEmpty(), "the mapper chose the move: it is counted, not told");
     }
 
     @Test
@@ -125,8 +126,8 @@ class RoutingHelperPullUpTest {
 
         assertEquals(List.of(first, second, third, far), StopLegConnector.routeWays(h.members));
         assertEquals("platform", h.members.get(0).getRole(), "the stops stay where they are");
-        assertTrue(h.journal().text().contains("the stops are then served in the order they are listed"),
-            h.journal().text());
+        assertEquals(2, h.journal().total(Kind.REORDERED));
+        assertFalse(h.journal().text().contains("Moved"), "the mapper chose the move: no line for it");
     }
 
     @Test

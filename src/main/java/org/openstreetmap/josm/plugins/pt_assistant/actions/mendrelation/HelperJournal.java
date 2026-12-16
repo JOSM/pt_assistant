@@ -22,12 +22,13 @@ import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 
 /**
- * What the routing helper did to the map data during one run, and why.
+ * What the routing helper did to the map data on its own during one run, and why.
  *
- * <p>The helper downloads, splits ways, and adds, removes and reorders members on its own. Each of
- * those steps is written here, so the mapper can read back what happened. How much is kept depends on
- * the {@link Verbosity}: nothing, one line for each change, or the change with its reason plus the
- * decisions that led to it.
+ * <p>The helper downloads, splits ways, and adds, removes and reorders members without being asked, or as a
+ * consequence the mapper may not expect of something they chose. Each of those steps is written here with its
+ * reason, so the mapper is not left wondering why it happened. What the mapper chose themselves is no news to
+ * them: it is counted in the totals ({@link #BY_MAPPER}) and gets no line. How much is kept depends on the
+ * {@link Verbosity}: nothing, each change with its reason, or also the decisions that led to it.
  */
 public final class HelperJournal {
 
@@ -35,9 +36,9 @@ public final class HelperJournal {
     public enum Verbosity {
         /** Nothing is explained. */
         OFF,
-        /** One line for each change to the data. */
+        /** Each change the helper made on its own, with its reason. */
         BRIEF,
-        /** Each change with its reason, and the decisions behind it. */
+        /** Those changes, and the decisions behind them. */
         DETAILED;
 
         /** @return the name of this level, for the mapper */
@@ -109,6 +110,12 @@ public final class HelperJournal {
         }
     }
 
+    /**
+     * The reason to give to {@link #changed(Kind, int, String, Supplier)} for a change the mapper chose themselves:
+     * it counts in the totals and leaves no line and no bubble.
+     */
+    public static final Supplier<String> BY_MAPPER = () -> "";
+
     /** The preference that holds the level. */
     public static final EnumProperty<Verbosity> LEVEL =
         new EnumProperty<>("pt_assistant.routing-helper.explain", Verbosity.class, Verbosity.BRIEF);
@@ -160,7 +167,8 @@ public final class HelperJournal {
      * @param kind what was changed
      * @param count how many ways, downloads or relations it concerns; added to the totals
      * @param what what was done, one sentence without a full stop
-     * @param why gives the reason; only asked when the level shows it. May be {@code null}.
+     * @param why gives the reason; only asked when a line is written. May be {@code null}. {@link #BY_MAPPER}:
+     *        the mapper chose it, so it is only counted.
      */
     public void changed(Kind kind, int count, String what, Supplier<String> why) {
         if (quiet > 0) {
@@ -168,6 +176,9 @@ public final class HelperJournal {
         }
         totals.merge(kind, count, Integer::sum);
         totals.remove(kind, 0);
+        if (why == BY_MAPPER) {
+            return;
+        }
         Verbosity v = verbosity();
         if (v == Verbosity.OFF) {
             return;
@@ -179,7 +190,7 @@ public final class HelperJournal {
                 return;
             }
         }
-        String reason = v == Verbosity.DETAILED && why != null ? why.get() : null;
+        String reason = why != null ? why.get() : null;
         Entry entry = new Entry(kind, what, reason);
         add(entry);
         if (kind.raisesBubble() && batchDepth == 0) {

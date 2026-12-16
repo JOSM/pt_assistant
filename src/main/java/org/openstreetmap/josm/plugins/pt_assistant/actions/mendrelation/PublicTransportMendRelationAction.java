@@ -69,6 +69,7 @@ import org.openstreetmap.josm.data.osm.DefaultNameFormatter;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.NodePair;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
@@ -209,6 +210,30 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 areas, areas, label), why);
     }
 
+    /** @return the name of the route whose ways between the same two stops the leg takes */
+    private String learnedRouteName(StopLegConnector.LegPlan leg) {
+        OsmPrimitive other = relation.getDataSet() == null ? null
+            : relation.getDataSet().getPrimitiveById(leg.learnedFrom(), OsmPrimitiveType.RELATION);
+        return other == null ? tr("Another route") : other.getDisplayName(DefaultNameFormatter.getInstance());
+    }
+
+    /**
+     * @return why a leg between two stops was added without the mapper having seen it: where the ways come from
+     */
+    private String legReason(StopLegConnector.LegPlan leg) {
+        String from = leg.from().name();
+        String to = leg.to().name();
+        if (leg.learnedFrom() != 0) {
+            String name = learnedRouteName(leg);
+            return leg.followsGpx()
+                ? tr("{0} connects {1} and {2} with these ways, and they follow the GPX track", name, from, to)
+                : tr("{0} connects {1} and {2} with these ways", name, from, to);
+        }
+        return leg.followsGpx()
+            ? tr("so that {0} is served after {1}: these ways connect the two and follow the GPX track", to, from)
+            : tr("so that {0} is served after {1}: these ways connect the two", to, from);
+    }
+
     /** Sets why the ways that {@link #addNewWays} adds from now on are added to the route; null to forget it. */
     final void because(Supplier<String> why) {
         addReason = why;
@@ -268,7 +293,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** Writes in the journal that the oneway exception of the route was set on the ways. */
     final void noteOnewayException(Collection<Way> ways) {
         journal().changed(HelperJournal.Kind.TAGS, ways.size(), tr("Set {0}=no on {1}", onewayExceptionKey(relation),
-            names(ways)), () -> tr("you chose it: the route runs against the oneway direction there"));
+            names(ways)), HelperJournal.BY_MAPPER);
     }
 
     public PublicTransportMendRelationAction(IRelationEditorActionAccess editorAccess) {
@@ -693,13 +718,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private void noteStopWay(RelationMember stop, StopWayFinder.Doubt doubt, StopWayAnswer answer, boolean asked) {
         nearestRoadAtStops |= answer.stopAsking();
         stopWays().put(stop.getMember(), answer.way());
-        journal().reasoned(HelperJournal.Kind.DECISION, () -> !asked
-            ? tr("Stop {0}: took the likeliest road, {1}, without asking, as you said. {2}", stopName(stop),
-                names(Collections.singletonList(answer.way())), doubtText(doubt))
-            : answer.way() == null
-                ? tr("Stop {0}: you chose none of the roads near it. {1}", stopName(stop), doubtText(doubt))
-                : tr("Stop {0}: you chose {1} as its road. {2}", stopName(stop),
-                    names(Collections.singletonList(answer.way())), doubtText(doubt)));
+        if (!asked) {
+            // what the mapper answered themselves is no news to them
+            journal().reasoned(HelperJournal.Kind.DECISION, () -> tr("Stop {0}: took the likeliest road, {1}, "
+                + "without asking. {2}", stopName(stop), names(Collections.singletonList(answer.way())),
+                doubtText(doubt)));
+        }
     }
 
     /** @return the road as the mapper sees it where they choose: with what speaks for it */
@@ -920,7 +944,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
         }
         noteDownload(tr("Roads along GPX track {0}", guide.track().name()), pieces.size(), false,
-            () -> tr("you asked for the roads along the track, and these parts of it are not downloaded yet"));
+            () -> tr("these parts of the track are not downloaded yet, and the route can only follow roads that are"));
         downloadBounds(pieces, tr("Roads along GPX track {0}", guide.track().name()), next);
     }
 
@@ -1131,9 +1155,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             downloadBounds(boxes, label, then);
             return;
         }
-        noteDownload(label, 1, true, () -> trn("the roads within {0} m of the {1} point you chose to download around",
-            "the roads within {0} m of the {1} points you chose to download around", around.size(),
-            OVERPASS_AROUND_METRES, around.size()));
+        noteDownload(label, 1, true, HelperJournal.BY_MAPPER);
         overpassDownload(area, query, label, errors -> {
             if (errors.isEmpty()) {
                 reportDownload(label, errors);
@@ -1297,8 +1319,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             int number = k + 1;
             LegAnswer answer = all ? LegAnswer.ADD : askLeg(leg, number, legs.size());
             if (answer == LegAnswer.STOP) {
-                journal().reasoned(HelperJournal.Kind.DECISION, () -> tr("Legs {0} to {1} between the stops were not "
-                    + "proposed: you chose \"Stop asking\"", number, legs.size()));
                 break;
             }
             if (answer == LegAnswer.ADD_ALL) {
@@ -1308,9 +1328,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             if (answer != LegAnswer.SKIP) {
                 accepted.add(leg);
                 numbers.add(number);
-            } else {
-                journal().reasoned(HelperJournal.Kind.DECISION, () -> tr("Leg {0} of {1}, {2} to {3}: not added, you "
-                    + "chose \"Skip\"", number, legs.size(), leg.from().name(), leg.to().name()));
             }
         }
         if (abort) {
@@ -1360,15 +1377,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 what = trn("{0}, in place of {1} way of the route", "{0}, in place of {1} ways of the route", replaced,
                     what, replaced);
             }
-            j.changed(HelperJournal.Kind.ADDED, fresh.size(), what, () -> {
-                String why = allFrom > 0 && number > allFrom
-                    ? tr("not asked: you chose \"Add all\" at leg {0}", allFrom) : tr("you accepted it");
-                return leg.followsGpx() ? tr("{0}; the whole leg follows the GPX track", why) : why;
-            });
+            // a leg the mapper saw and accepted is no news to them; one that "Add all" took unseen is
+            j.changed(HelperJournal.Kind.ADDED, fresh.size(), what,
+                allFrom > 0 && number > allFrom ? () -> legReason(leg) : HelperJournal.BY_MAPPER);
         }
         noteRemoved(before.stream().filter(way -> !after.contains(way)).distinct().collect(Collectors.toList()),
-            () -> tr("they are on no leg between the stops and you left them ticked for removal, or a leg that "
-                + "was added takes their place"));
+            () -> tr("they are on no leg between the stops, or a leg that was added takes their place"));
         if (!before.equals(after)) {
             j.reasoned(HelperJournal.Kind.DECISION, () -> tr("The member list was rebuilt: the stops and other "
                 + "members first, in the order they had, then the ways in the order they are driven"));
@@ -1402,6 +1416,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             + "\n" + trn("Add the selected way between these stops?", "Add the {0} selected ways between these stops?",
                 leg.ways().size(), leg.ways().size())
             + (leg.followsGpx() ? "\n" + tr("They follow the GPX track.") : "")
+            + (leg.learnedFrom() == 0 ? "" : "\n" + tr("{0} takes these ways between the same two stops.",
+                learnedRouteName(leg)))
             + (leg.replaced().isEmpty() ? "" : "\n" + trn("It replaces {0} way of the route.",
                 "It replaces {0} ways of the route.", leg.replaced().size(), leg.replaced().size()))
             + (number == count ? "" : "\n\n" + trn(
@@ -2044,9 +2060,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         int from = move.first() + 1;
         journal().changed(HelperJournal.Kind.REORDERED, run.size(), trn("Moved {1} up from member {2}, to right after {3}",
             "Moved {0} ways ({1}) up from member {2}, to right after {3}", run.size(), run.size(), names(move.ways()),
-            from, names(Collections.singletonList(white))), () -> tr("you chose it: {0} did not touch the member after "
-            + "it, these ways further down the list do, and {1}", names(Collections.singletonList(white)),
-            move.evidence()));
+            from, names(Collections.singletonList(white))), HelperJournal.BY_MAPPER);
         memberTableModel.remove(IntStream.rangeClosed(move.first(), move.last()).toArray());
         memberTableModel.addMembersAfterIdx(move.ways(), index);
         for (int k = 0; k < run.size(); k++) {
@@ -4559,8 +4573,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         journal().changed(HelperJournal.Kind.REMOVED, doubles.size(), trn(
             "Removed {0} member that listed a way a second time: {1}",
             "Removed {0} members that listed a way a second time: {1}", doubles.size(), doubles.size(),
-            names(ways.stream().distinct().collect(Collectors.toList()))), () -> tr("you chose it: the first "
-            + "occurrence of each way stays; a way that is in a route twice is almost always a mistake"));
+            names(ways.stream().distinct().collect(Collectors.toList()))), HelperJournal.BY_MAPPER);
         save();
         currentNode = null;
         nextIndex = false;
@@ -4842,7 +4855,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             // remove all the ways
             int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
             noteRemoved(wayIndices.stream().map(i -> members.get(i).getWay()).collect(Collectors.toList()),
-                () -> tr("you chose to remove them: {0}", notice == null ? tr("the route cannot use them") : notice));
+                HelperJournal.BY_MAPPER);
             memberTableModel.remove(lst);
             for (int i = 0; i < lst.length; i++) {
                 members.remove(lst[i] - i);
@@ -4889,7 +4902,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             // remove all the ways
             int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
             noteRemoved(wayIndices.stream().map(i -> members.get(i).getWay()).collect(Collectors.toList()),
-                () -> tr("you chose to remove them and to go back to the way before"));
+                HelperJournal.BY_MAPPER);
             memberTableModel.remove(lst);
             for (int i = 0; i < lst.length; i++) {
                 members.remove(lst[i] - i);
@@ -5268,11 +5281,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             boolean own = autoFilling;
             autoFilling = false;
             String chosen = names(ways.stream().map(w -> previewSources.getOrDefault(w, w)).collect(Collectors.toList()));
-            journal().batch(own ? tr("Filled the gap along the GPX track with {0}", chosen)
-                : tr("Applied your choice, {0}", chosen));
+            // what follows from the mapper's own choice gets no heading: only what it brings that they did not
+            // ask for (a split, ways that drop out) is told, each on its own line
+            if (own) {
+                journal().batch(tr("Filled the gap along the GPX track with {0}", chosen));
+            }
             because(own ? () -> tr("the helper had removed the ways here because they leave the GPX track, and "
                     + "this connected path follows the track")
-                : () -> tr("you chose it"));
+                : HelperJournal.BY_MAPPER);
             Map<Way, SplitSelection> selections = prepareSplits(ways, anchor == null ? currentIndex : anchor, approachExit);
             if (selections == null) {
                 because(null);
@@ -5435,7 +5451,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             autoFilling = false;
             if (currentWay != null) {
                 journal().changed(HelperJournal.Kind.SKIPPED, 1, tr("Left the gap after {0} open",
-                    names(Collections.singletonList(currentWay))), () -> tr("you chose Skip"));
+                    names(Collections.singletonList(currentWay))), HelperJournal.BY_MAPPER);
             }
             currentNode = null;
         }
@@ -5516,7 +5532,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         Collections.reverse(lst);
         int[] ind = lst.stream().mapToInt(Integer::intValue).toArray();
         noteRemoved(lst.stream().map(i -> members.get(i).getWay()).collect(Collectors.toList()),
-            () -> tr("you chose Remove: the white way and the ways before it up to the last junction"));
+            HelperJournal.BY_MAPPER);
         memberTableModel.remove(ind);
         for (int i = 0; i < ind.length; i++) {
             members.remove(ind[i] - i);
