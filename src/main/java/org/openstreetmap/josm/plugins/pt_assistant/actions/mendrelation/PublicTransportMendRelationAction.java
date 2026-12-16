@@ -348,6 +348,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     public void initialise() {
+        List<Way> selection = halt ? List.of() : selectedWays();
         save();
         sortBelow(relation.getMembers());
         members = editor.getRelation().getMembers();
@@ -367,6 +368,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             nextIndex = true;
             shorterRoutes = false;
             showOption0 = false;
+            partFrom = null;
+            partTo = null;
             currentIndex = 0;
             downloadedFrontiers.clear();
             mendedWays.clear();
@@ -380,6 +383,24 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             aroundGaps = false;
             onFly = false;
             downloadBetweenStops = true;
+            SelectedGap gap = selectedGap(relation, members, selection, findGuide());
+            if (gap != null) {
+                Way from = members.get(gap.from()).getWay();
+                Way to = members.get(gap.to()).getWay();
+                PartAnswer answer = askOnlyThisPart(gap, from, to);
+                if (answer == PartAnswer.CANCEL) {
+                    return;
+                }
+                if (answer == PartAnswer.ONLY_THIS_PART) {
+                    // nothing but this part: no downloads for the rest of the route, only what the walk needs here
+                    fixOnlyPart(from, to);
+                    onFly = true;
+                    downloadAlongTrack = false;
+                    missingStops = List.of();
+                    downloadEntireArea();
+                    return;
+                }
+            }
             missingStops = stopsNeedingRoads(relation);
             GpxGuide startGuide = findGuide();
             // the pieces along the track the stop-by-stop connection would download: asked for, not just done
@@ -1213,7 +1234,177 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * Starts walking the relation, after connecting its stops leg by leg and bringing its members in line with the
      * GPX track if there is one.
      */
+    /** The part of the route that is fixed when the mapper chose to fix only that; null: the whole route. */
+    private Way partFrom;
+    private Way partTo;
+    /** The route ways that came after {@link #partTo} at the start, should that way itself be split or replaced. */
+    private int partTail;
+
+    /** The mapper's answer to the question whether only the selected part is to be fixed. */
+    enum PartAnswer {
+        ONLY_THIS_PART, WHOLE_ROUTE, CANCEL
+    }
+
+    /**
+     * Two ways of the route that do not join up, and the stops around them.
+     *
+     * @param from the index of the first of the two in the member list
+     * @param stopBefore the last stop of the route that lies on its ways up to {@code from}, or null
+     * @param nextStop the stop that the relation lists after {@code stopBefore}, or null
+     */
+    record SelectedGap(int from, int to, StopLegConnector.Anchor stopBefore, StopLegConnector.Anchor nextStop) {
+    }
+
+    /** @return the ways that are selected in the relation editor's member table, else those selected on the map */
+    private List<Way> selectedWays() {
+        List<Way> ways = new ArrayList<>();
+        if (memberTableModel != null) {
+            for (RelationMember member : memberTableModel.getSelectedMembers()) {
+                if (isRouteWayMember(member)) {
+                    ways.add(member.getWay());
+                }
+            }
+        }
+        if (ways.size() != 2 && relation != null && relation.getDataSet() != null) {
+            ways = new ArrayList<>(relation.getDataSet().getSelectedWays());
+        }
+        return ways;
+    }
+
+    /**
+     * @param selected the ways the mapper selected
+     * @return the gap they selected: exactly two ways of the route, between which the route does not join up, with
+     * the stop before them and the next stop of the route; null if the selection is anything else
+     */
+    static SelectedGap selectedGap(Relation route, List<RelationMember> members, Collection<Way> selected,
+            GpxGuide guide) {
+        List<Way> two = selected.stream().distinct().toList();
+        if (two.size() != 2) {
+            return null;
+        }
+        // where a way is in the route more than once: the two occurrences nearest to each other
+        int from = -1;
+        int to = -1;
+        for (int i = 0; i < members.size(); i++) {
+            if (!isRouteWayMember(members.get(i)) || !two.contains(members.get(i).getWay())) {
+                continue;
+            }
+            for (int j = i + 1; j < members.size(); j++) {
+                if (isRouteWayMember(members.get(j)) && two.contains(members.get(j).getWay())
+                        && members.get(j).getWay() != members.get(i).getWay() && (from < 0 || j - i < to - from)) {
+                    from = i;
+                    to = j;
+                }
+            }
+        }
+        if (from < 0) {
+            return null;
+        }
+        List<Way> stretch = new ArrayList<>();
+        for (int i = from; i <= to; i++) {
+            if (isRouteWayMember(members.get(i))) {
+                stretch.add(members.get(i).getWay());
+            }
+        }
+        if (StopLegConnector.continuous(stretch)) {
+            return null;
+        }
+        List<StopLegConnector.Anchor> anchors = StopLegConnector.anchors(route, members, guide);
+        StopLegConnector.Anchor before = null;
+        StopLegConnector.Anchor next = null;
+        for (int k = 0; k < anchors.size(); k++) {
+            int at = anchors.get(k).routeIndex();
+            // at: the index of the stop's way among the members
+            if (at >= 0 && at <= from) {
+                before = anchors.get(k);
+                next = k + 1 < anchors.size() ? anchors.get(k + 1) : null;
+            }
+        }
+        return new SelectedGap(from, to, before, next);
+    }
+
+    /** Asks whether only the part of the route between the two selected ways is to be fixed. */
+    PartAnswer askOnlyThisPart(SelectedGap gap, Way from, Way to) {
+        List<OsmPrimitive> shown = new ArrayList<>(List.of(from, to));
+        if (gap.nextStop() != null) {
+            shown.add(gap.nextStop().stop());
+        }
+        AutoScaleAction.zoomTo(shown);
+        String stops = gap.stopBefore() == null ? tr("No stop of the route lies on its ways before them.")
+            : gap.nextStop() == null ? tr("The last stop before them is {0}. The route lists no stop after it.",
+                gap.stopBefore().name())
+            : tr("The last stop before them is {0}. The next stop of the route is {1}.", gap.stopBefore().name(),
+                gap.nextStop().name());
+        String message = tr("The two selected ways of the route do not join up: {0} and {1}.",
+                names(Collections.singletonList(from)), names(Collections.singletonList(to)))
+            + "\n" + stops + "\n\n" + tr("Fix only this part of the route?");
+        Object[] options = {tr("Only this part"), tr("The whole route"), tr("Cancel")};
+        int choice = JOptionPane.showOptionDialog(MainApplication.getMainFrame(), message, tr("Routing Helper"),
+            JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+        return choice == 0 ? PartAnswer.ONLY_THIS_PART : choice == 1 ? PartAnswer.WHOLE_ROUTE : PartAnswer.CANCEL;
+    }
+
+    /** From now on only the part of the route from {@code from} to {@code to} is fixed. */
+    void fixOnlyPart(Way from, Way to) {
+        partFrom = from;
+        partTo = to;
+        partTail = 0;
+        boolean after = false;
+        for (RelationMember member : members) {
+            if (isRouteWayMember(member)) {
+                if (after) {
+                    partTail++;
+                }
+                after |= member.getWay() == to;
+            }
+        }
+    }
+
+    boolean fixesOnlyPart() {
+        return partTo != null;
+    }
+
+    /** @return the legs between the stop before the selected gap and the next stop: all of them for a whole route */
+    private List<StopLegConnector.LegPlan> legsOfPart(List<StopLegConnector.LegPlan> legs) {
+        if (partTo == null) {
+            return legs;
+        }
+        SelectedGap gap = selectedGap(relation, members, List.of(partFrom, partTo), gpxGuide);
+        if (gap == null || gap.stopBefore() == null) {
+            return List.of();
+        }
+        return legs.stream().filter(leg -> leg.from().stop() == gap.stopBefore().stop()).toList();
+    }
+
+    /** @return whether the walk, at member {@code index}, is past the part that was to be fixed */
+    private boolean pastPart(int index) {
+        if (partTo == null || index >= members.size()) {
+            return false;
+        }
+        int end = -1;
+        int remaining = 0;
+        for (int i = 0; i < members.size(); i++) {
+            if (isRouteWayMember(members.get(i))) {
+                if (members.get(i).getWay() == partTo && (end < 0 || end < index)) {
+                    end = i;
+                }
+                if (i > index) {
+                    remaining++;
+                }
+            }
+        }
+        // the way the part ends at may have been split or replaced: then what came after it tells
+        return end >= 0 ? index >= end : remaining <= partTail;
+    }
+
     void startMending() {
+        if (partTo != null && !stopsConnected) {
+            // only the leg from the stop before the gap to the next stop: the other stops are left alone
+            stopsConnected = true;
+            proposeLegs();
+            walkMembers();
+            return;
+        }
         if (!stopsConnected) {
             stopsConnected = true;
             connectStops(this::walkMembers);
@@ -1224,6 +1415,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     private void walkMembers() {
         if (abort) {
+            return;
+        }
+        if (partTo != null) {
+            int from = IntStream.range(0, members.size()).filter(i -> isRouteWayMember(members.get(i))
+                && members.get(i).getWay() == partFrom).findFirst().orElse(-1);
+            if (from < 0 || selectedGap(relation, members, List.of(partFrom, partTo), gpxGuide) == null) {
+                // the leg between the stops closed the gap
+                deleteExtraWays();
+                return;
+            }
+            currentIndex = from;
+            currentNode = null;
+            callNextWay(currentIndex);
             return;
         }
         alignMembersWithTrack();
@@ -1276,7 +1480,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
         }
         StopLegConnector.Plan plan = StopLegConnector.plan(relation, members, gpxGuide, stopWays());
-        if (!plan.changes()) {
+        if (!plan.changes() || legsOfPart(plan.newLegs()).isEmpty() && partTo != null) {
             return;
         }
         for (StopLegConnector.LegPlan leg : plan.legs()) {
@@ -1286,7 +1490,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     names(Collections.singletonList(leg.from().way())), names(Collections.singletonList(leg.to().way()))));
             }
         }
-        List<StopLegConnector.LegPlan> legs = plan.newLegs();
+        List<StopLegConnector.LegPlan> legs = legsOfPart(plan.newLegs());
         List<StopLegConnector.LegPlan> accepted = new ArrayList<>();
         // the number of each accepted leg, and of the leg at which "Add all" was chosen (0: never)
         List<Integer> numbers = new ArrayList<>();
@@ -1316,7 +1520,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (abort) {
             return;
         }
-        List<Way> candidates = StopLegConnector.removals(members, StopLegConnector.chain(plan, accepted));
+        List<Way> candidates = StopLegConnector.removals(members, StopLegConnector.chain(plan, accepted)).stream()
+            .filter(way -> partTo == null || accepted.stream().anyMatch(leg -> leg.replaced().contains(way))).toList();
         Collection<Way> removals = candidates.isEmpty() ? List.of() : askRemovals(candidates, plan.offTrack());
         if (relation.getDataSet() != null) {
             relation.getDataSet().clearSelection();
@@ -1794,6 +1999,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         Logging.debug("callNextWay(" + i + ")");
         downloadCounter++;
         journal().closeBatches();
+        if (pastPart(i)) {
+            deleteExtraWays();
+            return;
+        }
         if (i < members.size() && isRouteWayMember(members.get(i))) {
             Way way = members.get(i).getWay();
             if (currentNode == null) {
@@ -2122,7 +2331,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         int[] ints = extraWaysToBeDeleted.stream().mapToInt(Integer::intValue).toArray();
         memberTableModel.remove(ints);
         if (!abort) {
-            finishJournal(tr("it reached the end of the route"));
+            finishJournal(partTo == null ? tr("it reached the end of the route")
+                : tr("it reached {0}, the end of the part that was to be fixed", names(Collections.singletonList(partTo))));
         }
         setEnable = true;
         setEnabled(true);
