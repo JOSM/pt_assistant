@@ -46,11 +46,25 @@ public final class GtfsOsmIntegrator {
     };
     private static final double MAX_REF_MATCH_METERS = 500.0;
 
+    /** The key of the tags that note the shorter variants of a route, before their number: gtfs:shape_id_1, gtfs:shape_id_2. */
+    public static final String SUB_VARIANT_KEY = "gtfs:shape_id_";
+    /** The longest value the OSM API takes. */
+    static final int MAX_TAG_VALUE_LENGTH = 255;
+
+    /**
+     * A shorter variant of a route, which runs over a part of its stops and gets no route relation of its own.
+     *
+     * @param openingHours when it runs, as for the opening_hours tag; may be empty
+     */
+    public record SubVariant(GtfsVariant variant, String openingHours) {
+    }
+
     public static final class VariantApplySpec {
         private final GtfsRoute route;
         private final GtfsVariant variant;
         private final GtfsVariantSchedule schedule;
         private final Relation existingMatch;
+        private final List<SubVariant> subVariants;
 
         public VariantApplySpec(
             GtfsRoute route,
@@ -58,10 +72,26 @@ public final class GtfsOsmIntegrator {
             GtfsVariantSchedule schedule,
             Relation existingMatch
         ) {
+            this(route, variant, schedule, existingMatch, List.of());
+        }
+
+        /** @param subVariants the shorter variants the route stands for, each to be noted in a tag of its own */
+        public VariantApplySpec(
+            GtfsRoute route,
+            GtfsVariant variant,
+            GtfsVariantSchedule schedule,
+            Relation existingMatch,
+            List<SubVariant> subVariants
+        ) {
             this.route = route;
             this.variant = variant;
             this.schedule = schedule;
             this.existingMatch = existingMatch;
+            this.subVariants = List.copyOf(subVariants);
+        }
+
+        public List<SubVariant> getSubVariants() {
+            return subVariants;
         }
 
         public GtfsRoute getRoute() {
@@ -252,6 +282,62 @@ public final class GtfsOsmIntegrator {
         // a tag that the profile takes off the stops it updates is not put on a new one either
         activeProfile.getStopTagsToRemove().forEach(n::remove);
         return n;
+    }
+
+    /**
+     * Notes the shorter variants a route stands for, one in each tag gtfs:shape_id_1, gtfs:shape_id_2 and so on, and removes such
+     * tags that are left from before.
+     */
+    static void putSubVariantTags(Relation target, List<SubVariant> subVariants, Map<String, GtfsStop> stops,
+        Map<String, List<OsmPrimitive>> platformsByRef, DataSet dataSet, GtfsOperatorProfile profile) {
+        for (String key : new ArrayList<>(target.getKeys().keySet())) {
+            if (key.startsWith(SUB_VARIANT_KEY) && key.substring(SUB_VARIANT_KEY.length()).matches("\\d+")) {
+                target.remove(key);
+            }
+        }
+        for (int i = 0; i < subVariants.size(); i++) {
+            target.put(SUB_VARIANT_KEY + (i + 1),
+                subVariantValue(subVariants.get(i), stops, platformsByRef, dataSet, profile));
+        }
+    }
+
+    /**
+     * @return what the tag of a shorter variant says: its GTFS reference (the shape, else its first trip), the OSM
+     * id of its first and of its last stop (type and number, {@code n123}; empty if the stop is not on the server),
+     * the names of those two stops and when it runs, separated by semicolons without spaces, cut to the longest
+     * value OSM takes
+     */
+    static String subVariantValue(SubVariant sub, Map<String, GtfsStop> stops,
+        Map<String, List<OsmPrimitive>> platformsByRef, DataSet dataSet, GtfsOperatorProfile profile) {
+        GtfsVariant variant = sub.variant();
+        String ref = !variant.getShapeId().isEmpty() ? variant.getShapeId()
+            : variant.getTripIds().isEmpty() ? "" : variant.getTripIds().get(0);
+        String[] ids = {"", ""};
+        String[] names = {"", ""};
+        List<String> stopIds = variant.getStopIds();
+        for (int end = 0; end < 2 && !stopIds.isEmpty(); end++) {
+            GtfsStop stop = stops.get(stopIds.get(end == 0 ? 0 : stopIds.size() - 1));
+            OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, profile);
+            if (platform != null && !platform.isNew()) {
+                ids[end] = platform.getType().getAPIName().charAt(0) + Long.toString(platform.getUniqueId());
+            }
+            String name = platform == null ? null : platform.get("name");
+            if ((name == null || name.isBlank()) && stop != null) {
+                name = profile.normalizeStopName(stop);
+            }
+            names[end] = name == null ? "" : name;
+        }
+        List<String> fields = new ArrayList<>();
+        for (String field : new String[] {ref, ids[0], ids[1], names[0], names[1]}) {
+            // a semicolon inside a field would shift the ones after it
+            fields.add(field.replace(';', ',').trim());
+        }
+        fields.add(sub.openingHours() == null ? "" : sub.openingHours().trim().replaceAll("\\s*;\\s*", ";"));
+        String value = String.join(";", fields);
+        if (value.codePointCount(0, value.length()) > MAX_TAG_VALUE_LENGTH) {
+            value = value.substring(0, value.offsetByCodePoints(0, MAX_TAG_VALUE_LENGTH)).trim();
+        }
+        return value;
     }
 
     /** @return the lines among {@code specs} that call at the stop, for its route_ref */
@@ -671,6 +757,7 @@ public final class GtfsOsmIntegrator {
             } else {
                 target.remove("gtfs:shape_id");
             }
+            putSubVariantTags(target, spec.getSubVariants(), stops, platformsByRef, dataSet, activeProfile);
             if (!route.getColor().isEmpty()) {
                 String c = route.getColor();
                 String gtfsColour = c.startsWith("#") ? c : "#" + c;

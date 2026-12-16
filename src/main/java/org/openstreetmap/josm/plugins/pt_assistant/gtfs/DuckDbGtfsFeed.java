@@ -15,6 +15,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -242,18 +243,27 @@ public class DuckDbGtfsFeed {
             for (GtfsVariant row : patterns) {
                 byRoute.computeIfAbsent(row.getRouteId(), k -> new ArrayList<>()).add(row);
             }
-            List<GtfsVariant> filtered = new ArrayList<>();
+            List<GtfsVariant> kept = new ArrayList<>();
+            // a shorter variant goes with the longest variant it is a part of; of equally long ones the busiest
+            Map<GtfsVariant, List<GtfsVariant>> shorter = new IdentityHashMap<>();
             for (GtfsVariant row : patterns) {
-                boolean subOfOther = false;
+                GtfsVariant container = null;
                 for (GtfsVariant other : byRoute.get(row.getRouteId())) {
-                    if (other != row && isContiguousPart(row.getStopIds(), other.getStopIds())) {
-                        subOfOther = true;
-                        break;
+                    if (other != row && isContiguousPart(row.getStopIds(), other.getStopIds())
+                        && (container == null || other.getStopIds().size() > container.getStopIds().size())) {
+                        container = other;
                     }
                 }
-                if (!subOfOther) {
-                    filtered.add(row);
+                if (container == null) {
+                    kept.add(row);
+                } else {
+                    shorter.computeIfAbsent(container, k -> new ArrayList<>()).add(row);
                 }
+            }
+            List<GtfsVariant> filtered = new ArrayList<>(kept.size());
+            for (GtfsVariant row : kept) {
+                List<GtfsVariant> parts = shorter.get(row);
+                filtered.add(parts == null ? row : row.withSubVariants(parts));
             }
             return filtered;
         }

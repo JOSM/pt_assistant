@@ -302,6 +302,7 @@ public final class GtfsModels {
         private final List<String> tripIds;
         private final String shapeId;
         private final String headsign;
+        private final List<GtfsVariant> subVariants;
 
         public GtfsVariant(String routeId, List<String> stopIds, int tripCount, String shapeId, String headsign) {
             this(routeId, stopIds, tripCount, shapeId, headsign, List.of());
@@ -309,12 +310,31 @@ public final class GtfsModels {
 
         GtfsVariant(String routeId, List<String> stopIds, int tripCount, String shapeId, String headsign,
             List<String> tripIds) {
+            this(routeId, stopIds, tripCount, shapeId, headsign, tripIds, List.of());
+        }
+
+        private GtfsVariant(String routeId, List<String> stopIds, int tripCount, String shapeId, String headsign,
+            List<String> tripIds, List<GtfsVariant> subVariants) {
             this.routeId = safe(routeId);
             this.stopIds = List.copyOf(stopIds);
             this.tripCount = tripCount;
             this.tripIds = List.copyOf(tripIds);
             this.shapeId = safe(shapeId);
             this.headsign = safe(headsign);
+            this.subVariants = List.copyOf(subVariants);
+        }
+
+        /**
+         * @return the shorter variants of the same route that run over a part of these stops and were left out of
+         * the list for that reason; most trips first
+         */
+        public List<GtfsVariant> getSubVariants() {
+            return subVariants;
+        }
+
+        /** @return this variant, with the shorter variants that it stands for */
+        public GtfsVariant withSubVariants(List<GtfsVariant> shorter) {
+            return new GtfsVariant(routeId, stopIds, tripCount, shapeId, headsign, tripIds, shorter);
         }
 
         public String getRouteId() {
