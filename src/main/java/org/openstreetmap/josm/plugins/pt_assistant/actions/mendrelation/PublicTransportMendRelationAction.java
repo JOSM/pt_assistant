@@ -93,6 +93,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
+import org.openstreetmap.josm.plugins.pt_assistant.network.PtStop;
+import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
@@ -2512,15 +2514,40 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         rel.remove(relation);
         donorLines = new HashMap<>();
 
-        for (Relation r : rel) {
-            List<Way> lst = searchWaySequenceFromOtherRouteRelations(r, current, next);
-            addDonor(list, lst, r, current, next);
-        }
         // the same routes as directed trips: this also follows composed routes' sub-relations and travel direction
-        if (!rel.isEmpty()) {
-            PtNetwork network = PtNetwork.build(rel);
+        PtNetwork network = rel.isEmpty() ? null : PtNetwork.build(rel);
+        Set<OsmPrimitive> served = servedStops();
+        List<Donor> donors = new ArrayList<>();
+        for (Relation r : rel) {
+            addDonor(donors, searchWaySequenceFromOtherRouteRelations(r, current, next), r, network.trip(r), current,
+                next, served);
+        }
+        if (network != null) {
             for (Trip trip : network.trips()) {
-                addDonor(list, trip.waysBetween(current, next), trip.relation(), current, next);
+                addDonor(donors, trip.waysBetween(current, next), trip.relation(), trip, current, next, served);
+            }
+        }
+        // a route that serves the same stops here shows the way; one that goes by a stop this route does not serve
+        // may go where it goes for that stop
+        boolean sameStops = donors.stream().anyMatch(donor -> donor.foreign() == null);
+        for (Donor donor : donors) {
+            if (sameStops && donor.foreign() != null
+                    && donors.stream().noneMatch(d -> d.foreign() == null && d.path().equals(donor.path()))) {
+                journal().reasonedOnce(HelperJournal.Kind.DECISION, () -> tr("The way line {0} goes on from {1} is not "
+                    + "proposed — it goes by {2}, which this route does not serve, and other lines that serve the "
+                    + "same stops as this route go another way", lineOf(donor.from()),
+                    names(Collections.singletonList(current)), donor.foreign()));
+                continue;
+            }
+            List<Way> known = list.stream().filter(donor.path()::equals).findFirst().orElse(null);
+            if (known == null) {
+                list.add(donor.path());
+                known = donor.path();
+            }
+            String ref = donor.from().get("ref");
+            if (ref != null && !ref.isBlank() && !donor.cut()) {
+                donorLines.computeIfAbsent(known, k -> new TreeSet<>(new PTAssistantPaintVisitor.RefTagComparator()))
+                    .add(ref);
             }
         }
 
@@ -2530,25 +2557,127 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** The public numbers of the other routes each donor path was taken from, for the choice labels. */
     private Map<List<Way>, Set<String>> donorLines = new HashMap<>();
 
-    private void addDonor(List<List<Way>> list, List<Way> path, Relation from, Way current, Way next) {
+    /**
+     * The ways another route takes across the gap.
+     *
+     * @param cut whether a loop that the other route makes for a stop of its own was left out of the path
+     * @param foreign the name of a stop the other route serves on the path and this route does not, or null
+     */
+    private record Donor(List<Way> path, Relation from, boolean cut, String foreign) {
+    }
+
+    private static String lineOf(Relation route) {
+        String ref = route.get("ref");
+        return ref != null && !ref.isBlank() ? ref : route.getDisplayName(DefaultNameFormatter.getInstance());
+    }
+
+    private void addDonor(List<Donor> donors, List<Way> path, Relation from, Trip trip, Way current, Way next,
+            Set<OsmPrimitive> served) {
         if (path == null || path.isEmpty() || !isUsableDonor(current, path, next)) {
             return;
         }
-        List<Way> known = null;
-        for (List<Way> l : list) {
-            if (l.containsAll(path)) {
-                known = l;
+        Map<Way, PtStop> foreign = trip == null || served.isEmpty() ? Map.of() : stopsNotServedHere(trip, path, served);
+        List<Way> direct = foreign.isEmpty() ? path : withoutLoopsFor(current, path, foreign.keySet(),
+            trip == null ? Set.of() : stopWays(trip));
+        boolean cut = !direct.equals(path);
+        if (cut) {
+            if (direct.isEmpty() || !isUsableDonor(current, direct, next)) {
+                return;
+            }
+            String stops = path.stream().filter(w -> !direct.contains(w)).map(foreign::get).filter(Objects::nonNull)
+                .map(PtStop::name).distinct().collect(Collectors.joining(", "));
+            journal().reasonedOnce(HelperJournal.Kind.DECISION, () -> tr("The loop line {0} makes past {1} is left "
+                + "out of what is proposed — this route does not serve that stop", lineOf(from), stops));
+        }
+        String left = direct.stream().map(foreign::get).filter(Objects::nonNull).map(PtStop::name).findFirst()
+            .orElse(null);
+        Donor donor = new Donor(direct, from, cut, left);
+        if (!donors.contains(donor)) {
+            donors.add(donor);
+        }
+    }
+
+    /** @return the stops this route lists, with their stop areas; empty if it lists none */
+    private Set<OsmPrimitive> servedStops() {
+        Set<OsmPrimitive> served = new HashSet<>();
+        for (RelationMember member : members) {
+            if (isRouteWayMember(member) || member.isRelation()) {
+                continue;
+            }
+            OsmPrimitive stop = member.getMember();
+            served.add(stop);
+            for (Relation area : OsmPrimitive.getParentRelations(List.of(stop))) {
+                if (StopUtils.isStopArea(area)) {
+                    served.add(area);
+                }
             }
         }
-        if (known == null) {
-            list.add(path);
-            known = path;
+        return served;
+    }
+
+    private static Set<Way> stopWays(Trip trip) {
+        Set<Way> ways = new HashSet<>();
+        for (StopVisit visit : trip.visits()) {
+            if (visit.placed() && visit.wayIndex() < trip.ways().size()) {
+                ways.add(trip.ways().get(visit.wayIndex()).way().way());
+            }
         }
-        String ref = from.get("ref");
-        if (ref != null && !ref.isBlank()) {
-            donorLines.computeIfAbsent(known, k -> new TreeSet<>(new PTAssistantPaintVisitor.RefTagComparator()))
-                .add(ref);
+        return ways;
+    }
+
+    /** @return the ways of the path on which the trip serves a stop that this route does not list */
+    private static Map<Way, PtStop> stopsNotServedHere(Trip trip, List<Way> path, Set<OsmPrimitive> served) {
+        Map<Way, PtStop> foreign = new HashMap<>();
+        for (StopVisit visit : trip.visits()) {
+            if (!visit.placed() || visit.wayIndex() >= trip.ways().size()) {
+                continue;
+            }
+            Way at = trip.ways().get(visit.wayIndex()).way().way();
+            PtStop stop = visit.stop();
+            if (path.contains(at) && Stream.of(stop.platform(), stop.stopPosition(), stop.stopArea())
+                    .noneMatch(p -> p != null && served.contains(p))) {
+                foreign.put(at, stop);
+            }
         }
+        return foreign;
+    }
+
+    /**
+     * @param foreign the ways of the path with a stop that this route does not serve
+     * @param stopWays all the ways on which the other route serves a stop
+     * @return the path without its loops (it comes back to a node it passed) that only serve such stops
+     */
+    private static List<Way> withoutLoopsFor(Way current, List<Way> path, Set<Way> foreign, Set<Way> stopWays) {
+        Way first = path.get(0);
+        if (first.isClosed()) {
+            return path;
+        }
+        Node at = current.containsNode(first.firstNode()) ? first.firstNode()
+            : current.containsNode(first.lastNode()) ? first.lastNode() : null;
+        List<Node> nodes = new ArrayList<>();
+        nodes.add(at);
+        for (Way way : path) {
+            if (at == null || way.isClosed() || !way.isFirstLastNode(at)) {
+                return path;
+            }
+            at = way.firstNode().equals(at) ? way.lastNode() : way.firstNode();
+            nodes.add(at);
+        }
+        List<Way> ways = new ArrayList<>(path);
+        for (int i = 0; i < nodes.size(); i++) {
+            int back = nodes.lastIndexOf(nodes.get(i));
+            if (back <= i) {
+                continue;
+            }
+            // ways i to back - 1 leave the node and come back to it
+            List<Way> loop = ways.subList(i, back);
+            if (loop.stream().anyMatch(foreign::contains)
+                    && loop.stream().allMatch(w -> foreign.contains(w) || !stopWays.contains(w))) {
+                loop.clear();
+                nodes.subList(i + 1, back + 1).clear();
+            }
+        }
+        return ways;
     }
 
     /** @return e.g. " · line 538, 539" for a path that other routes take, else "" */
