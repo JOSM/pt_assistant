@@ -263,6 +263,38 @@ public final class LearnedHops {
         return null;
     }
 
+    /**
+     * @param data where the ways must be loaded
+     * @param exclude the id of a route whose own hops do not count, or 0
+     * @return all the ways of the best learned hop between two stops, in order of travel, if they are loaded and
+     * still join up; null if nothing usable is known. Where a stop lies at the node where two ways meet, the way
+     * before or after it is among them.
+     */
+    public static List<Way> ways(OsmPrimitive from, OsmPrimitive to, DataSet data, long exclude) {
+        if (data == null || from == null || to == null) {
+            return null;
+        }
+        for (Hop h : index.getOrDefault(key(from) + '>' + key(to), List.of())) {
+            if (h.relationId() == exclude) {
+                continue;
+            }
+            List<Way> ways = new ArrayList<>();
+            for (long id : h.wayIds()) {
+                OsmPrimitive p = data.getPrimitiveById(id, OsmPrimitiveType.WAY);
+                if (!(p instanceof Way w) || !w.isUsable() || w.getNodesCount() < 2
+                    || !ways.isEmpty() && !touch(ways.get(ways.size() - 1), w)) {
+                    ways = null;
+                    break;
+                }
+                ways.add(w);
+            }
+            if (ways != null) {
+                return ways;
+            }
+        }
+        return null;
+    }
+
     private static boolean touch(Way a, Way b) {
         return a.getNodes().stream().anyMatch(b::containsNode);
     }

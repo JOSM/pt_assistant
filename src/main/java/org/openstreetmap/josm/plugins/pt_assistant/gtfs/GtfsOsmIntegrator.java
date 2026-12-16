@@ -30,6 +30,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSchedule;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 
 /**
  * Links GTFS stops and route variants to OSM primitives in a JOSM {@link DataSet}
@@ -432,7 +434,7 @@ public final class GtfsOsmIntegrator {
         }
 
         List<RelationMember> newMembers = mergeRouteMembers(existingMatch, platformMembers, hasUnresolvedStops);
-        target.setMembers(newMembers);
+        target.setMembers(withLearnedWays(newMembers, dataSet, existingMatch == null ? 0 : existingMatch.getUniqueId()));
 
         if (existingMatch != null) {
             commands.add(new ChangeCommand(existingMatch, target));
@@ -708,7 +710,8 @@ public final class GtfsOsmIntegrator {
             }
 
             List<RelationMember> newMembers = mergeRouteMembers(existingMatch, platformMembers, hasUnresolvedLineStops);
-            target.setMembers(newMembers);
+            target.setMembers(withLearnedWays(newMembers, dataSet,
+                existingMatch == null ? 0 : existingMatch.getUniqueId()));
 
             // Capture any newly populated shared tags for the route_master.
             copySharedTags(target, inheritedTags);
@@ -822,6 +825,56 @@ public final class GtfsOsmIntegrator {
                 dest.putIfAbsent(key, val);
             }
         }
+    }
+
+    /**
+     * Gives a route that has stops but no ways yet the ways that routes created or fixed earlier take between the
+     * same stops ({@link LearnedHops}). Stretches nothing is known about stay open, for the routing helper.
+     *
+     * @param relationId the id of the route itself, whose own hops do not count
+     * @return the members with those ways after them; the members themselves if the route has ways or nothing is
+     * known
+     */
+    static List<RelationMember> withLearnedWays(List<RelationMember> members, DataSet dataSet, long relationId) {
+        List<OsmPrimitive> stops = new ArrayList<>();
+        for (RelationMember m : members) {
+            if (m.isWay() && !m.getRole().startsWith("platform")) {
+                return members;
+            }
+            if (m.getRole().startsWith("platform") || m.getRole().startsWith("stop")) {
+                stops.add(m.getMember());
+            }
+        }
+        List<Way> chain = new ArrayList<>();
+        for (int i = 1; i < stops.size(); i++) {
+            List<Way> hop = LearnedHops.ways(stops.get(i - 1), stops.get(i), dataSet, relationId);
+            if (hop == null) {
+                continue;
+            }
+            hop = new ArrayList<>(hop);
+            // a way before the stop the hop starts at, or after the one it ends at, is the next hop's to bring
+            if (hop.size() > 1 && nearer(stops.get(i - 1), hop.get(1), hop.get(0))) {
+                hop.remove(0);
+            }
+            if (hop.size() > 1 && nearer(stops.get(i), hop.get(hop.size() - 2), hop.get(hop.size() - 1))) {
+                hop.remove(hop.size() - 1);
+            }
+            // the way a stop lies on ends one hop and starts the next
+            int from = chain.isEmpty() ? -1 : hop.lastIndexOf(chain.get(chain.size() - 1));
+            chain.addAll(hop.subList(from + 1, hop.size()));
+        }
+        if (chain.isEmpty()) {
+            return members;
+        }
+        List<RelationMember> out = new ArrayList<>(members);
+        chain.forEach(w -> out.add(new RelationMember("", w)));
+        return out;
+    }
+
+    /** @return whether the stop is at least as near to {@code way} as to {@code other} */
+    private static boolean nearer(OsmPrimitive stop, Way way, Way other) {
+        LatLon at = primitiveCenter(stop);
+        return at != null && StopWayFinder.distanceMetres(at, way) <= StopWayFinder.distanceMetres(at, other);
     }
 
     private static List<RelationMember> mergeRouteMembers(
