@@ -22,6 +22,7 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 
@@ -385,7 +386,10 @@ final class StopLegConnector {
                 entry = null;
                 continue;
             }
-            Search found = search(route, a.way(), exits(a, entry), b.way(), guide);
+            Search found = learned(route, a, b, entry, guide);
+            if (found == null) {
+                found = search(route, a.way(), exits(a, entry), b.way(), guide);
+            }
             if (found != null) {
                 legs.add(new LegPlan(a, b, found.ways(), false, true, guide != null && followsAll(guide, found.ways()),
                     replaced));
@@ -538,6 +542,25 @@ final class StopLegConnector {
 
     /** @param entry where the path reaches the target way */
     private record Search(List<Way> ways, Node entry) {
+    }
+
+    /**
+     * @return the ways another route that was created or fixed takes between the same two stops
+     * ({@link LearnedHops}), if they leave the first stop's way where the route may leave it and follow the GPX
+     * track when there is one; else null
+     */
+    private static Search learned(Relation route, Anchor a, Anchor b, Node entry, GpxGuide guide) {
+        LearnedHops.Path path = LearnedHops.between(a.stop(), a.way(), b.stop(), b.way(), route);
+        if (path == null || guide != null && !followsAll(guide, path.ways())) {
+            return null;
+        }
+        Way first = path.ways().isEmpty() ? b.way() : path.ways().get(0);
+        if (exits(a, entry).stream().noneMatch(first::containsNode)) {
+            return null;
+        }
+        Way last = path.ways().isEmpty() ? a.way() : path.ways().get(path.ways().size() - 1);
+        Node onto = b.way().getNodes().stream().filter(last::containsNode).findFirst().orElse(null);
+        return onto == null ? null : new Search(path.ways(), onto);
     }
 
     private record Key(Node node, Way way) {

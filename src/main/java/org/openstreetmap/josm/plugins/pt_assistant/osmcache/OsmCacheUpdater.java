@@ -14,12 +14,15 @@ import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -30,6 +33,8 @@ import java.util.stream.Collectors;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.DataSetMerger;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.event.AbstractDatasetChangedEvent;
 import org.openstreetmap.josm.data.osm.event.DataChangedEvent;
 import org.openstreetmap.josm.data.osm.event.DataSetListenerAdapter;
@@ -40,10 +45,12 @@ import org.openstreetmap.josm.gui.layer.LayerManager.LayerAddEvent;
 import org.openstreetmap.josm.gui.layer.LayerManager.LayerChangeListener;
 import org.openstreetmap.josm.gui.layer.LayerManager.LayerOrderChangeEvent;
 import org.openstreetmap.josm.gui.layer.LayerManager.LayerRemoveEvent;
+import org.openstreetmap.josm.gui.layer.GpxLayer;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.progress.NullProgressMonitor;
 import org.openstreetmap.josm.io.IllegalDataException;
 import org.openstreetmap.josm.io.OsmReader;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
@@ -177,6 +184,7 @@ public final class OsmCacheUpdater {
                 // nothing to do
             }
         });
+        submit(() -> LearnedHops.learn(OsmCacheDb.loadLearnedHops()));
         scheduleRescan();
     }
 
@@ -189,6 +197,81 @@ public final class OsmCacheUpdater {
         Collection<? extends OsmPrimitive> changed = event.getPrimitives();
         if (changed == null || changed.stream().anyMatch(p -> OsmCacheDb.isServerCopy(p))) {
             scheduleRescan();
+        } else if (changed.stream().anyMatch(p -> OsmCacheDb.kindOf(p) == OsmCacheDb.Kind.ROUTE)) {
+            // a route that is being created or fixed: not server state, but its hops are worth remembering
+            scheduleLearn();
+        }
+    }
+
+    private static final AtomicBoolean LEARN_QUEUED = new AtomicBoolean();
+    /** Routes that were new or edited at some point in this session; still learned from once they are uploaded. */
+    private static final Map<Relation, Long> EDITED = Collections.synchronizedMap(new WeakHashMap<>());
+    /** What each of those routes looked like when it was last learned from. */
+    private static final Map<Relation, Long> LEARNED = Collections.synchronizedMap(new WeakHashMap<>());
+
+    /** Schedules a (coalesced) look at the routes that were created or edited, see {@link #learnFromLayers}. */
+    public static void scheduleLearn() {
+        if (!LEARN_QUEUED.compareAndSet(false, true)) {
+            return;
+        }
+        submit(() -> {
+            LEARN_QUEUED.set(false);
+            learnFromLayers();
+        });
+    }
+
+    /**
+     * Learns the hops ({@link LearnedHops}) of the routes that were created or edited in the loaded layers, and of
+     * those again once they are uploaded. A route whose own GPX track is loaded and that follows it for less than
+     * {@link LearnedHops#TRUSTED_SHARE} teaches nothing. Call on the cache thread.
+     */
+    static void learnFromLayers() throws SQLException {
+        List<GpxRouteComparison.TrackEntry> tracks = new ArrayList<>();
+        for (GpxLayer layer : MainApplication.getLayerManager().getLayersOfType(GpxLayer.class)) {
+            if (layer.data != null) {
+                tracks.addAll(GpxRouteComparison.extractTracks(layer.data, layer.getName()));
+            }
+        }
+        Map<Long, List<LearnedHops.Hop>> learned = new LinkedHashMap<>();
+        for (OsmDataLayer layer : MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class)) {
+            DataSet ds = layer.getDataSet();
+            ds.getReadLock().lock();
+            try {
+                learnFrom(ds, tracks, learned);
+            } finally {
+                ds.getReadLock().unlock();
+            }
+        }
+        if (!learned.isEmpty()) {
+            LearnedHops.learn(learned);
+            OsmCacheDb.storeLearnedHops(learned);
+        }
+    }
+
+    /** Adds to {@code learned} the hops of the created or edited routes of a data set; call under its read lock. */
+    static void learnFrom(DataSet ds, List<GpxRouteComparison.TrackEntry> tracks,
+        Map<Long, List<LearnedHops.Hop>> learned) {
+        for (Relation r : ds.getRelations()) {
+            if (r.isDeleted() || r.isIncomplete() || OsmCacheDb.kindOf(r) != OsmCacheDb.Kind.ROUTE
+                || OsmCacheDb.isCacheDateMarker(r.get(OsmCacheDb.MARKER_KEY))
+                || !(r.isNew() || r.isModified() || EDITED.containsKey(r))) {
+                continue;
+            }
+            Long previousId = EDITED.put(r, r.getUniqueId());
+            long signature = 31L * tracks.size() + r.getUniqueId();
+            for (RelationMember m : r.getMembers()) {
+                signature = signature * 31 + m.getMember().getUniqueId() * 7 + m.getRole().hashCode();
+            }
+            Long before = LEARNED.put(r, signature);
+            if (before != null && before == signature) {
+                continue;
+            }
+            if (previousId != null && previousId != r.getUniqueId()) {
+                // uploaded since: what was learned under its temporary id is learned again under the new one
+                learned.put(previousId, List.of());
+            }
+            double share = LearnedHops.gpxShare(r, tracks);
+            learned.put(r.getUniqueId(), share < LearnedHops.TRUSTED_SHARE ? List.of() : LearnedHops.hopsOf(r, share));
         }
     }
 
@@ -200,6 +283,8 @@ public final class OsmCacheUpdater {
         submit(() -> {
             RESCAN_QUEUED.set(false);
             rescanLayers();
+            // an upload turns the routes that were edited into server copies, with new ids
+            learnFromLayers();
         });
     }
 

@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -1279,11 +1280,12 @@ public class GtfsBrowserDialog extends JFrame {
                 .add(new GtfsOsmIntegrator.VariantApplySpec(row.route, row.variant, row.schedule, validMatch));
         }
 
+        Map<String, String> stopRouteRefs = createMissing ? routeRefsOfMissingStops(ds, selected, profile) : Map.of();
         List<String> colorChanges = new ArrayList<>();
         List<OsmPrimitive> touched = new ArrayList<>();
         for (Map.Entry<GtfsLine, List<GtfsOsmIntegrator.VariantApplySpec>> entry : specsByLine.entrySet()) {
             GtfsOsmIntegrator.LineApplyResult res = GtfsOsmIntegrator.buildApplyLine(
-                ds, entry.getKey(), entry.getValue(), currentStops, createMissing, profile);
+                ds, entry.getKey(), entry.getValue(), currentStops, createMissing, profile, stopRouteRefs);
             UndoRedoHandler.getInstance().add(res.getCommand());
             colorChanges.addAll(res.getColourChangeNotes());
             touched.addAll(res.getCommand().getParticipatingPrimitives());
@@ -1301,6 +1303,31 @@ public class GtfsBrowserDialog extends JFrame {
         applyTableFilter();
         loadSelectedRoutesAsync();
         return true;
+    }
+
+    /** @return all the lines of the feed that call at the stops that are about to be created, by stop_id */
+    private Map<String, String> routeRefsOfMissingStops(DataSet ds, List<VariantRow> selected, GtfsOperatorProfile profile) {
+        if (currentFeed == null) {
+            return Map.of();
+        }
+        Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(ds, profile);
+        Set<String> missing = new LinkedHashSet<>();
+        for (VariantRow row : selected) {
+            for (String stopId : row.variant.getStopIds()) {
+                GtfsStop stop = currentStops.get(stopId);
+                if (stop != null && stop.hasValidCoords()
+                    && GtfsOsmIntegrator.findMatchingPlatform(stop, platformsByRef, ds, profile) == null) {
+                    missing.add(stopId);
+                }
+            }
+        }
+        try {
+            return missing.isEmpty() ? Map.of() : currentFeed.loadStopRouteRefs(missing, profile);
+        } catch (Exception e) {
+            // the new stops then get the lines that are applied now
+            Logging.warn(e);
+            return Map.of();
+        }
     }
 
     private static final class LoadedFeedData {

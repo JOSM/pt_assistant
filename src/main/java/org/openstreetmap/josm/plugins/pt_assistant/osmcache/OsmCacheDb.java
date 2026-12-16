@@ -1317,6 +1317,71 @@ public final class OsmCacheDb {
         }
     }
 
+    /**
+     * Stores what was learned from routes, replacing what was stored for them. Only hops whose route, stops and
+     * ways exist on the server are kept: the others mean nothing in a later session.
+     */
+    public static void storeLearnedHops(Map<Long, List<LearnedHops.Hop>> hopsByRelation) throws SQLException {
+        if (hopsByRelation.isEmpty()) {
+            return;
+        }
+        synchronized (LOCK) {
+            try (Connection conn = open();
+                 PreparedStatement del = conn.prepareStatement("DELETE FROM learned_hop WHERE relation_id = ?");
+                 PreparedStatement ins = conn.prepareStatement("INSERT INTO learned_hop VALUES (?,?,?,?,?,?,?,?,?,?)")) {
+                for (Map.Entry<Long, List<LearnedHops.Hop>> e : hopsByRelation.entrySet()) {
+                    del.setLong(1, e.getKey());
+                    del.addBatch();
+                    for (LearnedHops.Hop h : e.getValue()) {
+                        if (!h.persistent()) {
+                            continue;
+                        }
+                        ins.setLong(1, h.relationId());
+                        ins.setInt(2, h.fromPos());
+                        ins.setString(3, h.fromPlatform());
+                        ins.setString(4, h.fromPosition());
+                        ins.setString(5, h.toPlatform());
+                        ins.setString(6, h.toPosition());
+                        ins.setString(7, h.wayIds().stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")));
+                        ins.setDouble(8, h.lengthMetres());
+                        if (Double.isNaN(h.gpxShare())) {
+                            ins.setNull(9, Types.DOUBLE);
+                        } else {
+                            ins.setDouble(9, h.gpxShare());
+                        }
+                        ins.setTimestamp(10, new Timestamp(h.learnedAt()));
+                        ins.addBatch();
+                    }
+                }
+                del.executeBatch();
+                ins.executeBatch();
+            }
+        }
+    }
+
+    /** @return everything stored by {@link #storeLearnedHops}, by route */
+    public static Map<Long, List<LearnedHops.Hop>> loadLearnedHops() throws SQLException {
+        Map<Long, List<LearnedHops.Hop>> out = new LinkedHashMap<>();
+        synchronized (LOCK) {
+            try (Connection conn = open(); Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT relation_id, from_pos, from_platform, from_position, "
+                     + "to_platform, to_position, way_ids, length_m, gpx_share, learned_at FROM learned_hop "
+                     + "ORDER BY relation_id, from_pos")) {
+                while (rs.next()) {
+                    List<Long> ways = new ArrayList<>();
+                    for (String id : rs.getString(7).split(",")) {
+                        ways.add(Long.parseLong(id));
+                    }
+                    Timestamp at = rs.getTimestamp(10);
+                    out.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new LearnedHops.Hop(rs.getLong(1),
+                        rs.getInt(2), rs.getString(3), rs.getString(4), rs.getString(5), rs.getString(6), ways,
+                        rs.getDouble(8), dbl(rs, 9), at == null ? 0 : at.getTime()));
+                }
+            }
+        }
+        return out;
+    }
+
     /** @return the stored approximate line of a route relation, or null if it is not known */
     public static GpxRouteComparison.OsmShape routeShape(long relationId) throws SQLException {
         synchronized (LOCK) {
@@ -1743,6 +1808,8 @@ public final class OsmCacheDb {
         m.put("v_stop_adjacent", "Stops: the way(s) next to them that vehicles stop on, the ones they arrive and depart on, "
             + "and their stop_position; "
             + "missing ones first");
+        m.put("v_learned_hop", "Ways between two consecutive stops, learned from routes that were created or fixed "
+            + "here; trusted when the route follows a GPX track for 97 %");
         m.put("v_cache_summary", "Number of cached objects");
         REPORT_VIEWS = Collections.unmodifiableMap(m);
     }
@@ -1833,6 +1900,17 @@ public final class OsmCacheDb {
             + "platform_id BIGINT, stop_position_id BIGINT, name VARCHAR, way_seq INTEGER, node_id BIGINT)",
         "CREATE TABLE IF NOT EXISTS osm_trip_leg (relation_id BIGINT, from_pos INTEGER, to_pos INTEGER, "
             + "way_from INTEGER, way_to INTEGER, length_m DOUBLE, gap BOOLEAN)",
+        // what routes that a mapper created or fixed teach: the ways between two consecutive stops (LearnedHops)
+        "CREATE TABLE IF NOT EXISTS learned_hop (relation_id BIGINT, from_pos INTEGER, from_platform VARCHAR, "
+            + "from_position VARCHAR, to_platform VARCHAR, to_position VARCHAR, way_ids VARCHAR, length_m DOUBLE, "
+            + "gpx_share DOUBLE, learned_at TIMESTAMP)",
+        "CREATE OR REPLACE VIEW v_learned_hop AS "
+            + "SELECT h.relation_id, rt.ref, rt.name, h.from_pos, COALESCE(h.from_platform, h.from_position) AS from_stop, "
+            + "COALESCE(h.to_platform, h.to_position) AS to_stop, "
+            + "len(string_split(h.way_ids, ',')) AS ways, round(h.length_m) AS length_m, "
+            + "round(100 * h.gpx_share, 1) AS gpx_pct, COALESCE(h.gpx_share >= " + LearnedHops.TRUSTED_SHARE + ", FALSE) AS trusted, "
+            + "h.learned_at FROM learned_hop h LEFT JOIN osm_route rt ON rt.osm_id = h.relation_id "
+            + "ORDER BY h.learned_at DESC, h.relation_id, h.from_pos",
         "CREATE TABLE IF NOT EXISTS osm_path_way (way_id BIGINT, version INTEGER, shape VARCHAR, length_m DOUBLE, "
             + "min_lat DOUBLE, min_lon DOUBLE, max_lat DOUBLE, max_lon DOUBLE)",
         // ways found near stops, nearest first; chosen: the one or two a vehicle stopping there runs on

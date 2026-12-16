@@ -30,6 +30,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSchedule;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 
 /**
  * Links GTFS stops and route variants to OSM primitives in a JOSM {@link DataSet}
@@ -209,6 +211,61 @@ public final class GtfsOsmIntegrator {
         return null;
     }
 
+    /**
+     * @param stop a GTFS stop with usable coordinates
+     * @param mode the OSM route type of the line that calls there, {@code bus} for instance
+     * @param profile the operator profile that says how its stops are tagged
+     * @param routeRef the lines that call there, separated by semicolons; may be empty
+     * @return a new platform node for that stop, with the tags of the profile; it is in no data set yet
+     */
+    public static Node newStopNode(GtfsStop stop, String mode, GtfsOperatorProfile profile, String routeRef) {
+        GtfsOperatorProfile activeProfile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
+        boolean bus = mode == null || mode.isBlank() || "bus".equals(mode);
+        Node n = new Node(new LatLon(stop.getLat(), stop.getLon()));
+        n.put("public_transport", "platform");
+        for (Map.Entry<String, String> tag : activeProfile.getStopDefaultTags().entrySet()) {
+            String key = tag.getKey();
+            // what the profile says of a bus stop does not hold at a tram or ferry stop
+            boolean busOnly = "bus".equals(key) || ("highway".equals(key) && "bus_stop".equals(tag.getValue()));
+            if (!key.isBlank() && !tag.getValue().isBlank() && (bus || !busOnly)) {
+                n.put(key, tag.getValue());
+            }
+        }
+        if (mode != null && !mode.isBlank()) {
+            n.put(mode, "yes");
+        }
+        if (!activeProfile.getOperatorTag().isEmpty() && !n.hasKey("operator")) {
+            n.put("operator", activeProfile.getOperatorTag());
+        }
+        String normalizedName = activeProfile.normalizeStopName(stop);
+        if (!normalizedName.isEmpty()) {
+            n.put("name", normalizedName);
+        }
+        if (!stop.getEffectiveRef().isEmpty()) {
+            n.put(activeProfile.getOperatorRefKey().isEmpty() ? "ref" : activeProfile.getOperatorRefKey(),
+                stop.getEffectiveRef());
+        }
+        if (routeRef != null && !routeRef.isBlank()) {
+            n.put(activeProfile.getStopRouteRefKey(), routeRef.trim());
+        }
+        n.put("gtfs:stop_id", stop.getStopId());
+        // a tag that the profile takes off the stops it updates is not put on a new one either
+        activeProfile.getStopTagsToRemove().forEach(n::remove);
+        return n;
+    }
+
+    /** @return the lines among {@code specs} that call at the stop, for its route_ref */
+    private static String appliedRouteRefs(List<VariantApplySpec> specs, String stopId, GtfsOperatorProfile profile) {
+        Set<String> refs = new LinkedHashSet<>();
+        for (VariantApplySpec spec : specs) {
+            String ref = spec.getRoute().getShortName();
+            if (!ref.isEmpty() && !profile.isRouteRefExcluded(ref) && spec.getVariant().getStopIds().contains(stopId)) {
+                refs.add(ref);
+            }
+        }
+        return String.join(";", refs);
+    }
+
     public static List<PlatformKey> resolveVariantPlatformKeys(
         GtfsVariant variant,
         Map<String, GtfsStop> stops,
@@ -289,21 +346,8 @@ public final class GtfsOsmIntegrator {
             OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, activeProfile);
             if (platform == null && createMissingStopNodes && stop != null && stop.hasValidCoords()) {
                 Node placeholder = createdPlaceholders.computeIfAbsent(stopId, k -> {
-                    Node n = new Node(new LatLon(stop.getLat(), stop.getLon()));
-                    n.put("public_transport", "platform");
-                    n.put(mode, "yes");
-                    String normalizedName = activeProfile.normalizeStopName(stop);
-                    if (!normalizedName.isEmpty()) {
-                        n.put("name", normalizedName);
-                    }
-                    if (!stop.getEffectiveRef().isEmpty()) {
-                        if (!activeProfile.getOperatorRefKey().isEmpty()) {
-                            n.put(activeProfile.getOperatorRefKey(), stop.getEffectiveRef());
-                        } else {
-                            n.put("ref", stop.getEffectiveRef());
-                        }
-                    }
-                    n.put("gtfs:stop_id", stop.getStopId());
+                    Node n = newStopNode(stop, mode, activeProfile,
+                        activeProfile.isRouteRefExcluded(route.getShortName()) ? "" : route.getShortName());
                     n.put("fixme", GtfsFixmeTodo.FIXME_POSITION);
                     commands.add(new AddCommand(dataSet, n));
                     return n;
@@ -390,7 +434,7 @@ public final class GtfsOsmIntegrator {
         }
 
         List<RelationMember> newMembers = mergeRouteMembers(existingMatch, platformMembers, hasUnresolvedStops);
-        target.setMembers(newMembers);
+        target.setMembers(withLearnedWays(newMembers, dataSet, existingMatch == null ? 0 : existingMatch.getUniqueId()));
 
         if (existingMatch != null) {
             commands.add(new ChangeCommand(existingMatch, target));
@@ -496,6 +540,22 @@ public final class GtfsOsmIntegrator {
         boolean createMissingStopNodes,
         GtfsOperatorProfile profile
     ) {
+        return buildApplyLine(dataSet, line, specs, stops, createMissingStopNodes, profile, Map.of());
+    }
+
+    /**
+     * @param stopRouteRefs the lines that call at each stop, by stop_id, as the feed has them; a new stop
+     * that is not in it gets the lines that are applied here
+     */
+    public static LineApplyResult buildApplyLine(
+        DataSet dataSet,
+        GtfsLine line,
+        List<VariantApplySpec> specs,
+        Map<String, GtfsStop> stops,
+        boolean createMissingStopNodes,
+        GtfsOperatorProfile profile,
+        Map<String, String> stopRouteRefs
+    ) {
         GtfsOperatorProfile activeProfile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
         Map<String, List<OsmPrimitive>> platformsByRef = indexPlatformsByRef(dataSet, activeProfile);
         Map<String, Node> sharedPlaceholders = new LinkedHashMap<>();
@@ -538,21 +598,11 @@ public final class GtfsOsmIntegrator {
                 OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, activeProfile);
                 if (platform == null && createMissingStopNodes && stop != null && stop.hasValidCoords()) {
                     Node placeholder = sharedPlaceholders.computeIfAbsent(stopId, k -> {
-                        Node n = new Node(new LatLon(stop.getLat(), stop.getLon()));
-                        n.put("public_transport", "platform");
-                        n.put(mode, "yes");
-                        String normalizedName = activeProfile.normalizeStopName(stop);
-                        if (!normalizedName.isEmpty()) {
-                            n.put("name", normalizedName);
+                        String routeRef = stopRouteRefs == null ? null : stopRouteRefs.get(stopId);
+                        if (routeRef == null || routeRef.isBlank()) {
+                            routeRef = appliedRouteRefs(specs, stopId, activeProfile);
                         }
-                        if (!stop.getEffectiveRef().isEmpty()) {
-                            if (!activeProfile.getOperatorRefKey().isEmpty()) {
-                                n.put(activeProfile.getOperatorRefKey(), stop.getEffectiveRef());
-                            } else {
-                                n.put("ref", stop.getEffectiveRef());
-                            }
-                        }
-                        n.put("gtfs:stop_id", stop.getStopId());
+                        Node n = newStopNode(stop, mode, activeProfile, routeRef);
                         n.put("fixme", GtfsFixmeTodo.FIXME_POSITION);
                         commands.add(new AddCommand(dataSet, n));
                         return n;
@@ -660,7 +710,8 @@ public final class GtfsOsmIntegrator {
             }
 
             List<RelationMember> newMembers = mergeRouteMembers(existingMatch, platformMembers, hasUnresolvedLineStops);
-            target.setMembers(newMembers);
+            target.setMembers(withLearnedWays(newMembers, dataSet,
+                existingMatch == null ? 0 : existingMatch.getUniqueId()));
 
             // Capture any newly populated shared tags for the route_master.
             copySharedTags(target, inheritedTags);
@@ -774,6 +825,56 @@ public final class GtfsOsmIntegrator {
                 dest.putIfAbsent(key, val);
             }
         }
+    }
+
+    /**
+     * Gives a route that has stops but no ways yet the ways that routes created or fixed earlier take between the
+     * same stops ({@link LearnedHops}). Stretches nothing is known about stay open, for the routing helper.
+     *
+     * @param relationId the id of the route itself, whose own hops do not count
+     * @return the members with those ways after them; the members themselves if the route has ways or nothing is
+     * known
+     */
+    static List<RelationMember> withLearnedWays(List<RelationMember> members, DataSet dataSet, long relationId) {
+        List<OsmPrimitive> stops = new ArrayList<>();
+        for (RelationMember m : members) {
+            if (m.isWay() && !m.getRole().startsWith("platform")) {
+                return members;
+            }
+            if (m.getRole().startsWith("platform") || m.getRole().startsWith("stop")) {
+                stops.add(m.getMember());
+            }
+        }
+        List<Way> chain = new ArrayList<>();
+        for (int i = 1; i < stops.size(); i++) {
+            List<Way> hop = LearnedHops.ways(stops.get(i - 1), stops.get(i), dataSet, relationId);
+            if (hop == null) {
+                continue;
+            }
+            hop = new ArrayList<>(hop);
+            // a way before the stop the hop starts at, or after the one it ends at, is the next hop's to bring
+            if (hop.size() > 1 && nearer(stops.get(i - 1), hop.get(1), hop.get(0))) {
+                hop.remove(0);
+            }
+            if (hop.size() > 1 && nearer(stops.get(i), hop.get(hop.size() - 2), hop.get(hop.size() - 1))) {
+                hop.remove(hop.size() - 1);
+            }
+            // the way a stop lies on ends one hop and starts the next
+            int from = chain.isEmpty() ? -1 : hop.lastIndexOf(chain.get(chain.size() - 1));
+            chain.addAll(hop.subList(from + 1, hop.size()));
+        }
+        if (chain.isEmpty()) {
+            return members;
+        }
+        List<RelationMember> out = new ArrayList<>(members);
+        chain.forEach(w -> out.add(new RelationMember("", w)));
+        return out;
+    }
+
+    /** @return whether the stop is at least as near to {@code way} as to {@code other} */
+    private static boolean nearer(OsmPrimitive stop, Way way, Way other) {
+        LatLon at = primitiveCenter(stop);
+        return at != null && StopWayFinder.distanceMetres(at, way) <= StopWayFinder.distanceMetres(at, other);
     }
 
     private static List<RelationMember> mergeRouteMembers(

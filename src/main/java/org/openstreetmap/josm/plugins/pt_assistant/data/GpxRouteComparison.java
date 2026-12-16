@@ -668,6 +668,11 @@ public final class GpxRouteComparison {
         return result;
     }
 
+    /** @return the share of the line's length that lies within {@code thresholdMetres} of the track */
+    public static double followShare(List<LatLon> line, TrackEntry track, double thresholdMetres) {
+        return matchedShare(line, track.indexed(), thresholdMetres);
+    }
+
     /** @return the share of the line's length that lies within {@code threshold} metres of the track */
     private static double matchedShare(List<LatLon> line, IndexedPolyline track, double threshold) {
         double total = 0;
