@@ -1016,7 +1016,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                 }
             }
             noteRemoved(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()),
-                () -> tr("you chose to remove them"));
+                HelperJournal.BY_MAPPER);
             super.memberTableModel.remove(lst);
             for (int i = 0; i < lst.length; i++) {
                 super.members.remove(lst[i] - i);
@@ -1051,7 +1051,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             UndoRedoHandler.getInstance().add(new SequenceCommand("Add tags", cmdlst));
             journal().changed(HelperJournal.Kind.TAGS, lst.length, tr("Set oneway=bicycle=no on {0}",
                 names(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()))),
-                () -> tr("you chose it: the route runs against the oneway direction there"));
+                HelperJournal.BY_MAPPER);
             // OK.actionPerformed(null);
             save();
             if (super.currentIndex < super.members.size() - 1) {
@@ -1074,7 +1074,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             // remove all the ways
             int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
             noteRemoved(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()),
-                () -> tr("you chose to remove them and to go back to the way before"));
+                HelperJournal.BY_MAPPER);
             super.memberTableModel.remove(lst);
             for (int i = 0; i < lst.length; i++) {
                 super.members.remove(lst[i] - i);

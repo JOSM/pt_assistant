@@ -115,8 +115,7 @@ class RoutingHelperStopWayTest {
         assertEquals(List.of(main), h.seedWaysAsking());
 
         assertEquals(1, h.askedStops.size());
-        assertTrue(h.journal().text().contains("Stop Stop: you chose Main as its road. The nearest road is a dead end"),
-            h.journal().text());
+        assertFalse(h.journal().text().contains("Stop Stop"), "what the mapper answered is not told back to them");
         assertEquals(List.of(main), h.seedWaysAsking(), "the answer holds for the rest of the run");
         assertEquals(1, h.askedStops.size(), "and is not asked for twice");
     }

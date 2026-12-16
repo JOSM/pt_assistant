@@ -77,7 +77,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         labelMaxScaleSpinner = new JSpinner(new SpinnerNumberModel(0.7, 0.0, 1000.0, 0.1));
         hideLabelsAboveScale.addActionListener(e -> labelMaxScaleSpinner.setEnabled(hideLabelsAboveScale.isSelected()));
         helperExplains = new JComboBox<>(HelperJournal.Verbosity.values());
-        helperExplains.setToolTipText(tr("Brief: one line for each change to the data. Detailed: also the reason, and why ways are offered or left out."));
+        helperExplains.setToolTipText(tr("Brief: what the helper changed on its own, and why. Detailed: also why ways are offered or left out. Your own choices are not listed."));
         // CHECKSTYLE.ON: LineLength
     }
 

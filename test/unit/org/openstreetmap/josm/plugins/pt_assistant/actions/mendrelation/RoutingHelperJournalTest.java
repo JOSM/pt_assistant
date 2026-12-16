@@ -229,7 +229,7 @@ class RoutingHelperJournalTest {
     }
 
     @Test
-    void skippingAGapIsWrittenDown() throws Exception {
+    void skippingAGapIsCountedAndNotToldBack() throws Exception {
         Way white = way("White", a, b);
         Relation route = RoutingHelperHarness.busRoute(ds, white, way("Next", y, z));
         RoutingHelperHarness h = RoutingHelperHarness.on(route);
@@ -237,7 +237,7 @@ class RoutingHelperJournalTest {
 
         h.getNextWayAfterSelection(null);
 
-        assertTrue(text(h).contains("Left the gap after White open"), text(h));
+        assertFalse(text(h).contains("Left the gap"), "the mapper chose Skip: " + text(h));
         assertEquals(1, h.journal().total(Kind.SKIPPED));
     }
 }

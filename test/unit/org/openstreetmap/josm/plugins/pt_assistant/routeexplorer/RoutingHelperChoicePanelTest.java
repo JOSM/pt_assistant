@@ -52,12 +52,15 @@ class RoutingHelperChoicePanelTest {
     void testPanelShowsWhatTheHelperDidWithoutTakingTheKeyboard() {
         HelperJournal.Verbosity[] level = {HelperJournal.Verbosity.BRIEF};
         HelperJournal journal = new HelperJournal().withVerbosity(() -> level[0]).withBubbles(new ArrayList<String>()::add);
-        journal.changed(HelperJournal.Kind.ADDED, 1, "Added to the route: Main Street", () -> "you chose it");
+        journal.changed(HelperJournal.Kind.ADDED, 1, "Added to the route: Main Street", () -> "it follows the GPX track");
+        journal.changed(HelperJournal.Kind.REMOVED, 1, "Removed from the route: Side Street", HelperJournal.BY_MAPPER);
         RoutingHelperChoicePanel panel = new RoutingHelperChoicePanel(null,
             List.of(new ChoiceOption('1', "Main Street", Color.GREEN, () -> {})),
             List.of(new ChoiceOption('7', "Skip", null, () -> {})), journal);
 
-        assertEquals("Added to the route: Main Street", panel.logText());
+        // what the helper did on its own, with the reason; not what the mapper chose
+        assertEquals("Added to the route: Main Street — it follows the GPX track", panel.logText());
+        assertEquals(1, journal.total(HelperJournal.Kind.REMOVED));
         assertTrue(panel.isLogVisible());
         assertFalse(panel.logTakesFocus(), "the choices are made with keys on the map view");
         RoutingHelperChoicePanel choices = (RoutingHelperChoicePanel) panel.getComponent(0);

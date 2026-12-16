@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
@@ -104,7 +105,8 @@ class RoutingHelperTidyTest {
         assertEquals(List.of(ab, bc, cd), StopLegConnector.routeWays(h.members));
         assertTrue(PublicTransportMendRelationAction.duplicateWayMembers(h.members).isEmpty());
         assertEquals(2, h.journal().total(Kind.REMOVED));
-        assertTrue(h.journal().text().contains("listed a way a second time"), h.journal().text());
+        assertFalse(h.journal().text().contains("listed a way a second time"),
+            "the mapper pressed the button: it is counted, not told");
     }
 
     @Test
