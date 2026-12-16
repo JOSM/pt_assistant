@@ -104,7 +104,7 @@ public class GtfsBrowserDialog extends JFrame {
     private final DefaultTreeModel lineTreeModel = new DefaultTreeModel(lineTreeRoot);
     private final JTree lineTree = new JTree(lineTreeModel);
     private final JCheckBox dropShorterBox = new JCheckBox(tr("Drop shorter sub-variants"), true);
-    private final JCheckBox excludeUncommonBox = new JCheckBox(tr("Exclude uncommon / event routes"), false);
+    private final JCheckBox excludeUncommonBox = new JCheckBox(tr("Exclude uncommon / event routes"), true);
     private final JCheckBox createMissingStopsBox = new JCheckBox(tr("Create placeholder nodes for missing stops"), true);
     private List<GtfsOperatorProfile> availableProfiles = GtfsOperatorProfile.loadAllProfiles();
     private final JComboBox<GtfsOperatorProfile> profileCombo =
@@ -125,6 +125,8 @@ public class GtfsBrowserDialog extends JFrame {
     private Map<String, GtfsRoute> routeById = Map.of();
     private List<VariantRow> currentRows = List.of();
     private Map<String, GtfsStop> currentStops = Map.of();
+    /** When each of the shorter variants that were dropped from the list runs, as for opening_hours. */
+    private Map<GtfsVariant, String> currentShorterHours = Map.of();
     private DataSet inspectedDataSet;
     private long feedGeneration;
     private long inspectionGeneration;
@@ -644,6 +646,7 @@ public class GtfsBrowserDialog extends JFrame {
     private void clearInspectedState() {
         currentRows = List.of();
         currentStops = Map.of();
+        currentShorterHours = Map.of();
         inspectedDataSet = null;
         tableModel.setRows(List.of(), Map.of(), selectedProfile());
         stopDiffPanel.setGroups(List.of());
@@ -842,6 +845,15 @@ public class GtfsBrowserDialog extends JFrame {
                 }
                 Map<String, GtfsStop> stops = feedSnapshot.loadStops(neededStops);
                 List<GtfsVariantSchedule> schedules = feedSnapshot.loadSchedules(routeIds, variants);
+                // the shorter variants that were dropped: when they run goes in a tag of the route that stands for them
+                List<GtfsVariant> shorter = variants.stream().flatMap(v -> v.getSubVariants().stream())
+                    .collect(Collectors.toList());
+                List<GtfsVariantSchedule> shorterSchedules = feedSnapshot.loadSchedules(routeIds, shorter);
+                Map<GtfsVariant, String> shorterHours = new IdentityHashMap<>();
+                for (int i = 0; i < shorter.size(); i++) {
+                    GtfsVariantSchedule s = i < shorterSchedules.size() ? shorterSchedules.get(i) : null;
+                    shorterHours.put(shorter.get(i), s == null ? "" : s.getOpeningHours());
+                }
 
                 List<Relation> osmRelations = GtfsOsmIntegrator.findCandidateRouteRelations(activeDs);
                 Map<String, List<OsmPrimitive>> platformsByRef =
@@ -866,7 +878,7 @@ public class GtfsBrowserDialog extends JFrame {
                     Relation matchedRel = matches[i] >= 0 ? osmRelations.get(matches[i]) : null;
                     rows.add(new VariantRow(i + 1, routeByIdSnapshot.get(v.getRouteId()), v, sched, matchedRel));
                 }
-                return new LoadedRouteData(rows, stops, activeDs);
+                return new LoadedRouteData(rows, stops, activeDs, shorterHours);
             }
 
             @Override
@@ -878,6 +890,7 @@ public class GtfsBrowserDialog extends JFrame {
                     LoadedRouteData data = get();
                     currentRows = data.rows;
                     currentStops = data.stops;
+                    currentShorterHours = data.shorterHours;
                     syncOsmCache(feedIdSnapshot, feedSnapshot, profileSnapshot, data.rows);
                     inspectedDataSet = data.dataSet;
                     applyTableFilter();
@@ -909,10 +922,22 @@ public class GtfsBrowserDialog extends JFrame {
     private void applyTableFilter() {
         boolean excludeUncommon = excludeUncommonBox.isSelected();
         GtfsOperatorProfile profile = selectedProfile();
+        // filling the table again clears its selection: the trips that were selected stay selected
+        List<VariantRow> wereSelected = getSelectedVariantRows();
+        boolean allWereSelected = !wereSelected.isEmpty() && wereSelected.size() == tableModel.getRowCount();
+        Set<String> selectedKeys = wereSelected.stream().map(GtfsBrowserDialog::variantKey).collect(Collectors.toSet());
         List<VariantRow> visible = currentRows.stream()
             .filter(r -> !excludeUncommon || r.schedule == null || r.schedule.getCategory() != ScheduleCategory.UNCOMMON)
             .collect(Collectors.toList());
         tableModel.setRows(visible, currentStops, profile);
+        for (int i = 0; i < visible.size(); i++) {
+            if (allWereSelected || selectedKeys.contains(variantKey(visible.get(i)))) {
+                int viewRow = variantTable.convertRowIndexToView(i);
+                if (viewRow >= 0) {
+                    variantTable.addRowSelectionInterval(viewRow, viewRow);
+                }
+            }
+        }
         autoSizeVariantTableColumns();
 
         // Update 7x24 Schedule Heatmap tab & 24h Service Timeline tab.
@@ -935,6 +960,11 @@ public class GtfsBrowserDialog extends JFrame {
         List<AlignedGroup> groups = GtfsStopAligner.buildDirectionGroups(
             visVariants, routeById, currentStops, visMatches, platformsByRef, activeDs, profile);
         stopDiffPanel.setGroups(groups);
+    }
+
+    /** @return what tells a trip pattern from the others, also after the list was loaded again */
+    private static String variantKey(VariantRow row) {
+        return row.variant.getRouteId() + '\u001f' + String.join("\u001f", row.variant.getStopIds());
     }
 
     private void autoSizeVariantTableColumns() {
@@ -1277,7 +1307,10 @@ public class GtfsBrowserDialog extends JFrame {
                 && row.matchedRelation.getDataSet() == ds
                 && !row.matchedRelation.isDeleted()) ? row.matchedRelation : null;
             specsByLine.computeIfAbsent(line, k -> new ArrayList<>())
-                .add(new GtfsOsmIntegrator.VariantApplySpec(row.route, row.variant, row.schedule, validMatch));
+                .add(new GtfsOsmIntegrator.VariantApplySpec(row.route, row.variant, row.schedule, validMatch,
+                    row.variant.getSubVariants().stream()
+                        .map(v -> new GtfsOsmIntegrator.SubVariant(v, currentShorterHours.getOrDefault(v, "")))
+                        .collect(Collectors.toList())));
         }
 
         Map<String, String> stopRouteRefs = createMissing ? routeRefsOfMissingStops(ds, selected, profile) : Map.of();
@@ -1346,11 +1379,15 @@ public class GtfsBrowserDialog extends JFrame {
         final List<VariantRow> rows;
         final Map<String, GtfsStop> stops;
         final DataSet dataSet;
+        /** When each of the shorter variants that were dropped runs, as for opening_hours. */
+        final Map<GtfsVariant, String> shorterHours;
 
-        LoadedRouteData(List<VariantRow> rows, Map<String, GtfsStop> stops, DataSet dataSet) {
+        LoadedRouteData(List<VariantRow> rows, Map<String, GtfsStop> stops, DataSet dataSet,
+            Map<GtfsVariant, String> shorterHours) {
             this.rows = rows;
             this.stops = stops;
             this.dataSet = dataSet;
+            this.shorterHours = shorterHours;
         }
     }
 

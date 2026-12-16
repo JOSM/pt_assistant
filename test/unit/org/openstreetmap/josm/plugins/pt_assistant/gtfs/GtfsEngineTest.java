@@ -67,6 +67,10 @@ class GtfsEngineTest {
 
         // Shorter sub-variant (s1, s2) is contiguous part of (s1, s2, s3) so dropShorter=true keeps only the full variant.
         List<GtfsVariant> fullOnly = feed.loadStopPatterns(List.of("r1"), true, 1);
+        // ... which keeps the shorter one with it, for the gtfs:shape_id_1 tag of its route
+        assertEquals(List.of(List.of("s1", "s2")), fullOnly.stream().flatMap(v -> v.getSubVariants().stream())
+            .map(GtfsVariant::getStopIds).collect(java.util.stream.Collectors.toList()));
+        assertTrue(allPatterns.stream().allMatch(v -> v.getSubVariants().isEmpty()));
         assertEquals(1, fullOnly.size());
         assertEquals(List.of("s1", "s2", "s3"), fullOnly.get(0).getStopIds());
         assertEquals(2, fullOnly.get(0).getTripCount());
@@ -257,6 +261,57 @@ class GtfsEngineTest {
         assertEquals("yes", stop.get("tram"));
         assertNull(stop.get("bus"));
         assertNull(stop.get("highway"));
+    }
+
+    @Test
+    void routeNotesItsShorterVariantsInNumberedTags() {
+        GtfsRoute bus = new GtfsRoute("r1", "7", "Bus 7", 3, "", "");
+        GtfsModels.GtfsLine line = GtfsModels.GtfsLine.groupRoutes(List.of(bus), GtfsOperatorProfile.GENERIC).get(0);
+        GtfsVariant full = new GtfsVariant("r1", List.of("s1", "s2", "s3"), 20, "full", "Three");
+        GtfsVariant early = new GtfsVariant("r1", List.of("s1", "s2"), 5, "short", "Two");
+        GtfsVariant late = new GtfsVariant("r1", List.of("s2", "s3"), 2, "", "Three", List.of("trip9"));
+        DataSet ds = new DataSet();
+        Node one = new Node(101, 1);
+        one.setCoor(new LatLon(51.21, 4.40));
+        one.put("public_transport", "platform");
+        one.put("gtfs:stop_id", "s1");
+        one.put("name", "Markt; kant A");
+        Node two = new Node(102, 1);
+        two.setCoor(new LatLon(51.22, 4.41));
+        two.put("public_transport", "platform");
+        two.put("gtfs:stop_id", "s2");
+        two.put("name", "Kerk");
+        ds.addPrimitive(one);
+        ds.addPrimitive(two);
+        Relation existing = new Relation(500, 1);
+        existing.put("type", "route");
+        existing.put("route", "bus");
+        existing.put("gtfs:shape_id_1", "old");
+        existing.put("gtfs:shape_id_3", "left from before");
+        ds.addPrimitive(existing);
+        Map<String, GtfsStop> stops = Map.of(
+            "s1", new GtfsStop("s1", "101", "Markt", 51.21, 4.40),
+            "s2", new GtfsStop("s2", "102", "Kerk", 51.22, 4.41),
+            "s3", new GtfsStop("s3", "103", "Station", 51.23, 4.42));
+
+        GtfsOsmIntegrator.LineApplyResult res = GtfsOsmIntegrator.buildApplyLine(ds, line,
+            List.of(new GtfsOsmIntegrator.VariantApplySpec(bus, full, null, existing, List.of(
+                new GtfsOsmIntegrator.SubVariant(early, "Mo-Fr 06:00-09:00; Sa 08:00-10:00"),
+                new GtfsOsmIntegrator.SubVariant(late, "")))),
+            stops, false, GtfsOperatorProfile.GENERIC);
+        assertTrue(res.getCommand().executeCommand());
+
+        // reference;first stop;last stop;first name;last name;opening_hours, no spaces around the semicolons
+        assertEquals("short;n101;n102;Markt, kant A;Kerk;Mo-Fr 06:00-09:00;Sa 08:00-10:00", existing.get("gtfs:shape_id_1"));
+        // no shape: its first trip; a stop that is not in OSM has no id, and its GTFS name
+        assertEquals("trip9;n102;;Kerk;Station;", existing.get("gtfs:shape_id_2"));
+        assertNull(existing.get("gtfs:shape_id_3"));
+
+        String longHours = "Mo 00:00-01:00;".repeat(40);
+        String cut = GtfsOsmIntegrator.subVariantValue(new GtfsOsmIntegrator.SubVariant(early, longHours), stops,
+            GtfsOsmIntegrator.indexPlatformsByRef(ds, GtfsOperatorProfile.GENERIC), ds, GtfsOperatorProfile.GENERIC);
+        assertEquals(255, cut.length());
+        assertTrue(cut.startsWith("short;n101;n102;"));
     }
 
     @Test
