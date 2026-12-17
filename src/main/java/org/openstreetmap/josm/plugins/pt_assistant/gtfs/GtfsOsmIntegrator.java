@@ -31,6 +31,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSchedule;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopAdjacency;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 
 /**
@@ -520,7 +521,9 @@ public final class GtfsOsmIntegrator {
             }
         }
 
-        List<RelationMember> newMembers = mergeRouteMembers(existingMatch, platformMembers, hasUnresolvedStops);
+        List<RelationMember> newMembers = mergeRouteMembers(existingMatch,
+            existingMatch == null ? withStopStyle(platformMembers, activeProfile) : platformMembers,
+            hasUnresolvedStops);
         target.setMembers(withLearnedWays(newMembers, dataSet, existingMatch == null ? 0 : existingMatch.getUniqueId()));
 
         if (existingMatch != null) {
@@ -797,7 +800,9 @@ public final class GtfsOsmIntegrator {
                 }
             }
 
-            List<RelationMember> newMembers = mergeRouteMembers(existingMatch, platformMembers, hasUnresolvedLineStops);
+            List<RelationMember> newMembers = mergeRouteMembers(existingMatch,
+                existingMatch == null ? withStopStyle(platformMembers, activeProfile) : platformMembers,
+                hasUnresolvedLineStops);
             target.setMembers(withLearnedWays(newMembers, dataSet,
                 existingMatch == null ? 0 : existingMatch.getUniqueId()));
 
@@ -963,6 +968,34 @@ public final class GtfsOsmIntegrator {
     private static boolean nearer(OsmPrimitive stop, Way way, Way other) {
         LatLon at = primitiveCenter(stop);
         return at != null && StopWayFinder.distanceMetres(at, way) <= StopWayFinder.distanceMetres(at, other);
+    }
+
+    /**
+     * Gives the stops of a new route the members the profile asks for: the platforms as they are, each platform
+     * with the stop_position of its stop before it, or the stop_positions instead. A stop without a stop_position
+     * (or that is not in the data yet) keeps its platform.
+     *
+     * @param platforms the stops of the route, as members with the role platform
+     */
+    static List<RelationMember> withStopStyle(List<RelationMember> platforms, GtfsOperatorProfile profile) {
+        if (profile.getStopMembers() == GtfsOperatorProfile.StopMembers.PLATFORMS) {
+            return platforms;
+        }
+        List<RelationMember> out = new ArrayList<>();
+        for (RelationMember platform : platforms) {
+            StopAdjacency.Result found = platform.getMember().getDataSet() == null ? null
+                : StopAdjacency.of(platform.getMember());
+            Node position = found == null ? null : found.stopPosition();
+            if (position == null) {
+                out.add(platform);
+                continue;
+            }
+            out.add(new RelationMember("stop", position));
+            if (profile.getStopMembers() == GtfsOperatorProfile.StopMembers.BOTH) {
+                out.add(platform);
+            }
+        }
+        return out;
     }
 
     private static List<RelationMember> mergeRouteMembers(

@@ -298,7 +298,8 @@ public final class ComposedBusRoutes {
         List<List<Location>> options = new ArrayList<>();
         for (int index = 0; index < members.size(); index++) {
             RelationMember member = members.get(index);
-            if (PTStop.isPTStop(member)) {
+            // a member that is not downloaded is a stop by its role: it still takes its number
+            if (StopRoles.kindOf(member) != null) {
                 calls.add(new StopCall(member, index, null));
                 options.add(stopLocations(members, index, locations));
             }
@@ -322,6 +323,9 @@ public final class ComposedBusRoutes {
 
     private static List<Location> stopLocations(List<RelationMember> members, int index, Map<Node, List<Location>> locations) {
         RelationMember member = members.get(index);
+        if (member.getMember().isIncomplete()) {
+            return Collections.emptyList();
+        }
         if (member.isNode() && locations.containsKey(member.getNode())) {
             return locations.get(member.getNode());
         }

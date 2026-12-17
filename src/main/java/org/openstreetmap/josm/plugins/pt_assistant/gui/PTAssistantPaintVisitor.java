@@ -33,6 +33,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
 import org.openstreetmap.josm.gui.layer.validation.PaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
 import org.openstreetmap.josm.plugins.pt_assistant.network.CorridorView;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Line;
@@ -575,11 +576,15 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
 
         // in the end, draw labels of the given route r:
         HashMap<Long, String> stopOrderMap = new HashMap<>();
-        int stopCount = 1;
+        // by role where a member is not downloaded; a platform and the stop_position next to it count as one stop
+        int[] stopNumbers = StopRoles.numbers(r.getMembers());
+        int memberIndex = -1;
 
         for (RelationMember rm : r.getMembers()) {
+            memberIndex++;
             if (PTStop.isPTStop(rm)
                     || (rm.getMember().isIncomplete() && (rm.isNode() || rm.hasRole(PUBLIC_TRANSPORT_NODE_ROLES)))) {
+                int stopCount = stopNumbers[memberIndex];
 
                 StringBuilder sb = new StringBuilder();
 
@@ -595,8 +600,6 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 } else if (PTStop.isPTPlatform(rm)) {
                     drawStopLabelWithRefsOfRoutes(rm.getMember(), sb.toString(), true);
                 }
-
-                stopCount++;
             }
         }
 
