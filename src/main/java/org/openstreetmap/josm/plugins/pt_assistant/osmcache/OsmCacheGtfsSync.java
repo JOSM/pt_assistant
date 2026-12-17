@@ -22,7 +22,7 @@ public final class OsmCacheGtfsSync {
     }
 
     /**
-     * Queues {@link #sync} on the cache thread, followed by a check of old cached objects of the feed's area
+     * Queues {@link #sync} on the cache thread, followed by a check of the old cached objects of these variants
      * ({@link OsmCacheUpdater#refreshStale}). Progress is reported through {@link OsmCacheStatus}.
      */
     public static void syncAsync(String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile,
@@ -31,7 +31,13 @@ public final class OsmCacheGtfsSync {
         OsmCacheUpdater.submit(() -> {
             sync(feedId, feed, profile, variants, lineRefs, false);
             // drop what was deleted or retagged on the server meanwhile
-            OsmCacheUpdater.refreshStale(feedId);
+            Set<String> stopIds = new LinkedHashSet<>();
+            Set<String> routeIds = new LinkedHashSet<>();
+            for (GtfsVariant v : variants) {
+                stopIds.addAll(v.getStopIds());
+                routeIds.add(v.getRouteId());
+            }
+            OsmCacheUpdater.refreshStale(feedId, stopIds, routeIds, lineRefs);
         });
     }
 
@@ -68,9 +74,13 @@ public final class OsmCacheGtfsSync {
         OsmCacheDb.syncGtfsVariants(feedId, variants);
         // same thread: the layers are stored before deciding what is missing
         OsmCacheUpdater.rescanLayers();
+        // for editing: first what OSM has for the line now, found by its tags in the box around its stops
+        org.openstreetmap.josm.data.osm.DataSet line = fresh ? OsmCacheUpdater.refreshLine(feedId, stopKeys, stopIds,
+            routeIds, lineRefs, profile == null ? null : profile.getOperatorTag()) : null;
         OsmCacheUpdater.fetchMissing(feedId, stopKeys, stopIds, routeIds, lineRefs);
         if (fresh) {
-            OsmCacheUpdater.freshen(feedId, stopIds, routeIds, lineRefs);
+            // and what the cache knows for it that did not come with that
+            OsmCacheUpdater.freshen(feedId, stopIds, routeIds, lineRefs, line);
         }
     }
 }
