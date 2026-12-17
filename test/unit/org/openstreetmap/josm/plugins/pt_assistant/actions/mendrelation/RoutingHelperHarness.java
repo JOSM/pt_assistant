@@ -185,6 +185,25 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         findNextWayAfterDownload(way, node1, node2);
     }
 
+    /** The member indices the helper last proposed to remove. */
+    List<Integer> removalProposed = List.of();
+
+    @Override
+    void downloadAreaBeforeRemovalOption(List<Way> wayList, List<Integer> indices) {
+        removalProposed = List.copyOf(indices);
+    }
+
+    /** The answer to the question whether the whole route is to follow the selected part. */
+    boolean wholeRouteNext;
+    /** How often that question was asked. */
+    int asked;
+
+    @Override
+    boolean askWholeRouteNext() {
+        asked++;
+        return wholeRouteNext;
+    }
+
     /** How often the walk came to its end: the end of the route, or of the part that was to be fixed. */
     int ended;
 
