@@ -319,9 +319,10 @@ public class GtfsBrowserDialog extends JFrame {
             + "routes and selects them, for the selected variants"));
         everythingBtn.addActionListener(e -> doEverything(everythingBtn));
 
-        JButton provisionBtn = new JButton(tr("Load cached OSM data"));
-        provisionBtn.setToolTipText(tr("Adds the cached OSM stops, routes, route masters and stop areas of the "
-            + "selected variants to the active data layer. Objects not fetched today get fid=<date>, which JOSM drops on upload."));
+        JButton provisionBtn = new JButton(tr("Load OSM data"));
+        provisionBtn.setToolTipText(tr("Gets the OSM stops, routes, route masters and stop areas of the "
+            + "selected variants from the server (Overpass, else the OSM API) into the active data layer. The cache "
+            + "only tells which objects to get."));
         provisionBtn.addActionListener(e -> provisionFromCache());
 
         JButton cacheBtn = new JButton(tr("OSM cache report…"));
@@ -368,7 +369,7 @@ public class GtfsBrowserDialog extends JFrame {
     }
 
     private void provisionFromCache() {
-        loadOsmData(getSelectedVariantRows(), false, null);
+        loadOsmData(getSelectedVariantRows(), true, null);
     }
 
     /**
@@ -377,7 +378,7 @@ public class GtfsBrowserDialog extends JFrame {
      * Overpass (limited to the feed's area), adds what is not in the layer yet as one undoable command, and matches
      * the variants against the layer again.
      *
-     * @param fresh also re-fetch cached objects that were not confirmed today, so the layer gets current data
+     * @param fresh also re-fetch the cached objects from the server, so that the layer gets current data to edit
      */
     private void loadOsmData(List<VariantRow> selected, boolean fresh, Continuation k) {
         final String feedId = currentFeedId;
