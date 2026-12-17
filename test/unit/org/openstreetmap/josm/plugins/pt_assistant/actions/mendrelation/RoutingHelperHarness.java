@@ -185,9 +185,13 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         findNextWayAfterDownload(way, node1, node2);
     }
 
+    /** How often the walk came to its end: the end of the route, or of the part that was to be fixed. */
+    int ended;
+
     @Override
     void deleteExtraWays() {
         // no member table to update
+        ended++;
     }
 
     /** Lets the helper follow {@code track}, as it does when a GPX layer of the route is loaded. */
@@ -383,6 +387,16 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         List<Way> seeded = new ArrayList<>();
         decideStopWays(seedDoubts(), 0, () -> seeded.addAll(seedWays()));
         return seeded;
+    }
+
+    /** How the question about fixing only the selected part is answered, and what it was asked about. */
+    PartAnswer partAnswer;
+    SelectedGap askedGap;
+
+    @Override
+    PartAnswer askOnlyThisPart(SelectedGap gap, Way from, Way to) {
+        askedGap = gap;
+        return partAnswer == null ? PartAnswer.WHOLE_ROUTE : partAnswer;
     }
 
     @Override
