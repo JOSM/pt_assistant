@@ -290,7 +290,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         if (nexWayDelete) {
             super.currentWay = way;
             super.nextIndex = true;
-            removeWay(nexidx);
+            removeWay(nexidx, "vehicle travels against oneway restriction".equals(super.notice) ? node : null);
             return null;
         }
 
