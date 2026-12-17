@@ -41,7 +41,7 @@ public final class OsmCacheGtfsSync {
      * then fetches unknown stops and routes from Overpass within the feed's bounding box.
      *
      * @param lineRefs the public line numbers of the variants' routes (GTFS route_short_name)
-     * @param fresh also re-fetch the variants' cached objects that were not confirmed today, so that they are current
+     * @param fresh also re-fetch the variants' cached objects from the server, so that they are current
      */
     public static void sync(String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile,
         List<GtfsVariant> variants, Collection<String> lineRefs, boolean fresh) throws Exception {

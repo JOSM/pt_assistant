@@ -105,4 +105,30 @@ class OsmCacheUpdaterTest {
             OverpassStatus.shortMessage(page).replaceAll("\\s+", " "));
         assertTrue(OverpassStatus.shortMessage("x".repeat(500)).length() <= 160);
     }
+
+    @Test
+    void whatAnAnswerLacksOrHasAnOlderVersionOfIsAskedAgain() {
+        java.time.LocalDate today = java.time.LocalDate.now();
+        List<OsmCacheDb.CachedObject> cached = List.of(
+            new OsmCacheDb.CachedObject("n", 1, 3, 51.0, 4.0, "{}", today, List.of(), List.of()),
+            new OsmCacheDb.CachedObject("n", 2, 3, 51.0, 4.0, "{}", today, List.of(), List.of()),
+            new OsmCacheDb.CachedObject("n", 3, 3, 51.0, 4.0, "{}", today, List.of(), List.of()),
+            new OsmCacheDb.CachedObject("r", 4, 2, Double.NaN, Double.NaN, "{}", today, List.of(), List.of()));
+        org.openstreetmap.josm.data.osm.DataSet answer = new org.openstreetmap.josm.data.osm.DataSet();
+        // the same version, and a newer one: current
+        answer.addPrimitive(node(1, 3));
+        answer.addPrimitive(node(2, 5));
+        // the server that answered has not seen the last upload yet
+        answer.addPrimitive(node(3, 2));
+        // relation 4 is not in the answer at all: deleted, or uploaded just now
+
+        assertEquals(List.of(new OsmCacheDb.ObjRef("n", 3), new OsmCacheDb.ObjRef("r", 4)),
+            OsmCacheUpdater.behind(cached, answer));
+    }
+
+    private static org.openstreetmap.josm.data.osm.Node node(long id, int version) {
+        org.openstreetmap.josm.data.osm.Node n = new org.openstreetmap.josm.data.osm.Node(id, version);
+        n.setCoor(new org.openstreetmap.josm.data.coor.LatLon(51.0, 4.0));
+        return n;
+    }
 }

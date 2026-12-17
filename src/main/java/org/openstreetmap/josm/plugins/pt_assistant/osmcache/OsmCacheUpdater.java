@@ -523,19 +523,22 @@ public final class OsmCacheUpdater {
 
     /**
      * Blocking: re-fetches the cached objects of these GTFS stops and routes (as {@link OsmCacheDb#collect} finds
-     * them) that were not confirmed today, from Overpass or, if that fails, the OSM API, so that they can be put in a
-     * layer as current server data. Call on the cache thread.
+     * them), from Overpass or, if that fails, the OSM API, so that what is put in a layer to be edited is current
+     * server data and not a copy from the cache. All of them: an object that was fetched earlier today may have been
+     * changed and uploaded since. Call on the cache thread.
+     *
+     * <p>Overpass can lag behind an upload. So where its answer lacks an object, or has an older version of it than
+     * the cache, the OSM API is asked about that object; if the API does not answer either, the object stays as it
+     * is in the cache.
      *
      * @return the number of objects that were checked
      * @throws IOException if neither Overpass nor the OSM API answered
      */
     public static int freshen(String feedId, Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds,
         Collection<String> lineRefs) throws SQLException, IOException {
-        java.time.LocalDate today = java.time.LocalDate.now();
-        List<OsmCacheDb.ObjRef> old = OsmCacheDb.collect(feedId, gtfsStopIds, gtfsRouteIds, lineRefs).stream()
-            .filter(o -> o.fetched().isBefore(today))
-            .map(o -> new OsmCacheDb.ObjRef(o.type(), o.id()))
-            .toList();
+        List<OsmCacheDb.CachedObject> cached = OsmCacheDb.collect(feedId, gtfsStopIds, gtfsRouteIds, lineRefs);
+        List<OsmCacheDb.ObjRef> old = new ArrayList<>(cached.stream()
+            .map(o -> new OsmCacheDb.ObjRef(o.type(), o.id())).toList());
         if (old.isEmpty()) {
             return 0;
         }
@@ -548,11 +551,42 @@ public final class OsmCacheUpdater {
             OsmCacheStatus.set(tr("OSM cache: {0}", e.getMessage()));
             throw e;
         }
+        List<OsmCacheDb.ObjRef> behind = behind(cached, answer);
+        if (!behind.isEmpty()) {
+            OsmCacheStatus.set(tr("OSM cache: asking the OSM API about {0} object(s) the first answer lacks or has "
+                + "an older version of…", behind.size()));
+            try {
+                new DataSetMerger(answer, OsmApiFallback.fetchByIds(behind, true)).merge();
+            } catch (org.openstreetmap.josm.io.OsmTransferException | RuntimeException e) {
+                // not confirmed: they keep their place in the cache, and their date
+                Logging.warn(e);
+                old.removeAll(behind);
+            }
+        }
         keepDownloaded(answer);
         int removed = applyRefresh(old, answer);
         OsmCacheStatus.set(tr("OSM cache: {0} object(s) brought up to date; {1} no longer exist(s) on the server.",
             old.size() - removed, removed));
         return old.size();
+    }
+
+    /**
+     * @return the cached objects that {@code answer} lacks or has an older version of: the answer may be from a
+     * server that is behind
+     */
+    static List<OsmCacheDb.ObjRef> behind(List<OsmCacheDb.CachedObject> cached, DataSet answer) {
+        List<OsmCacheDb.ObjRef> behind = new ArrayList<>();
+        for (OsmCacheDb.CachedObject o : cached) {
+            OsmPrimitive p = answer.getPrimitiveById(o.id(), switch (o.type()) {
+                case "n" -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE;
+                case "w" -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.WAY;
+                default -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.RELATION;
+            });
+            if (p == null || p.isIncomplete() || p.getVersion() < o.version()) {
+                behind.add(new OsmCacheDb.ObjRef(o.type(), o.id()));
+            }
+        }
+        return behind;
     }
 
     /**
