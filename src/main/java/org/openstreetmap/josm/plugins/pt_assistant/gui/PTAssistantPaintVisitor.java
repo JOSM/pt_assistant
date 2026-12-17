@@ -358,9 +358,12 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                     continue;
                 }
                 drawStop(mark.primitive(), mark.stopPosition(), withOpacity(new Color(0x1565C0), Math.max(opacity, 60)));
-                if (showLabels && labelsAtThisScale()) {
-                    drawVisitNumbers(mark);
-                }
+            }
+        }
+        // the labels do not depend on the stops being drawn: the number of the stop in the sequence of the route
+        if (showLabels && labelsAtThisScale()) {
+            for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
+                drawVisitNumbers(mark);
             }
         }
     }
@@ -397,11 +400,18 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         String text = mark.visits().stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
         Color prevColor = g.getColor();
         Font prevFont = g.getFont();
-        g.setFont(prevFont.deriveFont(Font.BOLD, 11f));
+        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 16));
+        java.awt.FontMetrics metrics = g.getFontMetrics();
+        int width = metrics.stringWidth(text) + 10;
+        int height = metrics.getAscent() + 6;
+        int x = p.x + 12;
+        int y = p.y - 12 - height;
+        // a badge, so that the number reads on any background
+        g.setColor(new Color(0x0D47A1));
+        g.fillRoundRect(x, y, width, height, 8, 8);
         g.setColor(Color.WHITE);
-        g.drawString(text, p.x + 11, p.y - 9);
-        g.setColor(Color.BLACK);
-        g.drawString(text, p.x + 10, p.y - 10);
+        g.drawRoundRect(x, y, width, height, 8, 8);
+        g.drawString(text, x + 5, y + metrics.getAscent() + 2);
         g.setFont(prevFont);
         g.setColor(prevColor);
     }

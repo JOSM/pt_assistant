@@ -67,7 +67,7 @@ class GtfsEngineTest {
 
         // Shorter sub-variant (s1, s2) is contiguous part of (s1, s2, s3) so dropShorter=true keeps only the full variant.
         List<GtfsVariant> fullOnly = feed.loadStopPatterns(List.of("r1"), true, 1);
-        // ... which keeps the shorter one with it, for the gtfs:shape_id_1 tag of its route
+        // ... which keeps the shorter one with it, for the gtfs:shape_id:1 tag of its route
         assertEquals(List.of(List.of("s1", "s2")), fullOnly.stream().flatMap(v -> v.getSubVariants().stream())
             .map(GtfsVariant::getStopIds).collect(java.util.stream.Collectors.toList()));
         assertTrue(allPatterns.stream().allMatch(v -> v.getSubVariants().isEmpty()));
@@ -286,8 +286,9 @@ class GtfsEngineTest {
         Relation existing = new Relation(500, 1);
         existing.put("type", "route");
         existing.put("route", "bus");
-        existing.put("gtfs:shape_id_1", "old");
-        existing.put("gtfs:shape_id_3", "left from before");
+        existing.put("gtfs:shape_id:1", "old");
+        existing.put("gtfs:shape_id_1", "in the earlier spelling");
+        existing.put("gtfs:shape_id:3", "left from before");
         ds.addPrimitive(existing);
         Map<String, GtfsStop> stops = Map.of(
             "s1", new GtfsStop("s1", "101", "Markt", 51.21, 4.40),
@@ -302,10 +303,11 @@ class GtfsEngineTest {
         assertTrue(res.getCommand().executeCommand());
 
         // reference;first stop;last stop;first name;last name;opening_hours, no spaces around the semicolons
-        assertEquals("short;n101;n102;Markt, kant A;Kerk;Mo-Fr 06:00-09:00;Sa 08:00-10:00", existing.get("gtfs:shape_id_1"));
+        assertEquals("short;n101;n102;Markt, kant A;Kerk;Mo-Fr 06:00-09:00;Sa 08:00-10:00", existing.get("gtfs:shape_id:1"));
+        assertNull(existing.get("gtfs:shape_id_1"));
         // no shape: its first trip; a stop that is not in OSM has no id, and its GTFS name
-        assertEquals("trip9;n102;;Kerk;Station;", existing.get("gtfs:shape_id_2"));
-        assertNull(existing.get("gtfs:shape_id_3"));
+        assertEquals("trip9;n102;;Kerk;Station;", existing.get("gtfs:shape_id:2"));
+        assertNull(existing.get("gtfs:shape_id:3"));
 
         String longHours = "Mo 00:00-01:00;".repeat(40);
         String cut = GtfsOsmIntegrator.subVariantValue(new GtfsOsmIntegrator.SubVariant(early, longHours), stops,
