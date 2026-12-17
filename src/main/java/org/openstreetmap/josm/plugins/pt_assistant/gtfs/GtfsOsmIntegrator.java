@@ -46,8 +46,8 @@ public final class GtfsOsmIntegrator {
     };
     private static final double MAX_REF_MATCH_METERS = 500.0;
 
-    /** The key of the tags that note the shorter variants of a route, before their number: gtfs:shape_id_1, gtfs:shape_id_2. */
-    public static final String SUB_VARIANT_KEY = "gtfs:shape_id_";
+    /** The key of the tags that note the shorter variants of a route, before their number: gtfs:shape_id:1, gtfs:shape_id:2. */
+    public static final String SUB_VARIANT_KEY = "gtfs:shape_id:";
     /** The longest value the OSM API takes. */
     static final int MAX_TAG_VALUE_LENGTH = 255;
 
@@ -285,13 +285,14 @@ public final class GtfsOsmIntegrator {
     }
 
     /**
-     * Notes the shorter variants a route stands for, one in each tag gtfs:shape_id_1, gtfs:shape_id_2 and so on, and removes such
+     * Notes the shorter variants a route stands for, one in each tag gtfs:shape_id:1, gtfs:shape_id:2 and so on, and removes such
      * tags that are left from before.
      */
     static void putSubVariantTags(Relation target, List<SubVariant> subVariants, Map<String, GtfsStop> stops,
         Map<String, List<OsmPrimitive>> platformsByRef, DataSet dataSet, GtfsOperatorProfile profile) {
         for (String key : new ArrayList<>(target.getKeys().keySet())) {
-            if (key.startsWith(SUB_VARIANT_KEY) && key.substring(SUB_VARIANT_KEY.length()).matches("\\d+")) {
+            // also the tags of the earlier spelling, gtfs:shape_id_1
+            if (key.matches("gtfs:shape_id[:_]\\d+")) {
                 target.remove(key);
             }
         }
