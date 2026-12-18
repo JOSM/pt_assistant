@@ -28,6 +28,7 @@ import org.openstreetmap.josm.gui.layer.LayerManager.LayerOrderChangeEvent;
 import org.openstreetmap.josm.gui.layer.LayerManager.LayerRemoveEvent;
 import org.openstreetmap.josm.gui.layer.LayerPositionStrategy;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper;
@@ -179,6 +180,12 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
      *            relation
      */
     public void repaint(Relation relation) {
+        // Fixes run on a worker thread while the UI thread holds the data set's write lock (JOSM's fix task does):
+        // painting reads the data set, so it has to be done by the UI thread or it waits for that lock forever.
+        GuiHelper.runInEDT(() -> repaintNow(relation));
+    }
+
+    private void repaintNow(Relation relation) {
         primitives.clear();
         primitives.add(relation);
         if (!MainApplication.getLayerManager().containsLayer(this)) {
