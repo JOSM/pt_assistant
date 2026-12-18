@@ -15,6 +15,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -100,11 +101,42 @@ public final class OsmCacheUpdater {
         if (answer == null || answer.allPrimitives().isEmpty()) {
             return;
         }
+        DataSet shown = forLayer(answer);
         if (liveSink != null) {
-            liveSink.accept(answer);
+            liveSink.accept(shown);
         } else {
-            new DataSetMerger(downloaded, answer).merge();
+            new DataSetMerger(downloaded, shown).merge();
         }
+    }
+
+    /**
+     * @return a copy of a download as it goes to the data layer: without the stop_position nodes that came only
+     * because they lie near a stop or are in its stop area, and are neither on a way of the download nor a member
+     * of one of its routes. On the map those would be loose nodes, which the validator reports. The cache gets them
+     * all the same. A node that is in the layer already stays as it is there.
+     */
+    static DataSet forLayer(DataSet answer) {
+        DataSet copy = new DataSet(answer);
+        for (org.openstreetmap.josm.data.osm.Node node : new ArrayList<>(copy.getNodes())) {
+            if (node.isIncomplete() || !node.hasTag("public_transport", "stop_position")
+                || node.isReferredByWays(1)) {
+                continue;
+            }
+            List<OsmPrimitive> referrers = node.getReferrers();
+            if (referrers.stream().anyMatch(r -> r.hasTag("type", "route"))) {
+                continue;
+            }
+            if (referrers.isEmpty()) {
+                copy.removePrimitive(node);
+            } else {
+                // a member of a stop area: the relation keeps its member, as one that is not loaded
+                org.openstreetmap.josm.data.osm.NodeData placeholder =
+                    new org.openstreetmap.josm.data.osm.NodeData(node.getUniqueId());
+                placeholder.setIncomplete(true);
+                node.load(placeholder);
+            }
+        }
+        return copy;
     }
 
     /**
@@ -184,13 +216,15 @@ public final class OsmCacheUpdater {
                 // nothing to do
             }
         });
+        org.openstreetmap.josm.actions.UploadAction.registerUploadHook(new UploadWatch(), true);
         submit(() -> LearnedHops.learn(OsmCacheDb.loadLearnedHops()));
         scheduleRescan();
     }
 
     private static void onDataEvent(AbstractDatasetChangedEvent event) {
         if (event instanceof DataChangedEvent dce && dce.getEvents() == null) {
-            // (consolidated) bulk change, e.g. a download merged into a layer
+            // (consolidated) bulk change, e.g. a download merged into a layer, or the end of an upload
+            UploadWatch.dataSetChanged(event.getDataset());
             scheduleRescan();
             return;
         }
@@ -458,6 +492,68 @@ public final class OsmCacheUpdater {
     }
 
     /**
+     * Blocking: asks Overpass for everything OSM has for one line now, by its tags and not by what the cache knows:
+     * the stops with the GTFS stop ids of its variants, their stop areas, the routes with its GTFS route id, the
+     * routes through those stops with its public number, the routes of the operator with that number, their route
+     * masters and ways, and the roads next to the stops. Only inside the box around the stops of the line. The
+     * answer goes to the layer ({@link #keepDownloaded}) and into the cache. Call on the cache thread.
+     *
+     * @param operator the value of the operator tag of the routes, or null
+     * @return the answer, or null if Overpass is not available or gave no usable answer: then nothing changed
+     */
+    public static DataSet refreshLine(String feedId, List<String> stopKeys, Collection<String> gtfsStopIds,
+        Collection<String> gtfsRouteIds, Collection<String> lineRefs, String operator) throws SQLException {
+        if (!OverpassStatus.usable()) {
+            return null;
+        }
+        OsmCacheDb.BBox box = boxAround(OsmCacheDb.gtfsStopCoords(feedId, gtfsStopIds));
+        if (box == null) {
+            return null;
+        }
+        Map<String, Set<String>> keyValues = OsmCacheDb.stopKeyValues(feedId, stopKeys,
+            new LinkedHashSet<>(gtfsStopIds));
+        String query = buildQuery(box.grow(OsmCacheDb.BBOX_MARGIN_DEG), keyValues, gtfsRouteIds, lineRefs, false,
+            operator);
+        Logging.debug(query);
+        OsmCacheStatus.set(tr("OSM cache: getting what OSM has now for line {0} from Overpass ({1})…",
+            String.join(", ", lineRefs), OverpassServer.name()));
+        OverpassResult result;
+        try {
+            result = runOverpass(query);
+        } catch (IOException | IllegalDataException e) {
+            Logging.warn(e);
+            return null;
+        }
+        // keep whatever came, even from an incomplete answer
+        OsmCacheDb.ingest(result.dataSet().allPrimitives());
+        if (result.error() == null) {
+            storeAdjacency(result.dataSet());
+            OsmCacheDb.recordFetchAttempt(feedId, "stop", new LinkedHashSet<>(gtfsStopIds));
+            OsmCacheDb.recordFetchAttempt(feedId, "route", new LinkedHashSet<>(gtfsRouteIds));
+        }
+        keepDownloaded(result.dataSet());
+        return result.dataSet();
+    }
+
+    /** @return the box around these {lat, lon} points, or null if there are none */
+    static OsmCacheDb.BBox boxAround(Collection<double[]> coords) {
+        if (coords.isEmpty()) {
+            return null;
+        }
+        double minLat = 90;
+        double minLon = 180;
+        double maxLat = -90;
+        double maxLon = -180;
+        for (double[] c : coords) {
+            minLat = Math.min(minLat, c[0]);
+            maxLat = Math.max(maxLat, c[0]);
+            minLon = Math.min(minLon, c[1]);
+            maxLon = Math.max(maxLon, c[1]);
+        }
+        return new OsmCacheDb.BBox(minLat, minLon, maxLat, maxLon);
+    }
+
+    /**
      * Gets objects by id: from Overpass, or, if that fails or answers only partly, from the main OSM API.
      *
      * @throws IOException if both fail
@@ -514,6 +610,37 @@ public final class OsmCacheUpdater {
             OsmCacheStatus.set(tr("OSM cache: {0} Nothing removed.", e.getMessage()));
             throw e;
         }
+        // for the cache only: these are objects of the whole area, not of what is being worked on
+        int removed = applyRefresh(stale, answer);
+        OsmCacheStatus.set(tr("OSM cache: checked {0} old object(s); {1} were deleted or retagged on the server "
+            + "and were removed.", stale.size(), removed));
+        return removed;
+    }
+
+    /**
+     * Blocking: as {@link #refreshStale(String)}, but only for the cached objects of these GTFS stops and routes:
+     * what the mapper is looking at, and not thousands of objects of the whole area. Call on the cache thread.
+     *
+     * @return the number of objects removed
+     */
+    public static int refreshStale(String feedId, Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds,
+        Collection<String> lineRefs) throws SQLException, IOException {
+        java.time.LocalDate before = java.time.LocalDate.now().minusDays(REFRESH_AFTER.toDays());
+        List<OsmCacheDb.ObjRef> stale = OsmCacheDb.collect(feedId, gtfsStopIds, gtfsRouteIds, lineRefs).stream()
+            .filter(o -> o.fetched().isBefore(before))
+            .map(o -> new OsmCacheDb.ObjRef(o.type(), o.id())).toList();
+        if (stale.isEmpty()) {
+            return 0;
+        }
+        OsmCacheStatus.set(tr("OSM cache: checking {0} cached object(s) of these lines older than {1} days against "
+            + "the server…", stale.size(), REFRESH_AFTER.toDays()));
+        DataSet answer;
+        try {
+            answer = fetchByIds(stale, false);
+        } catch (IOException e) {
+            OsmCacheStatus.set(tr("OSM cache: {0} Nothing removed.", e.getMessage()));
+            throw e;
+        }
         keepDownloaded(answer);
         int removed = applyRefresh(stale, answer);
         OsmCacheStatus.set(tr("OSM cache: checked {0} old object(s); {1} were deleted or retagged on the server "
@@ -536,7 +663,21 @@ public final class OsmCacheUpdater {
      */
     public static int freshen(String feedId, Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds,
         Collection<String> lineRefs) throws SQLException, IOException {
+        return freshen(feedId, gtfsStopIds, gtfsRouteIds, lineRefs, null);
+    }
+
+    /**
+     * @param have what was fetched for the line just now ({@link #refreshLine}), or null: the objects that are in
+     * it, in a version that is not older than the cached one, are not asked for again
+     */
+    public static int freshen(String feedId, Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds,
+        Collection<String> lineRefs, DataSet have) throws SQLException, IOException {
         List<OsmCacheDb.CachedObject> cached = OsmCacheDb.collect(feedId, gtfsStopIds, gtfsRouteIds, lineRefs);
+        if (have != null) {
+            // what the answer for the line lacks or is behind on: retagged, deleted, or a server that lags
+            Set<OsmCacheDb.ObjRef> open = new HashSet<>(behind(cached, have));
+            cached = cached.stream().filter(o -> open.contains(new OsmCacheDb.ObjRef(o.type(), o.id()))).toList();
+        }
         List<OsmCacheDb.ObjRef> old = new ArrayList<>(cached.stream()
             .map(o -> new OsmCacheDb.ObjRef(o.type(), o.id())).toList());
         if (old.isEmpty()) {
@@ -714,6 +855,12 @@ public final class OsmCacheUpdater {
      */
     static String buildQuery(OsmCacheDb.BBox bbox, Map<String, Set<String>> stopKeyValues,
         Collection<String> routeIds, Collection<String> lineRefs, boolean allStops) {
+        return buildQuery(bbox, stopKeyValues, routeIds, lineRefs, allStops, null);
+    }
+
+    /** @param operator also the routes in the box with this operator and one of the line numbers; null: not */
+    static String buildQuery(OsmCacheDb.BBox bbox, Map<String, Set<String>> stopKeyValues,
+        Collection<String> routeIds, Collection<String> lineRefs, boolean allStops, String operator) {
         StringBuilder q = new StringBuilder(String.format(Locale.ROOT,
             "[out:xml][timeout:180][bbox:%.6f,%.6f,%.6f,%.6f];%n",
             bbox.minLat(), bbox.minLon(), bbox.maxLat(), bbox.maxLon()));
@@ -749,6 +896,13 @@ public final class OsmCacheUpdater {
                     String filter = "[\"type\"=\"route\"][\"ref\"~\"(^|;) *(" + re + ") *(;|$)\",i]";
                     q.append("  rel(bn.stops)").append(filter).append(";\n");
                     q.append("  rel(bw.stops)").append(filter).append(";\n");
+                }
+            }
+            if (operator != null && !operator.isBlank()) {
+                // also where the stops of the route are not found by their ids: the operator's line of that number
+                for (String re : regexChunks(refs)) {
+                    q.append("  rel[\"type\"=\"route\"][\"operator\"=\"").append(escapeForOverpassString(operator))
+                        .append("\"][\"ref\"~\"(^|;) *(").append(re).append(") *(;|$)\",i];\n");
                 }
             }
             q.append(")->.routes;\n");

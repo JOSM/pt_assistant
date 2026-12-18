@@ -131,4 +131,74 @@ class OsmCacheUpdaterTest {
         n.setCoor(new org.openstreetmap.josm.data.coor.LatLon(51.0, 4.0));
         return n;
     }
+
+    @Test
+    void aLineIsAlsoFoundByItsOperatorAndNumberInTheBoxAroundItsStops() {
+        OsmCacheDb.BBox box = OsmCacheUpdater.boxAround(List.of(new double[] {51.0, 4.2}, new double[] {50.9, 4.5},
+            new double[] {51.1, 4.4}));
+        assertEquals(new OsmCacheDb.BBox(50.9, 4.2, 51.1, 4.5), box);
+        assertNull(OsmCacheUpdater.boxAround(List.of()));
+
+        String q = OsmCacheUpdater.buildQuery(box, java.util.Map.of("gtfs:stop_id", Set.of("101")), Set.of("R1"),
+            List.of("12"), false, "De \"Lijn\"");
+        assertTrue(q.startsWith("[out:xml][timeout:180][bbox:50.900000,4.200000,51.100000,4.500000];"), q);
+        assertTrue(q.contains("rel[\"type\"=\"route\"][\"operator\"=\"De \\\"Lijn\\\"\"]"
+            + "[\"ref\"~\"(^|;) *(12) *(;|$)\",i];"), q);
+        // without an operator the query is as before
+        assertFalse(OsmCacheUpdater.buildQuery(box, java.util.Map.of("gtfs:stop_id", Set.of("101")), Set.of("R1"),
+            List.of("12"), false).contains("operator"));
+    }
+
+    @Test
+    void looseStopPositionsOfADownloadDoNotGoToTheLayer() {
+        org.openstreetmap.josm.data.osm.DataSet answer = new org.openstreetmap.josm.data.osm.DataSet();
+        org.openstreetmap.josm.data.osm.Node onWay = stopPosition(answer, 1);
+        org.openstreetmap.josm.data.osm.Node other = node(2, 1);
+        answer.addPrimitive(other);
+        org.openstreetmap.josm.data.osm.Way road = new org.openstreetmap.josm.data.osm.Way(10, 1);
+        road.setNodes(List.of(onWay, other));
+        road.put("highway", "residential");
+        answer.addPrimitive(road);
+        org.openstreetmap.josm.data.osm.Node inRoute = stopPosition(answer, 3);
+        org.openstreetmap.josm.data.osm.Relation route = new org.openstreetmap.josm.data.osm.Relation(20, 1);
+        route.put("type", "route");
+        route.addMember(new org.openstreetmap.josm.data.osm.RelationMember("stop", inRoute));
+        answer.addPrimitive(route);
+        org.openstreetmap.josm.data.osm.Node inArea = stopPosition(answer, 4);
+        org.openstreetmap.josm.data.osm.Relation area = new org.openstreetmap.josm.data.osm.Relation(21, 1);
+        area.put("type", "public_transport");
+        area.put("public_transport", "stop_area");
+        area.addMember(new org.openstreetmap.josm.data.osm.RelationMember("stop", inArea));
+        answer.addPrimitive(area);
+        stopPosition(answer, 5);
+
+        org.openstreetmap.josm.data.osm.DataSet shown = OsmCacheUpdater.forLayer(answer);
+        org.openstreetmap.josm.data.osm.OsmPrimitiveType node = org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE;
+        // on a way of the download, or a member of one of its routes: shown
+        assertFalse(shown.getPrimitiveById(1, node).isIncomplete());
+        assertFalse(shown.getPrimitiveById(3, node).isIncomplete());
+        // only in a stop area: the area keeps its member, but the node is not loaded
+        assertTrue(shown.getPrimitiveById(4, node).isIncomplete());
+        assertEquals(1, ((org.openstreetmap.josm.data.osm.Relation) shown.getPrimitiveById(21,
+            org.openstreetmap.josm.data.osm.OsmPrimitiveType.RELATION)).getMembersCount());
+        // on its own: not there at all
+        assertNull(shown.getPrimitiveById(5, node));
+        // the download itself, which the cache reads, is as it came
+        assertEquals(5, answer.getNodes().stream().filter(n -> !n.isIncomplete()).count());
+
+        // a node the layer has already stays as it is there
+        org.openstreetmap.josm.data.osm.DataSet layer = new org.openstreetmap.josm.data.osm.DataSet();
+        stopPosition(layer, 4);
+        new org.openstreetmap.josm.data.osm.DataSetMerger(layer, shown).merge();
+        assertFalse(layer.getPrimitiveById(4, node).isIncomplete());
+        assertNull(layer.getPrimitiveById(5, node));
+    }
+
+    private static org.openstreetmap.josm.data.osm.Node stopPosition(org.openstreetmap.josm.data.osm.DataSet ds,
+        long id) {
+        org.openstreetmap.josm.data.osm.Node n = node(id, 1);
+        n.put("public_transport", "stop_position");
+        ds.addPrimitive(n);
+        return n;
+    }
 }

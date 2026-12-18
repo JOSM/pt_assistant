@@ -306,6 +306,40 @@ class OsmCacheDbTest {
     }
 
     @Test
+    void anUploadIsTakenOverAtOnce() throws Exception {
+        syncFeed();
+        DataSet ds = sampleOsm();
+        OsmCacheDb.ingest(ds.allPrimitives());
+        Node renamed = (Node) ds.getPrimitiveById(1, org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE);
+        Node deleted = (Node) ds.getPrimitiveById(4, org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE);
+        long deletedKey = OsmCacheDb.key(deleted);
+        renamed.put("name", "Een");
+        renamed.setModified(true);
+        deleted.setDeleted(true);
+        UploadWatch.note(List.of(), List.of(renamed), List.of(deleted));
+
+        // a change of the data set before the upload went through: nothing to take over yet
+        assertFalse(UploadWatch.dataSetChanged(ds));
+
+        // the upload: a new version for what was changed, and what was deleted leaves the data set
+        renamed.setOsmId(1, 4);
+        renamed.setModified(false);
+        ds.removePrimitive(deleted);
+        assertTrue(UploadWatch.dataSetChanged(ds));
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        OsmCacheUpdater.submit(done::countDown);
+        assertTrue(done.await(30, java.util.concurrent.TimeUnit.SECONDS));
+
+        assertFalse(OsmCacheDb.cachedKeysCopy(true).contains(deletedKey));
+        OsmCacheDb.CachedObject stored = OsmCacheDb.collect(FEED, List.of("s1"), List.of(), List.of()).stream()
+            .filter(o -> o.id() == 1).findFirst().orElseThrow();
+        assertEquals(4, stored.version());
+        assertTrue(stored.tagsJson().contains("Een"), stored.tagsJson());
+        // taken over once
+        assertFalse(UploadWatch.dataSetChanged(ds));
+    }
+
+    @Test
     void refreshRemovesDeletedAndRetaggedObjects() throws Exception {
         syncFeed();
         ingestAged(sampleOsm(), 30);
