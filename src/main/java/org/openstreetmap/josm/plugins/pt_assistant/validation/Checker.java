@@ -156,13 +156,15 @@ public abstract class Checker {
                 final OsmDataLayer layerParameter = osmDataLayer;
                 final Relation relationParameter = originalRelation;
                 final Collection<OsmPrimitive> zoomParameter = primitivesToZoom;
+                // a missing stop_position at the end of the route is shown, not rewritten:
+                final boolean reorder = testError.getCode() != PTAssistantValidatorTest.ERROR_CODE_END_STOP;
 
                 if (SwingUtilities.isEventDispatchThread()) {
-                    showRelationEditorAndZoom(layerParameter, relationParameter, zoomParameter);
+                    showRelationEditorAndZoom(layerParameter, relationParameter, zoomParameter, reorder);
 
                 } else {
 
-                    SwingUtilities.invokeLater(() -> showRelationEditorAndZoom(layerParameter, relationParameter, zoomParameter));
+                    SwingUtilities.invokeLater(() -> showRelationEditorAndZoom(layerParameter, relationParameter, zoomParameter, reorder));
                 }
                 return command;
             }
@@ -171,15 +173,18 @@ public abstract class Checker {
         return null;
     }
 
-    private static void showRelationEditorAndZoom(OsmDataLayer layer, Relation r, Collection<OsmPrimitive> primitives) {
+    static void showRelationEditorAndZoom(OsmDataLayer layer, Relation r, Collection<OsmPrimitive> primitives,
+            boolean reorder) {
 
         // zoom to problem:
         AutoScaleAction.zoomTo(primitives);
 
-        // put stop-related members to the front and edit roles if necessary:
-        List<RelationMember> sortedRelationMembers = listStopMembers(r);
-        sortedRelationMembers.addAll(listNotStopMembers(r));
-        r.setMembers(sortedRelationMembers);
+        if (reorder) {
+            // put stop-related members to the front and edit roles if necessary:
+            List<RelationMember> sortedRelationMembers = listStopMembers(r);
+            sortedRelationMembers.addAll(listNotStopMembers(r));
+            r.setMembers(sortedRelationMembers);
+        }
 
         // create editor:
         RelationEditor editor = RelationEditor.getEditor(layer, r,

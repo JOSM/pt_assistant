@@ -77,20 +77,27 @@ public final class PtNetwork {
             data.addDataSetListener(new DataSetListenerAdapter(event -> version.incrementAndGet()));
         }
 
-        synchronized PtNetwork get(DataSet data) {
-            long current = version.get();
-            PtNetwork network = cached.get();
-            if (network == null || current != builtVersion) {
-                data.getReadLock().lock();
-                try {
-                    network = build(new ArrayList<>(data.getRelations()));
-                } finally {
-                    data.getReadLock().unlock();
+        /**
+         * Takes the data set's read lock before this monitor, never the other way round: painting holds the read lock
+         * and then asks for this monitor, so a thread that held the monitor and waited for the read lock (blocked by
+         * a writer in the queue) would be a deadlock.
+         */
+        PtNetwork get(DataSet data) {
+            data.getReadLock().lock();
+            try {
+                synchronized (this) {
+                    long current = version.get();
+                    PtNetwork network = cached.get();
+                    if (network == null || current != builtVersion) {
+                        network = build(new ArrayList<>(data.getRelations()));
+                        cached = new WeakReference<>(network);
+                        builtVersion = current;
+                    }
+                    return network;
                 }
-                cached = new WeakReference<>(network);
-                builtVersion = current;
+            } finally {
+                data.getReadLock().unlock();
             }
-            return network;
         }
     }
 

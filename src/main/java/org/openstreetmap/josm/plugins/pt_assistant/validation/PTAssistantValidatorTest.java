@@ -60,6 +60,7 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_CONSTRUCTION = 37_022;
     public static final int ERROR_CODE_DIRECTION = 37_031;
     public static final int ERROR_CODE_END_STOP = 37_041;
+    public static final int ERROR_CODE_END_STOP_WAY = 37_044;
     public static final int ERROR_CODE_SPLIT_WAY = 37_042;
     public static final int ERROR_CODE_RELATION_MEMBER_ROLES = 37_043;
     public static final int ERROR_CODE_SOLITARY_STOP_POSITION = 37_051;
@@ -369,10 +370,13 @@ public class PTAssistantValidatorTest extends Test {
             this.errors.addAll(routeChecker.getErrors());
         }
 
-        //add eventual errors found
-        if (!segmentChecker.getErrors().isEmpty()) {
-            this.errors.addAll(segmentChecker.getErrors());
-        }
+        List<TestError> endWayErrors = EndStopWayChecker.check(this, r, manager);
+        List<TestError> segmentErrors = new ArrayList<>(segmentChecker.getErrors());
+        // an end whose way is not in the route is reported as that, not as lacking a stop_position:
+        segmentErrors.removeIf(e -> e.getCode() == ERROR_CODE_END_STOP && endWayErrors.stream()
+            .anyMatch(w -> w.getHighlighted().stream().anyMatch(h -> e.getHighlighted().contains(h))));
+        this.errors.addAll(endWayErrors);
+        this.errors.addAll(segmentErrors);
     }
 
     @Override
@@ -447,6 +451,7 @@ public class PTAssistantValidatorTest extends Test {
                 || testError.getCode() == ERROR_CODE_PARTIAL_SORTING
                 || testError.getCode() == ERROR_CODE_TRIVIAL_FIX
                 || testError.getCode() == ERROR_CODE_END_STOP
+                || testError.getCode() == ERROR_CODE_END_STOP_WAY
                 || testError.getCode() == ERROR_CODE_PLATFORM_PART_OF_HIGHWAY
                 || testError.getCode() == ERROR_CODE_FIRST_LAST_STOP_WAY_TAG
                 || testError.getCode() == ERROR_CODE_STOP_NOT_SERVED) {
@@ -478,6 +483,13 @@ public class PTAssistantValidatorTest extends Test {
                 || testError.getCode() == ERROR_CODE_DIRECTION
                 || testError.getCode() == ERROR_CODE_END_STOP) {
             commands.add(WayChecker.fixErrorByZooming(testError));
+        }
+
+        if (testError.getCode() == ERROR_CODE_END_STOP_WAY) {
+            Command addWay = EndStopWayChecker.fix(testError);
+            if (addWay != null) {
+                commands.add(addWay);
+            }
         }
 
         if (testError.getCode() == ERROR_CODE_TRIVIAL_FIX) {
