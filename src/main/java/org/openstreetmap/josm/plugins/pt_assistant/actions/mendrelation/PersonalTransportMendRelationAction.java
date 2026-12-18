@@ -1045,11 +1045,11 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             for (int i = 0; i < lst.length; i++) {
                 Way w = super.members.get(lst[i]).getWay();
                 TagMap newKeys = w.getKeys();
-                newKeys.put("oneway", "bicycle=no");
+                newKeys.put("oneway:bicycle", "no");
                 cmdlst.add(new ChangePropertyCommand(Collections.singleton(w), newKeys));
             }
             UndoRedoHandler.getInstance().add(new SequenceCommand("Add tags", cmdlst));
-            journal().changed(HelperJournal.Kind.TAGS, lst.length, tr("Set oneway=bicycle=no on {0}",
+            journal().changed(HelperJournal.Kind.TAGS, lst.length, tr("Set oneway:bicycle=no on {0}",
                 names(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()))),
                 HelperJournal.BY_MAPPER);
             // OK.actionPerformed(null);

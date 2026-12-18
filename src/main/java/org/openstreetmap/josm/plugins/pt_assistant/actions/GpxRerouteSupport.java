@@ -119,9 +119,11 @@ final class GpxRerouteSupport {
 
         List<Planned> usable = plans.stream().filter(Planned::ok).toList();
         if (usable.isEmpty()) {
-            JOptionPane.showMessageDialog(parent, tr("The route leaves its GPX track in {0} place(s), but the loaded "
+            JOptionPane.showMessageDialog(parent, trn("The route leaves its GPX track in {0} place, but the loaded "
                     + "roads do not lead along the track there. Download the area along the track and try again.",
-                    plans.size()), tr("Reroute along the GPX track"), JOptionPane.WARNING_MESSAGE);
+                    "The route leaves its GPX track in {0} places, but the loaded "
+                    + "roads do not lead along the track there. Download the area along the track and try again.",
+                    plans.size(), plans.size()), tr("Reroute along the GPX track"), JOptionPane.WARNING_MESSAGE);
             return;
         }
         if (!confirm(parent, route, plans)) {
@@ -196,17 +198,21 @@ final class GpxRerouteSupport {
             show.addAll(p.section().remove());
             p.path().forEach(s -> show.add(s.way()));
             long splits = p.path().stream().filter(s -> !s.splitNodes().isEmpty()).count();
-            text.append("\n\n• ").append(tr("take out {0} way(s): {1}", p.section().remove().size(),
+            text.append("\n\n• ").append(trn("take out {0} way: {1}", "take out {0} ways: {1}",
+                    p.section().remove().size(), p.section().remove().size(),
                     streets(p.section().remove())));
-            text.append("\n   ").append(tr("put in {0} way(s) along the track: {1}", p.path().size(),
+            text.append("\n   ").append(trn("put in {0} way along the track: {1}",
+                    "put in {0} ways along the track: {1}", p.path().size(), p.path().size(),
                     streets(p.path().stream().map(Step::way).toList())));
             if (splits > 0) {
-                text.append("\n   ").append(tr("{0} of them are split where the track enters or leaves them", splits));
+                text.append("\n   ").append(trn("{0} are split where the track enters or leaves",
+                "{0} are split where the track enters or leaves", splits, splits));
             }
         }
         if (skipped > 0) {
-            text.append("\n\n").append(tr("{0} other stretch(es) are left as they are: the loaded roads do not lead "
-                    + "along the track there.", skipped));
+            text.append("\n\n").append(trn("{0} other stretch is left as it is: the loaded roads do not lead "
+                    + "along the track there.", "{0} other stretches are left as they are: the loaded roads do not lead "
+                    + "along the track there.", skipped, skipped));
         }
         text.append("\n\n").append(tr("Both are selected on the map. Stops stay as they are. This is one step to undo."));
         DataSet ds = route.getDataSet();

@@ -80,7 +80,7 @@ public final class OsmCacheDb {
     private static boolean schemaReady;
     /** Keys ({@link #key}) of everything in the cache; loaded on first use, guarded by {@link #LOCK}. */
     private static Set<Long> cachedKeys;
-    /** What was ingested in this session: key to (version << 1 | fresh). Avoids re-writing unchanged objects. */
+    /** What was ingested in this session: key to (version {@code << 1} | fresh). Avoids re-writing unchanged objects. */
     private static final Map<Long, Long> SEEN = new java.util.concurrent.ConcurrentHashMap<>();
 
     private OsmCacheDb() {

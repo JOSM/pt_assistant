@@ -308,13 +308,16 @@ public class CompareRoutesWithGpxAction extends JosmAction {
             names.append("\n  • ").append(off.get(i).getDisplayName(DefaultNameFormatter.getInstance()));
         }
         if (off.size() > 15) {
-            names.append("\n  ").append(tr("… and {0} more", off.size() - 15));
+            names.append("\n  ").append(trn("… and {0} more", "… and {0} more", off.size() - 15, off.size() - 15));
         }
         int kept = result.divergingWays().size() - off.size();
-        String message = tr("Remove {0} way(s) from {1}? More than half of the part the route takes lies over {2} m "
-                + "from the GPX track ''{3}''.", off.size(), route.getDisplayName(DefaultNameFormatter.getInstance()),
+        String message = trn("Remove {0} way from {1}? More than half of the part the route takes lies over {2} m "
+                + "from the GPX track ''{3}''.",
+                "Remove {0} ways from {1}? More than half of the part the route takes lies over {2} m "
+                + "from the GPX track ''{3}''.", off.size(), off.size(), route.getDisplayName(DefaultNameFormatter.getInstance()),
                 (int) GpxRouteComparison.DEFAULT_WAY_THRESHOLD_METRES, result.track().name()) + names
-                + (kept > 0 ? "\n\n" + tr("{0} other diverging way(s) mostly follow the track and are kept.", kept) : "")
+                + (kept > 0 ? "\n\n" + trn("{0} other diverging way mostly follow the track and are kept.",
+                "{0} other diverging ways mostly follow the track and are kept.", kept, kept) : "")
                 + "\n\n" + tr("The ways are selected on the map. This can be undone.");
         if (JOptionPane.showConfirmDialog(parent, message, tr("Remove ways off the GPX track"),
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) != JOptionPane.OK_OPTION) {
@@ -425,8 +428,8 @@ public class CompareRoutesWithGpxAction extends JosmAction {
 
     private static final class ComparisonTableModel extends AbstractTableModel {
         private static final String[] COLUMNS = {
-                "Route", "Matched GPX", "OSM (m)", "GPX (m)", "Max dev (m)",
-                "Diverging ways", "Uncovered GPX", "Stop issues", "Flags"
+                tr("Route"), tr("Matched GPX"), tr("OSM (m)"), tr("GPX (m)"), tr("Max dev (m)"),
+                tr("Diverging ways"), tr("Uncovered GPX"), tr("Stop issues"), tr("Flags")
         };
         private final List<ComparisonResult> results;
 
@@ -472,10 +475,10 @@ public class CompareRoutesWithGpxAction extends JosmAction {
             case 8:
                 List<String> flags = new ArrayList<>();
                 if (r.reversed()) {
-                    flags.add("REVERSED");
+                    flags.add(tr("REVERSED"));
                 }
                 if (r.hasGaps()) {
-                    flags.add("GAPS");
+                    flags.add(tr("GAPS"));
                 }
                 if (r.fromCachedShape()) {
                     // ways not loaded: compared with the shape stored in the OSM cache
