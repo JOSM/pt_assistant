@@ -24,6 +24,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.PathEn
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.StopCall;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.WayOccurrence;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
@@ -214,13 +215,13 @@ final class PtNetworkBuilder {
         for (int c = 0; c < calls.size(); c++) {
             StopCall call = calls.get(c);
             StopCall pair = c + 1 < calls.size() ? calls.get(c + 1) : null;
-            StopCall position = PTStop.isPTStopPosition(call.member()) ? call : null;
-            StopCall platform = PTStop.isPTPlatform(call.member()) ? call : null;
+            StopCall position = StopRoles.kindOf(call.member()) == StopRoles.Kind.STOP_POSITION ? call : null;
+            StopCall platform = StopRoles.kindOf(call.member()) == StopRoles.Kind.PLATFORM ? call : null;
             // a stop_position and its platform listed next to each other are one stop
             if (pair != null && samesStop(call, pair)) {
-                if (position == null && PTStop.isPTStopPosition(pair.member())) {
+                if (position == null && StopRoles.kindOf(pair.member()) == StopRoles.Kind.STOP_POSITION) {
                     position = pair;
-                } else if (platform == null && PTStop.isPTPlatform(pair.member())) {
+                } else if (platform == null && StopRoles.kindOf(pair.member()) == StopRoles.Kind.PLATFORM) {
                     platform = pair;
                 }
                 c++;
@@ -238,20 +239,11 @@ final class PtNetworkBuilder {
     }
 
     private static boolean samesStop(StopCall a, StopCall b) {
-        boolean pair = PTStop.isPTStopPosition(a.member()) && PTStop.isPTPlatform(b.member())
-            || PTStop.isPTPlatform(a.member()) && PTStop.isPTStopPosition(b.member());
-        if (!pair) {
-            return false;
-        }
-        if (a.node() != null && a.node() == b.node()) {
+        if (a.node() != null && a.node() == b.node() && StopRoles.kindOf(a.member()) != StopRoles.kindOf(b.member())) {
             return true;
         }
-        Relation areaA = stopArea(a.member().getMember());
-        if (areaA != null && areaA == stopArea(b.member().getMember())) {
-            return true;
-        }
-        String na = a.member().getMember().getName();
-        return na != null && na.equalsIgnoreCase(b.member().getMember().getName());
+        // a platform and a stop_position next to each other: in one stop_area, one name, close, or not downloaded
+        return StopRoles.sameStop(a.member(), b.member());
     }
 
     private static Relation stopArea(OsmPrimitive p) {

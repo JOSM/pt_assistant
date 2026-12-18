@@ -78,6 +78,36 @@ public final class GtfsOperatorProfile {
     private final Map<String, String> networkDisplayNames;
     private final List<String> stopTagsToRemove;
     private final boolean leftHandTraffic;
+    private final StopMembers stopMembers;
+
+    /** Which stops a route relation created from GTFS lists: the platforms, the stop_positions, or both. */
+    public enum StopMembers {
+        /** only the platforms: one member per stop */
+        PLATFORMS("platforms"),
+        /** a stop_position and the platform after it, for every stop that has both */
+        BOTH("both"),
+        /** only the stop_positions; a stop without one gets its platform */
+        STOP_POSITIONS("stop_positions");
+
+        private final String key;
+
+        StopMembers(String key) {
+            this.key = key;
+        }
+
+        public String key() {
+            return key;
+        }
+
+        public static StopMembers fromKey(String key) {
+            for (StopMembers m : values()) {
+                if (m.key.equalsIgnoreCase(key == null ? "" : key.trim())) {
+                    return m;
+                }
+            }
+            return PLATFORMS;
+        }
+    }
 
     public GtfsOperatorProfile(
         String id,
@@ -212,7 +242,33 @@ public final class GtfsOperatorProfile {
         List<String> stopTagsToRemove,
         boolean leftHandTraffic
     ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys, lineIdPattern,
+            networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey, stopDefaultTags,
+            excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, StopMembers.PLATFORMS);
+    }
+
+    /** @param stopMembers which stops a route relation created from GTFS lists */
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters,
+        String stopRouteRefKey,
+        Map<String, String> stopDefaultTags,
+        String excludeRouteRefRegexes,
+        Map<String, String> networkDisplayNames,
+        List<String> stopTagsToRemove,
+        boolean leftHandTraffic,
+        StopMembers stopMembers
+    ) {
         this.leftHandTraffic = leftHandTraffic;
+        this.stopMembers = stopMembers == null ? StopMembers.PLATFORMS : stopMembers;
         this.id = id == null || id.isBlank() ? "custom" : id.trim();
         this.name = name == null || name.isBlank() ? this.id : name.trim();
         this.autoDetectRouteIdPrefix = autoDetectRouteIdPrefix == null ? "" : autoDetectRouteIdPrefix.trim();
@@ -267,7 +323,22 @@ public final class GtfsOperatorProfile {
         }
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
-            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left);
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left, stopMembers);
+    }
+
+    /** @return which stops a route relation created from GTFS lists; the platforms unless the profile says else */
+    public StopMembers getStopMembers() {
+        return stopMembers;
+    }
+
+    /** @return a copy of this profile that creates routes with these stops as members */
+    public GtfsOperatorProfile withStopMembers(StopMembers members) {
+        if (members == stopMembers) {
+            return this;
+        }
+        return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, members);
     }
 
     /**
@@ -277,7 +348,8 @@ public final class GtfsOperatorProfile {
     public GtfsOperatorProfile withStopRefKeys(List<String> keys) {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, keys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
-            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic);
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
+            stopMembers);
     }
 
     /**
@@ -289,7 +361,8 @@ public final class GtfsOperatorProfile {
     public GtfsOperatorProfile asProfileFor(String newId, String newName, String routeIdPrefix) {
         return new GtfsOperatorProfile(newId, newName, routeIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
-            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic);
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
+            stopMembers);
     }
 
     /**
@@ -517,6 +590,7 @@ public final class GtfsOperatorProfile {
             .add("excludeRouteRefRegexes", excludeRouteRefRegexes)
             .add("stopMatchDistanceMeters", stopMatchDistanceMeters)
             .add("drivingSide", leftHandTraffic ? "left" : "right")
+            .add("stopMembers", stopMembers.key())
             .add("stopDefaultTags", stopTagsObj)
             .add("stopTagsToRemove", stopTagsToRemoveArr)
             .add("stopRefKeys", stopRefs)
@@ -668,7 +742,8 @@ public final class GtfsOperatorProfile {
                 stopRefKeys, lineIdPattern, networkMap, converter,
                 stopMatchDist, stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes,
                 networkDisplayNames, stopTagsToRemove,
-                "left".equalsIgnoreCase(obj.getString("drivingSide", "right").trim())
+                "left".equalsIgnoreCase(obj.getString("drivingSide", "right").trim()),
+                StopMembers.fromKey(obj.getString("stopMembers", "platforms"))
             );
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);

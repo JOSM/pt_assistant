@@ -78,6 +78,7 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JTextField operatorTagField;
     private final JTextField operatorRefKeyField;
     private final JComboBox<String> drivingSideField;
+    private final JComboBox<String> stopMembersField;
     private final JTextField stopRefKeysField;
     private final JTextField lineIdRegexField;
     private final JTextField networkMapField;
@@ -119,6 +120,12 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.drivingSideField.setSelectedIndex(profile.isLeftHandTraffic() ? 1 : 0);
         this.drivingSideField.setToolTipText(tr("Which side of the road vehicles drive on; the PT route editor "
             + "draws stops on that side of the ways"));
+        this.stopMembersField = new JComboBox<>(new String[] {tr("platforms only"),
+            tr("stop_position and platform"), tr("stop_positions only")});
+        this.stopMembersField.setSelectedIndex(profile.getStopMembers().ordinal());
+        this.stopMembersField.setToolTipText(tr("Which stops a route relation that is created from GTFS lists. Routes "
+            + "that exist already keep the members they have. A platform and a stop_position listed next to each "
+            + "other count as one stop."));
         this.stopRefKeysField = new JTextField(String.join(", ", profile.getStopRefKeys()), 40);
         this.lineIdRegexField = new JTextField(profile.getLineIdRegex(), 35);
         this.networkMapField = new JTextField(
@@ -322,6 +329,9 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("Driving side:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(drivingSideField, GBC.eol().insets(0, 4, 4, 4));
 
+        panel.add(new JLabel(tr("Stops in a new route:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(stopMembersField, GBC.eol().insets(0, 4, 4, 4));
+
         panel.add(new JLabel(tr("Stop ref keys (comma-separated):")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopRefKeysField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
 
@@ -433,7 +443,8 @@ public class GtfsProfileEditorDialog extends JDialog {
             initialProfile.getExcludeRouteRefRegexes(),
             initialProfile.getNetworkDisplayNames(),
             splitCsv(stopTagsToRemoveField.getText())
-        ).withLeftHandTraffic(drivingSideField.getSelectedIndex() == 1);
+        ).withLeftHandTraffic(drivingSideField.getSelectedIndex() == 1)
+            .withStopMembers(GtfsOperatorProfile.StopMembers.values()[stopMembersField.getSelectedIndex()]);
     }
 
     private void saveProfile() {
