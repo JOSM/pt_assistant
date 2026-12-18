@@ -11,7 +11,6 @@ import org.openstreetmap.josm.data.preferences.IntegerProperty;
 import org.openstreetmap.josm.data.preferences.StringProperty;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformNodeAction;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTViewMode;
-import org.openstreetmap.josm.plugins.pt_assistant.gui.RainbowSegmentStyle;
 
 /**
  * PT assistant plugin properties.
@@ -21,8 +20,6 @@ public final class PTProperties {
 
     public static final StringProperty PAINT_VIEW_MODE =
         new StringProperty("pt_assistant.paint-view-mode", PTViewMode.DEFAULT.getKey());
-    public static final StringProperty RAINBOW_SEGMENT_STYLE =
-        new StringProperty("pt_assistant.rainbow-segment-style", RainbowSegmentStyle.OPPOSITE_TO_STOPS.getKey());
     public static final IntegerProperty SPIDER_MIN_WAY_LENGTH_METERS =
         new IntegerProperty("pt_assistant.spider-min-way-length-meters", 2);
     /** Whether the spider view shows line badges where lines join or leave a corridor. */
@@ -49,16 +46,6 @@ public final class PTProperties {
 
     public static void setPaintViewMode(PTViewMode mode) {
         PAINT_VIEW_MODE.put(mode == null ? PTViewMode.DEFAULT.getKey() : mode.getKey());
-        notifyViewListeners();
-    }
-
-    public static RainbowSegmentStyle getRainbowSegmentStyle() {
-        return RainbowSegmentStyle.fromKey(RAINBOW_SEGMENT_STYLE.get());
-    }
-
-    public static void setRainbowSegmentStyle(RainbowSegmentStyle style) {
-        RAINBOW_SEGMENT_STYLE.put(
-            style == null ? RainbowSegmentStyle.OPPOSITE_TO_STOPS.getKey() : style.getKey());
         notifyViewListeners();
     }
 

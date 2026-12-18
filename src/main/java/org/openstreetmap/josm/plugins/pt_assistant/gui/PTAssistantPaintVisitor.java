@@ -112,7 +112,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
         switch (PTProperties.getPaintViewMode()) {
             case SPIDER_BUNDLES -> visitSpiderBundles(List.of(r));
-            case RAINBOW_STOPS -> visitRainbowStops(r);
+            case LEGS -> visitLegs(r);
             case NETWORK_LEVELS -> visitNetworkLevels(r);
             case DEFAULT -> visitDefault(r);
         }
@@ -265,51 +265,79 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
     }
 
-    private void visitRainbowStops(Relation r) {
-        boolean showStops = PTProperties.isShowStops(PTViewMode.RAINBOW_STOPS);
-        boolean showLabels = PTProperties.isShowStopLabels(PTViewMode.RAINBOW_STOPS);
-        int opacity = PTProperties.getModeOpacity(PTViewMode.RAINBOW_STOPS);
+    /**
+     * The legs between the stops, each in a colour of its own, the stretches that several legs run over in the mix of
+     * their colours taking turns along it like a dashed line, with the stops and their visit numbers.
+     */
+    /** How long each colour is along a stretch that several legs share. */
+    private static final float ALTERNATE_DASH_PIXELS = 9f;
 
-        Trip trip = r != null && r.getDataSet() != null ? PtNetwork.forDataSet(r.getDataSet()).trip(r) : null;
-        if (trip != null) {
-            RainbowLegPlanner.RainbowLegPlan plan = RainbowLegPlanner.plan(trip, PTProperties.getRainbowSegmentStyle());
-            for (RainbowLegPlanner.Piece piece : plan.pieces()) {
-                drawPolyline(screenPoints(piece.nodes(), false), withOpacity(piece.colour(), opacity));
-            }
-            trip.ways().stream().map(tw -> tw.way().way()).distinct().forEach(this::drawWayOnewayTriangles);
-            for (RainbowLegPlanner.GapMark gap : plan.gaps()) {
-                drawGap(gap);
-            }
-            if (showStops) {
-                for (RainbowRouteSegmenter.StopColor sc : plan.stops()) {
-                    drawStop(sc.primitive(), sc.isStopPosition(), withOpacity(sc.color(), Math.max(opacity, 60)));
-                }
-                for (OsmPrimitive p : plan.unplaced()) {
-                    drawUnplacedStop(p);
-                }
-            }
-            if (showLabels) {
-                showRefs(r);
-            }
+    private void visitLegs(Relation r) {
+        Trip trip = r != null && r.getDataSet() != null && RouteUtils.isPTRoute(r)
+            ? PtNetwork.forDataSet(r.getDataSet()).trip(r) : null;
+        if (trip == null) {
+            visitDefault(r);
             return;
         }
+        boolean showStops = PTProperties.isShowStops(PTViewMode.LEGS);
+        boolean showLabels = PTProperties.isShowStopLabels(PTViewMode.LEGS);
+        int opacity = PTProperties.getModeOpacity(PTViewMode.LEGS);
+        NetworkLevelsPlanner.Plan plan = NetworkLevelsPlanner.plan(trip);
+        drawFocusHalo(r, trip);
 
-        Collection<Relation> bundleRoutes = r != null && r.getDataSet() != null
-                ? r.getDataSet().getRelations().stream().filter(RouteUtils::isPTRoute).toList()
-                : (r != null ? List.of(r) : List.of());
-        Map<Way, List<Relation>> wayBundles = SpiderOffsetCalculator.collectWayBundles(bundleRoutes);
-        RainbowRouteSegmenter.RainbowPlan plan =
-            RainbowRouteSegmenter.segment(r, PTProperties.getRainbowSegmentStyle(), wayBundles);
-        for (RainbowRouteSegmenter.WayColor wc : plan.ways()) {
-            drawWay(wc.way(), withOpacity(wc.color(), opacity));
-        }
-        if (showStops) {
-            for (RainbowRouteSegmenter.StopColor sc : plan.stops()) {
-                drawStop(sc.primitive(), sc.isStopPosition(), withOpacity(sc.color(), Math.max(opacity, 60)));
+        List<LegMixPlanner.Leg> legs = plan.legs().stream()
+            .map(l -> new LegMixPlanner.Leg(l.nodes(), l.leg().gap())).toList();
+        BasicStroke solid = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
+        BasicStroke dashed = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f,
+            new float[] {8f, 6f}, 0f);
+        for (LegMixPlanner.Run run : LegMixPlanner.plan(legs)) {
+            List<SpiderOffsetCalculator.OffsetPoint> points = screenPoints(run.nodes(), false);
+            if (run.legs().size() < 2) {
+                drawPolyline(points, withOpacity(run.colour(), Math.max(opacity, 70)), run.gap() ? dashed : solid);
+                continue;
+            }
+            // a stretch of several legs: their colours take turns along it, like a dashed line
+            int n = run.legs().size();
+            for (int k = 0; k < n; k++) {
+                BasicStroke turn = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f,
+                    new float[] {ALTERNATE_DASH_PIXELS, ALTERNATE_DASH_PIXELS * (n - 1)}, ALTERNATE_DASH_PIXELS * (n - k));
+                drawPolyline(points, withOpacity(LegMixPlanner.legColour(run.legs().get(k)), Math.max(opacity, 70)),
+                    turn);
             }
         }
-        if (showLabels) {
-            showRefs(r);
+        trip.ways().stream().map(tw -> tw.way().way()).distinct().forEach(this::drawWayOnewayTriangles);
+        if (showStops) {
+            for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
+                if (!mark.placed()) {
+                    drawUnplacedStop(mark.primitive());
+                    continue;
+                }
+                drawStop(mark.primitive(), mark.stopPosition(), withOpacity(new Color(0x1565C0), Math.max(opacity, 60)));
+            }
+        }
+        if (showLabels && labelsAtThisScale()) {
+            for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
+                drawVisitNumbers(mark);
+            }
+        }
+    }
+
+    /**
+     * An extra halo under the route that is selected, or has the focus in the relation editor, so that it stands out
+     * from the other routes that are drawn.
+     */
+    private void drawFocusHalo(Relation r, Trip trip) {
+        if (!(g instanceof Graphics2D) || !PTAssistantLayerManager.PTLM.getLayer().isFocused(r)) {
+            return;
+        }
+        BasicStroke wide = new BasicStroke(17f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+        BasicStroke narrow = new BasicStroke(12f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+        List<Way> ways = trip.ways().stream().map(tw -> tw.way().way()).distinct().toList();
+        for (Way way : ways) {
+            drawPolyline(screenPoints(way.getNodes(), false), new Color(255, 193, 7, 90), wide);
+        }
+        for (Way way : ways) {
+            drawPolyline(screenPoints(way.getNodes(), false), new Color(255, 255, 255, 140), narrow);
         }
     }
 
@@ -329,6 +357,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         boolean showLabels = PTProperties.isShowStopLabels(PTViewMode.NETWORK_LEVELS);
         int opacity = PTProperties.getModeOpacity(PTViewMode.NETWORK_LEVELS);
         NetworkLevelsPlanner.Plan plan = NetworkLevelsPlanner.plan(trip);
+        drawFocusHalo(r, trip);
 
         BasicStroke segmentStroke = new BasicStroke(5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
         for (NetworkLevelsPlanner.SegmentPiece piece : plan.segments()) {
@@ -544,24 +573,6 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     private static Color readableOn(Color bg) {
         double luminance = 0.2126 * bg.getRed() + 0.7152 * bg.getGreen() + 0.0722 * bg.getBlue();
         return luminance > 150 ? Color.BLACK : Color.WHITE;
-    }
-
-    private void drawGap(RainbowLegPlanner.GapMark gap) {
-        if (!(g instanceof Graphics2D g2d) || !gap.end().isDrawable() || !gap.start().isDrawable()) {
-            return;
-        }
-        Point a = mv.getPoint(gap.end());
-        Point b = mv.getPoint(gap.start());
-        Stroke prevStroke = g2d.getStroke();
-        Color prevColor = g2d.getColor();
-        g2d.setColor(Color.RED);
-        g2d.setStroke(new BasicStroke(3f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, new float[] {8f, 6f}, 0f));
-        g2d.drawLine(a.x, a.y, b.x, b.y);
-        g2d.setStroke(new BasicStroke(2.5f));
-        g2d.drawOval(a.x - 9, a.y - 9, 18, 18);
-        g2d.drawOval(b.x - 9, b.y - 9, 18, 18);
-        g2d.setStroke(prevStroke);
-        g2d.setColor(prevColor);
     }
 
     private void drawUnplacedStop(OsmPrimitive primitive) {

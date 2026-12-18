@@ -116,6 +116,18 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
 
     public void setPrimitives(List<OsmPrimitive> newPrimitives) {
         primitives = new ArrayList<>(newPrimitives);
+        focused = null;
+    }
+
+    /** The relation that has the focus in the relation editor, when it was the last thing to choose what is drawn. */
+    private Relation focused;
+
+    /**
+     * @param relation a route that is drawn
+     * @return whether it is selected, or has the focus in the relation editor: it gets an extra halo
+     */
+    public boolean isFocused(Relation relation) {
+        return relation != null && (relation.isSelected() || relation == focused);
     }
 
     @Override
@@ -188,6 +200,7 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
     private void repaintNow(Relation relation) {
         primitives.clear();
         primitives.add(relation);
+        focused = relation;
         if (!MainApplication.getLayerManager().containsLayer(this)) {
             MainApplication.getLayerManager().addLayer(this);
         }
