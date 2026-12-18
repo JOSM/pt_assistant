@@ -352,6 +352,12 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
         trip.ways().stream().map(tw -> tw.way().way()).distinct().forEach(this::drawWayOnewayTriangles);
         if (showStops) {
+            // under the stops: the shading that shows which platform and stop_position the model takes as one stop
+            if (haloAtThisScale()) {
+                for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
+                    drawStopHalo(mark);
+                }
+            }
             for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
                 if (!mark.placed()) {
                     drawUnplacedStop(mark.primitive());
@@ -366,6 +372,39 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 drawVisitNumbers(mark);
             }
         }
+    }
+
+    /** The shading is left out from this scale on, as the labels are when they are set to hide: zoomed out it is mud. */
+    private boolean haloAtThisScale() {
+        double scale = mv != null ? mv.getScale() : MainApplication.getMap().mapView.getScale();
+        return shouldShowLabels(scale, true, PTProperties.LABEL_MAX_SCALE.get());
+    }
+
+    private static final Color HALO = new Color(0x00897B);
+
+    /** Shades the platform and the stop_position of a stop, solid for a stop_area, dashed where only the route links them. */
+    private void drawStopHalo(NetworkLevelsPlanner.StopMark mark) {
+        StopHalos.Link link = StopHalos.linkOf(mark.stop());
+        if (link == null || !(g instanceof Graphics2D g2d)) {
+            return;
+        }
+        java.awt.geom.Area area = StopHalos.shape(mark.stop().platform(), mark.stop().stopPosition(), mark.stop().ways(), node -> {
+            Point pt = mv.getPoint(node);
+            return new java.awt.geom.Point2D.Double(pt.x, pt.y);
+        }, 14);
+        if (area == null) {
+            return;
+        }
+        Color prevColor = g2d.getColor();
+        Stroke prevStroke = g2d.getStroke();
+        g2d.setColor(new Color(HALO.getRed(), HALO.getGreen(), HALO.getBlue(), 70));
+        g2d.fill(area);
+        g2d.setColor(new Color(HALO.getRed(), HALO.getGreen(), HALO.getBlue(), 200));
+        g2d.setStroke(link == StopHalos.Link.STOP_AREA ? new BasicStroke(2f)
+            : new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, new float[] {6f, 4f}, 0f));
+        g2d.draw(area);
+        g2d.setStroke(prevStroke);
+        g2d.setColor(prevColor);
     }
 
     private void drawSegmentEnd(NetworkLevelsPlanner.SegmentEnd end) {
