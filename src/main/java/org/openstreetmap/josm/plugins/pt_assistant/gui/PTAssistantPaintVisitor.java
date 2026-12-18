@@ -267,8 +267,11 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
 
     /**
      * The legs between the stops, each in a colour of its own, the stretches that several legs run over in the mix of
-     * their colours, with the stops and their visit numbers.
+     * their colours taking turns along it like a dashed line, with the stops and their visit numbers.
      */
+    /** How long each colour is along a stretch that several legs share. */
+    private static final float ALTERNATE_DASH_PIXELS = 9f;
+
     private void visitLegs(Relation r) {
         Trip trip = r != null && r.getDataSet() != null && RouteUtils.isPTRoute(r)
             ? PtNetwork.forDataSet(r.getDataSet()).trip(r) : null;
@@ -288,8 +291,19 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         BasicStroke dashed = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f,
             new float[] {8f, 6f}, 0f);
         for (LegMixPlanner.Run run : LegMixPlanner.plan(legs)) {
-            drawPolyline(screenPoints(run.nodes(), false), withOpacity(run.colour(), Math.max(opacity, 70)),
-                run.gap() ? dashed : solid);
+            List<SpiderOffsetCalculator.OffsetPoint> points = screenPoints(run.nodes(), false);
+            if (run.legs().size() < 2) {
+                drawPolyline(points, withOpacity(run.colour(), Math.max(opacity, 70)), run.gap() ? dashed : solid);
+                continue;
+            }
+            // a stretch of several legs: their colours take turns along it, like a dashed line
+            int n = run.legs().size();
+            for (int k = 0; k < n; k++) {
+                BasicStroke turn = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f,
+                    new float[] {ALTERNATE_DASH_PIXELS, ALTERNATE_DASH_PIXELS * (n - 1)}, ALTERNATE_DASH_PIXELS * (n - k));
+                drawPolyline(points, withOpacity(LegMixPlanner.legColour(run.legs().get(k)), Math.max(opacity, 70)),
+                    turn);
+            }
         }
         trip.ways().stream().map(tw -> tw.way().way()).distinct().forEach(this::drawWayOnewayTriangles);
         if (showStops) {
