@@ -54,6 +54,11 @@ public final class WayUtils {
         );
     }
 
+    /** @return whether the ways have a node in common, anywhere along them (not only at their ends) */
+    public static boolean shareNode(final Way w1, final Way w2) {
+        return findFirstCommonNode(w1, w2).isPresent();
+    }
+
     /**
      * Find first common node
      *

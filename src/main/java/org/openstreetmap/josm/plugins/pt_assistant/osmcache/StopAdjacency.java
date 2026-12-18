@@ -180,6 +180,8 @@ public final class StopAdjacency {
                 }
             }
         }
+        Map<Way, Integer> arrivals = new LinkedHashMap<>();
+        Map<Way, Integer> departures = new LinkedHashMap<>();
         for (Relation r : routes) {
             List<Way> ways = r.getMembers().stream()
                 .filter(m -> m.isWay() && usable(m.getWay())).map(RelationMember::getWay).toList();
@@ -188,17 +190,38 @@ public final class StopAdjacency {
                 if (!w.containsNode(joint)) {
                     continue;
                 }
-                Way next = i + 1 < ways.size() && w.isFirstLastNode(joint) && ways.get(i + 1).containsNode(joint)
-                    ? ways.get(i + 1) : w;
-                votes.merge(List.of(w, next), 1, Integer::sum);
+                boolean end = w.isFirstLastNode(joint);
+                if (end && i + 1 < ways.size() && ways.get(i + 1).containsNode(joint) && ways.get(i + 1) != w) {
+                    votes.merge(List.of(w, ways.get(i + 1)), 1, Integer::sum); // turns onto the next way here
+                } else if (!end) {
+                    votes.merge(List.of(w, w), 1, Integer::sum); // drives through on one way
+                } else if (i == 0 && ways.size() > 1) {
+                    departures.merge(w, 1, Integer::sum); // the route starts here: it only departs on w
+                } else if (i == ways.size() - 1 && ways.size() > 1) {
+                    arrivals.merge(w, 1, Integer::sum); // the route ends here: it only arrives on w
+                }
                 break;
             }
         }
-        return votes.entrySet().stream()
+        Choice full = votes.entrySet().stream()
             .max(Map.Entry.<List<Way>, Integer>comparingByValue()
                 .thenComparing(e -> -e.getKey().get(0).getUniqueId())
                 .thenComparing(e -> -e.getKey().get(1).getUniqueId()))
             .map(e -> Choice.of(e.getKey().get(0), e.getKey().get(1), SOURCE_ROUTES)).orElse(null);
+        if (full != null) {
+            return full;
+        }
+        // routes that start or end here each tell one way: the arrival way is not the departure way of a route
+        // that starts here, nor the other way round
+        Way arrive = mostVoted(arrivals);
+        Way depart = mostVoted(departures);
+        return arrive != null && depart != null ? Choice.of(arrive, depart, SOURCE_ROUTES) : null;
+    }
+
+    private static Way mostVoted(Map<Way, Integer> votes) {
+        return votes.entrySet().stream()
+            .max(Map.Entry.<Way, Integer>comparingByValue().thenComparing(e -> -e.getKey().getUniqueId()))
+            .map(Map.Entry::getKey).orElse(null);
     }
 
     /** One side of a way leaving the joint: toward its last node or toward its first. */

@@ -39,6 +39,13 @@ public final class LegMixPlanner {
         return Color.getHSBColor(hue, 0.8f, brightness);
     }
 
+    /** @return the same hue, a little lighter: for the cache's version of a leg */
+    public static Color lighter(Color colour) {
+        return new Color(colour.getRed() + (255 - colour.getRed()) * 55 / 100,
+            colour.getGreen() + (255 - colour.getGreen()) * 55 / 100,
+            colour.getBlue() + (255 - colour.getBlue()) * 55 / 100);
+    }
+
     /** @return the average of the colours: the legs together on one stretch */
     public static Color mix(List<Color> colours) {
         int r = 0;

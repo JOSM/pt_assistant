@@ -103,6 +103,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteMembers;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
@@ -150,6 +151,20 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     boolean halt = false;
     boolean abort = false;
     boolean showOption0 = false;
+    /**
+     * Option 0 / W chose turn by turn: the ways of other routes are not proposed as longer stretches. Stays so until
+     * the mapper chooses the longer proposals again with the same option; only a new start of the helper resets it.
+     */
+    boolean turnByTurn = false;
+
+    /** Option 0 / W: switches between the longer proposals (from other routes) and turn by turn. */
+    void toggleTurnByTurn() {
+        turnByTurn = !turnByTurn;
+        boolean now = turnByTurn;
+        journal().reasoned(HelperJournal.Kind.DECISION, () -> now
+            ? tr("Turn by turn: the longer proposals from other routes are left out until Longer is chosen")
+            : tr("Longer proposals: the ways other routes use between these ways are proposed again"));
+    }
     boolean onFly = false;
     boolean aroundGaps = false;
     boolean aroundStops = false;
@@ -365,6 +380,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     @Override
     public void actionPerformed(ActionEvent e) {
+        turnByTurn = false;
         if (relation.hasIncompleteMembers()) {
             downloadIncompleteRelations();
             new Notification(tr("Downloading incomplete relation members. Kindly wait till download gets over."))
@@ -577,14 +593,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     static boolean isRouteWayMember(RelationMember rm) {
-        if (rm == null || !rm.isWay()) {
-            return false;
-        }
-        if (rm.hasRole("platform", "platform_entry_only", "platform_exit_only",
-                "stop", "stop_entry_only", "stop_exit_only")) {
-            return false;
-        }
-        return !PTStop.isPTStop(rm) && RouteUtils.isPTWay(rm);
+        return RouteMembers.isItineraryWay(rm);
     }
 
     private boolean hasRouteWays() {
@@ -1750,7 +1759,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         for (int k = 0; k < legs.size() && !abort; k++) {
             StopLegConnector.LegPlan leg = legs.get(k);
             int number = k + 1;
-            LegAnswer answer = all ? LegAnswer.ADD : askLeg(leg, number, legs.size());
+            // legs that another route takes over stops in a row are taken or left together
+            List<StopLegConnector.LegPlan> group = new ArrayList<>(List.of(leg));
+            while (leg.inRun() && k + group.size() < legs.size()
+                    && legs.get(k + group.size()).runStart() == leg.runStart() && legs.get(k + group.size()).inRun()) {
+                group.add(legs.get(k + group.size()));
+            }
+            LegAnswer answer = all ? LegAnswer.ADD
+                : askLeg(group.size() > 1 ? StopLegConnector.merged(group) : new StopLegConnector.LegPlan(leg.from(),
+                    leg.to(), leg.ways(), leg.existing(), leg.found(), leg.followsGpx(), leg.replaced(),
+                    leg.learnedFrom()), number, legs.size());
             if (answer == LegAnswer.STOP) {
                 break;
             }
@@ -1759,9 +1777,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 allFrom = number;
             }
             if (answer != LegAnswer.SKIP) {
-                accepted.add(leg);
-                numbers.add(number);
+                for (int g = 0; g < group.size(); g++) {
+                    accepted.add(group.get(g));
+                    numbers.add(number + g);
+                }
             }
+            k += group.size() - 1;
         }
         if (abort) {
             return;
@@ -1846,7 +1867,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         shown.add(leg.from().way());
         shown.add(leg.to().way());
         AutoScaleAction.zoomTo(shown);
-        String message = tr("Leg {0} of {1}: from {2} to {3}", number, count, leg.from().name(), leg.to().name())
+        String message = (leg.inRun()
+            ? tr("Legs {0} to {1} of {2}: from {3} to {4}", number, number + leg.runLegs() - 1, count,
+                leg.from().name(), leg.to().name())
+            : tr("Leg {0} of {1}: from {2} to {3}", number, count, leg.from().name(), leg.to().name()))
             + "\n" + trn("Add the selected way between these stops?", "Add the {0} selected ways between these stops?",
                 leg.ways().size(), leg.ways().size())
             + (leg.followsGpx() ? "\n" + tr("They follow the GPX track.") : "")
@@ -2762,8 +2786,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     deleteWayAfterIndex(ways.get(k), i);
                 }
             }
-            memberTableModel.addMembersAfterIdx(ways, i);
-            members.addAll(i + 1, c);
+            // the ways of the itinerary go after all the stops and platforms, also those mapped as ways
+            int after = RouteMembers.itineraryInsertionIndex(members, i + 1);
+            memberTableModel.addMembersAfterIdx(ways, after - 1);
+            members.addAll(after, c);
             noteAdded(ways);
         } catch (Exception e) {
             Logging.error(e);
@@ -2920,7 +2946,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         boolean hasDonor = directRoute != null
             && directRoute.size() > 0
-            && !shorterRoutes
+            && !turnByTurn
             && parentWays.size() > 0
             && notice == null;
         if (hasDonor) {
@@ -2952,7 +2978,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             if (gpxGuide != null) {
                 variants.sort(Comparator.comparingInt(path -> gpxGuide.followsPath(path) ? 0 : 1));
             }
-            showOption0 = false;
+            // in turn by turn mode the way back to the longer proposals stays on offer
+            showOption0 = turnByTurn && directRoute != null && !directRoute.isEmpty();
             nextIndex = false;
             displayFixVariantsWithOverlappingWays(variants);
             return;
@@ -5070,7 +5097,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                         shorterRoutes = false;
                         removeCurrentEdge();
                     } else if (typedKeyUpperCase == 'W' || typedKeyUpperCase == '0') {
-                        shorterRoutes = !shorterRoutes;
+                        toggleTurnByTurn();
                         removeKeyListenerAndTemporaryLayer(this);
                         callNextWay(currentIndex);
                     } else if (typedKeyUpperCase == 'V' || typedKeyUpperCase == '8') {
@@ -5152,10 +5179,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             removeCurrentEdge();
         }));
         if (showOption0) {
-            actionOptions.add(new ChoiceOption(numeric ? '0' : 'W', tr("Shorter"), null, () -> {
+            actionOptions.add(new ChoiceOption(numeric ? '0' : 'W', turnByTurn ? tr("Longer") : tr("Shorter"), null, () -> {
                 downloadCounter = 0;
                 nextIndex = true;
-                shorterRoutes = !shorterRoutes;
+                toggleTurnByTurn();
                 removeKeyListenerAndTemporaryLayer(keyListener);
                 callNextWay(currentIndex);
             }));

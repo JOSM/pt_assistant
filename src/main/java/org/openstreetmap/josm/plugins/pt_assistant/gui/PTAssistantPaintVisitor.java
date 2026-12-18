@@ -285,6 +285,8 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         NetworkLevelsPlanner.Plan plan = NetworkLevelsPlanner.plan(trip);
         drawFocusHalo(r, trip);
 
+        drawCachedLegs(r, opacity);
+
         List<LegMixPlanner.Leg> legs = plan.legs().stream()
             .map(l -> new LegMixPlanner.Leg(l.nodes(), l.leg().gap())).toList();
         BasicStroke solid = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
@@ -318,6 +320,33 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         if (showLabels && labelsAtThisScale()) {
             for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
                 drawVisitNumbers(mark);
+            }
+        }
+    }
+
+    /**
+     * The legs as the cache has them, in a wider, lighter line of the hue of the leg under the legs of the data: where
+     * the two agree the light line is a border around the leg, where they differ it shows on its own, or the leg of
+     * the data lies outside of it.
+     */
+    private void drawCachedLegs(Relation r, int opacity) {
+        if (!(g instanceof Graphics2D) || r.isNew()) {
+            return;
+        }
+        List<org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedLegs.Leg> cached =
+            org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedLegs.of(r.getUniqueId(),
+                () -> MainApplication.getMap().mapView.repaint());
+        BasicStroke wide = new BasicStroke(13f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+        int index = 0;
+        for (org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedLegs.Leg leg : cached) {
+            Color colour = withOpacity(LegMixPlanner.lighter(LegMixPlanner.legColour(index++)), Math.max(opacity, 70));
+            for (List<org.openstreetmap.josm.data.coor.LatLon> way : leg.ways()) {
+                List<SpiderOffsetCalculator.OffsetPoint> points = new ArrayList<>();
+                for (org.openstreetmap.josm.data.coor.LatLon p : way) {
+                    Point pt = mv.getPoint(p);
+                    points.add(new SpiderOffsetCalculator.OffsetPoint(pt.x, pt.y));
+                }
+                drawPolyline(points, colour, wide);
             }
         }
     }

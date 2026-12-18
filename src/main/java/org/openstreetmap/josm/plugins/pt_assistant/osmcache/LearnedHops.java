@@ -206,6 +206,76 @@ public final class LearnedHops {
         index = fresh;
     }
 
+    /**
+     * The hops of one route that follow each other: the ways it takes over several stops in a row.
+     *
+     * @param stops how many stops it covers (the hops plus one)
+     * @param wayIds the ways in order of travel, a way that two hops share (at a stop on a junction) once
+     */
+    public record Run(long relationId, int stops, List<Long> wayIds, long learnedAt) {
+    }
+
+    /**
+     * @param stopKeys the route's stops in order, each by {@link #key}
+     * @param from the position in {@code stopKeys} the runs start at
+     * @param exclude the route that is being edited: what it taught itself is no help
+     * @return the runs of other routes that go over {@code stopKeys[from]}, {@code stopKeys[from + 1]} and on, as
+     * many stops in a row as they have in common with it, the longest first
+     */
+    public static List<Run> runs(List<String> stopKeys, int from, Relation exclude) {
+        List<Run> out = new ArrayList<>();
+        if (from < 0 || from + 1 >= stopKeys.size()) {
+            return out;
+        }
+        for (Hop first : index.getOrDefault(stopKeys.get(from) + '>' + stopKeys.get(from + 1), List.of())) {
+            if (exclude != null && first.relationId() == exclude.getUniqueId()) {
+                continue;
+            }
+            List<Hop> hops = BY_RELATION.getOrDefault(first.relationId(), List.of());
+            int at = hops.indexOf(first);
+            if (at < 0) {
+                continue;
+            }
+            List<Long> ways = new ArrayList<>(first.wayIds());
+            int stops = 2;
+            Hop previous = first;
+            for (int k = at + 1; k < hops.size() && from + stops < stopKeys.size(); k++) {
+                Hop next = hops.get(k);
+                String target = stopKeys.get(from + stops);
+                if (!sameStop(previous.toKeys(), next.fromKeys()) || !next.toKeys().contains(target)) {
+                    break;
+                }
+                join(ways, next.wayIds());
+                stops++;
+                previous = next;
+            }
+            out.add(new Run(first.relationId(), stops, ways, first.learnedAt()));
+        }
+        // the longest first, then the one learned last
+        out.sort(Comparator.comparingInt(Run::stops).reversed().thenComparing(Comparator.comparingLong(Run::learnedAt)
+            .reversed()));
+        return out;
+    }
+
+    /**
+     * Adds the ways of the next hop to those so far. A hop starts with the way its first stop lies on, and so the
+     * ways the two hops have in common (the stop's way, and a way next to it where the stop is at a junction) are
+     * added once: the longest tail of {@code ways} that is the start of {@code next} is not repeated.
+     */
+    static void join(List<Long> ways, List<Long> next) {
+        for (int k = Math.min(ways.size(), next.size()); k >= 1; k--) {
+            if (ways.subList(ways.size() - k, ways.size()).equals(next.subList(0, k))) {
+                ways.addAll(next.subList(k, next.size()));
+                return;
+            }
+        }
+        ways.addAll(next);
+    }
+
+    private static boolean sameStop(List<String> a, List<String> b) {
+        return a.stream().anyMatch(b::contains);
+    }
+
     /** @return how many routes hops are known from */
     public static int routeCount() {
         return BY_RELATION.size();
@@ -296,6 +366,6 @@ public final class LearnedHops {
     }
 
     private static boolean touch(Way a, Way b) {
-        return a.getNodes().stream().anyMatch(b::containsNode);
+        return org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils.shareNode(a, b);
     }
 }
