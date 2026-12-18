@@ -68,6 +68,18 @@ public final class GpxLayerContextActions {
         };
     }
 
+    public static boolean hasGpxForRelation(Relation relation) {
+        return org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide.forRelation(
+            relation, org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker.collectLoadedGpxTracks()
+        ) != null;
+    }
+
+    public static AbstractRelationEditorAction createRelationEditorAlignGpxAction(
+        IRelationEditorActionAccess editorAccess
+    ) {
+        return new RelationEditorAlignGpxAction(editorAccess);
+    }
+
     private static Relation selectedRelationInEditLayer() {
         OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
         if (layer == null) {
@@ -161,6 +173,32 @@ public final class GpxLayerContextActions {
         @Override
         public void actionPerformed(ActionEvent e) {
             performAction(editorAccess.getEditor().getRelation(), true);
+        }
+    }
+
+    private static final class RelationEditorAlignGpxAction extends AbstractRelationEditorAction {
+        private static final long serialVersionUID = 1L;
+
+        RelationEditorAlignGpxAction(IRelationEditorActionAccess editorAccess) {
+            super(editorAccess);
+            putValue(NAME, tr("Add/remove ways along GPX"));
+            putValue(SHORT_DESCRIPTION,
+                tr("Use the linked GPX track to add suitable route ways and remove ways that leave the track"));
+            new ImageProvider("dialogs/relation", "gpx_select.svg").getResource().attachImageIcon(this, true);
+            updateEnabledState();
+        }
+
+        @Override
+        protected void updateEnabledState() {
+            setEnabled(hasGpxForRelation(editorAccess.getEditor().getRelation()));
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            if (isEnabled()) {
+                new org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.PublicTransportMendRelationAction(
+                    editorAccess).actionPerformed(e);
+            }
         }
     }
 }
