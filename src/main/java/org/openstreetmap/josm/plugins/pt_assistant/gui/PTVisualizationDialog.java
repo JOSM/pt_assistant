@@ -29,7 +29,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 
 /**
  * Dockable JOSM toggle dialog for quickly switching PT visualization modes
- * and per-mode display options (opacity, stops, stop labels, rainbow segment style).
+ * and per-mode display options (opacity, stops, stop labels).
  */
 public class PTVisualizationDialog extends ToggleDialog {
     private final Map<PTViewMode, JRadioButton> modeButtons = new EnumMap<>(PTViewMode.class);
@@ -37,8 +37,6 @@ public class PTVisualizationDialog extends ToggleDialog {
     private final JLabel opacityValueLabel;
     private final JCheckBox showStopsCheck;
     private final JCheckBox showLabelsCheck;
-    private final JLabel rainbowStyleLabel;
-    private final JComboBox<RainbowSegmentStyle> rainbowStyleCombo;
     private final JLabel spiderOffsetLabel;
     private final JSlider spiderOffsetSlider;
     private final JLabel spiderOffsetValueLabel;
@@ -137,26 +135,6 @@ public class PTVisualizationDialog extends ToggleDialog {
         gbc.fill = GridBagConstraints.HORIZONTAL;
         controlsPanel.add(togglesRow, gbc);
 
-        rainbowStyleLabel = new JLabel(tr("Rainbow:"));
-        rainbowStyleCombo = new JComboBox<>(RainbowSegmentStyle.values());
-        rainbowStyleCombo.addActionListener(e -> {
-            if (!syncing) {
-                RainbowSegmentStyle selected = (RainbowSegmentStyle) rainbowStyleCombo.getSelectedItem();
-                PTProperties.setRainbowSegmentStyle(selected);
-                repaintMap();
-            }
-        });
-
-        gbc.gridy = 2;
-        gbc.gridwidth = 1;
-        gbc.fill = GridBagConstraints.NONE;
-        controlsPanel.add(rainbowStyleLabel, gbc);
-
-        gbc.gridx = 1;
-        gbc.gridwidth = 2;
-        gbc.fill = GridBagConstraints.HORIZONTAL;
-        controlsPanel.add(rainbowStyleCombo, gbc);
-
         spiderOffsetLabel = new JLabel(tr("Min way length:"));
         spiderOffsetSlider = new JSlider(0, 50, PTProperties.SPIDER_MIN_WAY_LENGTH_METERS.get());
         spiderOffsetSlider.setMajorTickSpacing(10);
@@ -212,11 +190,6 @@ public class PTVisualizationDialog extends ToggleDialog {
             opacityValueLabel.setText(opacity + "%");
             showStopsCheck.setSelected(PTProperties.isShowStops(mode));
             showLabelsCheck.setSelected(PTProperties.isShowStopLabels(mode));
-
-            boolean isRainbow = mode == PTViewMode.RAINBOW_STOPS;
-            rainbowStyleLabel.setEnabled(isRainbow);
-            rainbowStyleCombo.setEnabled(isRainbow);
-            rainbowStyleCombo.setSelectedItem(PTProperties.getRainbowSegmentStyle());
 
             boolean isSpider = mode == PTViewMode.SPIDER_BUNDLES;
             int minLength = Math.max(0, Math.min(50, PTProperties.SPIDER_MIN_WAY_LENGTH_METERS.get()));
