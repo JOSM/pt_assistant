@@ -223,12 +223,38 @@ public class PTAssistantPlugin extends Plugin {
     }
 
     private void addButtonsToRelationEditor() {
-
-        IRelationEditorActionGroup group1 = new IRelationEditorActionGroup() {
+        IRelationEditorActionGroup ptRouteTools = new IRelationEditorActionGroup() {
             @Override
             public int order() {
-                    return 10;
-               }
+                return 0;
+            }
+
+            @Override
+            public List<AbstractRelationEditorAction> getActions(IRelationEditorActionAccess editorAccess) {
+                Relation relation = editorAccess.getEditor().getRelation();
+                if (relation == null || !org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils.isPTRoute(relation)) {
+                    return List.of();
+                }
+                List<AbstractRelationEditorAction> actions = new java.util.ArrayList<>();
+                actions.add(new SortPTRouteMembersAction(editorAccess));
+                if (GpxLayerContextActions.hasGpxForRelation(relation)) {
+                    actions.add(GpxLayerContextActions.createRelationEditorAlignGpxAction(editorAccess));
+                }
+                AbstractRelationEditorAction updateStops =
+                    GtfsReferenceLookup.relationEditorUpdateStopsAction(editorAccess);
+                if (updateStops != null) {
+                    actions.add(updateStops);
+                }
+                return actions;
+            }
+        };
+        RelationEditorHooks.addActionsToMembers(ptRouteTools);
+
+        IRelationEditorActionGroup routingGroup = new IRelationEditorActionGroup() {
+            @Override
+            public int order() {
+                return 10;
+            }
 
             @Override
             public List<AbstractRelationEditorAction> getActions(IRelationEditorActionAccess editorAccess) {
@@ -236,21 +262,23 @@ public class PTAssistantPlugin extends Plugin {
             }
         };
 
-        IRelationEditorActionGroup group2 = new IRelationEditorActionGroup() {
+        IRelationEditorActionGroup otherActions = new IRelationEditorActionGroup() {
             @Override
             public int order() {
-                    return 30;
-                }
+                return 30;
+            }
 
             @Override
             public List<AbstractRelationEditorAction> getActions(IRelationEditorActionAccess editorAccess) {
-                return Arrays.asList(new SortPTRouteMembersAction(editorAccess),
-                        new SuggestStopsAction(editorAccess),
-                        new ExtractRelationMembersToNewRelationAction(editorAccess));
+                return Arrays.asList(
+                    new SuggestStopsAction(editorAccess),
+                    new ExtractRelationMembersToNewRelationAction(editorAccess)
+                );
             }
         };
-        RelationEditorHooks.addActionsToMembers(group1);
-        RelationEditorHooks.addActionsToMembers(group2);
+        RelationEditorHooks.addActionsToMembers(routingGroup);
+        RelationEditorHooks.addActionsToMembers(otherActions);
+
         IRelationEditorActionGroup gpxGroup = GpxLayerContextActions.createRelationEditorActionGroup();
         RelationEditorHooks.addActionsToMembers(gpxGroup);
         RelationEditorHooks.addActionsToSelection(gpxGroup);

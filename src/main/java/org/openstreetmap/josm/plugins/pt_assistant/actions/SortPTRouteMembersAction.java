@@ -90,6 +90,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
      */
     public SortPTRouteMembersAction(IRelationEditorActionAccess editorAccess) {
         super(editorAccess, IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION);
+        putValue(NAME, tr("Sort PT route members"));
         putValue(SHORT_DESCRIPTION, tr("Sort PT Route Members Relation Editor"));
         new ImageProvider("icons", "sortptroutemembers").getResource().attachImageIcon(this, true);
         editor = (GenericRelationEditor) editorAccess.getEditor();

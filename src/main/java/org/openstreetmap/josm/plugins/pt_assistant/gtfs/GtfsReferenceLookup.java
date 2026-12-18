@@ -1,6 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
+
 import static org.openstreetmap.josm.tools.I18n.tr;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
@@ -36,9 +37,11 @@ import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEditorAction;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsLine;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsLookupGeometry.Segment;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceCapture.Selection;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.Feed;
@@ -129,6 +132,98 @@ public final class GtfsReferenceLookup {
         LookupAction action = new LookupAction(editorAccess);
         EDITORS.add(action);
         return List.of(action);
+    }
+
+    /**
+     * Creates the stop-update toolbar action only when a loaded GTFS reference contains a
+     * variation that matches this PT route.
+     */
+    public static AbstractRelationEditorAction relationEditorUpdateStopsAction(
+        IRelationEditorActionAccess editorAccess
+    ) {
+        Relation relation = editorAccess.getEditor().getRelation();
+        if (relation == null || !org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils.isPTRoute(relation)
+            || findReferenceVariants(relation).isEmpty()) {
+            return null;
+        }
+        return new UpdateStopsAction(editorAccess);
+    }
+
+    private static List<ReferenceVariant> findReferenceVariants(Relation relation) {
+        List<ReferenceVariant> all = MainApplication.getLayerManager()
+            .getLayersOfType(GtfsReferenceLayer.class).stream()
+            .flatMap(layer -> {
+                GtfsReferenceSnapshot snapshot = layer.snapshot();
+                return snapshot.entries().stream().map(entry -> new ReferenceVariant(snapshot, entry));
+            })
+            .toList();
+        if (all.isEmpty()) {
+            return List.of();
+        }
+
+        long relationId = relation.getId();
+        if (relationId > 0) {
+            List<ReferenceVariant> byRelationId = all.stream()
+                .filter(reference -> reference.entry().relationId() == relationId)
+                .toList();
+            if (!byRelationId.isEmpty()) {
+                return byRelationId;
+            }
+        }
+
+        String routeId = safeTag(relation, "gtfs:route_id");
+        String shapeId = safeTag(relation, "gtfs:shape_id");
+        if (!routeId.isEmpty()) {
+            List<ReferenceVariant> byRoute = all.stream()
+                .filter(reference -> routeId.equals(reference.entry().variant().getRouteId()))
+                .filter(reference -> shapeId.isEmpty()
+                    || shapeId.equals(reference.entry().variant().getShapeId()))
+                .toList();
+            if (!byRoute.isEmpty()) {
+                return byRoute;
+            }
+        }
+        if (!shapeId.isEmpty()) {
+            List<ReferenceVariant> byShape = all.stream()
+                .filter(reference -> shapeId.equals(reference.entry().variant().getShapeId()))
+                .toList();
+            if (!byShape.isEmpty()) {
+                return byShape;
+            }
+        }
+
+        String ref = safeTag(relation, "ref");
+        String mode = safeTag(relation, "route");
+        String network = safeTag(relation, "network");
+        return all.stream().filter(reference -> {
+            GtfsReferenceSnapshot snapshot = reference.snapshot();
+            String operatorRefKey = snapshot.profile().getOperatorRefKey();
+            String operatorRef = operatorRefKey.isEmpty() ? "" : safeTag(relation, operatorRefKey);
+            boolean lineMatch = (!operatorRef.isEmpty() && operatorRef.equals(snapshot.line().getLineId()))
+                || (!ref.isEmpty() && (ref.equals(snapshot.line().getShortName())
+                    || ref.equals(reference.entry().route().getShortName())));
+            boolean modeMatch = mode.isEmpty() || mode.equals(snapshot.line().getOsmRouteType())
+                || mode.equals(reference.entry().route().getOsmRouteType());
+            boolean networkMatch = network.isEmpty() || snapshot.line().getNetwork().isEmpty()
+                || network.equalsIgnoreCase(snapshot.line().getNetwork());
+            return lineMatch && modeMatch && networkMatch;
+        }).toList();
+    }
+
+    private static String safeTag(Relation relation, String key) {
+        String value = relation.get(key);
+        return value == null ? "" : value.trim();
+    }
+
+    private record ReferenceVariant(GtfsReferenceSnapshot snapshot, GtfsReferenceSnapshot.Entry entry) {
+        String label() {
+            GtfsVariant variant = entry.variant();
+            String shape = variant.getShapeId().isEmpty() ? tr("no shape") : variant.getShapeId();
+            String destination = variant.getHeadsign().isEmpty() ? entry.route().getDisplayLabel()
+                : variant.getHeadsign();
+            return tr("{0} — {1} — shape {2} — {3} stops",
+                snapshot.feedSource(), destination, shape, variant.getStopIds().size());
+        }
     }
 
     private static final class LookupAction extends AbstractRelationEditorAction {
@@ -385,6 +480,83 @@ public final class GtfsReferenceLookup {
                 }
             }
             return tr("GTFS match: {0}", match.label());
+        }
+    }
+
+    private static final class UpdateStopsAction extends AbstractRelationEditorAction {
+        private static final long serialVersionUID = 1L;
+
+        UpdateStopsAction(IRelationEditorActionAccess access) {
+            super(access, org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION);
+            putValue(NAME, tr("Update stops from GTFS"));
+            putValue(SHORT_DESCRIPTION,
+                tr("Fetch the matching GTFS variation's stops and update this route's stop order"));
+            new ImageProvider("dialogs/relation", "gpx_select.svg").getResource().attachImageIcon(this, true);
+            updateEnabledState();
+        }
+
+        @Override
+        protected void updateEnabledState() {
+            Relation relation = editorAccess.getEditor().getRelation();
+            setEnabled(relation != null && !findReferenceVariants(relation).isEmpty());
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent event) {
+            if (!(editorAccess.getEditor() instanceof org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor editor)) {
+                return;
+            }
+            editor.apply();
+            Relation relation = editor.getRelation();
+            List<ReferenceVariant> candidates = findReferenceVariants(relation);
+            if (candidates.isEmpty()) {
+                JOptionPane.showMessageDialog(editorAccess.getMemberTable(),
+                    tr("No matching GTFS variation is available in the loaded GTFS data layers."));
+                return;
+            }
+
+            ReferenceVariant selected = chooseVariant(candidates);
+            if (selected == null) {
+                return;
+            }
+            if (relation.getDataSet() == null) {
+                JOptionPane.showMessageDialog(editorAccess.getMemberTable(),
+                    tr("The route relation is no longer in an active OSM data layer."));
+                return;
+            }
+
+            GtfsReferenceSnapshot snapshot = selected.snapshot();
+            GtfsReferenceSnapshot.Entry entry = selected.entry();
+            org.openstreetmap.josm.command.Command command = GtfsOsmIntegrator.buildApplyVariantCommand(
+                relation.getDataSet(), entry.route(), entry.variant(), null, snapshot.stops(), relation, true,
+                snapshot.profile()
+            );
+            org.openstreetmap.josm.data.UndoRedoHandler.getInstance().add(command);
+            editor.reloadDataFromRelation();
+        }
+
+        private ReferenceVariant chooseVariant(List<ReferenceVariant> candidates) {
+            if (candidates.size() == 1) {
+                return candidates.get(0);
+            }
+            List<String> labels = new ArrayList<>();
+            for (int i = 0; i < candidates.size(); i++) {
+                labels.add(tr("{0}. {1}", i + 1, candidates.get(i).label()));
+            }
+            Object chosen = JOptionPane.showInputDialog(
+                editorAccess.getMemberTable(),
+                tr("Choose the GTFS variation to use for this route:"),
+                tr("Update stops from GTFS"),
+                JOptionPane.QUESTION_MESSAGE,
+                null,
+                labels.toArray(),
+                labels.get(0)
+            );
+            if (chosen == null) {
+                return null;
+            }
+            int index = labels.indexOf(chosen.toString());
+            return index < 0 ? null : candidates.get(index);
         }
     }
 
