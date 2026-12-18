@@ -329,7 +329,8 @@ class StopLegConnectorTest {
         h.aroundMissingStops = true;
         h.downloadEntireArea();
 
-        assertEquals(missing.size(), h.startDownloads().size(), "first the stops without a way");
+        // the stops without a way, and the places where the track goes with no road loaded
+        assertTrue(h.startDownloads().size() >= missing.size(), "first the stops without a way");
         assertSmall(h.apiDownloads);
         assertFollowsTheTrack(StopLegConnector.routeWays(h.members));
     }

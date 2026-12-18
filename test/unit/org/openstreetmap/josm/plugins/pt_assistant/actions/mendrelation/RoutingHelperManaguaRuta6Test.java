@@ -157,7 +157,7 @@ class RoutingHelperManaguaRuta6Test {
     void optionEightBacktrackOffersTheTurnAtTheJunction() throws Exception {
         RoutingHelperHarness helper = on(busRoute(ds, pista, avenida));
         helper.callNextWay(0);
-        helper.backtrackCurrentEdge();
+        helper.backtrackAlongCurrentEdge();
 
         // backtracking walks back from the end of the white way; the junction is among the nodes where it offers ways
         List<Way> offered = helper.backtrackVariants(pista, junction);
@@ -173,7 +173,7 @@ class RoutingHelperManaguaRuta6Test {
     void optionEightBacktrackReachesTheJunctionWhenWalkingBackFromTheEndOfThePista() throws Exception {
         RoutingHelperHarness helper = on(busRoute(ds, pista, avenida));
         helper.callNextWay(0);
-        helper.backtrackCurrentEdge();
+        helper.backtrackAlongCurrentEdge();
 
         // pressing 8 repeatedly must eventually show the way that turns off at the junction
         assertTrue(helper.backtrackProposals.containsKey(junction)

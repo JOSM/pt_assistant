@@ -16,6 +16,8 @@ import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
 
 import org.openstreetmap.josm.data.preferences.BooleanProperty;
+import org.openstreetmap.josm.data.preferences.DoubleProperty;
+import org.openstreetmap.josm.data.preferences.IntegerProperty;
 import org.openstreetmap.josm.gui.help.HelpUtil;
 import org.openstreetmap.josm.gui.preferences.DefaultTabPreferenceSetting;
 import org.openstreetmap.josm.gui.preferences.PreferenceTabbedPane;
@@ -44,6 +46,9 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     private final JCheckBox hideLabelsAboveScale;
     private final JSpinner labelMaxScaleSpinner;
     private final JComboBox<HelperJournal.Verbosity> helperExplains;
+    private final JCheckBox zoomOnGreen;
+    private final JSpinner zoomOutSteps;
+    private final JSpinner zoomOutSeconds;
     public static final BooleanProperty TRANSFER_DETAILS = new BooleanProperty("pt_assistant.transfer-details-action", false);
     public static final BooleanProperty NUMERICAL_OPTIONS = new BooleanProperty("pt_assistant.keep-options-numerical-in-mend-action", false);
     public static final BooleanProperty COMPARE_FROM_TAG = new BooleanProperty("pt_assistant.compare-name-from-tag", false);
@@ -52,6 +57,12 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     public static final BooleanProperty ADD_MODE_OF_TRANSPORT = new BooleanProperty("pt_assistant.add-mode-of-transport-to-stop", false);
     public static final BooleanProperty SPLITWAY_1 = new BooleanProperty("pt_assistant.split-way-1", true);
     public static final BooleanProperty SPLITWAY_2 = new BooleanProperty("pt_assistant.split-way-2", false);
+    /** Whether the routing helper shows its green choice close up first, and then zooms out. */
+    public static final BooleanProperty ZOOM_ON_GREEN = new BooleanProperty("pt_assistant.routing-helper.zoom-on-green", true);
+    /** How many steps the routing helper zooms out after the close-up. */
+    public static final IntegerProperty ZOOM_OUT_STEPS = new IntegerProperty("pt_assistant.routing-helper.zoom-out-steps", 5);
+    /** How long the routing helper waits between those steps, in seconds. */
+    public static final DoubleProperty ZOOM_OUT_SECONDS = new DoubleProperty("pt_assistant.routing-helper.zoom-out-seconds", 1.0);
 
     public PTAssistantPluginPreferences() {
         super("bus", tr("PTAssistantPlugin settings"),
@@ -76,6 +87,14 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         hideLabelsAboveScale = new JCheckBox(tr("Hide stop/route labels when zoomed out beyond map scale (m/px):"));
         labelMaxScaleSpinner = new JSpinner(new SpinnerNumberModel(0.7, 0.0, 1000.0, 0.1));
         hideLabelsAboveScale.addActionListener(e -> labelMaxScaleSpinner.setEnabled(hideLabelsAboveScale.isSelected()));
+        zoomOnGreen = new JCheckBox(tr("Zoom in on the green way (1 or A) first, then zoom out:"));
+        zoomOutSteps = new JSpinner(new SpinnerNumberModel(5, 0, 10, 1));
+        zoomOutSeconds = new JSpinner(new SpinnerNumberModel(1.0, 0.1, 10.0, 0.1));
+        zoomOnGreen.setToolTipText(tr("The map stops zooming out as soon as you move or zoom it yourself."));
+        zoomOnGreen.addActionListener(e -> {
+            zoomOutSteps.setEnabled(zoomOnGreen.isSelected());
+            zoomOutSeconds.setEnabled(zoomOnGreen.isSelected());
+        });
         helperExplains = new JComboBox<>(HelperJournal.Verbosity.values());
         helperExplains.setToolTipText(tr("Brief: what the helper changed on its own, and why. Detailed: also why ways are offered or left out. Your own choices are not listed."));
         // CHECKSTYLE.ON: LineLength
@@ -114,6 +133,15 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         explainPanel.add(new JLabel(tr("Explain what the routing helper does to the data, and why:") + " "));
         explainPanel.add(helperExplains);
         mainPanel.add(explainPanel);
+        JPanel zoomPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        zoomPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        zoomPanel.add(zoomOnGreen);
+        zoomPanel.add(new JLabel(" "));
+        zoomPanel.add(zoomOutSteps);
+        zoomPanel.add(new JLabel(" " + tr("steps, one every") + " "));
+        zoomPanel.add(zoomOutSeconds);
+        zoomPanel.add(new JLabel(" " + tr("seconds")));
+        mainPanel.add(zoomPanel);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
         mainPanel.add(new JLabel("<html><b>"+tr("Split way at start/end of route relations mapping mode :")+"</b></html>"),
@@ -144,6 +172,9 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         TRANSFER_DETAILS.put(this.transferDetails.isSelected());
         NUMERICAL_OPTIONS.put(this.optionsForMendAction.isSelected());
         HelperJournal.LEVEL.put((HelperJournal.Verbosity) this.helperExplains.getSelectedItem());
+        ZOOM_ON_GREEN.put(this.zoomOnGreen.isSelected());
+        ZOOM_OUT_STEPS.put(((Number) this.zoomOutSteps.getValue()).intValue());
+        ZOOM_OUT_SECONDS.put(((Number) this.zoomOutSeconds.getValue()).doubleValue());
         PTProperties.SUBSTITUTE_PLATFORMWAY_RELATION.put(this.substitutePlatformRelation.isSelected());
         PTProperties.TRANSFER_STOPPOSITION_TAG.put(this.stopPositionNodeTag.isSelected());
         PTProperties.TRANSFER_PLATFORMWAY_TAG.put(this.platformWayDetailsTag.isSelected());
@@ -170,6 +201,11 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         optionsForMendAction.setSelected(NUMERICAL_OPTIONS.get());
 
         helperExplains.setSelectedItem(HelperJournal.LEVEL.get());
+        zoomOnGreen.setSelected(ZOOM_ON_GREEN.get());
+        zoomOutSteps.setValue(ZOOM_OUT_STEPS.get());
+        zoomOutSeconds.setValue(ZOOM_OUT_SECONDS.get());
+        zoomOutSteps.setEnabled(zoomOnGreen.isSelected());
+        zoomOutSeconds.setEnabled(zoomOnGreen.isSelected());
 
         substitutePlatformRelation.setSelected(PTProperties.SUBSTITUTE_PLATFORMWAY_RELATION.get());
 

@@ -415,6 +415,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             aroundGaps = false;
             onFly = false;
             downloadBetweenStops = true;
+            offerShapeGpx();
+            offerVisibleGpx();
             SelectedGap gap = selectedGap(relation, members, selection, findGuide());
             if (gap != null) {
                 Way from = members.get(gap.from()).getWay();
@@ -690,7 +692,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         List<OsmPrimitive> shown = new ArrayList<>();
         shown.add(stop.getMember());
         candidates.forEach(candidate -> shown.add(candidate.way()));
-        AutoScaleAction.zoomTo(shown);
+        if (GuidedZoom.enabled() && !candidates.isEmpty()) {
+            // close up on the green way and the stop, and no zooming out: the question is where the stop is served
+            GuidedZoom.start(List.of(candidates.get(0).way(), stop.getMember()), 0);
+        } else {
+            AutoScaleAction.zoomTo(shown);
+        }
         if (data != null) {
             data.setSelected(stop.getMember());
         }
@@ -830,6 +837,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     /** @return the stops of a route without ways whose road would be a guess, with the roads near each */
     List<StopLegConnector.StopDoubt> seedDoubts() {
+        GpxGuide guide = gpxGuide != null ? gpxGuide : findGuide();
         List<StopLegConnector.StopDoubt> out = new ArrayList<>();
         settledStopWays = new HashSet<>();
         for (RelationMember member : relation.getMembers()) {
@@ -843,7 +851,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
             List<StopWayFinder.Candidate> near = StopWayFinder.candidates(relation, member,
                 StopWayFinder.MAX_DISTANCE_METRES);
-            StopWayFinder.Pick pick = StopWayFinder.pick(relation, near);
+            LatLon stopAt = StopLegConnector.position(member.getMember());
+            StopWayFinder.Pick plain = StopWayFinder.pick(relation, near);
+            StopWayFinder.Pick pick = TrackRoads.pick(relation, guide, stopAt, near);
+            if (pick.way() != null && pick.way() != plain.way()) {
+                Way onTrack = pick.way();
+                journal().reasoned(HelperJournal.Kind.DECISION, () -> tr("Stop {0}: took {1}, the road the GPX track "
+                    + "runs on, and not {2}, the road {3}", stopName(member), names(Collections.singletonList(onTrack)),
+                    plain.way() == null ? tr("none") : names(Collections.singletonList(plain.way())),
+                    plain.way() == null ? tr("nearest") : tr("that the stop would otherwise be put on")));
+            }
             if (pick.doubt() == null && pick.way() != null) {
                 settledStopWays.add(pick.way());
             }
@@ -870,7 +887,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             Way chosen = stopWays().containsKey(member.getMember()) ? stopWays().get(member.getMember())
                 : StopWayFinder.certain(relation, member);
             if (chosen == null && !stopWays().containsKey(member.getMember())) {
-                chosen = StopWayFinder.pick(relation, StopWayFinder.candidates(relation, member,
+                chosen = TrackRoads.pick(relation, gpxGuide != null ? gpxGuide : findGuide(),
+                    StopLegConnector.position(member.getMember()), StopWayFinder.candidates(relation, member,
                     StopWayFinder.MAX_DISTANCE_METRES)).way();
             }
             if (chosen != null && (seeded.isEmpty() || !seeded.get(seeded.size() - 1).equals(chosen))) {
@@ -884,7 +902,25 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (abort) {
             return;
         }
-        decideStopWays(seedDoubts(), 0, this::seedAndStart);
+        downloadTrackRoads(() -> decideStopWays(seedDoubts(), 0, this::seedAndStart));
+    }
+
+    /**
+     * Downloads, from the OSM API and into the route's layer, a small area around each stop that the GPX track
+     * passes where no road the track runs on is loaded yet, so that this road is among those proposed. Then runs
+     * {@code then}.
+     */
+    void downloadTrackRoads(Runnable then) {
+        GpxGuide guide = gpxGuide != null ? gpxGuide : findGuide();
+        List<Bounds> boxes = abort || relation == null ? List.of() : TrackRoads.downloadsNeeded(relation, guide);
+        if (boxes.isEmpty()) {
+            then.run();
+            return;
+        }
+        noteDownload(tr("Roads at the stops along GPX track {0}", guide.track().name()), boxes.size(), false,
+            () -> tr("the track passes these stops where no road it runs on is loaded, so that road could not be "
+                + "proposed"));
+        downloadBounds(boxes, tr("Roads at the stops along GPX track {0}", guide.track().name()), then);
     }
 
     private void seedAndStart() {
@@ -952,6 +988,68 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return shape == null ? null : new GpxGuide(shape);
     }
 
+    /**
+     * The GPX layer of the route is loaded but hidden: offers to show it, or to show only it and hide the other GPX
+     * layers, so that the track the helper follows is the one the mapper sees.
+     */
+    private void offerVisibleGpx() {
+        org.openstreetmap.josm.gui.layer.GpxLayer layer =
+            org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper.findLinkedGpxLayer(relation);
+        if (layer == null) {
+            // matched by its tags and not by the shape id: the layer that holds the track the helper would follow
+            GpxGuide guide = GpxGuide.forRelation(relation, GpxItineraryChecker.collectLoadedGpxTracks());
+            if (guide != null) {
+                for (org.openstreetmap.josm.gui.layer.GpxLayer candidate : MainApplication.getLayerManager()
+                    .getLayersOfType(org.openstreetmap.josm.gui.layer.GpxLayer.class)) {
+                    if (candidate.data != null && candidate.data.getTracks().stream()
+                        .anyMatch(t -> guide.track().name().equals(t.getString("name")))) {
+                        layer = candidate;
+                        break;
+                    }
+                }
+            }
+        }
+        if (layer == null || layer.isVisible()) {
+            return;
+        }
+        Object[] options = {tr("Show it"), tr("Show only this one"), tr("Leave it hidden")};
+        int answer = JOptionPane.showOptionDialog(MainApplication.getMainFrame(),
+            tr("The GPX track {0} of this route is hidden.", layer.getName()) + "\n"
+                + tr("Show it, so that you see the track the routing helper follows?"),
+            tr("Show the GPX track?"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options,
+            options[0]);
+        if (answer == 0) {
+            layer.setVisible(true);
+        } else if (answer == 1) {
+            layer.setVisible(true);
+            org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper.showOnlyGpxLayer(layer);
+        }
+    }
+
+    /**
+     * A route that names a GTFS shape ({@code gtfs:shape_id}) whose GPX track is not loaded: offers to load it, so
+     * that the helper follows it. The shape comes from a GTFS reference layer, which keeps it. Asked once per start.
+     */
+    private void offerShapeGpx() {
+        String shapeId = relation == null ? null : relation.get("gtfs:shape_id");
+        if (shapeId == null || shapeId.isBlank()
+            || GpxGuide.forRelation(relation, GpxItineraryChecker.collectLoadedGpxTracks()) != null) {
+            return;
+        }
+        org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceLookup.UnloadedShape shape =
+            org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceLookup.unloadedShape(shapeId);
+        if (shape == null) {
+            return;
+        }
+        int answer = JOptionPane.showConfirmDialog(MainApplication.getMainFrame(),
+            tr("This route refers to the GTFS shape {0}, but its GPX track is not loaded.", shapeId) + "\n"
+                + tr("Load it, so that the routing helper follows the track?"),
+            tr("Load the GPX track of the GTFS shape?"), JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (answer == JOptionPane.YES_OPTION) {
+            shape.load();
+        }
+    }
+
     /** @return the GPX track of the route: a loaded GPX layer, or else its GTFS shape; null if there is none */
     GpxGuide findGuide() {
         return guideFor(relation);
@@ -967,11 +1065,37 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 + "by other routes only")
             : tr("The track {0} guides this run: choices along it come first, and members that leave it are "
                 + "proposed for removal", gpxGuide.track().name()));
-        if (gpxGuide == null || !downloadAlongTrack) {
+        if (gpxGuide == null) {
             downloadAreaForRoute();
+        } else if (!downloadAlongTrack) {
+            downloadTrackGaps(this::downloadAreaForRoute);
         } else {
-            downloadAlongGpx(gpxGuide, this::downloadAreaForRoute);
+            downloadAlongGpx(gpxGuide, () -> downloadTrackGaps(this::downloadAreaForRoute));
         }
+    }
+
+    /** The places along the track asked for already in this run: where nothing came of it, nothing is there. */
+    private Set<String> trackGapsTried = new HashSet<>();
+    /** The ways whose surroundings were downloaded when the mapper chose to go back along them. */
+    private Set<Way> parentsDownloaded = new HashSet<>();
+
+    /**
+     * Downloads, from the OSM API, where the GPX track goes and no road is loaded: whatever the layer says was
+     * downloaded, the road the track turns into has to be there. Then runs {@code then}.
+     */
+    void downloadTrackGaps(Runnable then) {
+        if (trackGapsTried == null) {
+            trackGapsTried = new HashSet<>();
+        }
+        List<Bounds> boxes = abort || relation == null || relation.getDataSet() == null ? List.of()
+            : TrackRoads.gapsAlongTrack(gpxGuide, relation.getDataSet(), trackGapsTried);
+        if (boxes.isEmpty()) {
+            then.run();
+            return;
+        }
+        noteDownload(tr("Roads where the GPX track {0} goes", gpxGuide.track().name()), boxes.size(), false,
+            () -> tr("the track goes where no road is loaded, and the road it follows has to be there"));
+        downloadBounds(boxes, tr("Roads where the GPX track {0} goes", gpxGuide.track().name()), then, false);
     }
 
     /**
@@ -1068,13 +1192,18 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * others still count, and the helper downloads on demand anyway.
      */
     void downloadBounds(List<Bounds> pieces, String label, Runnable next) {
+        downloadBounds(pieces, label, next, true);
+    }
+
+    /** @param join whether pieces close to each other are downloaded as one area; false keeps each piece small */
+    void downloadBounds(List<Bounds> pieces, String label, Runnable next, boolean join) {
         new Notification(tr("Download started: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
             .setDuration(Notification.TIME_SHORT).show();
         activateRouteLayer();
         // a plain thread waits for the downloads: the JOSM worker runs them and must not be blocked
         Thread waiter = new Thread(() -> {
             List<String> errors = new ArrayList<>();
-            for (Bounds piece : joinAreas(pieces)) {
+            for (Bounds piece : join ? joinAreas(pieces) : pieces) {
                 if (abort) {
                     return;
                 }
@@ -1565,7 +1694,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             then.run();
             return;
         }
-        decideStopWays(StopLegConnector.doubtfulStops(relation, members, gpxGuide), 0, () -> connectDecidedStops(then));
+        downloadTrackRoads(() -> decideStopWays(StopLegConnector.doubtfulStops(relation, members, gpxGuide), 0,
+            () -> connectDecidedStops(then)));
     }
 
     private void connectDecidedStops(Runnable then) {
@@ -1751,7 +1881,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (relation.getDataSet() != null) {
             relation.getDataSet().setSelected(candidates);
         }
-        AutoScaleAction.zoomTo(new ArrayList<>(candidates));
+        if (GuidedZoom.enabled()) {
+            GuidedZoom.start(new ArrayList<>(candidates), 1); // the ways, and one step out to see where they lie
+        } else {
+            AutoScaleAction.zoomTo(new ArrayList<>(candidates));
+        }
         JPanel list = new JPanel(new GridBagLayout());
         GridBagConstraints c = new GridBagConstraints();
         c.gridx = 0;
@@ -1776,6 +1910,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         panel.add(scroll, BorderLayout.CENTER);
         int answer = JOptionPane.showConfirmDialog(MainApplication.getMainFrame(), panel,
             tr("Ways the stops do not need"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
+        GuidedZoom.cancel();
         if (answer != JOptionPane.OK_OPTION) {
             return List.of();
         }
@@ -3418,6 +3553,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * they share do not help to choose. Proposals that share nothing are shown with the white and the grey way.
      */
     private void zoomToProposals(List<List<Way>> variants, Collection<? extends OsmPrimitive> fallback) {
+        if (GuidedZoom.enabled() && !variants.isEmpty() && !variants.get(0).isEmpty()) {
+            // the green proposal (1 or A) close up, then out step by step, as the settings say
+            GuidedZoom.start(variants.get(0));
+            return;
+        }
         Way white = currentWay != null ? currentWay
             : currentIndex >= 0 && currentIndex < members.size() ? members.get(currentIndex).getWay() : null;
         Bounds view = proposalView(white, wayToReachAfterGap, currentNode, variants);
@@ -4068,6 +4208,29 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void backtrackCurrentEdge() {
+        // going back along the way means looking at the roads that leave it: all of them have to be loaded
+        if (parentsDownloaded == null) {
+            parentsDownloaded = new HashSet<>();
+        }
+        if (currentWay == null || !parentsDownloaded.add(currentWay)) {
+            backtrackAlongCurrentEdge();
+            return;
+        }
+        List<Bounds> boxes = TrackRoads.boxesAlong(currentWay, PARENT_BOX_METRES);
+        if (boxes.isEmpty()) {
+            backtrackAlongCurrentEdge();
+            return;
+        }
+        noteDownload(tr("Roads along {0}", names(Collections.singletonList(currentWay))), boxes.size(), false,
+            () -> tr("going back along it means choosing among the roads that leave it, and some may not be loaded"));
+        downloadBounds(boxes, tr("Roads along {0}", names(Collections.singletonList(currentWay))),
+            this::backtrackAlongCurrentEdge);
+    }
+
+    /** How far around the nodes of the white way its parent ways are downloaded when going back along it. */
+    static final double PARENT_BOX_METRES = 15;
+
+    void backtrackAlongCurrentEdge() {
         Way backTrackWay = currentWay;
         Way way = backTrackWay;
         backNodes = way.getNodes();
@@ -5206,7 +5369,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             waysToZoom.add(members.get(i).getWay());
         }
 
-        AutoScaleAction.zoomTo(waysToZoom);
+        if (GuidedZoom.enabled() && !waysToZoom.isEmpty()) {
+            GuidedZoom.start(waysToZoom, 1); // the ways to remove, and one step out
+        } else {
+            AutoScaleAction.zoomTo(waysToZoom);
+        }
 
         // display the fix variants:
         temporaryLayer = new PublicTransportMendRelationAction.MendRelationRemoveLayer();
@@ -6038,6 +6205,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void removeTemporarylayers() {
+        GuidedZoom.cancel();
         if (MainApplication.getMap() != null) {
             for (final MapViewPaintable tempLayer : MainApplication.getMap().mapView.getTemporaryLayers()) {
                 MainApplication.getMap().mapView.removeTemporaryLayer(tempLayer);

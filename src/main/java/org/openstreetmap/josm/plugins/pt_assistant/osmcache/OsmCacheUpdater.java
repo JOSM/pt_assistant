@@ -824,8 +824,21 @@ public final class OsmCacheUpdater {
             response.disconnect();
         }
         String error = remarkError(new String(body, StandardCharsets.UTF_8));
-        DataSet ds = OsmReader.parseDataSet(new ByteArrayInputStream(body), NullProgressMonitor.INSTANCE);
-        return new OverpassResult(ds, error);
+        return new OverpassResult(parseAnswer(body), error);
+    }
+
+    private static final Pattern BOUNDS = Pattern.compile("<bounds?\\b[^>]*/>");
+
+    /**
+     * Reads an Overpass answer without the area it claims. Overpass puts the bounding box of the query in the answer
+     * ({@code <bounds>}), and JOSM takes that for an area that was downloaded. The answer holds the routes and stops
+     * that were asked for and what they use, not the roads of the area, so the area must not count as downloaded:
+     * the routing helper would not fetch the roads there, and a way that the route has to turn into would be missing.
+     */
+    public static DataSet parseAnswer(byte[] body) throws IllegalDataException, IOException {
+        String xml = BOUNDS.matcher(new String(body, StandardCharsets.UTF_8)).replaceAll("");
+        return OsmReader.parseDataSet(new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)),
+            NullProgressMonitor.INSTANCE);
     }
 
     private static final Pattern REMARK = Pattern.compile("<remark>(.*?)</remark>", Pattern.DOTALL);

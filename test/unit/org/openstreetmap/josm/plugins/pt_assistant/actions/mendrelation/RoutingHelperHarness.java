@@ -327,7 +327,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     }
 
     @Override
-    void downloadBounds(List<org.openstreetmap.josm.data.Bounds> pieces, String label, Runnable next) {
+    void downloadBounds(List<org.openstreetmap.josm.data.Bounds> pieces, String label, Runnable next, boolean join) {
         for (org.openstreetmap.josm.data.Bounds b : pieces) {
             apiDownloads.add(b);
             apiLabels.add(label);
