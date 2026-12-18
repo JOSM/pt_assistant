@@ -88,6 +88,42 @@ public final class GtfsReferenceLookup {
         return new ArrayList<>(FEEDS.values());
     }
 
+    /** A GTFS shape that a loaded GTFS reference layer has, whose GPX track is not loaded as a layer. */
+    public record UnloadedShape(GtfsReferenceLayer layer, GtfsReferenceSnapshot.Entry entry) {
+        /** @return the shape id, and what the reference layer calls its line */
+        public String label() {
+            return entry.variant().getShapeId();
+        }
+
+        /** Opens its GPX layer, recreating it from the shape saved with the reference layer. Call on the EDT. */
+        public org.openstreetmap.josm.gui.layer.GpxLayer load() {
+            return layer.openGpxLayer(entry);
+        }
+    }
+
+    /**
+     * @param shapeId the {@code gtfs:shape_id} of a route, with or without the feed prefix
+     * @return the shape in a loaded GTFS reference layer whose GPX track is not loaded as a layer, or null if there
+     *         is none, or the GPX track is loaded already. Call on the event dispatch thread.
+     */
+    public static UnloadedShape unloadedShape(String shapeId) {
+        if (shapeId == null || shapeId.isBlank()) {
+            return null;
+        }
+        String id = shapeId.trim();
+        String tail = id.substring(id.lastIndexOf(':') + 1);
+        for (GtfsReferenceLayer layer : MainApplication.getLayerManager().getLayersOfType(GtfsReferenceLayer.class)) {
+            for (GtfsReferenceSnapshot.Entry entry : layer.snapshot().entries()) {
+                String own = entry.variant().getShapeId();
+                if (entry.shape().size() >= 2 && (id.equals(own) || tail.equals(own) || own.endsWith(":" + tail))
+                    && layer.findGpxLayer(entry) == null) {
+                    return new UnloadedShape(layer, entry);
+                }
+            }
+        }
+        return null;
+    }
+
     /**
      * Reads a shape from the feeds loaded in the GTFS browser, so tools that follow a route's GTFS shape (such as
      * the routing helper) need no GPX layer of it. The track is named "GTFS shape (id)", which gives it the shape id

@@ -133,7 +133,7 @@ final class StopLegConnector {
         return PTStop.isPTStop(m) || m.getRole().startsWith("stop") || m.getRole().startsWith("platform");
     }
 
-    private static LatLon position(OsmPrimitive p) {
+    static LatLon position(OsmPrimitive p) {
         if (p instanceof Node n) {
             return n.isLatLonKnown() ? n.getCoor() : null;
         }
@@ -194,7 +194,7 @@ final class StopLegConnector {
                 continue;
             }
             List<StopWayFinder.Candidate> roads = roadsAt(route, m, guide);
-            StopWayFinder.Pick pick = StopWayFinder.pick(route, roads);
+            StopWayFinder.Pick pick = TrackRoads.pick(route, guide, at, roads);
             StopWayFinder.Doubt doubt = pick.doubt();
             if (doubt != null) {
                 // the road that would be taken first, then what else is within reach of the stop, to choose from
@@ -232,7 +232,7 @@ final class StopLegConnector {
                 if (decided.containsKey(m.getMember())) {
                     found = decided.get(m.getMember());
                 } else {
-                    found = StopWayFinder.pick(route, roadsAt(route, m, guide)).way();
+                    found = TrackRoads.pick(route, guide, at, roadsAt(route, m, guide)).way();
                 }
                 if (found == null || !found.isUsable()) {
                     continue;
