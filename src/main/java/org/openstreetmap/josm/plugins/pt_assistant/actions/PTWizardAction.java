@@ -321,10 +321,12 @@ public final class PTWizardAction extends JosmAction {
         }
 
         switch (questionNumber) {
-            case 2: question2ChangeValues(finalValues); break;
-            case 3: question3ChangeValues(finalValues); break;
-            case 4: question4ChangeValues(finalValues); break;
-            default : // Do nothing
+            case 2 -> question2ChangeValues(finalValues);
+            case 3 -> question3ChangeValues(finalValues);
+            case 4 -> question4ChangeValues(finalValues);
+            default -> {
+                // Do nothing
+            }
         }
     }
 
@@ -498,22 +500,26 @@ public final class PTWizardAction extends JosmAction {
     private void nextAct(int pageNumber, JPanel panel) {
 
         switch (pageNumber) {
-            case 2: question1Action(); break;
-            case 3: question2to4Action(panel, 2); break;
-            case 4: question2to4Action(panel, 3); break;
-            case 5: question2to4Action(panel, 4); break;
-            default : // Do nothing
+            case 2 -> question1Action();
+            case 3 -> question2to4Action(panel, 2);
+            case 4 -> question2to4Action(panel, 3);
+            case 5 -> question2to4Action(panel, 4);
+            default -> {
+                // Do nothing
+            }
         }
 
         panel.removeAll();
 
         switch (pageNumber) {
-            case 0: introduction(panel); break;
-            case 1: question1(panel); break;
-            case 2: question2(panel); break;
-            case 3: question3(panel); break;
-            case 4: question4(panel); break;
-            default : // Do nothing
+            case 0 -> introduction(panel);
+            case 1 -> question1(panel);
+            case 2 -> question2(panel);
+            case 3 -> question3(panel);
+            case 4 -> question4(panel);
+            default -> {
+                // Do nothing
+            }
         }
     }
 

@@ -455,39 +455,31 @@ public class CompareRoutesWithGpxAction extends JosmAction {
         @Override
         public Object getValueAt(int rowIndex, int columnIndex) {
             ComparisonResult r = results.get(rowIndex);
-            switch (columnIndex) {
-            case 0:
-                return r.relation().getDisplayName(DefaultNameFormatter.getInstance());
-            case 1:
-                return r.track().name();
-            case 2:
-                return String.format(Locale.ROOT, "%.0f", r.osmLengthMetres());
-            case 3:
-                return String.format(Locale.ROOT, "%.0f", r.gpxLengthMetres());
-            case 4:
-                return String.format(Locale.ROOT, "%.1f", r.maxDeviationMetres());
-            case 5:
-                return r.divergingWays().size();
-            case 6:
-                return r.uncoveredGpxSegments().size();
-            case 7:
-                return r.stopIssues().size();
-            case 8:
-                List<String> flags = new ArrayList<>();
-                if (r.reversed()) {
-                    flags.add(tr("REVERSED"));
+            return switch (columnIndex) {
+                case 0 -> r.relation().getDisplayName(DefaultNameFormatter.getInstance());
+                case 1 -> r.track().name();
+                case 2 -> String.format(Locale.ROOT, "%.0f", r.osmLengthMetres());
+                case 3 -> String.format(Locale.ROOT, "%.0f", r.gpxLengthMetres());
+                case 4 -> String.format(Locale.ROOT, "%.1f", r.maxDeviationMetres());
+                case 5 -> r.divergingWays().size();
+                case 6 -> r.uncoveredGpxSegments().size();
+                case 7 -> r.stopIssues().size();
+                case 8 -> {
+                    List<String> flags = new ArrayList<>();
+                    if (r.reversed()) {
+                        flags.add(tr("REVERSED"));
+                    }
+                    if (r.hasGaps()) {
+                        flags.add(tr("GAPS"));
+                    }
+                    if (r.fromCachedShape()) {
+                        // ways not loaded: compared with the shape stored in the OSM cache
+                        flags.add(tr("CACHED SHAPE"));
+                    }
+                    yield String.join(", ", flags);
                 }
-                if (r.hasGaps()) {
-                    flags.add(tr("GAPS"));
-                }
-                if (r.fromCachedShape()) {
-                    // ways not loaded: compared with the shape stored in the OSM cache
-                    flags.add(tr("CACHED SHAPE"));
-                }
-                return String.join(", ", flags);
-            default:
-                return "";
-            }
+                default -> "";
+            };
         }
     }
 }

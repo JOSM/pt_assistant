@@ -1196,7 +1196,7 @@ public class SegmentChecker extends Checker {
     private static List<TestError> promptForRepairTargets(TestError primary,
             Map<TestError, ComposedRouteRepair.Target> eligible) {
         if (eligible.size() == 1) {
-            return List.of(primary);
+            return new ArrayList<>(List.of(primary));
         }
         JList<TestError> additionalRoutes = new JList<>(eligible.keySet().stream()
                 .filter(error -> error != primary).toArray(TestError[]::new));
@@ -1211,7 +1211,7 @@ public class SegmentChecker extends Checker {
                 routeLabel(eligible.get(primary).relation)), new JScrollPane(additionalRoutes)};
         if (JOptionPane.showConfirmDialog(MainApplication.getMainFrame(), preview, tr("Repair shared bus route section"),
                 JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         List<TestError> selected = new ArrayList<>();
         selected.add(primary);

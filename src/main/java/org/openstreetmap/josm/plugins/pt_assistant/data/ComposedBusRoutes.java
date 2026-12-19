@@ -324,7 +324,7 @@ public final class ComposedBusRoutes {
     private static List<Location> stopLocations(List<RelationMember> members, int index, Map<Node, List<Location>> locations) {
         RelationMember member = members.get(index);
         if (member.getMember().isIncomplete()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         if (member.isNode() && locations.containsKey(member.getNode())) {
             return locations.get(member.getNode());

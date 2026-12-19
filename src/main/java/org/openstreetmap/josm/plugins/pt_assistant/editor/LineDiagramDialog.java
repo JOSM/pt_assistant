@@ -222,14 +222,11 @@ public final class LineDiagramDialog extends JDialog {
         if (s == null) {
             return "";
         }
-        switch (s) {
-        case PER_DIRECTION:
-            return tr("one diagram per direction");
-        case PER_VARIANT:
-            return tr("one row per variant");
-        default:
-            return tr("folded metro map");
-        }
+        return switch (s) {
+            case PER_DIRECTION -> tr("one diagram per direction");
+            case PER_VARIANT -> tr("one row per variant");
+            default -> tr("folded metro map");
+        };
     }
 
     // ------------------------------------------------------------------ data

@@ -429,7 +429,7 @@ public final class GpxGuide {
 
     static List<Bounds> splitIntoPieces(List<LatLon> points, double pieceMetres, double bufferMetres) {
         if (points == null || points.isEmpty()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         List<Bounds> pieces = new ArrayList<>();
         double[] box = startBox(points.get(0));

@@ -493,7 +493,7 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
             g.setColor(new Color(SELECTION.getRed(), SELECTION.getGreen(), SELECTION.getBlue(), 50));
             g.fillRoundRect(label.x, label.y, label.width, label.height, 6, 6);
         }
-        int textX = strip.leftHand() ? edge + side * 14 : edge + side * 14;
+        int textX = edge + side * 14;
         g.setColor(UIManager.getColor("Label.foreground"));
         g.setFont(getFont().deriveFont(Font.BOLD, 12f));
         drawAligned(g, stopLabel(mark.visit().stop()), textX, label.y + 12, strip.leftHand());

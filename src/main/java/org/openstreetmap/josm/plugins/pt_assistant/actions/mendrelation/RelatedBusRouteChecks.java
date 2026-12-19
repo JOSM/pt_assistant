@@ -98,7 +98,7 @@ final class RelatedBusRouteChecks {
     static List<Relation> candidateRoutesWithIncompleteMembers(Relation activeRoute, Collection<Way> mendedWays) {
         if (activeRoute == null || activeRoute.getDataSet() == null || mendedWays.isEmpty()
                 || !RouteUtils.isBusRoute(activeRoute)) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         Set<OsmPrimitive> activePrimitives = new LinkedHashSet<>(mendedWays);
         for (RelationMember member : activeRoute.getMembers()) {

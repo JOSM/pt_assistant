@@ -255,16 +255,12 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
     }
 
     private static String matchingPlatformRole(RelationMember member) {
-        switch (member.getRole()) {
-            case "stop":
-                return "platform";
-            case "stop_entry_only":
-                return "platform_entry_only";
-            case "stop_exit_only":
-                return "platform_exit_only";
-            default:
-                return null;
-        }
+        return switch (member.getRole()) {
+            case "stop" -> "platform";
+            case "stop_entry_only" -> "platform_entry_only";
+            case "stop_exit_only" -> "platform_exit_only";
+            default -> null;
+        };
     }
 
 }

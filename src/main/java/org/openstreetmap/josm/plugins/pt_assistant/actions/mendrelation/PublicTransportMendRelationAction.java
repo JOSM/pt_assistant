@@ -658,14 +658,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     private static String doubtText(StopWayFinder.Doubt doubt) {
-        switch (doubt) {
-        case DEAD_END:
-            return tr("The nearest road is a dead end, and no other route uses a road here.");
-        case SERVICE_ROAD:
-            return tr("The nearest road is a service road, and no other route uses a road here.");
-        default:
-            return tr("Two roads are about as near.");
-        }
+        return switch (doubt) {
+            case DEAD_END -> tr("The nearest road is a dead end, and no other route uses a road here.");
+            case SERVICE_ROAD -> tr("The nearest road is a service road, and no other route uses a road here.");
+            default -> tr("Two roads are about as near.");
+        };
     }
 
     /** The roads offered at a stop, each with the colour of its choice; painted while the question is open. */
@@ -937,7 +934,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     static List<Way> seedWaysFromStops(Relation relation) {
         if (relation == null || relation.getDataSet() == null) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         DataSet dataSet = relation.getDataSet();
         String routeMode = relation.get("route");
@@ -3276,7 +3273,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     static List<Way> previewPieces(Way candidate, Node entry, Way target) {
         if (WayUtils.isRoundabout(candidate) || entry == null) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         List<Node> nodes = candidate.getNodes();
         Set<Integer> breaks = new TreeSet<>();
@@ -3287,7 +3284,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
         }
         if (breaks.isEmpty()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         breaks.add(nodes.size() - 1);
         List<Way> pieces = new ArrayList<>();

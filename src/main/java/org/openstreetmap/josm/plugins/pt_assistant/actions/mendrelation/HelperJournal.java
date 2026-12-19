@@ -43,14 +43,11 @@ public final class HelperJournal {
 
         /** Returns the name of this level, for the mapper. */
         public String label() {
-            switch (this) {
-            case OFF:
-                return tr("Off");
-            case BRIEF:
-                return tr("Brief");
-            default:
-                return tr("Detailed");
-            }
+            return switch (this) {
+                case OFF -> tr("Off");
+                case BRIEF -> tr("Brief");
+                default -> tr("Detailed");
+            };
         }
 
         @Override
@@ -403,32 +400,17 @@ public final class HelperJournal {
         for (Map.Entry<Kind, Integer> e : counts.entrySet()) {
             int n = e.getValue();
             switch (e.getKey()) {
-            case DOWNLOAD:
-                parts.add(trn("{0} download", "{0} downloads", n, n));
-                break;
-            case SPLIT:
-                parts.add(trn("{0} way split", "{0} ways split", n, n));
-                break;
-            case ADDED:
-                parts.add(trn("{0} way added", "{0} ways added", n, n));
-                break;
-            case REMOVED:
-                parts.add(trn("{0} way removed", "{0} ways removed", n, n));
-                break;
-            case REORDERED:
-                parts.add(trn("{0} way put in another place", "{0} ways put in another place", n, n));
-                break;
-            case TAGS:
-                parts.add(trn("{0} tag set", "{0} tags set", n, n));
-                break;
-            case OTHER_RELATIONS:
-                parts.add(trn("{0} other relation changed", "{0} other relations changed", n, n));
-                break;
-            case SKIPPED:
-                parts.add(trn("{0} gap left open", "{0} gaps left open", n, n));
-                break;
-            default:
-                break;
+                case DOWNLOAD -> parts.add(trn("{0} download", "{0} downloads", n, n));
+                case SPLIT -> parts.add(trn("{0} way split", "{0} ways split", n, n));
+                case ADDED -> parts.add(trn("{0} way added", "{0} ways added", n, n));
+                case REMOVED -> parts.add(trn("{0} way removed", "{0} ways removed", n, n));
+                case REORDERED -> parts.add(trn("{0} way put in another place", "{0} ways put in another place", n, n));
+                case TAGS -> parts.add(trn("{0} tag set", "{0} tags set", n, n));
+                case OTHER_RELATIONS ->
+                    parts.add(trn("{0} other relation changed", "{0} other relations changed", n, n));
+                case SKIPPED -> parts.add(trn("{0} gap left open", "{0} gaps left open", n, n));
+                default -> {
+                }
             }
         }
         return String.join(", ", parts);

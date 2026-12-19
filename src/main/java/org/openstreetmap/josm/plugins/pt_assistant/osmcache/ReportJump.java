@@ -109,16 +109,12 @@ public final class ReportJump {
         if (code == null) {
             return null;
         }
-        switch (code.toLowerCase(Locale.ROOT)) {
-            case "n", "node":
-                return OsmPrimitiveType.NODE;
-            case "w", "way":
-                return OsmPrimitiveType.WAY;
-            case "r", "relation":
-                return OsmPrimitiveType.RELATION;
-            default:
-                return null;
-        }
+        return switch (code.toLowerCase(Locale.ROOT)) {
+            case "n", "node" -> OsmPrimitiveType.NODE;
+            case "w", "way" -> OsmPrimitiveType.WAY;
+            case "r", "relation" -> OsmPrimitiveType.RELATION;
+            default -> null;
+        };
     }
 
     private static PrimitiveId id(OsmPrimitiveType type, String value) {

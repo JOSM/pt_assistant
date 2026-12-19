@@ -274,7 +274,7 @@ public final class GpxRouteComparison {
 
     public static List<TrackEntry> extractTracks(GpxData gpxData, String fallbackName) {
         if (gpxData == null) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         List<TrackEntry> result = new ArrayList<>();
         int index = 1;
@@ -300,7 +300,7 @@ public final class GpxRouteComparison {
 
     public static List<TrackEntry> loadTracksFromFile(File file) throws IOException, SAXException {
         if (file == null || !file.isFile()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         String lower = file.getName().toLowerCase(Locale.ROOT);
         if (lower.endsWith(".zip")) {
@@ -336,7 +336,7 @@ public final class GpxRouteComparison {
     public static List<Relation> filterCandidateRelations(
             DataSet data, List<TrackEntry> tracks, double bboxBufferMetres) {
         if (data == null || tracks == null || tracks.isEmpty()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         BBox unionBox = bufferedUnionBBox(tracks, bboxBufferMetres);
         List<Relation> tagged = new ArrayList<>();
@@ -380,7 +380,7 @@ public final class GpxRouteComparison {
             double wayThresholdMetres, double stopThresholdMetres, double bboxBufferMetres,
             Function<Relation, OsmShape> cachedShapes) {
         if (composed == null || tracks == null || tracks.isEmpty()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
 
         Map<TrackEntry, BBox> bufferedTrackBoxes = new HashMap<>(tracks.size());

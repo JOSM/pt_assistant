@@ -570,38 +570,35 @@ public final class PtRouteEditorDialog extends JDialog {
         }
         String way = RouteStripPanel.wayName(pl.way());
         int total = strip.trip().ways().size();
-        switch (pl.kind()) {
-            case BEFORE:
-            case AFTER: {
+        return switch (pl.kind()) {
+            case BEFORE, AFTER -> {
                 TripWay next = strip.trip().ways().get(pl.pathWay());
                 int position = pl.pathWay() + (pl.kind() == UnplacedStopWays.Kind.AFTER ? 2 : 1);
-                return why + " " + tr("It lies on {0}, which is not in the route. Added, it becomes way {1} of {2}, "
+                yield why + " " + tr("It lies on {0}, which is not in the route. Added, it becomes way {1} of {2}, "
                     + "{3} {4}.", way, position, total + 1,
                     pl.kind() == UnplacedStopWays.Kind.AFTER ? tr("right after") : tr("right before"),
                     RouteStripPanel.wayName(next.way().way()));
             }
-            case IN_ORDER:
+            case IN_ORDER -> {
                 if (pl.pathWay() < 0) {
-                    return why + " " + tr("It lies on {0}, which is not in the route and joins none of its ways. Its stop "
-                        + "comes before the others, so added, it becomes the first way: the route then needs the ways "
-                        + "from there to way 2.", way);
+                    yield why + " " + tr("It lies on {0}, which is not in the route and joins none of its ways. "
+                        + "Its stop comes before the others, so added, it becomes the first way: the route then "
+                        + "needs the ways from there to way 2.", way);
                 }
-                return why + " " + tr("It lies on {0}, which is not in the route and joins none of the route''s ways "
+                yield why + " " + tr("It lies on {0}, which is not in the route and joins none of the route''s ways "
                     + "{1}. Added in the order of the stops, it becomes way {2} of {3}, after {4}: the route then needs "
                     + "the ways around it.", way, between, pl.pathWay() + 2, total + 1,
                     RouteStripPanel.wayName(strip.trip().ways().get(pl.pathWay()).way().way()));
-            case AT_END:
-                return why + " " + tr("It lies on {0}, which is not in the route and joins none of the route''s ways "
-                    + "{1}. Added, it goes after the last way (way {2}): the route then needs the ways in between.",
-                    way, between, total + 1);
-            case IN_ROUTE_ELSEWHERE:
-                return why + " " + tr("It lies on {0}, which the route already uses as way {1}, but not {2}: the stop "
-                    + "is probably listed in the wrong place among the stops, or belongs to the other direction.",
-                    way, pl.pathWay() + 1, between);
-            default:
-                return why + " " + tr("It lies on {0}, way {1} of the route: check where the stop is drawn and which "
-                    + "part of the way the route takes.", way, pl.pathWay() + 1);
-        }
+            }
+            case AT_END -> why + " " + tr("It lies on {0}, which is not in the route and joins none of the "
+                + "route''s ways {1}. Added, it goes after the last way (way {2}): the route then needs the ways in "
+                + "between.", way, between, total + 1);
+            case IN_ROUTE_ELSEWHERE -> why + " " + tr("It lies on {0}, which the route already uses as way {1}, but "
+                + "not {2}: the stop is probably listed in the wrong place among the stops, or belongs to the other "
+                + "direction.", way, pl.pathWay() + 1, between);
+            default -> why + " " + tr("It lies on {0}, way {1} of the route: check where the stop is drawn and which "
+                + "part of the way the route takes.", way, pl.pathWay() + 1);
+        };
     }
 
     /** Returns the nearest placed visit before (step -1) or after (step 1) {@code v}. */
@@ -820,19 +817,14 @@ public final class PtRouteEditorDialog extends JDialog {
             return tr("no suitable way found near it");
         }
         String name = RouteStripPanel.wayName(way);
-        switch (UnplacedStopWays.preview(trip, v, way).kind()) {
-            case IN_ROUTE_ELSEWHERE:
-                return tr("lies on {0}, used elsewhere in the route: listed in the wrong place?", name);
-            case IN_ROUTE:
-                return tr("lies on {0}, already in the route here: check its position", name);
-            case IN_ORDER:
-                return added ? tr("way added in stop order: {0}", name)
-                    : tr("its way {0} would go in stop order (it joins no way of the route yet)", name);
-            case AT_END:
-                return added ? tr("way added at the end: {0}", name) : tr("its way {0} would go at the end", name);
-            default:
-                return added ? tr("way added: {0}", name) : tr("its way {0} can be added", name);
-        }
+        return switch (UnplacedStopWays.preview(trip, v, way).kind()) {
+            case IN_ROUTE_ELSEWHERE -> tr("lies on {0}, used elsewhere in the route: listed in the wrong place?", name);
+            case IN_ROUTE -> tr("lies on {0}, already in the route here: check its position", name);
+            case IN_ORDER -> added ? tr("way added in stop order: {0}", name)
+                : tr("its way {0} would go in stop order (it joins no way of the route yet)", name);
+            case AT_END -> added ? tr("way added at the end: {0}", name) : tr("its way {0} would go at the end", name);
+            default -> added ? tr("way added: {0}", name) : tr("its way {0} can be added", name);
+        };
     }
 
     private void openRelationEditor() {

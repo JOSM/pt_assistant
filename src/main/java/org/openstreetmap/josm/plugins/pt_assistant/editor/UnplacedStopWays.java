@@ -187,27 +187,24 @@ public final class UnplacedStopWays {
             }
             Placement pl = preview(trip, visit, way);
             switch (pl.kind()) {
-                case BEFORE:
+                case BEFORE -> {
                     before.computeIfAbsent(ways.get(pl.pathWay()).memberIndex(), x -> new ArrayList<>()).add(way);
                     inPlace.add(way);
-                    break;
-                case AFTER:
+                }
+                case AFTER -> {
                     after.computeIfAbsent(ways.get(pl.pathWay()).memberIndex(), x -> new ArrayList<>()).add(way);
                     inPlace.add(way);
-                    break;
-                case IN_ORDER:
+                }
+                case IN_ORDER -> {
                     if (pl.pathWay() < 0) {
                         before.computeIfAbsent(ways.get(0).memberIndex(), x -> new ArrayList<>()).add(way);
                     } else {
                         after.computeIfAbsent(ways.get(pl.pathWay()).memberIndex(), x -> new ArrayList<>()).add(way);
                     }
                     inOrder.add(way);
-                    break;
-                case AT_END:
-                    atEnd.add(way);
-                    break;
-                default:
-                    already.add(way);
+                }
+                case AT_END -> atEnd.add(way);
+                default -> already.add(way);
             }
         }
 

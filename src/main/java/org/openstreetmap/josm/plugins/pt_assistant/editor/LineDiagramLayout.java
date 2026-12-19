@@ -283,58 +283,55 @@ public final class LineDiagramLayout {
         List<VariantPath> paths = new ArrayList<>();
         double height;
         switch (style) {
-        case PER_VARIANT: {
-            for (int r = 0; r < variants.size(); r++) {
-                Map<Integer, PlacePos> rowPos = new HashMap<>();
-                for (int place : sequences.get(r)) {
-                    final int row = r;
-                    rowPos.computeIfAbsent(place, p -> new PlacePos(places.get(p), column.get(p), row,
-                        !reversed[row], reversed[row]));
-                }
-                positions.addAll(rowPos.values());
-                paths.add(new VariantPath(variants.get(r), reversed[r],
-                    sequences.get(r).stream().map(rowPos::get).toList()));
-            }
-            height = Math.max(0, variants.size() - 1);
-            break;
-        }
-        case PER_DIRECTION: {
-            double base = 0;
-            List<VariantPath> byIndex = new ArrayList<>(Collections.nCopies(variants.size(), null));
-            for (boolean back : new boolean[] {false, true}) {
-                List<Integer> group = new ArrayList<>();
-                for (int i : processing) {
-                    if (reversed[i] == back) {
-                        group.add(i);
+            case PER_VARIANT -> {
+                for (int r = 0; r < variants.size(); r++) {
+                    Map<Integer, PlacePos> rowPos = new HashMap<>();
+                    for (int place : sequences.get(r)) {
+                        final int row = r;
+                        rowPos.computeIfAbsent(place, p -> new PlacePos(places.get(p), column.get(p), row,
+                            !reversed[row], reversed[row]));
                     }
+                    positions.addAll(rowPos.values());
+                    paths.add(new VariantPath(variants.get(r), reversed[r],
+                        sequences.get(r).stream().map(rowPos::get).toList()));
                 }
-                if (group.isEmpty()) {
-                    continue;
+                height = Math.max(0, variants.size() - 1);
+            }
+            case PER_DIRECTION -> {
+                double base = 0;
+                List<VariantPath> byIndex = new ArrayList<>(Collections.nCopies(variants.size(), null));
+                for (boolean back : new boolean[] {false, true}) {
+                    List<Integer> group = new ArrayList<>();
+                    for (int i : processing) {
+                        if (reversed[i] == back) {
+                            group.add(i);
+                        }
+                    }
+                    if (group.isEmpty()) {
+                        continue;
+                    }
+                    double[] span = new double[2];
+                    Map<Integer, PlacePos> pos = tracks(group, sequences, reversed, places, column, base, span);
+                    positions.addAll(pos.values());
+                    for (int i : group) {
+                        byIndex.set(i, new VariantPath(variants.get(i), reversed[i],
+                            sequences.get(i).stream().map(pos::get).toList()));
+                    }
+                    base = span[1] + 2;
                 }
+                byIndex.stream().filter(Objects::nonNull).forEach(paths::add);
+                height = base - 2;
+            }
+            default -> {
                 double[] span = new double[2];
-                Map<Integer, PlacePos> pos = tracks(group, sequences, reversed, places, column, base, span);
+                Map<Integer, PlacePos> pos = tracks(processing, sequences, reversed, places, column, 0, span);
                 positions.addAll(pos.values());
-                for (int i : group) {
-                    byIndex.set(i, new VariantPath(variants.get(i), reversed[i],
+                for (int i = 0; i < variants.size(); i++) {
+                    paths.add(new VariantPath(variants.get(i), reversed[i],
                         sequences.get(i).stream().map(pos::get).toList()));
                 }
-                base = span[1] + 2;
+                height = span[1] - span[0];
             }
-            byIndex.stream().filter(Objects::nonNull).forEach(paths::add);
-            height = base - 2;
-            break;
-        }
-        default: {
-            double[] span = new double[2];
-            Map<Integer, PlacePos> pos = tracks(processing, sequences, reversed, places, column, 0, span);
-            positions.addAll(pos.values());
-            for (int i = 0; i < variants.size(); i++) {
-                paths.add(new VariantPath(variants.get(i), reversed[i],
-                    sequences.get(i).stream().map(pos::get).toList()));
-            }
-            height = span[1] - span[0];
-            break;
-        }
         }
         // shift so that y starts at 0
         double minY = positions.stream().mapToDouble(PlacePos::y).min().orElse(0);
