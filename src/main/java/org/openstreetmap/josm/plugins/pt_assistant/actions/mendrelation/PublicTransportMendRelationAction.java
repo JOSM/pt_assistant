@@ -1125,60 +1125,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * within {@link #MAX_AREA_METRES}: a few larger downloads instead of many very small ones that overlap.
      */
     static List<Bounds> joinAreas(List<Bounds> pieces) {
-        List<double[]> boxes = new ArrayList<>();
-        for (Bounds b : pieces) {
-            boxes.add(new double[] {b.getMinLat(), b.getMinLon(), b.getMaxLat(), b.getMaxLon()});
-        }
-        boolean joined = true;
-        while (joined) {
-            joined = false;
-            for (int i = 0; i < boxes.size(); i++) {
-                double[] a = boxes.get(i);
-                double lonScale = Math.max(0.01, Math.cos(Math.toRadians((a[0] + a[2]) / 2)));
-                double gapLat = JOIN_GAP_METRES / 111_320.0;
-                double gapLon = gapLat / lonScale;
-                double maxLatSpan = MAX_AREA_METRES / 111_320.0;
-                double maxLonSpan = maxLatSpan / lonScale;
-                for (int j = boxes.size() - 1; j > i; j--) {
-                    double[] b = boxes.get(j);
-                    if (b[1] > a[3] + gapLon || b[3] < a[1] - gapLon || b[0] > a[2] + gapLat || b[2] < a[0] - gapLat) {
-                        continue; // apart
-                    }
-                    double minLat = Math.min(a[0], b[0]);
-                    double minLon = Math.min(a[1], b[1]);
-                    double maxLat = Math.max(a[2], b[2]);
-                    double maxLon = Math.max(a[3], b[3]);
-                    boolean inside = minLat == a[0] && minLon == a[1] && maxLat == a[2] && maxLon == a[3];
-                    if (inside || maxLat - minLat <= maxLatSpan && maxLon - minLon <= maxLonSpan) {
-                        a[0] = minLat;
-                        a[1] = minLon;
-                        a[2] = maxLat;
-                        a[3] = maxLon;
-                        boxes.remove(j);
-                        joined = true;
-                    }
-                }
-            }
-        }
-        List<Bounds> out = new ArrayList<>();
-        for (double[] e : boxes) {
-            out.add(new Bounds(e[0], e[1], e[2], e[3]));
-        }
-        return out;
+        return MendRelationDownloader.joinAreas(pieces, JOIN_GAP_METRES, MAX_AREA_METRES);
     }
 
     /** @return a square of about {@code 2 * metres} around each node, for a download from the OSM API */
     static List<Bounds> boxesAround(List<Node> nodes, double metres) {
-        List<Bounds> boxes = new ArrayList<>();
-        for (Node n : nodes) {
-            if (n == null || !n.isLatLonKnown()) {
-                continue;
-            }
-            double dLat = metres / 111_320.0;
-            double dLon = dLat / Math.max(0.01, Math.cos(Math.toRadians(n.lat())));
-            boxes.add(new Bounds(n.lat() - dLat, n.lon() - dLon, n.lat() + dLat, n.lon() + dLon));
-        }
-        return boxes;
+        return MendRelationDownloader.boxesAround(nodes, metres);
     }
 
     /**
@@ -1192,62 +1144,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     /** @param join whether pieces close to each other are downloaded as one area; false keeps each piece small */
     void downloadBounds(List<Bounds> pieces, String label, Runnable next, boolean join) {
-        new Notification(tr("Download started: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
-            .setDuration(Notification.TIME_SHORT).show();
-        activateRouteLayer();
-        // a plain thread waits for the downloads: the JOSM worker runs them and must not be blocked
-        Thread waiter = new Thread(() -> {
-            List<String> errors = new ArrayList<>();
-            for (Bounds piece : join ? joinAreas(pieces) : pieces) {
-                if (abort) {
-                    return;
-                }
-                DownloadOsmTask task = new DownloadOsmTask();
-                task.setZoomAfterDownload(false); // no jumping to each downloaded area
-                try {
-                    task.download(DEFAULT_DOWNLOAD_PARAMS, piece, null).get();
-                } catch (InterruptedException exception) {
-                    Thread.currentThread().interrupt();
-                    return;
-                } catch (ExecutionException exception) {
-                    Logging.error(exception);
-                    errors.add(String.valueOf(exception.getCause()));
-                }
-                errors.addAll(errorsOf(task));
-            }
-            SwingUtilities.invokeLater(() -> {
-                if (!abort) {
-                    reportDownload(label, errors);
-                    next.run();
-                }
-            });
-        }, "pt_assistant-download");
-        waiter.setDaemon(true);
-        waiter.start();
-    }
-
-    /**
-     * JOSM keeps the errors of a download task on the task: the download action shows them, a task started like
-     * this does not, so the helper has to.
-     */
-    private static List<String> errorsOf(DownloadOsmTask task) {
-        List<String> out = new ArrayList<>();
-        for (Object error : task.getErrorObjects()) {
-            out.add(OverpassStatus.shortMessage(error instanceof Throwable t && t.getMessage() != null ? t.getMessage()
-                : String.valueOf(error)));
-        }
-        return out;
+        MendRelationDownloader.downloadBounds(pieces, label, join, JOIN_GAP_METRES, MAX_AREA_METRES,
+            DEFAULT_DOWNLOAD_PARAMS, () -> abort, this::activateRouteLayer, next);
     }
 
     private static void reportDownload(String label, List<String> errors) {
-        if (errors.isEmpty()) {
-            new Notification(tr("Download finished: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
-                .setDuration(Notification.TIME_SHORT).show();
-        } else {
-            new Notification(tr("<html>Download failed: {0}<br>{1}</html>", label,
-                    org.openstreetmap.josm.tools.Utils.escapeReservedCharactersHTML(errors.get(0))))
-                .setIcon(JOptionPane.WARNING_MESSAGE).setDuration(Notification.TIME_LONG).show();
-        }
+        MendRelationDownloader.reportDownload(label, errors);
     }
 
     private void downloadAreaForRoute() {
@@ -1342,33 +1244,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * {@code done} on the event dispatch thread, unless the helper was stopped.
      */
     void overpassDownload(Bounds area, String query, String label, java.util.function.Consumer<List<String>> done) {
-        activateRouteLayer();
-        new Notification(tr("Download started: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
-            .setDuration(Notification.TIME_SHORT).show();
-        DownloadOsmTask task = new DownloadOsmTask();
-        task.setZoomAfterDownload(false); // no jumping to each downloaded area
-        final Future<?> future = task.download(
-                new OverpassDownloadReader(area, OverpassServer.url(), query),
-                DEFAULT_DOWNLOAD_PARAMS, area, null);
-        MainApplication.worker.submit(() -> {
-            List<String> errors = new ArrayList<>();
-            try {
-                future.get();
-            } catch (InterruptedException e1) {
-                Thread.currentThread().interrupt();
-                Logging.error(e1);
-                return;
-            } catch (ExecutionException e1) {
-                Logging.error(e1);
-                errors.add(String.valueOf(e1.getCause()));
-            }
-            errors.addAll(errorsOf(task));
-            SwingUtilities.invokeLater(() -> {
-                if (!abort) {
-                    done.accept(errors);
-                }
-            });
-        });
+        MendRelationDownloader.overpassDownload(area, query, label, DEFAULT_DOWNLOAD_PARAMS,
+            () -> abort, this::activateRouteLayer, done);
     }
 
     /**
@@ -1868,44 +1745,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * @return whether the roundabout was split
      */
     boolean splitRoundabouts(List<StopLegConnector.Cut> cuts) {
-        Map<Way, List<Node>> byWay = new LinkedHashMap<>();
-        for (StopLegConnector.Cut cut : cuts) {
-            byWay.computeIfAbsent(cut.way(), w -> new ArrayList<>()).add(cut.node());
-        }
-        List<Way> shown = new ArrayList<>(byWay.keySet());
-        if (relation.getDataSet() != null) {
-            relation.getDataSet().setSelected(shown);
-        }
-        AutoScaleAction.zoomTo(new ArrayList<>(shown));
-        int routes = (int) shown.stream().flatMap(w -> w.getReferrers().stream()).filter(Relation.class::isInstance)
-            .distinct().count();
-        String message = trn("The route leaves or joins the roundabout in the middle of one of its ways.",
-            "The route leaves or joins the roundabout in the middle of {0} of its ways.", shown.size(), shown.size())
-            + "\n" + tr("Split {0} at {1} places, so the route can follow the roundabout up to there?",
-                names(shown), cuts.size())
-            + (routes == 0 ? "" : "\n" + trn("{0} relation has this part of the roundabout: it gets the new parts next to it.",
-                "{0} relations have this part of the roundabout: they get the new parts next to it.", routes, routes));
-        int choice = JOptionPane.showConfirmDialog(MainApplication.getMainFrame(), message, tr("Split the roundabout"),
-            JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
-        if (choice != JOptionPane.YES_OPTION) {
-            return false;
-        }
-        List<org.openstreetmap.josm.command.Command> commands = new ArrayList<>();
-        Map<Way, List<Way>> parts = new LinkedHashMap<>();
-        // each way is split at all of its nodes at once; the ways that result are not split again
-        for (Map.Entry<Way, List<Node>> e : byWay.entrySet()) {
-            SplitWayCommand split = SplitWayCommand.split(e.getKey(), e.getValue(), Collections.emptyList());
-            if (split == null) {
-                continue;
-            }
-            UndoRedoHandler.getInstance().add(split);
-            commands.add(split);
-            parts.put(e.getKey(), Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
-                .collect(Collectors.toList()));
+        Map<Way, List<Way>> parts = MendRelationWayOps.splitRoundabouts(relation, cuts,
+            PublicTransportMendRelationAction::names);
+        if (parts == null) {
+            return false; // the mapper declined
         }
         remapStopWays(parts);
         syncMembersWithEditor();
-        return !commands.isEmpty();
+        return !parts.isEmpty();
     }
 
     /**
@@ -5392,36 +5239,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * @return null if they share no node, or are already joined at an end node of both, or one of them is closed
      */
     static Node sharedJoinNode(Way white, Way grey, Node entry) {
-        if (white == null || grey == null || white == grey || white.isClosed() || grey.isClosed()
-                || WayUtils.findNumberOfCommonFirstLastNodes(white, grey) > 0) {
-            return null;
-        }
-        List<Node> nodes = new ArrayList<>(white.getNodes());
-        if (entry != null && entry.equals(white.lastNode())) {
-            Collections.reverse(nodes);
-        }
-        return nodes.stream().filter(grey::containsNode).findFirst().orElse(null);
+        return MendRelationWayOps.sharedJoinNode(white, grey, entry);
     }
 
-    /**
-     * Of the parts a way was split into at {@code split}, the one whose other end is nearest to {@code target}.
-     * @return null if there is no target or no part
-     */
     static Way partReaching(List<Way> parts, Node split, OsmPrimitive target) {
-        if (target == null) {
-            return null;
-        }
-        Way best = null;
-        double bestDistance = Double.MAX_VALUE;
-        for (Way part : parts) {
-            Node far = split.equals(part.firstNode()) ? part.lastNode() : part.firstNode();
-            double d = org.openstreetmap.josm.tools.Geometry.getDistance(far, target);
-            if (!Double.isNaN(d) && d < bestDistance) {
-                bestDistance = d;
-                best = part;
-            }
-        }
-        return best;
+        return MendRelationWayOps.partReaching(parts, split, target);
     }
 
     /**
@@ -5508,13 +5330,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     /** Splits {@code way} at {@code node} as one undoable step. @return all its parts, or empty if it failed */
     private static List<Way> splitAt(Way way, Node node) {
-        SplitWayCommand split = SplitWayCommand.split(way, Collections.singletonList(node), Collections.emptyList());
-        if (split == null) {
-            return List.of();
-        }
-        UndoRedoHandler.getInstance().add(split);
-        return Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
-            .collect(Collectors.toList());
+        return MendRelationWayOps.splitAt(way, node);
     }
 
     /** @return the one part joined end to end to the route way before member {@code index}, or null */
@@ -6006,13 +5822,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     static String onewayExceptionKey(Relation relation) {
-        if (relation != null) {
-            String mode = relation.get("route");
-            if (mode != null && !mode.isBlank()) {
-                return "oneway:" + mode;
-            }
-        }
-        return "oneway:bus";
+        return MendRelationWayOps.onewayExceptionKey(relation);
     }
 
     static boolean canAddBusOnewayException(Relation relation, String notice) {
@@ -6020,11 +5830,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     static Command createOnewayExceptionCommand(Relation relation, Collection<Way> ways) {
-        return new ChangePropertyCommand(ways, onewayExceptionKey(relation), "no");
+        return MendRelationWayOps.createOnewayExceptionCommand(relation, ways);
     }
 
     static Command createBusOnewayExceptionCommand(Collection<Way> ways) {
-        return new ChangePropertyCommand(ways, "oneway:bus", "no");
+        return MendRelationWayOps.createBusOnewayExceptionCommand(ways);
     }
 
     public void save() {
