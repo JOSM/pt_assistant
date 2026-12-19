@@ -119,6 +119,30 @@ class GtfsEngineTest {
     }
 
     @Test
+    void rejectsPathTraversalAndEscapesLikeWildcardsInRawTableQuery() throws Exception {
+        Path subDir = tempDir.resolve("feed");
+        Files.createDirectories(subDir);
+        createSampleParquetFeed(subDir);
+        // Put a decoy parquet outside the feed directory to ensure traversal is blocked.
+        Files.copy(subDir.resolve("stops.parquet"), tempDir.resolve("secret.parquet"));
+
+        DuckDbGtfsFeed feed = new DuckDbGtfsFeed(subDir);
+        assertFalse(feed.hasTable("../secret"));
+        assertTrue(feed.queryRawTable("../secret", null, null, null, 10).getRows().isEmpty());
+
+        // Case-insensitive filterColumn works.
+        var filtered = feed.queryRawTable("stops", "STOP_ID", "s2", null, 10);
+        assertEquals(1, filtered.getRows().size());
+
+        // LIKE wildcards '%' and '_' are matched literally, not as wildcards.
+        assertTrue(feed.queryRawTable("stops", null, null, "%", 10).getRows().isEmpty());
+        assertTrue(feed.queryRawTable("stops", null, null, "s_", 10).getRows().isEmpty());
+
+        assertEquals("", DuckDbBridge.escapeSqlString(null));
+        assertEquals("a\\%b\\_c\\\\d", DuckDbBridge.escapeLikePattern("a%b_c\\d"));
+    }
+
+    @Test
     void matchesRelationsByShapeIdAndLcsAndAppliesUpdatePreservingWays() {
         DataSet ds = new DataSet();
         Node p1 = new Node(new LatLon(51.21, 4.40));

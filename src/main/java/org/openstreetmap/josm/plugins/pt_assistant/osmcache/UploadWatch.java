@@ -12,9 +12,8 @@ import java.util.List;
 import org.openstreetmap.josm.actions.upload.UploadHook;
 import org.openstreetmap.josm.data.APIDataSet;
 import org.openstreetmap.josm.data.osm.DataSet;
-import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
-import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 
 /**
  * Brings the cache in line with the mapper's own uploads, at once: what was uploaded is stored in its new version,
@@ -24,9 +23,9 @@ import org.openstreetmap.josm.data.osm.Way;
  */
 final class UploadWatch implements UploadHook {
 
-    /** What an upload that was started is going to change. */
-    private record Pending(WeakReference<DataSet> dataSet, List<OsmPrimitive> changed,
-        List<OsmCacheDb.ObjRef> deleted, List<OsmPrimitive> deletedPrimitives) {
+    /** What an upload that was started is going to change (weakly referencing primitives so cancelled uploads do not retain DataSet). */
+    private record Pending(WeakReference<DataSet> dataSet, List<WeakReference<OsmPrimitive>> changed,
+        List<OsmCacheDb.ObjRef> deleted) {
     }
 
     private static Pending pending;
@@ -39,22 +38,24 @@ final class UploadWatch implements UploadHook {
 
     /** Notes what an upload is about to send. */
     static synchronized void note(List<OsmPrimitive> added, List<OsmPrimitive> updated, List<OsmPrimitive> deleted) {
-        List<OsmPrimitive> changed = new ArrayList<>(added);
-        changed.addAll(updated);
+        List<WeakReference<OsmPrimitive>> changed = new ArrayList<>(added.size() + updated.size());
         DataSet ds = null;
-        for (OsmPrimitive p : changed) {
+        for (OsmPrimitive p : added) {
             ds = ds == null ? p.getDataSet() : ds;
+            changed.add(new WeakReference<>(p));
+        }
+        for (OsmPrimitive p : updated) {
+            ds = ds == null ? p.getDataSet() : ds;
+            changed.add(new WeakReference<>(p));
         }
         List<OsmCacheDb.ObjRef> gone = new ArrayList<>();
-        List<OsmPrimitive> gonePrimitives = new ArrayList<>();
         for (OsmPrimitive p : deleted) {
             ds = ds == null ? p.getDataSet() : ds;
             if (!p.isNew()) {
-                gone.add(new OsmCacheDb.ObjRef(p instanceof Node ? "n" : p instanceof Way ? "w" : "r", p.getId()));
-                gonePrimitives.add(p);
+                gone.add(new OsmCacheDb.ObjRef(OsmCacheDb.typeCode(p), p.getId()));
             }
         }
-        pending = ds == null ? null : new Pending(new WeakReference<>(ds), changed, gone, gonePrimitives);
+        pending = ds == null ? null : new Pending(new WeakReference<>(ds), changed, gone);
     }
 
     /**
@@ -64,20 +65,30 @@ final class UploadWatch implements UploadHook {
      * @return whether an upload was found to have gone through
      */
     static synchronized boolean dataSetChanged(DataSet ds) {
-        if (pending == null || pending.dataSet().get() != ds) {
+        if (pending == null) {
+            return false;
+        }
+        DataSet pendingDs = pending.dataSet().get();
+        if (pendingDs == null) {
+            pending = null;
+            return false;
+        }
+        if (pendingDs != ds) {
             return false;
         }
         List<OsmCacheDb.Snapshot> snaps = new ArrayList<>();
-        for (OsmPrimitive p : pending.changed()) {
-            if (p.getDataSet() == ds && OsmCacheDb.isServerState(p) && OsmCacheDb.isRelevant(p)) {
+        for (WeakReference<OsmPrimitive> ref : pending.changed()) {
+            OsmPrimitive p = ref.get();
+            if (p != null && p.getDataSet() == ds && OsmCacheDb.isServerState(p) && OsmCacheDb.isRelevant(p)) {
                 snaps.add(OsmCacheDb.snapshot(p));
             }
         }
         List<OsmCacheDb.ObjRef> gone = new ArrayList<>();
-        for (int i = 0; i < pending.deleted().size(); i++) {
+        for (OsmCacheDb.ObjRef ref : pending.deleted()) {
             // after an upload the deleted objects are no longer in the data set
-            if (pending.deletedPrimitives().get(i).getDataSet() != ds) {
-                gone.add(pending.deleted().get(i));
+            OsmPrimitive p = ds.getPrimitiveById(ref.id(), primitiveType(ref.type()));
+            if (p == null || p.getDataSet() != ds) {
+                gone.add(ref);
             }
         }
         if (snaps.isEmpty() && gone.isEmpty()) {
@@ -94,5 +105,13 @@ final class UploadWatch implements UploadHook {
             trn("{0} deleted one removed.", "{0} deleted ones removed.", removed, removed)));
         });
         return true;
+    }
+
+    private static OsmPrimitiveType primitiveType(String typeCode) {
+        return switch (typeCode) {
+            case "n" -> OsmPrimitiveType.NODE;
+            case "w" -> OsmPrimitiveType.WAY;
+            default -> OsmPrimitiveType.RELATION;
+        };
     }
 }

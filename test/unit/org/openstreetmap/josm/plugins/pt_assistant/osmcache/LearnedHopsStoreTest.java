@@ -51,5 +51,13 @@ class LearnedHopsStoreTest {
         OsmCacheDb.storeLearnedHops(Map.of(8L, List.of()));
         assertEquals(java.util.Set.of(7L), OsmCacheDb.loadLearnedHops().keySet());
         assertEquals(2, OsmCacheDb.query("v_learned_hop").rows().size());
+
+        // a failing store rolls back instead of leaving the previous hops deleted
+        Map<Long, List<LearnedHops.Hop>> failing = new java.util.LinkedHashMap<>();
+        failing.put(7L, List.of());
+        failing.put(9L, null);
+        org.junit.jupiter.api.Assertions.assertThrows(NullPointerException.class,
+            () -> OsmCacheDb.storeLearnedHops(failing));
+        assertEquals(List.of(trusted, plain), OsmCacheDb.loadLearnedHops().get(7L));
     }
 }

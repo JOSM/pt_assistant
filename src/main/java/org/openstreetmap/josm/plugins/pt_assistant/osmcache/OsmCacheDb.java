@@ -76,7 +76,7 @@ public final class OsmCacheDb {
     private static final Pattern DATE_MARKER = Pattern.compile("\\d{4}-\\d{2}-\\d{2}");
 
     private static final Object LOCK = new Object();
-    private static Path databaseOverride;
+    private static volatile Path databaseOverride;
     private static boolean schemaReady;
     /** Keys ({@link #key}) of everything in the cache; loaded on first use, guarded by {@link #LOCK}. */
     private static Set<Long> cachedKeys;
@@ -89,8 +89,9 @@ public final class OsmCacheDb {
     // ---------------------------------------------------------------- connection
 
     public static Path databasePath() {
-        if (databaseOverride != null) {
-            return databaseOverride;
+        Path override = databaseOverride;
+        if (override != null) {
+            return override;
         }
         return Config.getDirs().getUserDataDirectory(true).toPath().resolve("pt_assistant").resolve("osm_cache.duckdb");
     }
@@ -141,10 +142,51 @@ public final class OsmCacheDb {
             }
             schemaReady = true;
             return conn;
-        } catch (SQLException e) {
-            conn.close();
+        } catch (SQLException | RuntimeException | Error e) {
+            try {
+                conn.close();
+            } catch (SQLException suppressed) {
+                e.addSuppressed(suppressed);
+            }
             throw e;
         }
+    }
+
+    @FunctionalInterface
+    private interface SqlTransaction<T> {
+        T run(Connection conn) throws SQLException;
+    }
+
+    @FunctionalInterface
+    private interface SqlTransactionVoid {
+        void run(Connection conn) throws SQLException;
+    }
+
+    private static <T> T callInTransaction(SqlTransaction<T> work) throws SQLException {
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                conn.setAutoCommit(false);
+                try {
+                    T result = work.run(conn);
+                    conn.commit();
+                    return result;
+                } catch (SQLException | RuntimeException | Error e) {
+                    try {
+                        conn.rollback();
+                    } catch (SQLException suppressed) {
+                        e.addSuppressed(suppressed);
+                    }
+                    throw e;
+                }
+            }
+        }
+    }
+
+    private static void withTransaction(SqlTransactionVoid work) throws SQLException {
+        callInTransaction(conn -> {
+            work.run(conn);
+            return null;
+        });
     }
 
     /**
@@ -152,7 +194,7 @@ public final class OsmCacheDb {
      * one process open a database file for writing; every cache operation opens and closes the file, so instances
      * take turns.
      */
-    static long lockWaitMillis = 30_000;
+    static volatile long lockWaitMillis = 30_000;
 
     private static boolean isLockConflict(SQLException e) {
         for (Throwable t = e; t != null; t = t.getCause()) {
@@ -549,24 +591,17 @@ public final class OsmCacheDb {
         Timestamp ts = Timestamp.from(fetchedAt);
         int[] written = new int[Kind.values().length];
         synchronized (LOCK) {
-            try (Connection conn = open()) {
-                conn.setAutoCommit(false);
-                try {
-                    written[Kind.STOP.ordinal()] = writeStops(conn, byKind.getOrDefault(Kind.STOP, List.of()), ts);
-                    written[Kind.ROUTE.ordinal()] = writeRoutes(conn, byKind.getOrDefault(Kind.ROUTE, List.of()), ts);
-                    written[Kind.ROUTE_MASTER.ordinal()] = writeRelationGroup(conn,
-                        byKind.getOrDefault(Kind.ROUTE_MASTER, List.of()), "osm_route_master", ts);
-                    written[Kind.STOP_AREA.ordinal()] = writeRelationGroup(conn,
-                        byKind.getOrDefault(Kind.STOP_AREA, List.of()), "osm_stop_area", ts);
-                    conn.commit();
-                } catch (SQLException | RuntimeException e) {
-                    conn.rollback();
-                    throw e;
-                }
+            withTransaction(conn -> {
+                written[Kind.STOP.ordinal()] = writeStops(conn, byKind.getOrDefault(Kind.STOP, List.of()), ts);
+                written[Kind.ROUTE.ordinal()] = writeRoutes(conn, byKind.getOrDefault(Kind.ROUTE, List.of()), ts);
+                written[Kind.ROUTE_MASTER.ordinal()] = writeRelationGroup(conn,
+                    byKind.getOrDefault(Kind.ROUTE_MASTER, List.of()), "osm_route_master", ts);
+                written[Kind.STOP_AREA.ordinal()] = writeRelationGroup(conn,
+                    byKind.getOrDefault(Kind.STOP_AREA, List.of()), "osm_stop_area", ts);
                 if (cachedKeys == null) {
                     loadCachedKeys(conn);
                 }
-            }
+            });
             for (Snapshot s : snaps) {
                 cachedKeys.add(s.key());
                 long mark = (s.content() << 1) | (fresh ? 1 : 0);
@@ -598,8 +633,7 @@ public final class OsmCacheDb {
             return 0;
         }
         synchronized (LOCK) {
-            try (Connection conn = open()) {
-                conn.setAutoCommit(false);
+            withTransaction(conn -> {
                 try (Statement st = conn.createStatement()) {
                     st.execute("CREATE OR REPLACE TEMP TABLE rm (osm_type VARCHAR, osm_id BIGINT)");
                     try (PreparedStatement ps = conn.prepareStatement("INSERT INTO rm VALUES (?, ?)")) {
@@ -628,12 +662,8 @@ public final class OsmCacheDb {
                     }
                     st.execute("DROP TABLE rm");
                     dropOutdatedTrips(st);
-                    conn.commit();
-                } catch (SQLException | RuntimeException e) {
-                    conn.rollback();
-                    throw e;
                 }
-            }
+            });
             for (ObjRef r : refs) {
                 if (cachedKeys != null) {
                     cachedKeys.remove(r.key());
@@ -902,42 +932,38 @@ public final class OsmCacheDb {
 
     /** Replaces the ways stored for the stops of {@code rows} (and for {@code stops} that got none). */
     public static void storeStopWays(Collection<ObjRef> stops, List<StopWayRow> rows) throws SQLException {
-        synchronized (LOCK) {
-            try (Connection conn = open()) {
-                conn.setAutoCommit(false);
-                try (PreparedStatement del = conn.prepareStatement(
-                        "DELETE FROM osm_stop_way WHERE stop_type = ? AND stop_id = ?");
-                     PreparedStatement ins = conn.prepareStatement(
-                         "INSERT INTO osm_stop_way (stop_type, stop_id, way_id, way_version, rank, distance_m, chosen, "
-                             + "shape, fetched_at, arrive, depart) VALUES (?,?,?,?,?,?,?,?,?,?,?)")) {
-                    for (ObjRef s : stops) {
-                        del.setString(1, s.type());
-                        del.setLong(2, s.id());
-                        del.addBatch();
-                    }
-                    del.executeBatch();
-                    Timestamp now = Timestamp.from(Instant.now());
-                    for (StopWayRow r : rows) {
-                        ins.setString(1, r.stopType());
-                        ins.setLong(2, r.stopId());
-                        ins.setLong(3, r.wayId());
-                        ins.setInt(4, r.wayVersion());
-                        ins.setInt(5, r.rank());
-                        ins.setDouble(6, r.distanceMetres());
-                        ins.setBoolean(7, r.chosen());
-                        ins.setString(8, r.shape());
-                        ins.setTimestamp(9, now);
-                        setBoolean(ins, 10, r.arrive());
-                        setBoolean(ins, 11, r.depart());
-                        ins.addBatch();
-                    }
-                    ins.executeBatch();
-                    conn.commit();
-                } catch (SQLException | RuntimeException e) {
-                    conn.rollback();
-                    throw e;
-                }
+        withTransaction(conn -> writeStopWays(conn, stops, rows));
+    }
+
+    private static void writeStopWays(Connection conn, Collection<ObjRef> stops, List<StopWayRow> rows)
+        throws SQLException {
+        try (PreparedStatement del = conn.prepareStatement(
+                "DELETE FROM osm_stop_way WHERE stop_type = ? AND stop_id = ?");
+             PreparedStatement ins = conn.prepareStatement(
+                 "INSERT INTO osm_stop_way (stop_type, stop_id, way_id, way_version, rank, distance_m, chosen, "
+                     + "shape, fetched_at, arrive, depart) VALUES (?,?,?,?,?,?,?,?,?,?,?)")) {
+            for (ObjRef s : stops) {
+                del.setString(1, s.type());
+                del.setLong(2, s.id());
+                del.addBatch();
             }
+            del.executeBatch();
+            Timestamp now = Timestamp.from(Instant.now());
+            for (StopWayRow r : rows) {
+                ins.setString(1, r.stopType());
+                ins.setLong(2, r.stopId());
+                ins.setLong(3, r.wayId());
+                ins.setInt(4, r.wayVersion());
+                ins.setInt(5, r.rank());
+                ins.setDouble(6, r.distanceMetres());
+                ins.setBoolean(7, r.chosen());
+                ins.setString(8, r.shape());
+                ins.setTimestamp(9, now);
+                setBoolean(ins, 10, r.arrive());
+                setBoolean(ins, 11, r.depart());
+                ins.addBatch();
+            }
+            ins.executeBatch();
         }
     }
 
@@ -962,50 +988,43 @@ public final class OsmCacheDb {
                 }
             }
         }
-        storeStopWays(stops, rows);
-        synchronized (LOCK) {
-            try (Connection conn = open()) {
-                conn.setAutoCommit(false);
-                try (PreparedStatement del = conn.prepareStatement(
-                        "DELETE FROM osm_stop_link WHERE stop_type = ? AND stop_id = ?");
-                     PreparedStatement ins = conn.prepareStatement(
-                         "INSERT INTO osm_stop_link (stop_type, stop_id, stop_position_id, "
-                             + "stop_position_distance_m, in_stop_area, checked_at, arrive_way_id, depart_way_id, ways_from) "
-                             + "VALUES (?,?,?,?,?,?,?,?,?)")) {
-                    Timestamp now = Timestamp.from(Instant.now());
-                    for (StopAdjacency.Result r : results) {
-                        String type = typeCode(r.stop());
-                        long id = r.stop().getUniqueId();
-                        del.setString(1, type);
-                        del.setLong(2, id);
-                        del.addBatch();
-                        ins.setString(1, type);
-                        ins.setLong(2, id);
-                        Node p = r.stopPosition();
-                        if (p == null || p.isNew()) {
-                            ins.setNull(3, Types.BIGINT);
-                            ins.setNull(4, Types.DOUBLE);
-                            ins.setNull(5, Types.BOOLEAN);
-                        } else {
-                            ins.setLong(3, p.getUniqueId());
-                            ins.setDouble(4, r.stopPositionMetres());
-                            ins.setBoolean(5, r.inStopArea());
-                        }
-                        ins.setTimestamp(6, now);
-                        setWayId(ins, 7, r.arrive());
-                        setWayId(ins, 8, r.depart());
-                        ins.setString(9, r.waysFrom());
-                        ins.addBatch();
+        withTransaction(conn -> {
+            writeStopWays(conn, stops, rows);
+            try (PreparedStatement del = conn.prepareStatement(
+                    "DELETE FROM osm_stop_link WHERE stop_type = ? AND stop_id = ?");
+                 PreparedStatement ins = conn.prepareStatement(
+                     "INSERT INTO osm_stop_link (stop_type, stop_id, stop_position_id, "
+                         + "stop_position_distance_m, in_stop_area, checked_at, arrive_way_id, depart_way_id, ways_from) "
+                         + "VALUES (?,?,?,?,?,?,?,?,?)")) {
+                Timestamp now = Timestamp.from(Instant.now());
+                for (StopAdjacency.Result r : results) {
+                    String type = typeCode(r.stop());
+                    long id = r.stop().getUniqueId();
+                    del.setString(1, type);
+                    del.setLong(2, id);
+                    del.addBatch();
+                    ins.setString(1, type);
+                    ins.setLong(2, id);
+                    Node p = r.stopPosition();
+                    if (p == null || p.isNew()) {
+                        ins.setNull(3, Types.BIGINT);
+                        ins.setNull(4, Types.DOUBLE);
+                        ins.setNull(5, Types.BOOLEAN);
+                    } else {
+                        ins.setLong(3, p.getUniqueId());
+                        ins.setDouble(4, r.stopPositionMetres());
+                        ins.setBoolean(5, r.inStopArea());
                     }
-                    del.executeBatch();
-                    ins.executeBatch();
-                    conn.commit();
-                } catch (SQLException | RuntimeException e) {
-                    conn.rollback();
-                    throw e;
+                    ins.setTimestamp(6, now);
+                    setWayId(ins, 7, r.arrive());
+                    setWayId(ins, 8, r.depart());
+                    ins.setString(9, r.waysFrom());
+                    ins.addBatch();
                 }
+                del.executeBatch();
+                ins.executeBatch();
             }
-        }
+        });
     }
 
     private static void setBoolean(PreparedStatement ps, int i, Boolean value) throws SQLException {
@@ -1042,8 +1061,9 @@ public final class OsmCacheDb {
                 ps.setString(1, feedId);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
-                        if (wanted.contains(rs.getString(1))) {
-                            result.add(rs.getString(1));
+                        String ref = rs.getString(1);
+                        if (wanted.contains(ref)) {
+                            result.add(ref);
                         }
                     }
                 }
@@ -1235,43 +1255,23 @@ public final class OsmCacheDb {
 
     /** @param stopsSelect a query returning (stop_id, stop_name, lat, lon, stop_ref) */
     static BBox syncGtfsStops(String feedId, String stopsSelect, List<String> stopKeys) throws SQLException {
-        synchronized (LOCK) {
-            try (Connection conn = open()) {
-                conn.setAutoCommit(false);
-                try (Statement st = conn.createStatement()) {
-                    execute(conn, "DELETE FROM gtfs_stop WHERE feed_id = ?", feedId);
-                    // stopsSelect is built by this plugin from the feed's own file path (DuckDbGtfsFeed)
-                    execute(conn, "INSERT INTO gtfs_stop SELECT ?, * FROM (" + stopsSelect + ")", feedId); // compliance-ignore: SEC-SQLI internal table expression, path escaped by DuckDbGtfsFeed
-                    execute(conn, "DELETE FROM gtfs_feed WHERE feed_id = ?", feedId);
-                    // stops at (0,0) or outside the valid range are data errors and must not blow up the box
-                    execute(conn, "INSERT INTO gtfs_feed SELECT ?, min(lat), min(lon), max(lat), max(lon), now() "
-                        + "FROM gtfs_stop WHERE feed_id = ? AND lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180 "
-                        + "AND NOT (abs(lat) < 1e-6 AND abs(lon) < 1e-6)", feedId, feedId);
-                    writeFeedKeys(conn, feedId, stopKeys);
-                    conn.commit();
-                } catch (SQLException | RuntimeException e) {
-                    conn.rollback();
-                    throw e;
-                }
-                return feedBBox(conn, feedId);
-            }
-        }
+        return callInTransaction(conn -> {
+            execute(conn, "DELETE FROM gtfs_stop WHERE feed_id = ?", feedId);
+            // stopsSelect is built by this plugin from the feed's own file path (DuckDbGtfsFeed)
+            execute(conn, "INSERT INTO gtfs_stop SELECT ?, * FROM (" + stopsSelect + ")", feedId); // compliance-ignore: SEC-SQLI internal table expression, path escaped by DuckDbGtfsFeed
+            execute(conn, "DELETE FROM gtfs_feed WHERE feed_id = ?", feedId);
+            // stops at (0,0) or outside the valid range are data errors and must not blow up the box
+            execute(conn, "INSERT INTO gtfs_feed SELECT ?, min(lat), min(lon), max(lat), max(lon), now() "
+                + "FROM gtfs_stop WHERE feed_id = ? AND lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180 "
+                + "AND NOT (abs(lat) < 1e-6 AND abs(lon) < 1e-6)", feedId, feedId);
+            writeFeedKeys(conn, feedId, stopKeys);
+            return feedBBox(conn, feedId);
+        });
     }
 
     /** Sets the OSM keys whose values are stop_ids of this feed (they depend on the chosen operator profile). */
     public static void setFeedStopKeys(String feedId, List<String> stopKeys) throws SQLException {
-        synchronized (LOCK) {
-            try (Connection conn = open()) {
-                conn.setAutoCommit(false);
-                try {
-                    writeFeedKeys(conn, feedId, stopKeys);
-                    conn.commit();
-                } catch (SQLException | RuntimeException e) {
-                    conn.rollback();
-                    throw e;
-                }
-            }
-        }
+        withTransaction(conn -> writeFeedKeys(conn, feedId, stopKeys));
     }
 
     private static void writeFeedKeys(Connection conn, String feedId, List<String> stopKeys) throws SQLException {
@@ -1325,9 +1325,8 @@ public final class OsmCacheDb {
         if (hopsByRelation.isEmpty()) {
             return;
         }
-        synchronized (LOCK) {
-            try (Connection conn = open();
-                 PreparedStatement del = conn.prepareStatement("DELETE FROM learned_hop WHERE relation_id = ?");
+        withTransaction(conn -> {
+            try (PreparedStatement del = conn.prepareStatement("DELETE FROM learned_hop WHERE relation_id = ?");
                  PreparedStatement ins = conn.prepareStatement("INSERT INTO learned_hop VALUES (?,?,?,?,?,?,?,?,?,?)")) {
                 for (Map.Entry<Long, List<LearnedHops.Hop>> e : hopsByRelation.entrySet()) {
                     del.setLong(1, e.getKey());
@@ -1344,11 +1343,7 @@ public final class OsmCacheDb {
                         ins.setString(6, h.toPosition());
                         ins.setString(7, h.wayIds().stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(",")));
                         ins.setDouble(8, h.lengthMetres());
-                        if (Double.isNaN(h.gpxShare())) {
-                            ins.setNull(9, Types.DOUBLE);
-                        } else {
-                            ins.setDouble(9, h.gpxShare());
-                        }
+                        setDouble(ins, 9, h.gpxShare());
                         ins.setTimestamp(10, new Timestamp(h.learnedAt()));
                         ins.addBatch();
                     }
@@ -1356,7 +1351,7 @@ public final class OsmCacheDb {
                 del.executeBatch();
                 ins.executeBatch();
             }
-        }
+        });
     }
 
     /** @return everything stored by {@link #storeLearnedHops}, by route */
@@ -1484,22 +1479,24 @@ public final class OsmCacheDb {
                         }
                     }
                 }
-                for (GtfsStopNear stop : out) {
-                    if (stop.refKey() == null || stop.stopRef() == null || stop.stopRef().isBlank()) {
-                        continue;
-                    }
+                if (!out.isEmpty()) {
                     try (PreparedStatement ps = conn.prepareStatement(
                         "SELECT r.osm_type, r.osm_id, s.name, haversine_m(?, ?, s.lat, s.lon) FROM osm_stop_ref r "
                             + "JOIN osm_stop s ON s.osm_type = r.osm_type AND s.osm_id = r.osm_id "
                             + "WHERE r.ref_key = ? AND r.ref_value = ? ORDER BY 4")) {
                         ps.setDouble(1, lat);
                         ps.setDouble(2, lon);
-                        ps.setString(3, stop.refKey());
-                        ps.setString(4, stop.stopRef());
-                        try (ResultSet rs = ps.executeQuery()) {
-                            while (rs.next()) {
-                                stop.holders().add(new RefHolder(rs.getString(1), rs.getLong(2), rs.getString(3),
-                                    rs.getDouble(4)));
+                        for (GtfsStopNear stop : out) {
+                            if (stop.refKey() == null || stop.stopRef() == null || stop.stopRef().isBlank()) {
+                                continue;
+                            }
+                            ps.setString(3, stop.refKey());
+                            ps.setString(4, stop.stopRef());
+                            try (ResultSet rs = ps.executeQuery()) {
+                                while (rs.next()) {
+                                    stop.holders().add(new RefHolder(rs.getString(1), rs.getLong(2), rs.getString(3),
+                                        rs.getDouble(4)));
+                                }
                             }
                         }
                     }
@@ -1541,43 +1538,36 @@ public final class OsmCacheDb {
         if (variants.isEmpty()) {
             return;
         }
-        synchronized (LOCK) {
-            try (Connection conn = open()) {
-                conn.setAutoCommit(false);
-                try (Statement st = conn.createStatement();
-                     PreparedStatement ins = prepareAfter(conn, st,
-                        "CREATE OR REPLACE TEMP TABLE stg_v AS SELECT * FROM gtfs_variant_stop LIMIT 0",
-                        "INSERT INTO stg_v VALUES (?,?,?,?,?)")) {
-                    Set<String> done = new HashSet<>();
-                    for (GtfsVariant v : variants) {
-                        String shape = v.getShapeId() == null ? "" : v.getShapeId();
-                        // several variants may share route+shape; keep the first (most frequent) one
-                        if (!done.add(v.getRouteId() + "|" + shape)) {
-                            continue;
-                        }
-                        int seq = 0;
-                        for (String stopId : v.getStopIds()) {
-                            ins.setString(1, feedId);
-                            ins.setString(2, v.getRouteId());
-                            ins.setString(3, shape);
-                            ins.setInt(4, ++seq);
-                            ins.setString(5, stopId);
-                            ins.addBatch();
-                        }
+        withTransaction(conn -> {
+            try (Statement st = conn.createStatement();
+                 PreparedStatement ins = prepareAfter(conn, st,
+                    "CREATE OR REPLACE TEMP TABLE stg_v AS SELECT * FROM gtfs_variant_stop LIMIT 0",
+                    "INSERT INTO stg_v VALUES (?,?,?,?,?)")) {
+                Set<String> done = new HashSet<>();
+                for (GtfsVariant v : variants) {
+                    String shape = v.getShapeId() == null ? "" : v.getShapeId();
+                    // several variants may share route+shape; keep the first (most frequent) one
+                    if (!done.add(v.getRouteId() + "|" + shape)) {
+                        continue;
                     }
-                    ins.executeBatch();
-                    st.execute("DELETE FROM gtfs_variant_stop USING (SELECT DISTINCT feed_id, route_id, shape_id "
-                        + "FROM stg_v) s WHERE gtfs_variant_stop.feed_id = s.feed_id "
-                        + "AND gtfs_variant_stop.route_id = s.route_id AND gtfs_variant_stop.shape_id = s.shape_id");
-                    st.execute("INSERT INTO gtfs_variant_stop SELECT * FROM stg_v");
-                    st.execute("DROP TABLE stg_v");
-                    conn.commit();
-                } catch (SQLException | RuntimeException e) {
-                    conn.rollback();
-                    throw e;
+                    int seq = 0;
+                    for (String stopId : v.getStopIds()) {
+                        ins.setString(1, feedId);
+                        ins.setString(2, v.getRouteId());
+                        ins.setString(3, shape);
+                        ins.setInt(4, ++seq);
+                        ins.setString(5, stopId);
+                        ins.addBatch();
+                    }
                 }
+                ins.executeBatch();
+                st.execute("DELETE FROM gtfs_variant_stop USING (SELECT DISTINCT feed_id, route_id, shape_id "
+                    + "FROM stg_v) s WHERE gtfs_variant_stop.feed_id = s.feed_id "
+                    + "AND gtfs_variant_stop.route_id = s.route_id AND gtfs_variant_stop.shape_id = s.shape_id");
+                st.execute("INSERT INTO gtfs_variant_stop SELECT * FROM stg_v");
+                st.execute("DROP TABLE stg_v");
             }
-        }
+        });
     }
 
     // ---------------------------------------------------------------- what is missing?
@@ -1633,31 +1623,24 @@ public final class OsmCacheDb {
         if (keys.isEmpty()) {
             return;
         }
-        synchronized (LOCK) {
-            try (Connection conn = open()) {
-                conn.setAutoCommit(false);
-                try (Statement st = conn.createStatement();
-                     PreparedStatement ins = prepareAfter(conn, st,
-                        "CREATE OR REPLACE TEMP TABLE stg_fa AS SELECT * FROM osm_fetch_attempt LIMIT 0",
-                        "INSERT INTO stg_fa VALUES (?, ?, ?, now())")) {
-                    for (String k : keys) {
-                        ins.setString(1, feedId);
-                        ins.setString(2, kind);
-                        ins.setString(3, k);
-                        ins.addBatch();
-                    }
-                    ins.executeBatch();
-                    st.execute("DELETE FROM osm_fetch_attempt USING stg_fa WHERE osm_fetch_attempt.feed_id = "
-                        + "stg_fa.feed_id AND osm_fetch_attempt.kind = stg_fa.kind AND osm_fetch_attempt.key = stg_fa.key");
-                    st.execute("INSERT INTO osm_fetch_attempt SELECT * FROM stg_fa");
-                    st.execute("DROP TABLE stg_fa");
-                    conn.commit();
-                } catch (SQLException | RuntimeException e) {
-                    conn.rollback();
-                    throw e;
+        withTransaction(conn -> {
+            try (Statement st = conn.createStatement();
+                 PreparedStatement ins = prepareAfter(conn, st,
+                    "CREATE OR REPLACE TEMP TABLE stg_fa AS SELECT * FROM osm_fetch_attempt LIMIT 0",
+                    "INSERT INTO stg_fa VALUES (?, ?, ?, now())")) {
+                for (String k : keys) {
+                    ins.setString(1, feedId);
+                    ins.setString(2, kind);
+                    ins.setString(3, k);
+                    ins.addBatch();
                 }
+                ins.executeBatch();
+                st.execute("DELETE FROM osm_fetch_attempt USING stg_fa WHERE osm_fetch_attempt.feed_id = "
+                    + "stg_fa.feed_id AND osm_fetch_attempt.kind = stg_fa.kind AND osm_fetch_attempt.key = stg_fa.key");
+                st.execute("INSERT INTO osm_fetch_attempt SELECT * FROM stg_fa");
+                st.execute("DROP TABLE stg_fa");
             }
-        }
+        });
     }
 
     // ---------------------------------------------------------------- provisioning
@@ -2142,8 +2125,8 @@ public final class OsmCacheDb {
             + "SELECT rt.osm_id AS relation_id, rm.osm_id AS route_master_id, COALESCE(rm.ref, rt.ref) AS line_ref, "
             + "CASE WHEN rm.osm_id IS NOT NULL THEN 'm' || rm.osm_id ELSE 'r:' || COALESCE(rt.ref, 'null') || '|' "
             + "|| COALESCE(rt.operator, 'null') || '|' || COALESCE(rt.network, 'null') END AS line_key, "
-            + "COALESCE(NULLIF(regexp_extract(rm.tags_json, '\"colour\":\"([^\"]*)\"', 1), ''), "
-            + "NULLIF(regexp_extract(rt.tags_json, '\"colour\":\"([^\"]*)\"', 1), '')) AS colour "
+            + "COALESCE(NULLIF(json_extract_string(rm.tags_json, '$.colour'), ''), "
+            + "NULLIF(json_extract_string(rt.tags_json, '$.colour'), '')) AS colour "
             + "FROM osm_route rt LEFT JOIN osm_route_master_member mm ON mm.member_type = 'r' "
             + "AND mm.member_id = rt.osm_id LEFT JOIN osm_route_master rm ON rm.osm_id = mm.relation_id "
             + "QUALIFY row_number() OVER (PARTITION BY rt.osm_id ORDER BY rm.osm_id NULLS LAST) = 1",

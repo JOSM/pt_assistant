@@ -259,7 +259,7 @@ public final class StopAdjacency {
         LatLon platform = points.stream().min(Comparator.comparingDouble(p -> p.greatCircleDistance(at))).orElseThrow();
         boolean road = !List.of("tram", "train", "subway", "light_rail", "monorail").contains(mode);
         boolean rightHand = rightHandTraffic(at);
-        double[] best = {Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY};
+        double best = Double.POSITIVE_INFINITY;
         Arm[] pair = new Arm[2];
         for (boolean useSide : List.of(true, false)) {
             for (Arm in : arms) {
@@ -275,8 +275,8 @@ public final class StopAdjacency {
                         continue;
                     }
                     double score = turn(hIn, hOut);
-                    if (score < best[0]) {
-                        best[0] = score;
+                    if (score < best) {
+                        best = score;
                         pair[0] = in;
                         pair[1] = out;
                     }
@@ -323,9 +323,13 @@ public final class StopAdjacency {
         return rightHand ? cross < 0 : cross > 0;
     }
 
-    /** @return the change of heading between two vectors, in degrees (0 = straight on) */
-    private static double turn(double[] a, double[] b) {
-        double cos = (a[0] * b[0] + a[1] * b[1]) / (Math.hypot(a[0], a[1]) * Math.hypot(b[0], b[1]));
+    /** @return the change of heading between two vectors, in degrees (0 = straight on), or +Infinity if either is zero-length */
+    static double turn(double[] a, double[] b) {
+        double denom = Math.hypot(a[0], a[1]) * Math.hypot(b[0], b[1]);
+        if (denom == 0.0) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double cos = (a[0] * b[0] + a[1] * b[1]) / denom;
         return Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, cos))));
     }
 
