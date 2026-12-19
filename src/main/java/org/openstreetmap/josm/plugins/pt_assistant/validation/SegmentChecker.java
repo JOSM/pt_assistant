@@ -107,10 +107,9 @@ public class SegmentChecker extends Checker {
     }
 
     /**
-     * Adds the given correct segment to the list of correct segments without
-     * checking its correctness
-     *
-     * @param segment to add to the list of correct segments
+     * @param segment a route segment
+     * @return the key of the bucket in {@code correctSegmentsByEndpoints} that holds the segments with the same first
+     *         and last way: segments that are equal ({@link PTRouteSegment#equalsRouteSegment}) have the same key
      */
     private static String segmentEndpointKey(PTRouteSegment segment) {
         long firstId = segment.getFirstWay() != null ? segment.getFirstWay().getUniqueId() : 0L;
@@ -118,6 +117,12 @@ public class SegmentChecker extends Checker {
         return firstId + ":" + lastId;
     }
 
+    /**
+     * Adds the given correct segment to the list of correct segments without
+     * checking its correctness. A segment that is equal to one in the list is not added again.
+     *
+     * @param segment to add to the list of correct segments
+     */
     public static synchronized void addCorrectSegment(PTRouteSegment segment) {
         String key = segmentEndpointKey(segment);
         List<PTRouteSegment> bucket = correctSegmentsByEndpoints.computeIfAbsent(key, k -> new ArrayList<>());
