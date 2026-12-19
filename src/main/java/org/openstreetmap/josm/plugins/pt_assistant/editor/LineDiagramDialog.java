@@ -258,7 +258,7 @@ public final class LineDiagramDialog extends JDialog {
         for (Trip trip : line.trips()) {
             List<DiagramStop> stops = trip.visits().stream().map(StopVisit::stop).map(LineDiagramDialog::diagramStop)
                 .toList();
-            out.add(new Variant(routeLabel(trip) + "  (" + trn("{0} stop", "{0} stops", stops.size(), stops.size()) + ")", Kind.ROUTE,
+            out.add(new Variant(trn("{0}  ({1} stop)", "{0}  ({1} stops)", stops.size(), routeLabel(trip), stops.size()), Kind.ROUTE,
                 VARIANT_COLOURS[i++ % VARIANT_COLOURS.length], stops, trip));
         }
         return out;

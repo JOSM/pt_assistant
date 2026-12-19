@@ -82,8 +82,8 @@ public class GtfsServiceTimelinePanel extends JPanel {
 
         GtfsVariantSchedule sc = row.schedule;
         String meta = sc == null ? ""
-            : trn("{0} trip", "{0} trips", sc.getTripCount(), sc.getTripCount()) + " · "
-            + tr("{0} · interval: {1} · duration: {2}",
+            : trn("{0} trip · {1} · interval: {2} · duration: {3}", "{0} trips · {1} · interval: {2} · duration: {3}",
+                sc.getTripCount(), sc.getTripCount(),
                 sc.getOpeningHours().isEmpty() ? "-" : sc.getOpeningHours(),
                 sc.getInterval().isEmpty() ? "-" : sc.getInterval(),
                 sc.getDuration().isEmpty() ? "-" : sc.getDuration());
@@ -142,7 +142,7 @@ public class GtfsServiceTimelinePanel extends JPanel {
                 }
             }
             if (count == 0) {
-                return GtfsScheduleAnalyzer.formatHhMm(centerMin) + " — " + tr("no departures within ±15 min");
+                return tr("{0} — no departures within ±15 min", GtfsScheduleAnalyzer.formatHhMm(centerMin));
             }
             if (count > 10) {
                 sb.append(" ... (+").append(count - 10).append(")");

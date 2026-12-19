@@ -558,7 +558,7 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         if (visit.arrivalWay() != null && visit.departureWay() != null && visit.arrivalWay() != visit.departureWay()) {
             String from = wayName(visit.arrivalWay());
             String to = wayName(visit.departureWay());
-            return from.equals(to) ? kind : kind + " · " + I18n.tr("from {0} onto {1}", from, to);
+            return from.equals(to) ? kind : I18n.tr("{0} · from {1} onto {2}", kind, from, to);
         }
         return kind;
     }

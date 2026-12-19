@@ -151,7 +151,7 @@ public class GtfsStopRefLookupAction extends JosmAction {
             String v = stop.get(k);
             own.append(k).append(" = ").append(v == null ? tr("(not set)") : v).append("   ");
         });
-        JLabel info = new JLabel("<html>" + tr("The selected stop: {0}", name(stop)) + ", " + own
+        JLabel info = new JLabel("<html>" + tr("The selected stop: {0}, {1}", name(stop), own)
             + "<br>" + tr("A reference that other OSM stops carry already suggests that the stops are one stop "
             + "(merge them), or that the reference is on the wrong one.") + "</html>");
         root.add(info, BorderLayout.NORTH);
