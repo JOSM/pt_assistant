@@ -133,20 +133,26 @@ public class DoubleSplitAction extends MapMode implements KeyListener {
     @Override
     public void enterMode() {
         super.enterMode();
-        MainApplication.getMap().mapView.addMouseListener(this);
-        MainApplication.getMap().mapView.addMouseMotionListener(this);
-        MainApplication.getMap().mapView.addKeyListener(this);
-        MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
+        var map = MainApplication.getMap();
+        if (map != null && map.mapView != null) {
+            map.mapView.addMouseListener(this);
+            map.mapView.addMouseMotionListener(this);
+            map.mapView.addKeyListener(this);
+            map.mapView.addTemporaryLayer(temporaryLayer);
+        }
     }
 
     @Override
     public void exitMode() {
         reset();
         super.exitMode();
-        MainApplication.getMap().mapView.removeMouseListener(this);
-        MainApplication.getMap().mapView.removeMouseMotionListener(this);
-        MainApplication.getMap().mapView.removeKeyListener(this);
-        MainApplication.getMap().mapView.removeTemporaryLayer(temporaryLayer);
+        var map = MainApplication.getMap();
+        if (map != null && map.mapView != null) {
+            map.mapView.removeMouseListener(this);
+            map.mapView.removeMouseMotionListener(this);
+            map.mapView.removeKeyListener(this);
+            map.mapView.removeTemporaryLayer(temporaryLayer);
+        }
         resetLayer();
     }
 

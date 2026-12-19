@@ -136,8 +136,12 @@ public class NodeChecker extends Checker {
 
             try {
                 SwingUtilities.invokeAndWait(() -> userSelection[0] = showFixNodeTagDialog(errorParameter));
-            } catch (InvocationTargetException | InterruptedException e) {
-                e.printStackTrace();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                org.openstreetmap.josm.tools.Logging.error(e);
+                return null;
+            } catch (InvocationTargetException e) {
+                org.openstreetmap.josm.tools.Logging.error(e);
                 return null;
             }
         }

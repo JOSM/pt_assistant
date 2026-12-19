@@ -92,7 +92,10 @@ public class SplitRoundaboutAction extends JosmAction {
             try {
                 future.get();
                 downloadIncompleteRelations(roundabout);
-            } catch (InterruptedException | ExecutionException e1) {
+            } catch (InterruptedException e1) {
+                Thread.currentThread().interrupt();
+                Logging.error(e1);
+            } catch (ExecutionException e1) {
                 Logging.error(e1);
             }
         });
@@ -142,7 +145,7 @@ public class SplitRoundaboutAction extends JosmAction {
         List<Relation> parents = getPTRouteParents(roundabout);
         parents.removeIf(r -> !r.hasIncompleteMembers());
         if (parents.isEmpty()) {
-            continueAfterDownload(roundabout);
+            GuiHelper.runInEDT(() -> continueAfterDownload(roundabout));
             return;
         }
 
@@ -156,7 +159,10 @@ public class SplitRoundaboutAction extends JosmAction {
             try {
                 future.get();
                 GuiHelper.runInEDT(() -> continueAfterDownload(roundabout));
-            } catch (InterruptedException | ExecutionException e1) {
+            } catch (InterruptedException e1) {
+                Thread.currentThread().interrupt();
+                Logging.error(e1);
+            } catch (ExecutionException e1) {
                 Logging.error(e1);
             }
         });
@@ -170,7 +176,7 @@ public class SplitRoundaboutAction extends JosmAction {
         List<Command> commands = new ArrayList<>();
         changingRelations.forEach((oldR, newR) -> commands.add(new ChangeCommand(oldR, newR)));
 
-        return new SequenceCommand("Split Roundabout", commands);
+        return new SequenceCommand(tr("Split Roundabout"), commands);
     }
 
     private Map<Relation, Relation> updateRelations(Map<Relation, List<Integer>> savedPositions, List<Node> splitNodes,

@@ -48,16 +48,19 @@ final class GuidedZoom {
         AutoScaleAction.zoomTo(green);
         int steps = Math.min(maxSteps, PTAssistantPluginPreferences.ZOOM_OUT_STEPS.get());
         int interval = (int) Math.round(1000 * PTAssistantPluginPreferences.ZOOM_OUT_SECONDS.get());
-        MapView view = MainApplication.getMap().mapView;
-        if (steps <= 0 || interval <= 0) {
+        var map = MainApplication.getMap();
+        if (steps <= 0 || interval <= 0 || map == null || map.mapView == null) {
             return;
         }
+        MapView view = map.mapView;
         double[] scale = {view.getScale()};
         EastNorth[] centre = {view.getCenter()};
         int[] left = {steps};
         timer = new Timer(interval, null);
         timer.addActionListener(e -> {
-            if (!unchanged(scale[0], centre[0], view.getScale(), view.getCenter()) || left[0]-- <= 0) {
+            var currentMap = MainApplication.getMap();
+            if (currentMap == null || currentMap.mapView != view
+                || !unchanged(scale[0], centre[0], view.getScale(), view.getCenter()) || left[0]-- <= 0) {
                 cancel();
                 return;
             }

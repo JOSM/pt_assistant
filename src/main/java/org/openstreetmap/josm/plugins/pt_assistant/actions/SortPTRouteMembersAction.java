@@ -668,7 +668,10 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                                         for (int idx = 0; idx < 7; idx++) {
                                             bboxCalculator.enlargeBoundingBox();
                                         }
-                                        MainApplication.getMap().mapView.zoomTo(bboxCalculator);
+                                        var map = MainApplication.getMap();
+                                        if (map != null && map.mapView != null) {
+                                            map.mapView.zoomTo(bboxCalculator);
+                                        }
                                     }
                                     final JPanel panel = new JPanel(new GridBagLayout());
                                     panel.setBorder(BorderFactory.createEmptyBorder(0, 10, 10, 10));

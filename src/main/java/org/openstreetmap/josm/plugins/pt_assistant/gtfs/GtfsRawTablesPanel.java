@@ -362,41 +362,47 @@ public class GtfsRawTablesPanel extends JPanel {
             : cols.size();
         cols.add(insertRefAt, "osm_route_ref");
 
-        Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(ds, profile);
+        Map<String, List<OsmPrimitive>> platformsByRef;
         String routeRefKey = profile.getStopRouteRefKey();
         String opSuffix = profile.getOperatorRefKey().startsWith("ref:")
             ? profile.getOperatorRefKey().substring(4) : "";
 
         List<List<String>> enrichedRows = new ArrayList<>(res.getRows().size());
-        for (List<String> row : res.getRows()) {
-            List<String> newRow = new ArrayList<>(row);
-            String sid = idIdx >= 0 && idIdx < row.size() ? row.get(idIdx) : "";
-            String scode = codeIdx >= 0 && codeIdx < row.size() ? row.get(codeIdx) : "";
-            String sname = nameIdx >= 0 && nameIdx < row.size() ? row.get(nameIdx) : "";
-            String szone = zoneIdx >= 0 && zoneIdx < row.size() ? row.get(zoneIdx) : "";
-            double lat = latIdx >= 0 && latIdx < row.size() ? parseDoubleOrNaN(row.get(latIdx)) : Double.NaN;
-            double lon = lonIdx >= 0 && lonIdx < row.size() ? parseDoubleOrNaN(row.get(lonIdx)) : Double.NaN;
+        ds.getReadLock().lock();
+        try {
+            platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(ds, profile);
+            for (List<String> row : res.getRows()) {
+                List<String> newRow = new ArrayList<>(row);
+                String sid = idIdx >= 0 && idIdx < row.size() ? row.get(idIdx) : "";
+                String scode = codeIdx >= 0 && codeIdx < row.size() ? row.get(codeIdx) : "";
+                String sname = nameIdx >= 0 && nameIdx < row.size() ? row.get(nameIdx) : "";
+                String szone = zoneIdx >= 0 && zoneIdx < row.size() ? row.get(zoneIdx) : "";
+                double lat = latIdx >= 0 && latIdx < row.size() ? parseDoubleOrNaN(row.get(latIdx)) : Double.NaN;
+                double lon = lonIdx >= 0 && lonIdx < row.size() ? parseDoubleOrNaN(row.get(lonIdx)) : Double.NaN;
 
-            OsmPrimitive matched = GtfsOsmIntegrator.findMatchingPlatform(
-                new GtfsStop(sid, scode, sname, lat, lon, szone), platformsByRef, ds, profile);
-            String osmName = "";
-            String osmRouteRef = "";
-            if (matched != null) {
-                String n = !opSuffix.isEmpty() ? matched.get("name:" + opSuffix) : null;
-                if (n == null || n.isBlank()) {
-                    n = matched.get("name");
-                }
-                osmName = n == null ? "" : n.trim();
+                OsmPrimitive matched = GtfsOsmIntegrator.findMatchingPlatform(
+                    new GtfsStop(sid, scode, sname, lat, lon, szone), platformsByRef, ds, profile);
+                String osmName = "";
+                String osmRouteRef = "";
+                if (matched != null) {
+                    String n = !opSuffix.isEmpty() ? matched.get("name:" + opSuffix) : null;
+                    if (n == null || n.isBlank()) {
+                        n = matched.get("name");
+                    }
+                    osmName = n == null ? "" : n.trim();
 
-                String rr = matched.get(routeRefKey);
-                if (rr == null || rr.isBlank()) {
-                    rr = matched.get("route_ref");
+                    String rr = matched.get(routeRefKey);
+                    if (rr == null || rr.isBlank()) {
+                        rr = matched.get("route_ref");
+                    }
+                    osmRouteRef = rr == null ? "" : rr.trim();
                 }
-                osmRouteRef = rr == null ? "" : rr.trim();
+                newRow.add(insertNameAt, osmName);
+                newRow.add(insertRefAt, osmRouteRef);
+                enrichedRows.add(newRow);
             }
-            newRow.add(insertNameAt, osmName);
-            newRow.add(insertRefAt, osmRouteRef);
-            enrichedRows.add(newRow);
+        } finally {
+            ds.getReadLock().unlock();
         }
         return new RawTableResult(cols, enrichedRows);
     }

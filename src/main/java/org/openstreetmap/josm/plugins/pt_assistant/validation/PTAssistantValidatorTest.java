@@ -198,116 +198,13 @@ public class PTAssistantValidatorTest extends Test {
      */
     private boolean downloadIncompleteMembers() {
 
-        final int[] userSelection = {0};
-
-        try {
-
-            if (SwingUtilities.isEventDispatchThread()) {
-
-                userSelection[0] = showIncompleteMembersDownloadDialog();
-
-            } else {
-
-                SwingUtilities.invokeAndWait(() -> userSelection[0] = showIncompleteMembersDownloadDialog());
-
-            }
-
-        } catch (InterruptedException e) {
-            Logging.error(e);
-            Thread.currentThread().interrupt();
-            return false;
-        } catch(InvocationTargetException e) {
-            Logging.error(e);
-            return false;
-        }
-
-        if (userSelection[0] == JOptionPane.YES_OPTION) {
-
+        if (PTProperties.DOWNLOAD_INCOMPLETE.get()) {
             IncompleteMembersDownloadRunnable runnable = new IncompleteMembersDownloadRunnable();
             runnable.run();
         }
 
         return true;
 
-    }
-
-    /**
-     * Shows the dialog asking the user about an incomplete member download
-     *
-     * @return user's selection
-     */
-    private static int showIncompleteMembersDownloadDialog() {
-        return PTProperties.DOWNLOAD_INCOMPLETE.get() ? JOptionPane.YES_OPTION : JOptionPane.NO_OPTION;
-    }
-
-    /**
-     * Gets user input after errors were detected by WayChecker. Although this
-     * method is not used in the current implementation, it can be used to fix
-     * errors from the previous testing stage and modify the route before the
-     * second stage of testing is carried out.
-     * @param r relation
-     */
-    @SuppressWarnings("unused")
-    private void proceedAfterWayCheckerErrors(Relation r) {
-
-        // count errors of each type:
-        int numberOfDirectionErrors = 0;
-        int numberOfRoadTypeErrors = 0;
-        for (TestError e : this.errors) {
-            if (e.getCode() == ERROR_CODE_DIRECTION) {
-                numberOfDirectionErrors++;
-            }
-            if (e.getCode() == ERROR_CODE_ROAD_TYPE) {
-                numberOfRoadTypeErrors++;
-            }
-        }
-
-        final int[] userInput = {0};
-        final long idParameter = r.getId();
-        final int directionErrorParameter = numberOfDirectionErrors;
-        final int roadTypeErrorParameter = numberOfRoadTypeErrors;
-
-        if (SwingUtilities.isEventDispatchThread()) {
-
-            userInput[0] = showProceedDialog(directionErrorParameter, roadTypeErrorParameter);
-
-        } else {
-
-            try {
-                SwingUtilities.invokeAndWait(() -> userInput[0] = showProceedDialog(directionErrorParameter, roadTypeErrorParameter));
-            } catch (InvocationTargetException | InterruptedException e1) {
-                Logging.error(e1);
-            }
-
-        }
-
-        if (userInput[0] == 0) {
-            this.fixErrorFromPlugin(this.errors);
-            proceedWithSorting(r);
-            return;
-        }
-
-        if (userInput[0] == 1) {
-            JOptionPane.showMessageDialog(null, "This is not implemented yet!");
-            return;
-        }
-
-        if (userInput[0] == 2) {
-            proceedWithSorting(r);
-        }
-
-        // if userInput==-1 (i.e. no input), do nothing and stop testing of the
-        // route.
-
-    }
-
-    private static int showProceedDialog(int numberOfDirectionErrors, int numberOfRoadTypeErrors) {
-
-        if (numberOfDirectionErrors == 0 && numberOfRoadTypeErrors == 0) {
-            return 2;
-        }
-
-        return PTProperties.PROCEED_WITHOUT_FIX.get() ? 2 : 0;
     }
 
     /**
@@ -534,6 +431,8 @@ public class PTAssistantValidatorTest extends Test {
             SwingUtilities.invokeLater(selectCommand::executeCommand);
         }
 
+        commands.removeIf(java.util.Objects::isNull);
+
         if (commands.isEmpty()) {
             return null;
         }
@@ -543,30 +442,6 @@ public class PTAssistantValidatorTest extends Test {
         }
 
         return new SequenceCommand(tr("Fix error"), commands);
-    }
-
-    /**
-     * This method is the counterpart of the fixError(TestError testError)
-     * method. The fixError method is invoked from the core validator (e.g. when
-     * user presses the "Fix" button in the validator). This method is invoken
-     * when the fix is initiated from within the plugin (e.g. automated fixes).
-     * @param testErrors list of errors
-     */
-    private void fixErrorFromPlugin(List<TestError> testErrors) {
-
-        // run fix task asynchronously
-        FixTask fixTask = new FixTask(testErrors);
-
-        Thread t = new Thread(fixTask);
-        t.start();
-        try {
-            t.join();
-            errors.removeAll(testErrors);
-
-        } catch (InterruptedException e) {
-            JOptionPane.showMessageDialog(null, "Error occurred during fixing");
-        }
-
     }
 
     public void addFixVariants(List<List<PTWay>> fixVariants) {
@@ -579,16 +454,6 @@ public class PTAssistantValidatorTest extends Test {
 
     public List<PTWay> getFixVariant(Character c) {
         return PTAssistantLayerManager.PTLM.getLayer().getFixVariant(c);
-    }
-
-    @SuppressWarnings("unused")
-    private void performDummyTest(Relation r) {
-        List<Relation> primitives = new ArrayList<>(1);
-        primitives.add(r);
-        TestError.Builder builder = TestError.builder(this, Severity.WARNING, ERROR_CODE_DIRECTION);
-        builder.message(tr("PT: dummy test warning"));
-        builder.primitives(primitives);
-        errors.add(builder.build());
     }
 
 }

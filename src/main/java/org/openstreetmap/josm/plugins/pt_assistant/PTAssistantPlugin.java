@@ -97,7 +97,7 @@ public class PTAssistantPlugin extends Plugin {
 
         SelectionEventManager.getInstance().addSelectionListener(new RouteExplorer());
         SelectionEventManager.getInstance().addSelectionListener(PTAssistantLayerManager.PTLM);
-        KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener(PTAssistantLayerManager.PTLM);
+        KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("focusedWindow", PTAssistantLayerManager.PTLM);
         MainApplication.getLayerManager().addLayerChangeListener(new OnewayValidationReevaluator());
         initialiseWizard();
         initialiseShortcutsForCreatePlatformNode();
@@ -114,9 +114,11 @@ public class PTAssistantPlugin extends Plugin {
             GpxLayerContextActions.installOnPropertiesDialog(newFrame.propertiesDialog);
             newFrame.relationListDialog.getPopupMenuHandler().addAction(
                 new org.openstreetmap.josm.plugins.pt_assistant.editor.MemberLoader.OpenSelectedAction());
-            MainApplication.getMap().addMapMode(new IconToggleButton(new AddStopPositionAction()));
-            MainApplication.getMap().addMapMode(new IconToggleButton(new EdgeSelectionAction()));
-            MainApplication.getMap().addMapMode(new IconToggleButton(new DoubleSplitAction()));
+            newFrame.addMapMode(new IconToggleButton(new AddStopPositionAction()));
+            newFrame.addMapMode(new IconToggleButton(new EdgeSelectionAction()));
+            newFrame.addMapMode(new IconToggleButton(new DoubleSplitAction()));
+        } else if (newFrame == null) {
+            clearHighlightedRelations();
         }
     }
 

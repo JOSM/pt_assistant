@@ -334,8 +334,12 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             return;
         }
         List<org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedLegs.Leg> cached =
-            org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedLegs.of(r.getUniqueId(),
-                () -> MainApplication.getMap().mapView.repaint());
+            org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedLegs.of(r.getUniqueId(), () -> {
+                var map = MainApplication.getMap();
+                if (map != null && map.mapView != null) {
+                    map.mapView.repaint();
+                }
+            });
         BasicStroke wide = new BasicStroke(13f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
         int index = 0;
         for (org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedLegs.Leg leg : cached) {
@@ -433,10 +437,17 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
     }
 
+    private double currentScale() {
+        if (mv != null) {
+            return mv.getScale();
+        }
+        var map = MainApplication.getMap();
+        return map != null && map.mapView != null ? map.mapView.getScale() : 0.0;
+    }
+
     /** The shading is left out from this scale on, as the labels are when they are set to hide: zoomed out it is mud. */
     private boolean haloAtThisScale() {
-        double scale = mv != null ? mv.getScale() : MainApplication.getMap().mapView.getScale();
-        return shouldShowLabels(scale, true, PTProperties.LABEL_MAX_SCALE.get());
+        return shouldShowLabels(currentScale(), true, PTProperties.LABEL_MAX_SCALE.get());
     }
 
     private static final Color HALO = new Color(0x00897B);
@@ -529,8 +540,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     }
 
     private boolean labelsAtThisScale() {
-        double scale = mv != null ? mv.getScale() : MainApplication.getMap().mapView.getScale();
-        return shouldShowLabels(scale, PTProperties.HIDE_LABELS_ABOVE_SCALE.get(), PTProperties.LABEL_MAX_SCALE.get());
+        return shouldShowLabels(currentScale(), PTProperties.HIDE_LABELS_ABOVE_SCALE.get(), PTProperties.LABEL_MAX_SCALE.get());
     }
 
     /** Draws a row of line badges where lines join or leave a corridor, left of the direction of travel. */
@@ -648,8 +658,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     }
 
     private void showRefs(Relation r) {
-        double scale = mv != null ? mv.getScale() : MainApplication.getMap().mapView.getScale();
-        if (!shouldShowLabels(scale, PTProperties.HIDE_LABELS_ABOVE_SCALE.get(), PTProperties.LABEL_MAX_SCALE.get())) {
+        if (!labelsAtThisScale()) {
             return;
         }
 

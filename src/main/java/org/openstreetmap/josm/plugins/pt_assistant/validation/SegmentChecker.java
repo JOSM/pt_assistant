@@ -34,6 +34,7 @@ import javax.swing.SwingUtilities;
 import org.openstreetmap.josm.actions.AutoScaleAction;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.Command;
+import org.openstreetmap.josm.command.SequenceCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
@@ -47,6 +48,7 @@ import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationDialogManager;
@@ -1261,17 +1263,6 @@ public class SegmentChecker extends Checker {
      * @return fix command
      */
     private static Command carryOutSingleFix(TestError testError, PTRouteSegment fix) {
-
-        // wait:
-        synchronized (SegmentChecker.class) {
-            try {
-                SegmentChecker.class.wait(1500);
-            } catch (InterruptedException e) {
-                Logging.error(e);
-                Thread.currentThread().interrupt();
-            }
-        }
-
         // Zoom to the problematic ways:
         final Collection<OsmPrimitive> waysToZoom = new ArrayList<>();
         for (Object highlightedPrimitive : testError.getHighlighted()) {
@@ -1281,16 +1272,6 @@ public class SegmentChecker extends Checker {
             AutoScaleAction.zoomTo(waysToZoom);
         } else {
             SwingUtilities.invokeLater(() -> AutoScaleAction.zoomTo(waysToZoom));
-        }
-
-        // wait:
-        synchronized (SegmentChecker.class) {
-            try {
-                SegmentChecker.class.wait(1500);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                Logging.error(e);
-            }
         }
 
         // modify the route:
@@ -1335,6 +1316,7 @@ public class SegmentChecker extends Checker {
     public static void carryOutRepeatLastFix(PTRouteSegment segment) {
 
         List<TestError> wrongSegmentsToRemove = new ArrayList<>();
+        List<Command> commands = new ArrayList<>();
 
         // find all wrong ways that have the same segment:
         for (Map.Entry<TestError, PTRouteSegment> entry : wrongSegments.entrySet()) {
@@ -1351,21 +1333,25 @@ public class SegmentChecker extends Checker {
                 }
                 Relation modifiedRelation = new Relation(originalRelation);
                 modifiedRelation.setMembers(members.get());
-                ChangeCommand changeCommand = new ChangeCommand(originalRelation, modifiedRelation);
-                UndoRedoHandler.getInstance().addNoRedraw(changeCommand);
-                UndoRedoHandler.getInstance().afterAdd(changeCommand);
+                commands.add(new ChangeCommand(originalRelation, modifiedRelation));
                 wrongSegmentsToRemove.add(testError);
             }
         }
+        if (!commands.isEmpty()) {
+            UndoRedoHandler.getInstance().add(new SequenceCommand(tr("Repeat last fix"), commands));
+        }
 
         // update the errors displayed in the validator dialog:
-        List<TestError> modifiedValidatorTestErrors = new ArrayList<>();
-        for (TestError validatorTestError : MainApplication.getMap().validatorDialog.tree.getErrors()) {
-            if (!wrongSegmentsToRemove.contains(validatorTestError)) {
-                modifiedValidatorTestErrors.add(validatorTestError);
+        MapFrame map = MainApplication.getMap();
+        if (map != null && map.validatorDialog != null && map.validatorDialog.tree != null) {
+            List<TestError> modifiedValidatorTestErrors = new ArrayList<>();
+            for (TestError validatorTestError : map.validatorDialog.tree.getErrors()) {
+                if (!wrongSegmentsToRemove.contains(validatorTestError)) {
+                    modifiedValidatorTestErrors.add(validatorTestError);
+                }
             }
+            map.validatorDialog.tree.setErrors(modifiedValidatorTestErrors);
         }
-        MainApplication.getMap().validatorDialog.tree.setErrors(modifiedValidatorTestErrors);
 
         // update wrong segments:
         for (TestError testError : wrongSegmentsToRemove) {
