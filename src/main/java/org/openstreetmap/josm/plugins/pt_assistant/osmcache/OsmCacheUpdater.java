@@ -115,7 +115,7 @@ public final class OsmCacheUpdater {
     }
 
     /**
-     * @return a copy of a download as it goes to the data layer: without the stop_position nodes that came only
+     * Returns a copy of a download as it goes to the data layer: without the stop_position nodes that came only
      * because they lie near a stop or are in its stop area, and are neither on a way of the download nor a member
      * of one of its routes. On the map those would be loose nodes, which the validator reports. The cache gets them
      * all the same. A node that is in the layer already stays as it is there.
@@ -156,8 +156,8 @@ public final class OsmCacheUpdater {
     }
 
     /**
-     * @return everything downloaded for the cache since the last call (stops, routes with their ways, the roads and
-     * stop_positions next to the stops), to merge into the data layer; afterwards it is no longer kept here
+     * Returns everything downloaded for the cache since the last call (stops, routes with their ways, the roads and
+     * stop_positions next to the stops), to merge into the data layer; afterwards it is no longer kept here.
      */
     public static synchronized DataSet takeDownloaded() {
         DataSet d = downloaded;
@@ -684,6 +684,8 @@ public final class OsmCacheUpdater {
     }
 
     /**
+     * Refreshes the cached objects of a feed, skipping those that the given data already has up to date.
+     *
      * @param have what was fetched for the line just now ({@link #refreshLine}), or null: the objects that are in
      * it, in a version that is not older than the cached one, are not asked for again
      */
@@ -733,8 +735,8 @@ public final class OsmCacheUpdater {
     }
 
     /**
-     * @return the cached objects that {@code answer} lacks or has an older version of: the answer may be from a
-     * server that is behind
+     * Returns the cached objects that {@code answer} lacks or has an older version of: the answer may be from a
+     * server that is behind.
      */
     static List<OsmCacheDb.ObjRef> behind(List<OsmCacheDb.CachedObject> cached, DataSet answer) {
         List<OsmCacheDb.ObjRef> behind = new ArrayList<>();
@@ -770,7 +772,11 @@ public final class OsmCacheUpdater {
         return buildRefreshQuery(refs, false);
     }
 
-    /** @param withRouteWays also return the ways of the relations (for route shapes) */
+    /**
+     * Builds the query that fetches the given objects again, optionally with the ways of the relations.
+     *
+     * @param withRouteWays also return the ways of the relations (for route shapes)
+     */
     static String buildRefreshQuery(List<OsmCacheDb.ObjRef> refs, boolean withRouteWays) {
         StringBuilder q = new StringBuilder("[out:xml][timeout:180];\n(\n");
         for (String type : List.of("n", "w", "r")) {
@@ -884,7 +890,11 @@ public final class OsmCacheUpdater {
         return buildQuery(bbox, stopKeyValues, routeIds, lineRefs, allStops, null);
     }
 
-    /** @param operator also the routes in the box with this operator and one of the line numbers; null: not */
+    /**
+     * Builds the query that fetches the objects of a feed in a box, optionally including routes of an operator.
+     *
+     * @param operator also the routes in the box with this operator and one of the line numbers; null: not
+     */
     static String buildQuery(OsmCacheDb.BBox bbox, Map<String, Set<String>> stopKeyValues,
         Collection<String> routeIds, Collection<String> lineRefs, boolean allStops, String operator) {
         StringBuilder q = new StringBuilder(String.format(Locale.ROOT,

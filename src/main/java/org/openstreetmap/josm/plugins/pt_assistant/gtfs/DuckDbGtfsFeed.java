@@ -680,7 +680,7 @@ public class DuckDbGtfsFeed {
     }
 
     /**
-     * @return the first and the last date that the feed's calendar and calendar_dates cover, whatever routes are
+     * Returns the first and the last date that the feed's calendar and calendar_dates cover, whatever routes are.
      *         asked for; null for either if the feed gives no dates
      */
     private LocalDate[] loadFeedDateRange(Connection conn) throws SQLException {

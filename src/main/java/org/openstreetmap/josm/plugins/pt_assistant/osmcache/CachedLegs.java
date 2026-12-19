@@ -37,6 +37,8 @@ public final class CachedLegs {
     }
 
     /**
+     * Returns the cached legs of the route, reading them in the background.
+     *
      * @param onLoaded run when the legs have been read, for a repaint
      * @return the cached legs of the route, or an empty list while they are not read yet or the cache has none
      */

@@ -325,8 +325,8 @@ public final class GtfsModels {
         }
 
         /**
-         * @return the shorter variants of the same route that run over a part of these stops and were left out of
-         * the list for that reason; most trips first
+         * Returns the shorter variants of the same route that run over a part of these stops and were left out of
+         * the list for that reason; most trips first.
          */
         public List<GtfsVariant> getSubVariants() {
             return subVariants;
@@ -465,6 +465,8 @@ public final class GtfsModels {
         }
 
         /**
+         * Creates the schedule of a variant with the dates it runs and the dates the feed covers.
+         *
          * @param firstDate the first date the variant runs on; null if the feed gives no dates
          * @param lastDate the last date it runs on
          * @param feedFirstDate the first date the whole feed covers
@@ -581,6 +583,8 @@ public final class GtfsModels {
         }
 
         /**
+         * Tells whether the variant runs for a short time only.
+         *
          * @param maxDays the longest lifespan in days that counts as short; 0 or less: none does
          * @return whether the variant runs for a short time only, see {@link GtfsScheduleAnalyzer#isShortLived}
          */

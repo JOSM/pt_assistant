@@ -35,6 +35,8 @@ public final class JosmJump {
     }
 
     /**
+     * Shows the object or place of a report row in JOSM.
+     *
      * @param status receives progress and problems as text
      */
     public static void show(ReportJump.Target target, Consumer<String> status) {

@@ -30,8 +30,8 @@ public final class OverpassStatus {
     }
 
     /**
-     * @return a server's error as one short line: without the HTML of an error page, without line breaks, and at
-     * most 160 characters
+     * Returns a server's error as one short line: without the HTML of an error page, without line breaks, and at
+     * most 160 characters.
      */
     public static String shortMessage(String message) {
         if (message == null) {

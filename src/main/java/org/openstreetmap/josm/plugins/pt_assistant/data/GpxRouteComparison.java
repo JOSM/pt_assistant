@@ -222,8 +222,8 @@ public final class GpxRouteComparison {
         }
 
         /**
-         * @return the diverging ways that lie mostly away from the track: less than
-         * {@link #OFF_TRACK_MAX_MATCHED_SHARE} of the part the route takes is near it
+         * Returns the diverging ways that lie mostly away from the track: less than
+         * {@link #OFF_TRACK_MAX_MATCHED_SHARE} of the part the route takes is near it.
          */
         public List<Way> offTrackWays() {
             return offTrackWays;
@@ -238,8 +238,8 @@ public final class GpxRouteComparison {
         }
 
         /**
-         * @return whether the route's ways were not loaded and its stored approximate shape was compared instead;
-         * then no diverging ways are known
+         * Returns whether the route's ways were not loaded and its stored approximate shape was compared instead;
+         * then no diverging ways are known.
          */
         public boolean fromCachedShape() {
             return fromCachedShape;
@@ -251,7 +251,7 @@ public final class GpxRouteComparison {
     }
 
     /**
-     * @return the route's line as {@link #compare} sees it, or null if one of its ways (other than platforms) is
+     * Returns the route's line as {@link #compare} sees it, or null if one of its ways (other than platforms) is
      * not loaded completely. Call while holding the data set's read lock or on the EDT.
      */
     public static OsmShape osmShape(Relation relation) {
@@ -371,6 +371,8 @@ public final class GpxRouteComparison {
     }
 
     /**
+     * Compares the routes with the tracks, using stored shapes for routes whose ways are not loaded.
+     *
      * @param cachedShapes for routes whose ways are not loaded: a stored approximate shape (e.g. from the OSM
      * cache), or null if there is none; may be null itself
      */
@@ -698,8 +700,8 @@ public final class GpxRouteComparison {
     }
 
     /**
-     * @return the route's members without the given ways; members with a stop or platform role stay, as a platform
-     * can be drawn as a way
+     * Returns the route's members without the given ways; members with a stop or platform role stay, as a platform
+     * can be drawn as a way.
      */
     public static List<RelationMember> membersWithout(Relation route, Collection<Way> ways) {
         Set<Way> remove = new HashSet<>(ways);

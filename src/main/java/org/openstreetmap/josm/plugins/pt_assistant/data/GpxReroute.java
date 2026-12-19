@@ -123,6 +123,8 @@ public final class GpxReroute {
     }
 
     /**
+     * Finds the stretches of the route that leave its track.
+     *
      * @param trip the route's trip, built from its current members
      * @param result the route compared with its track
      * @return the stretches of the route that leave the track, between ways that follow it
@@ -258,6 +260,8 @@ public final class GpxReroute {
     }
 
     /**
+     * Finds the cheapest path along the section's track over the loaded roads.
+     *
      * @param ds the loaded data
      * @param route the route, for the ways its mode may use and its oneway rules
      * @return the cheapest path from the section's start to its end along the section's track, or null if the
@@ -389,6 +393,8 @@ public final class GpxReroute {
     }
 
     /**
+     * Replaces the given ways of the members with the ways of a path.
+     *
      * @param remove the ways to take out (all their non-stop members)
      * @param path the ways to put in, in order, where the first of the removed ones was
      * @return the new members

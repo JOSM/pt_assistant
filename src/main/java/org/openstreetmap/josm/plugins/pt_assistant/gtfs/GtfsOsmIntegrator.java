@@ -77,7 +77,11 @@ public final class GtfsOsmIntegrator {
             this(route, variant, schedule, existingMatch, List.of());
         }
 
-        /** @param subVariants the shorter variants the route stands for, each to be noted in a tag of its own */
+        /**
+         * Creates a spec that also lists the shorter variants the route stands for.
+         *
+         * @param subVariants the shorter variants the route stands for, each to be noted in a tag of its own
+         */
         public VariantApplySpec(
             GtfsRoute route,
             GtfsVariant variant,
@@ -284,6 +288,8 @@ public final class GtfsOsmIntegrator {
     }
 
     /**
+     * Creates a new platform node for a GTFS stop, with the tags of the profile.
+     *
      * @param stop a GTFS stop with usable coordinates
      * @param mode the OSM route type of the line that calls there, {@code bus} for instance
      * @param profile the operator profile that says how its stops are tagged
@@ -345,10 +351,10 @@ public final class GtfsOsmIntegrator {
     }
 
     /**
-     * @return what the tag of a shorter variant says: its GTFS reference (the shape, else its first trip), the OSM
+     * Returns what the tag of a shorter variant says: its GTFS reference (the shape, else its first trip), the OSM
      * id of its first and of its last stop (type and number, {@code n123}; empty if the stop is not on the server),
      * the names of those two stops and when it runs, separated by semicolons without spaces, cut to the longest
-     * value OSM takes
+     * value OSM takes.
      */
     static String subVariantValue(SubVariant sub, Map<String, GtfsStop> stops,
         Map<String, List<OsmPrimitive>> platformsByRef, DataSet dataSet, GtfsOperatorProfile profile) {
@@ -744,6 +750,8 @@ public final class GtfsOsmIntegrator {
     }
 
     /**
+     * Builds the commands that apply a GTFS line to the data, creating or updating its routes and stops.
+     *
      * @param stopRouteRefs the lines that call at each stop, by stop_id, as the feed has them; a new stop
      * that is not in it gets the lines that are applied here
      */

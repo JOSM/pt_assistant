@@ -249,6 +249,8 @@ final class DonorRouteExtractor {
     }
 
     /**
+     * Removes the loops from a path that only serve stops of the other route.
+     *
      * @param foreign the ways of the path with a stop that this route does not serve
      * @param stopWays all the ways on which the other route serves a stop
      * @return the path without its loops (it comes back to a node it passed) that only serve such stops

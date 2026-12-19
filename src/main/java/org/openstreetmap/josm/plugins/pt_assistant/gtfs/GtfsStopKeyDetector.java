@@ -55,6 +55,8 @@ public final class GtfsStopKeyDetector {
     }
 
     /**
+     * Counts, for each identifier tag on the platforms in the data, how often it holds one of the stops.
+     *
      * @param data the OSM data
      * @param stops stops of the feed
      * @return for each identifier tag on the platforms in the data, how often it holds one of the stops; the tag
@@ -105,6 +107,8 @@ public final class GtfsStopKeyDetector {
     }
 
     /**
+     * Proposes an identifier tag that holds the feed's stops, if the profile does not look at it yet.
+     *
      * @param data the OSM data
      * @param stops stops of the feed
      * @param profile the profile in use

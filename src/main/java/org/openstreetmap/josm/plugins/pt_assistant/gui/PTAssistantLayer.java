@@ -123,6 +123,8 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
     private Relation focused;
 
     /**
+     * Tells whether the route is selected or has the focus in the relation editor.
+     *
      * @param relation a route that is drawn
      * @return whether it is selected, or has the focus in the relation editor: it gets an extra halo
      */

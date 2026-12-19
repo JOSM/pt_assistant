@@ -167,8 +167,8 @@ public final class StopAdjacency {
     }
 
     /**
-     * @return the arrival and departure ways at {@code joint} that the cached routes serving the stop use (the pair
-     * most of them use), or null if no route serving it passes the joint
+     * Returns the arrival and departure ways at {@code joint} that the cached routes serving the stop use (the pair
+     * most of them use), or null if no route serving it passes the joint.
      */
     static Choice byRoutes(OsmPrimitive stop, Node position, Node joint) {
         Map<List<Way>, Integer> votes = new LinkedHashMap<>();
@@ -234,10 +234,10 @@ public final class StopAdjacency {
     }
 
     /**
-     * @return the arrival and departure ways at a joint where several ways meet, judged by oneway streets and by
+     * Returns the arrival and departure ways at a joint where several ways meet, judged by oneway streets and by
      * the side of the street the platform is on (vehicles keep to the traffic side, so the platform is on that side of
      * their direction of travel); when neither tells (rail, or a platform right on the line) the straightest pair,
-     * without saying which is which
+     * without saying which is which.
      */
     static Choice byDirection(List<LatLon> points, String mode, Node joint, List<Way> through) {
         List<Arm> arms = new ArrayList<>();
@@ -332,8 +332,8 @@ public final class StopAdjacency {
     }
 
     /**
-     * @return the end node of {@code best} nearest to the stop, if the stop is within {@link #JOINT_METRES} of it
-     * and another way meets it there; null otherwise
+     * Returns the end node of {@code best} nearest to the stop, if the stop is within {@link #JOINT_METRES} of it
+     * and another way meets it there; null otherwise.
      */
     static Node nearJoint(Way best, List<LatLon> points) {
         if (best.isClosed() || best.getNodesCount() < 2) {

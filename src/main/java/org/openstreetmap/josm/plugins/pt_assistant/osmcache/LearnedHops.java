@@ -92,6 +92,8 @@ public final class LearnedHops {
     }
 
     /**
+     * Computes the share of the route that follows its GPX track.
+     *
      * @param tracks the GPX tracks that are loaded
      * @return the share of the route's length that follows its track: the track named by the route's tags, else the
      * one it follows best if it is trusted then. NaN when there is no such track. Call under the read lock.
@@ -127,6 +129,8 @@ public final class LearnedHops {
     }
 
     /**
+     * Finds the hops of a route, from one placed stop to the next.
+     *
      * @param gpxShare see {@link #gpxShare}
      * @return the hops of a route: its legs whose ways join up, from one placed stop to the next. Empty if the
      * route's ways are not all loaded. Call under the read lock.
@@ -216,6 +220,8 @@ public final class LearnedHops {
     }
 
     /**
+     * Finds the runs of other routes that go over the same stops as the given ones.
+     *
      * @param stopKeys the route's stops in order, each by {@link #key}
      * @param from the position in {@code stopKeys} the runs start at
      * @param exclude the route that is being edited: what it taught itself is no help
@@ -291,6 +297,8 @@ public final class LearnedHops {
     }
 
     /**
+     * Finds the ways another route takes between two stops.
+     *
      * @param from the stop the leg starts at (a platform or a stop_position)
      * @param fromWay the way that stop lies on
      * @param exclude the route that is being edited: what it taught itself is no help
@@ -334,6 +342,8 @@ public final class LearnedHops {
     }
 
     /**
+     * Finds the ways of the best learned hop between two stops.
+     *
      * @param data where the ways must be loaded
      * @param exclude the id of a route whose own hops do not count, or 0
      * @return all the ways of the best learned hop between two stops, in order of travel, if they are loaded and

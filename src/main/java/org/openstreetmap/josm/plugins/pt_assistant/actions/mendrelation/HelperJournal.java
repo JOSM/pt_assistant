@@ -335,6 +335,8 @@ public final class HelperJournal {
     }
 
     /**
+     * Counts how many changes of the given kind the journal recorded during this run.
+     *
      * @param kind a kind of change
      * @return how many ways, downloads or relations were changed that way during this run, at any level
      */
@@ -355,6 +357,8 @@ public final class HelperJournal {
     }
 
     /**
+     * Adds a listener that is run after each new journal line.
+     *
      * @param listener called after each new line
      */
     public void addListener(Runnable listener) {
@@ -362,6 +366,8 @@ public final class HelperJournal {
     }
 
     /**
+     * Removes a listener that was added before.
+     *
      * @param listener no longer called
      */
     public void removeListener(Runnable listener) {
@@ -371,6 +377,8 @@ public final class HelperJournal {
     private String progress;
 
     /**
+     * Sets the text that tells how far the route is, for the panel to show.
+     *
      * @param text how far the route is, for the panel to show; null when nothing can be told
      */
     public void progress(String text) {

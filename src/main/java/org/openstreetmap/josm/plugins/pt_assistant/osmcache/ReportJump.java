@@ -17,6 +17,8 @@ import org.openstreetmap.josm.data.osm.SimplePrimitiveId;
 public final class ReportJump {
 
     /**
+     * Holds what a row of a report points at in JOSM.
+     *
      * @param load objects to have in the data layer; relations with their members
      * @param select objects to select and zoom to
      * @param point a place to zoom to when there is no OSM object, else null
@@ -36,6 +38,8 @@ public final class ReportJump {
     }
 
     /**
+     * Finds what a row of a report points at.
+     *
      * @param columns the report's column names
      * @param row the row's values, in the same order
      * @return the target of the row; empty when the row names nothing that can be shown

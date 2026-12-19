@@ -236,7 +236,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
-     * @return why a leg between two stops was added without the mapper having seen it: where the ways come from
+     * Returns why a leg between two stops was added without the mapper having seen it: where the ways come from.
      */
     private String legReason(StopLegConnector.LegPlan leg) {
         String from = leg.from().name();
@@ -274,7 +274,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
-     * @return how many relations other than the route hold the way. A split changes them as well, so ask before
+     * Returns how many relations other than the route hold the way. A split changes them as well, so ask before
      * splitting.
      */
     final int otherRelationsOf(Way way) {
@@ -540,8 +540,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
-     * @return the route's stop and platform nodes that no way of the route passes: a stop_position that is not a node
-     * of a route way, or a platform further than {@link #STOP_WAY_METRES} from every route way
+     * Returns the route's stop and platform nodes that no way of the route passes: a stop_position that is not a node
+     * of a route way, or a platform further than {@link #STOP_WAY_METRES} from every route way.
      */
     static List<Node> stopsWithoutWays(Relation route) {
         List<Node> out = new ArrayList<>();
@@ -566,7 +566,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
-     * @return those of {@link #stopsWithoutWays} that have no suitable road within {@link #STOP_WAY_METRES} loaded
+     * Returns those of {@link #stopsWithoutWays} that have no suitable road within {@link #STOP_WAY_METRES} loaded
      * yet, nor were downloaded around before: only for those is a download worth its cost. A stop on the other side
      * of the road from one downloaded already, say, has its road.
      */
@@ -1142,7 +1142,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         downloadBounds(pieces, label, next, true);
     }
 
-    /** @param join whether pieces close to each other are downloaded as one area; false keeps each piece small */
+    /**
+     * Downloads the given pieces of map, optionally joining pieces that are close to each other.
+     *
+     * @param join whether pieces close to each other are downloaded as one area; false keeps each piece small
+     */
     void downloadBounds(List<Bounds> pieces, String label, Runnable next, boolean join) {
         MendRelationDownloader.downloadBounds(pieces, label, join, JOIN_GAP_METRES, MAX_AREA_METRES,
             DEFAULT_DOWNLOAD_PARAMS, () -> abort, this::activateRouteLayer, next);
@@ -1316,6 +1320,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
+     * Finds the gap that the selected ways make in the route.
+     *
      * @param selected the ways the mapper selected
      * @return the gap they selected: exactly two ways of the route, between which the route does not join up, with
      * the stop before them and the next stop of the route; null if the selection is anything else
@@ -1368,6 +1374,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
+     * Finds the part of the route to start with for the selected ways.
+     *
      * @param selected the ways the mapper selected
      * @return the part of the route to start with for that selection: the member index of the route way before the
      * first selected way of the route and that of the route way after the last one (the selected ones themselves
@@ -2006,6 +2014,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
+     * Replaces a stretch of member ways of the route with a connected path along the track.
+     *
      * @param pathFilled gets the stretch of track (from and to, in metres) that a connected path will cover
      * @return how many member ways were removed
      */
@@ -2448,6 +2458,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
+     * Counts how often a stop is served before the stop listed ahead of it.
+     *
      * @param ways the ways of the route in some order
      * @return how often a stop is served before the stop listed ahead of it: each stop counts where the way nearest
      * to it comes, and stops with no way within {@link #STOP_ROAD_METRES} do not count
@@ -2576,6 +2588,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
+     * Finds the run of ways, starting at the way entered against its oneway direction, that the route drives against the oneway direction.
+     *
      * @param j the member index of a way the route enters, at {@code entry}, against its oneway direction
      * @return the member indices of that way and of the ways that follow it in the route without a gap and are
      * driven against their oneway direction as well, for the vehicle of the route
@@ -3352,8 +3366,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
-     * @return the area to show for the proposals (see {@link #zoomToProposals}), with a margin; null if nothing
-     * has a position
+     * Returns the area to show for the proposals (see {@link #zoomToProposals}), with a margin; null if nothing
+     * has a position.
      */
     static Bounds proposalView(Way white, Way grey, Node start, List<List<Way>> variants) {
         List<List<Node>> paths = new ArrayList<>();
@@ -3395,8 +3409,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
-     * @return the nodes a proposal runs through from {@code start}, in order: each way from where the path enters
-     * it to the node it shares with the next one; the last way up to where it meets the grey way, or to its far end
+     * Returns the nodes a proposal runs through from {@code start}, in order: each way from where the path enters
+     * it to the node it shares with the next one; the last way up to where it meets the grey way, or to its far end.
      */
     static List<Node> pathNodes(Node start, List<Way> ways, Way grey) {
         List<Node> out = new ArrayList<>();
@@ -3441,6 +3455,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     /** Returns the index of the last node all paths share from their start (the bifurcation), 0 if only the start. */
     /**
+     * Counts how many nodes can be left off the end of every path where the paths run together.
+     *
      * @param prefix what {@link #sharedPrefix} gave for the paths
      * @return how many nodes can be left off the end of every path, because the paths run together there: the
      * node where they come together stays
@@ -3511,7 +3527,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
-     * @return the ends of {@code way} where the loaded roads stop: no other suitable way joins there, the end lies
+     * Returns the ends of {@code way} where the loaded roads stop: no other suitable way joins there, the end lies
      * outside the downloaded area (or no area is recorded, as after "Do all", which loads by id), and nothing was
      * downloaded around it yet. Downloads are costly: an end that other ways join needs none.
      */
@@ -3552,7 +3568,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private Set<Node> parentsAsked;
 
     /**
-     * @return the nodes of the white and the grey way that lie where nothing was downloaded yet (all of them when the
+     * Returns the nodes of the white and the grey way that lie where nothing was downloaded yet (all of them when the
      * data has no downloaded area at all, as after loading by id). Ways that join there may be missing from the
      * data, so what the helper would offer at the gap is not the whole choice. New nodes, which the server does not
      * know, and nodes asked about before are left out.
@@ -4771,7 +4787,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
-     * @return the indices of the members that list a way of the route again: every occurrence after the first.
+     * Returns the indices of the members that list a way of the route again: every occurrence after the first.
      * A way that is in a route twice is almost always a mistake.
      */
     static List<Integer> duplicateWayMembers(List<RelationMember> members) {
@@ -4816,7 +4832,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
-     * @return how far the route is, in a line: with a GPX track, the share of the track that the route's ways lie
+     * Returns how far the route is, in a line: with a GPX track, the share of the track that the route's ways lie
      * on; without one, the share of the stretches between neighbouring stops that the route's ways connect. Null
      * when neither can be told.
      */

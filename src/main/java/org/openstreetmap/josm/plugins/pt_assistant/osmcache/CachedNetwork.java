@@ -27,6 +27,8 @@ public final class CachedNetwork {
     }
 
     /**
+     * Holds a way of the cached network with its shape and the lines using it.
+     *
      * @param points the way's simplified shape, in its own node order
      * @param reversed whether to draw it against that order
      * @param lines the lines using it, in lane order

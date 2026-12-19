@@ -224,7 +224,7 @@ final class RelatedBusRouteChecks {
     }
 
     /**
-     * @return whether one path is the other with more ways before or after it. Both go the same way then: the stop
+     * Returns whether one path is the other with more ways before or after it. Both go the same way then: the stop
      * at that end is only found on another way, as at a terminus where one route arrives over the way before the
      * stop and the other starts at the stop.
      */

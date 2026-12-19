@@ -112,6 +112,8 @@ public class SegmentChecker extends Checker {
     }
 
     /**
+     * Returns the key under which a segment is stored by its endpoints.
+     *
      * @param segment a route segment
      * @return the key of the bucket in {@code correctSegmentsByEndpoints} that holds the segments with the same first
      *         and last way: segments that are equal ({@link PTRouteSegment#equalsRouteSegment}) have the same key

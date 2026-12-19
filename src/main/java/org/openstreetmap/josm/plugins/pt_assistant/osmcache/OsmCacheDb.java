@@ -306,7 +306,7 @@ public final class OsmCacheDb {
     }
 
     /**
-     * @return whether the primitive is as it was downloaded from the server (not new, not edited locally, not a
+     * Returns whether the primitive is as it was downloaded from the server (not new, not edited locally, not a
      * provisioned cache copy). Invisible (server-deleted) primitives count too, so that they can be removed.
      */
     public static boolean isServerCopy(OsmPrimitive p) {
@@ -325,7 +325,7 @@ public final class OsmCacheDb {
     }
 
     /**
-     * @return whether the tag key may hold a stop reference. Every such key is stored, so that the keys a feed
+     * Returns whether the tag key may hold a stop reference. Every such key is stored, so that the keys a feed
      * uses can be chosen when comparing ({@link #feedStopKeys}).
      */
     static boolean isRefKey(String key) {
@@ -456,7 +456,7 @@ public final class OsmCacheDb {
     }
 
     /**
-     * @return whether an ingest with this freshness would change anything for the primitive, judging by what was
+     * Returns whether an ingest with this freshness would change anything for the primitive, judging by what was
      * already ingested in this session. Cheap; meant for filtering under the data set's read lock.
      */
     public static boolean needsIngest(OsmPrimitive p, boolean fresh) {
@@ -470,8 +470,8 @@ public final class OsmCacheDb {
     }
 
     /**
-     * @return a number that changes whenever the cached content changes: the version, and for ways also the
-     * versions of their nodes (moving a platform's node does not change the way's version)
+     * Returns a number that changes whenever the cached content changes: the version, and for ways also the
+     * versions of their nodes (moving a platform's node does not change the way's version).
      */
     private static long contentVersion(OsmPrimitive p) {
         long v = p.getVersion();
@@ -500,7 +500,7 @@ public final class OsmCacheDb {
     }
 
     /**
-     * @return a copy of the keys ({@link #key(OsmPrimitive)}) of everything in the cache. Used to notice cached
+     * Returns a copy of the keys ({@link #key(OsmPrimitive)}) of everything in the cache. Used to notice cached
      * objects that no longer qualify (retagged or deleted on the server) without touching the database while a
      * data set is locked.
      */
@@ -508,7 +508,11 @@ public final class OsmCacheDb {
         return cachedKeysCopy(false);
     }
 
-    /** @param reload re-read the keys from the file, because another JOSM instance may have changed it */
+    /**
+     * Returns a copy of the keys of the cached objects, optionally read again from the file.
+     *
+     * @param reload re-read the keys from the file, because another JOSM instance may have changed it
+     */
     public static Set<Long> cachedKeysCopy(boolean reload) throws SQLException {
         synchronized (LOCK) {
             if (cachedKeys == null || reload) {
@@ -683,8 +687,8 @@ public final class OsmCacheDb {
     }
 
     /**
-     * @return the cached objects that belong to the feed's area (its stops, its routes, their route masters and the
-     * stop areas of its stops) and were last confirmed before {@code before}; oldest first, at most {@code limit}
+     * Returns the cached objects that belong to the feed's area (its stops, its routes, their route masters and the
+     * stop areas of its stops) and were last confirmed before {@code before}; oldest first, at most {@code limit}.
      */
     public static List<ObjRef> staleObjects(String feedId, Instant before, int limit) throws SQLException {
         String inFeed = OsmCacheSchema.IN_FEED.replace("s.lat", "st.lat").replace("s.lon", "st.lon");
@@ -1052,8 +1056,8 @@ public final class OsmCacheDb {
     }
 
     /**
-     * @return the subset of the feed's stop ids whose cached OSM stops were never looked at for their adjacent ways
-     * and stop_position (cached before that was stored)
+     * Returns the subset of the feed's stop ids whose cached OSM stops were never looked at for their adjacent ways
+     * and stop_position (cached before that was stored).
      */
     public static Set<String> unlinkedStopIds(String feedId, Collection<String> gtfsStopIds) throws SQLException {
         Set<String> result = new LinkedHashSet<>();
@@ -1261,7 +1265,11 @@ public final class OsmCacheDb {
             feedStopKeys(profile));
     }
 
-    /** @param stopsSelect a query returning (stop_id, stop_name, lat, lon, stop_ref) */
+    /**
+     * Replaces the GTFS stops of a feed in the cache with those that the query returns.
+     *
+     * @param stopsSelect a query returning (stop_id, stop_name, lat, lon, stop_ref)
+     */
     static BBox syncGtfsStops(String feedId, String stopsSelect, List<String> stopKeys) throws SQLException {
         return callInTransaction(conn -> {
             execute(conn, "DELETE FROM gtfs_stop WHERE feed_id = ?", feedId);
@@ -1404,8 +1412,8 @@ public final class OsmCacheDb {
     }
 
     /**
-     * @return per stop key of the feed, the values OSM stops would have under it for these GTFS stops:
-     * {@code gtfs:stop_id} the stop_id, an operator key the stop_ref
+     * Returns per stop key of the feed, the values OSM stops would have under it for these GTFS stops:
+     * {@code gtfs:stop_id} the stop_id, an operator key the stop_ref.
      */
     public static Map<String, Set<String>> stopKeyValues(String feedId, List<String> stopKeys,
         Collection<String> stopIds) throws SQLException {
@@ -1737,6 +1745,8 @@ public final class OsmCacheDb {
     }
 
     /**
+     * Collects the cached objects of a feed, including routes found by line number.
+     *
      * @param lineRefs public line numbers (GTFS route_short_name): OSM routes that serve one of the stops and have
      * one of these as {@code ref} are collected too, since few OSM routes carry {@code gtfs:route_id}
      */
@@ -1816,7 +1826,11 @@ public final class OsmCacheDb {
         }
     }
 
-    /** @param table one of {@link #RELATION_TABLES} */
+    /**
+     * Collects the relations of a table that have the given ids.
+     *
+     * @param table one of {@link #RELATION_TABLES}
+     */
     private static void collectRelations(Connection conn, List<CachedObject> out, String table, Set<Long> ids)
         throws SQLException {
         if (ids.isEmpty()) {

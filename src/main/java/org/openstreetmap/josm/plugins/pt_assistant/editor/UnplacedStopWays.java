@@ -30,6 +30,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 public final class UnplacedStopWays {
 
     /**
+     * Holds the result of placing the ways of stops that had none in the route.
+     *
      * @param members the route's new members
      * @param inPlace ways put next to a way they touch
      * @param inOrder ways that touch no way of the route, put where their stops are in the order of the stops
@@ -124,9 +126,9 @@ public final class UnplacedStopWays {
     }
 
     /**
-     * @return the index of the route way after which a way that joins none of them goes, between the ways {@code lo}
+     * Returns the index of the route way after which a way that joins none of them goes, between the ways {@code lo}
      * and {@code hi} of the neighbouring placed stops: before the first gap there, otherwise after the way nearest
-     * the stop (but not after {@code hi}, which leads to the next stop)
+     * the stop (but not after {@code hi}, which leads to the next stop).
      */
     private static int slotBetween(List<TripWay> ways, int lo, int hi, StopVisit visit) {
         for (int k = lo + 1; k <= hi && k < ways.size(); k++) {
@@ -148,6 +150,8 @@ public final class UnplacedStopWays {
     }
 
     /**
+     * Plans where the ways found for unplaced stops go in the route.
+     *
      * @param trip the route's trip, built from its current members
      * @param found per unplaced visit of {@code trip}, the way found for it (visits without a way are left out)
      */
@@ -226,6 +230,8 @@ public final class UnplacedStopWays {
     private enum Touch { NONE, ENTRY, LATER }
 
     /**
+     * Tells how a way touches the path way, from where the trip enters it.
+     *
      * @param stopComesFirst whether the stop lies before every placed stop: decides the side when the direction of
      * travel on the path way is unknown (e.g. a route of one way)
      * @return whether {@code way} touches the path way only where the trip enters it, or further on

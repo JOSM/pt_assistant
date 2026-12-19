@@ -125,6 +125,8 @@ public final class RouteUtils {
     }
 
     /**
+     * Tells whether the relation is a route driven by bus on roads.
+     *
      * @param r a relation
      * @return whether it is a route driven by bus on roads: {@code route=bus} or {@code route=coach}
      */

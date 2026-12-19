@@ -45,15 +45,15 @@ public final class StopWayFinder {
     }
 
     /**
-     * @return the way the stop is known to be served on: one that another route of the same mode serving this stop
-     * uses, or one through its stop_position; null when the nearest road would be a guess
+     * Returns the way the stop is known to be served on: one that another route of the same mode serving this stop
+     * uses, or one through its stop_position; null when the nearest road would be a guess.
      */
     public static Way certain(Relation route, RelationMember stopMember) {
         return find(route, stopMember, false);
     }
 
     /**
-     * @return whether a vehicle on the way cannot drive on at one of its ends: no other way that suits the route
+     * Returns whether a vehicle on the way cannot drive on at one of its ends: no other way that suits the route
      * joins there. Only said of ends inside the downloaded area; elsewhere the roads may just not be loaded.
      */
     public static boolean isDeadEnd(Relation route, Way way) {
@@ -101,7 +101,7 @@ public final class StopWayFinder {
     }
 
     /**
-     * @return whether the way is closed to general traffic and open to the buses of {@code route}: a busway, or
+     * Returns whether the way is closed to general traffic and open to the buses of {@code route}: a busway, or
      * {@code access}, {@code vehicle} or {@code motor_vehicle=no} with {@code bus} or {@code psv} allowed. Only said
      * for bus, coach and trolleybus routes.
      */
@@ -157,6 +157,8 @@ public final class StopWayFinder {
     }
 
     /**
+     * Finds out why the road taken for a stop is a guess.
+     *
      * @param nearestFirst the roads near a stop, as {@link #candidates} gives them
      * @return why the road taken for the stop is a guess, or null when it is the clear choice
      */
@@ -227,8 +229,8 @@ public final class StopWayFinder {
     }
 
     /**
-     * @return the suitable ways within {@code radiusMetres} of the stop (ways through its stop_position count as
-     * 0 m), nearest first
+     * Returns the suitable ways within {@code radiusMetres} of the stop (ways through its stop_position count as
+     * 0 m), nearest first.
      */
     public static List<Candidate> candidates(Relation route, RelationMember stopMember, double radiusMetres) {
         if (route == null || route.getDataSet() == null || stopMember == null || stopMember.getMember() == null) {

@@ -50,7 +50,7 @@ public final class Trip {
     }
 
     /**
-     * @return the ways this trip travels between leaving {@code from} and reaching {@code to}, all joined in order,
+     * Returns the ways this trip travels between leaving {@code from} and reaching {@code to}, all joined in order,
      * or null if the trip does not go from one to the other without a gap. Empty if {@code to} directly follows.
      */
     public List<Way> waysBetween(Way from, Way to) {

@@ -65,6 +65,8 @@ public final class RouteMembers {
     }
 
     /**
+     * Returns the index at which a way of the itinerary is to be put in the members.
+     *
      * @param wanted where a way of the itinerary is to be put
      * @return that index, but not before the end of the stops and platforms: itinerary ways come after all of them
      */

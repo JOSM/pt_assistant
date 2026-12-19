@@ -105,17 +105,29 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         return strip;
     }
 
-    /** @param listener receives the selected {@link RouteStrip.Row}, {@link RouteStrip.StopMark} or null */
+    /**
+     * Sets the listener that is told which row or stop is selected.
+     *
+     * @param listener receives the selected {@link RouteStrip.Row}, {@link RouteStrip.StopMark} or null
+     */
     public void onSelection(Consumer<Object> listener) {
         this.selectionListener = listener;
     }
 
-    /** @param listener receives a double-clicked row or stop */
+    /**
+     * Sets the listener that is told which row or stop is double-clicked.
+     *
+     * @param listener receives a double-clicked row or stop
+     */
     public void onActivation(Consumer<Object> listener) {
         this.activationListener = listener;
     }
 
-    /** @param listener receives the hovered way or stop primitive, or null */
+    /**
+     * Sets the listener that is told which way or stop is hovered.
+     *
+     * @param listener receives the hovered way or stop primitive, or null
+     */
     public void onHover(Consumer<OsmPrimitive> listener) {
         this.hoverListener = listener;
     }

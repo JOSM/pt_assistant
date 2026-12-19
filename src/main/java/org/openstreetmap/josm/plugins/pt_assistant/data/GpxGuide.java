@@ -209,7 +209,7 @@ public final class GpxGuide {
     }
 
     /**
-     * @return the share (0 to 1) of the points along all of {@code path} that are within
+     * Returns the share (0 to 1) of the points along all of {@code path} that are within.
      *     {@value #FOLLOW_THRESHOLD_METRES} metres of the track; {@code NaN} for an empty path
      */
     public double followShare(List<Way> path) {
@@ -227,7 +227,7 @@ public final class GpxGuide {
     }
 
     /**
-     * @return the share (0 to 1) of the track that the {@code ways} lie on: how much of the track a route with
+     * Returns the share (0 to 1) of the track that the {@code ways} lie on: how much of the track a route with.
      *     these ways covers already; {@code NaN} when the track has no points
      */
     public double coverage(List<Way> ways) {

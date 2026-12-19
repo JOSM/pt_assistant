@@ -243,7 +243,11 @@ public final class GtfsOperatorProfile {
             stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, false);
     }
 
-    /** @param leftHandTraffic whether vehicles drive on the left, so that stops are on the left of the road */
+    /**
+     * Creates a profile that also says on which side of the road stops are.
+     *
+     * @param leftHandTraffic whether vehicles drive on the left, so that stops are on the left of the road
+     */
     public GtfsOperatorProfile(
         String id,
         String name,
@@ -267,7 +271,11 @@ public final class GtfsOperatorProfile {
             excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, StopMembers.PLATFORMS);
     }
 
-    /** @param stopMembers which stops a route relation created from GTFS lists */
+    /**
+     * Creates a profile that also says which stops a route relation created from GTFS lists.
+     *
+     * @param stopMembers which stops a route relation created from GTFS lists
+     */
     public GtfsOperatorProfile(
         String id,
         String name,
@@ -293,7 +301,11 @@ public final class GtfsOperatorProfile {
             ScheduleOptions.DEFAULT);
     }
 
-    /** @param scheduleOptions what the feed's schedules are used for */
+    /**
+     * Creates a profile that also says what the feed's schedules are used for.
+     *
+     * @param scheduleOptions what the feed's schedules are used for
+     */
     public GtfsOperatorProfile(
         String id,
         String name,
@@ -408,6 +420,8 @@ public final class GtfsOperatorProfile {
     }
 
     /**
+     * Returns a copy of this profile that looks at the given tags for a stop's identifier.
+     *
      * @param keys the tags to look at for a stop's identifier, the most telling first
      * @return a copy of this profile with those tags
      */
@@ -419,6 +433,8 @@ public final class GtfsOperatorProfile {
     }
 
     /**
+     * Returns a copy of this profile under another id, as the start of a profile for one feed.
+     *
      * @param newId the id of the new profile
      * @param newName its name
      * @param routeIdPrefix what the route_id values of its feed start with, so that it is chosen for that feed
@@ -432,6 +448,8 @@ public final class GtfsOperatorProfile {
     }
 
     /**
+     * Returns the longest start that all the given route ids have in common.
+     *
      * @param routeIds route_id values of a feed
      * @return what they all start with, up to and including the last separator: {@code "gr:delijn:"} for
      * {@code gr:delijn:1} and {@code gr:delijn:20}; empty when they share no such start

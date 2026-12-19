@@ -42,6 +42,8 @@ public final class RouteMemberWriter {
     }
 
     /**
+     * Groups the route's members into stops, using the given function to tell which stop a member belongs to.
+     *
      * @param stopOf the stop a platform or stop_position belongs to (e.g. from the network); members mapping to the
      * same non-null value next to each other form one group
      */
@@ -198,6 +200,8 @@ public final class RouteMemberWriter {
     }
 
     /**
+     * Inserts ways into the route members after the given member.
+     *
      * @param afterMember index of the way member after which to insert, or -1 to append after the last way
      * @return the members with the ways inserted (role "")
      */

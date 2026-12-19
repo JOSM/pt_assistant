@@ -59,6 +59,8 @@ final class StopHalos {
     }
 
     /**
+     * Builds the shaded area around a platform and a stop_position.
+     *
      * @param toScreen the screen position of a node
      * @param radius how far the shading reaches beyond the shapes, in pixels
      * @return the shaded area around the platform and the stop_position and the band between them, or null if

@@ -102,6 +102,8 @@ public final class GtfsReferenceLookup {
     }
 
     /**
+     * Finds the shape in a loaded GTFS reference layer whose GPX track is not loaded.
+     *
      * @param shapeId the {@code gtfs:shape_id} of a route, with or without the feed prefix
      * @return the shape in a loaded GTFS reference layer whose GPX track is not loaded as a layer, or null if there
      *         is none, or the GPX track is loaded already. Call on the event dispatch thread.

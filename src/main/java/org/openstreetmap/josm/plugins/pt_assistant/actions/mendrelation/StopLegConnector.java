@@ -170,7 +170,11 @@ final class StopLegConnector {
         return anchors(route, route.getMembers(), guide);
     }
 
-    /** @param ms the route's members as they are being edited (the relation gives its tags and data) */
+    /**
+     * Finds the anchors of the route: the stops with the ways they are placed on.
+     *
+     * @param ms the route's members as they are being edited (the relation gives its tags and data)
+     */
     static List<Anchor> anchors(Relation route, List<RelationMember> ms, GpxGuide guide) {
         return anchors(route, ms, guide, Map.of());
     }
@@ -197,8 +201,8 @@ final class StopLegConnector {
     }
 
     /**
-     * @return the stops whose way would be a guess: no way of the route is next to them, and the nearest road is a
-     * dead end or a service road, or another road is about as near
+     * Returns the stops whose way would be a guess: no way of the route is next to them, and the nearest road is a
+     * dead end or a service road, or another road is about as near.
      */
     static List<StopDoubt> doubtfulStops(Relation route, List<RelationMember> ms, GpxGuide guide) {
         List<Integer> routeWays = routeWayIndices(ms);
@@ -227,6 +231,8 @@ final class StopLegConnector {
     }
 
     /**
+     * Finds the anchors of the route, using the ways the mapper chose for stops.
+     *
      * @param decided the way the mapper chose for a stop where the nearest road would be a guess; a stop with the
      *        value null gets no way
      */
@@ -318,8 +324,8 @@ final class StopLegConnector {
     }
 
     /**
-     * @return {connected, all}: of the stretches between neighbouring stops (by the way each stop lies on), how
-     * many the route's own ways join up already
+     * Returns {connected, all}: of the stretches between neighbouring stops (by the way each stop lies on), how
+     * many the route's own ways join up already.
      */
     static int[] connectedLegs(Relation route, List<RelationMember> ms, Map<OsmPrimitive, Way> decided) {
         List<Anchor> anchors = anchors(route, ms, null, decided);
@@ -348,7 +354,7 @@ final class StopLegConnector {
     }
 
     /**
-     * @return the areas to download before connecting: a narrow corridor along the track between the two stops of
+     * Returns the areas to download before connecting: a narrow corridor along the track between the two stops of
      * every leg that cannot be found with the roads loaded already. What is downloaded already, or asked for by
      * another leg, is left out: downloads are costly. Without a track, nothing: a box around two stops far apart
      * would be huge, and the walk downloads at the loose ends it reaches.
@@ -357,7 +363,11 @@ final class StopLegConnector {
         return downloadsNeeded(plan(route, guide), route.getDataSet(), guide);
     }
 
-    /** @param data where the route's ways are, for what is downloaded already */
+    /**
+     * Finds the areas that still have to be downloaded for the plan.
+     *
+     * @param data where the route's ways are, for what is downloaded already
+     */
     static List<Bounds> downloadsNeeded(Plan plan, org.openstreetmap.josm.data.osm.DataSet data, GpxGuide guide) {
         List<Bounds> out = new ArrayList<>();
         if (guide == null) {
@@ -392,12 +402,20 @@ final class StopLegConnector {
         return plan(route, route.getMembers(), guide);
     }
 
-    /** @param ms the route's members as they are being edited (the relation gives its tags and data) */
+    /**
+     * Plans how the legs of the route are to be connected.
+     *
+     * @param ms the route's members as they are being edited (the relation gives its tags and data)
+     */
     static Plan plan(Relation route, List<RelationMember> ms, GpxGuide guide) {
         return plan(route, ms, guide, Map.of());
     }
 
-    /** @param decided the ways the mapper chose for stops, as for {@link #anchors(Relation, List, GpxGuide, Map)} */
+    /**
+     * Plans how the legs of the route are to be connected, using the ways the mapper chose for stops.
+     *
+     * @param decided the ways the mapper chose for stops, as for {@link #anchors(Relation, List, GpxGuide, Map)}
+     */
     static Plan plan(Relation route, List<RelationMember> ms, GpxGuide guide, Map<OsmPrimitive, Way> decided) {
         List<Anchor> anchors = anchors(route, ms, guide, decided);
         List<Integer> routeWays = routeWayIndices(ms);
@@ -482,9 +500,9 @@ final class StopLegConnector {
     static final double MAX_ISLAND_METRES = 300;
 
     /**
-     * @return those of {@code removed} that leave the track, and the stretches on it of at most
+     * Returns those of {@code removed} that leave the track, and the stretches on it of at most
      * {@link #MAX_ISLAND_METRES} that the route has between them: crossings, a bit of the right road on the wrong
-     * itinerary
+     * itinerary.
      */
     private static Set<Way> offTrack(List<RelationMember> ms, List<Way> removed, GpxGuide guide) {
         Set<Way> out = new LinkedHashSet<>();
@@ -541,6 +559,8 @@ final class StopLegConnector {
     }
 
     /**
+     * Merges the legs of one run into a single leg, for showing.
+     *
      * @param group legs of one run, in order
      * @return one leg that stands for them all, for showing: from the first stop to the last, with the ways of every
      *         leg and of the stops between them
@@ -580,8 +600,8 @@ final class StopLegConnector {
     }
 
     /**
-     * @return the route's ways before ({@code step} -1) or after ({@code step} 1) the anchor's way, in route order,
-     * as long as they join up with it and follow the track, and are not used elsewhere
+     * Returns the route's ways before ({@code step} -1) or after ({@code step} 1) the anchor's way, in route order,
+     * as long as they join up with it and follow the track, and are not used elsewhere.
      */
     private static List<Way> ends(List<RelationMember> ms, List<Integer> routeWays, Anchor anchor, int step, GpxGuide guide,
             Set<Way> used) {
@@ -647,7 +667,7 @@ final class StopLegConnector {
     }
 
     /**
-     * @return the longest run of stops in a row, from stop {@code from} on, that another route that follows a GPX
+     * Returns the longest run of stops in a row, from stop {@code from} on, that another route that follows a GPX
      * track goes over ({@link LearnedHops#runs}): its ways between the stops' ways, all loaded, joined up, fit for the
      * route's mode and along the GPX track if there is one; else null. A run whose ways are loaded only in part is
      * taken as far as they go.
@@ -718,7 +738,11 @@ final class StopLegConnector {
         return legs.isEmpty() ? null : new RunMatch(legs, reached, run.relationId());
     }
 
-    /** @param entry where the path reaches the target way */
+    /**
+     * Holds a search state for a path that reaches the target way at a node.
+     *
+     * @param entry where the path reaches the target way
+     */
     private record Search(List<Way> ways, Node entry, long learnedFrom, List<Cut> cuts) {
         Search(List<Way> ways, Node entry) {
             this(ways, entry, 0, List.of());
@@ -740,8 +764,8 @@ final class StopLegConnector {
     }
 
     /**
-     * @return the places where the path of {@code last} leaves or joins a part of a roundabout in the middle of it
-     * (a closed roundabout is no part: it is one way for the whole ring)
+     * Returns the places where the path of {@code last} leaves or joins a part of a roundabout in the middle of it
+     * (a closed roundabout is no part: it is one way for the whole ring).
      */
     private static List<Cut> cuts(Step last, Way target, Node at) {
         List<Cut> out = new ArrayList<>();
@@ -769,9 +793,9 @@ final class StopLegConnector {
     }
 
     /**
-     * @return the ways another route that was created or fixed takes between the same two stops
+     * Returns the ways another route that was created or fixed takes between the same two stops
      * ({@link LearnedHops}), if they leave the first stop's way where the route may leave it and follow the GPX
-     * track when there is one; else null
+     * track when there is one; else null.
      */
     private static Search learned(Relation route, Anchor a, Anchor b, Node entry, GpxGuide guide) {
         LearnedHops.Path path = LearnedHops.between(a.stop(), a.way(), b.stop(), b.way(), route);
@@ -914,7 +938,7 @@ final class StopLegConnector {
     }
 
     /**
-     * @return the route's members with the accepted legs and removals applied: the stops and other members first,
+     * Returns the route's members with the accepted legs and removals applied: the stops and other members first,
      * in their order, then the ways. A leg not taken keeps the route's own ways between its two stops; a route way
      * whose removal was not accepted stays, after the others.
      */

@@ -30,6 +30,8 @@ public final class GtfsTripLinker implements TripLinker {
     private final String operatorRefKey;
 
     /**
+     * Creates a linker for the variants of a feed, with the stops they call at.
+     *
      * @param stops the feed's stops by stop_id (at least those of the variants)
      * @param operatorRefKey the operator's stop reference key, e.g. {@code ref:De_Lijn}; may be empty
      */
