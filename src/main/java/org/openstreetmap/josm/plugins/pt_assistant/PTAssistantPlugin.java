@@ -57,6 +57,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.BicycleFootRouteValidatorTest;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.OnewayValidationReevaluator;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.PTAssistantValidatorTest;
+import org.openstreetmap.josm.plugins.pt_assistant.validation.StopNotServedReevaluator;
 import org.openstreetmap.josm.plugins.ptl.DistanceBetweenStops;
 import org.openstreetmap.josm.plugins.ptl.PublicTransportLayer;
 
@@ -99,6 +100,7 @@ public class PTAssistantPlugin extends Plugin {
         SelectionEventManager.getInstance().addSelectionListener(PTAssistantLayerManager.PTLM);
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("focusedWindow", PTAssistantLayerManager.PTLM);
         MainApplication.getLayerManager().addLayerChangeListener(new OnewayValidationReevaluator());
+        MainApplication.getLayerManager().addAndFireLayerChangeListener(new StopNotServedReevaluator());
         initialiseWizard();
         initialiseShortcutsForCreatePlatformNode();
         addButtonsToRelationEditor();

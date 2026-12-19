@@ -171,7 +171,7 @@ public class OnewayValidationReevaluator implements DataSetListener, LayerChange
         return removed || !replacementErrors.isEmpty();
     }
 
-    private static void refreshValidatorPane(OsmDataLayer layer) {
+    static void refreshValidatorPane(OsmDataLayer layer) {
         Runnable task = () -> {
             MapFrame map = MainApplication.getMap();
             if (map != null && map.validatorDialog != null && map.validatorDialog.tree != null) {
