@@ -650,7 +650,7 @@ public final class OsmCacheUpdater {
         if (stale.isEmpty()) {
             return 0;
         }
-        OsmCacheStatus.set(trn("OSM cache: checking {0} cached objectof these lines older than {1} days against "
+        OsmCacheStatus.set(trn("OSM cache: checking {0} cached object of these lines older than {1} days against "
             + "the server…", "OSM cache: checking {0} cached objects of these lines older than {1} days against "
             + "the server…", stale.size(), stale.size(), REFRESH_AFTER.toDays()));
         DataSet answer;

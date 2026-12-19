@@ -530,7 +530,7 @@ public final class GtfsReferenceLookup {
             super(access, org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION);
             putValue(NAME, tr("Update stops from GTFS"));
             putValue(SHORT_DESCRIPTION,
-                tr("Fetch the matching GTFS variation's stops and update this route's stop order"));
+                tr("Fetch the stops of the matching GTFS variant and update this route's stop order"));
             new ImageProvider("dialogs/relation", "gpx_select.svg").getResource().attachImageIcon(this, true);
             updateEnabledState();
         }
@@ -551,7 +551,7 @@ public final class GtfsReferenceLookup {
             List<ReferenceVariant> candidates = findReferenceVariants(relation);
             if (candidates.isEmpty()) {
                 JOptionPane.showMessageDialog(editorAccess.getMemberTable(),
-                    tr("No matching GTFS variation is available in the loaded GTFS data layers."));
+                    tr("No matching GTFS variant is available in the loaded GTFS data layers."));
                 return;
             }
 
@@ -585,7 +585,7 @@ public final class GtfsReferenceLookup {
             }
             Object chosen = JOptionPane.showInputDialog(
                 editorAccess.getMemberTable(),
-                tr("Choose the GTFS variation to use for this route:"),
+                tr("Choose the GTFS variant to use for this route:"),
                 tr("Update stops from GTFS"),
                 JOptionPane.QUESTION_MESSAGE,
                 null,

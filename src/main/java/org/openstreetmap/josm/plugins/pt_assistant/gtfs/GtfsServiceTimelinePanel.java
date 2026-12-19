@@ -142,7 +142,7 @@ public class GtfsServiceTimelinePanel extends JPanel {
                 }
             }
             if (count == 0) {
-                return GtfsScheduleAnalyzer.formatHhMm(centerMin) + " — " + tr("no departures within ±15m");
+                return GtfsScheduleAnalyzer.formatHhMm(centerMin) + " — " + tr("no departures within ±15 min");
             }
             if (count > 10) {
                 sb.append(" ... (+").append(count - 10).append(")");

@@ -106,8 +106,8 @@ public class RouteExplorer implements DataSelectionListener {
                     routingHelperPanel,
                     I18n.tr("Relation is incomplete"),
                     I18n.trn(
-                        "The relations has {0} missing member. Would you like to download the missing member now?",
-                        "The relations has {0} missing members. Would you like to download the missing members now?",
+                        "The relation has {0} missing member. Would you like to download the missing member now?",
+                        "The relation has {0} missing members. Would you like to download the missing members now?",
                         missingMembersCount,
                         missingMembersCount
                     )
