@@ -26,6 +26,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /**
  * Connects a route stop by stop. Every stop has a way it lies on (the route's own way next to it, or else the way
@@ -114,9 +115,15 @@ final class StopLegConnector {
      *        surround in the route: the ones to tick
      * @param before the route's ways leading onto the first stop's way, which stay
      * @param after the route's ways on from the last stop's way, which stay
+     * @param cuts the places where a part of a roundabout has to be split for the legs to join up
      */
     record Plan(List<Anchor> anchors, List<LegPlan> legs, List<Way> chain, List<Way> added, List<Way> removed,
-            Set<Way> offTrack, List<Way> before, List<Way> after) {
+            Set<Way> offTrack, List<Way> before, List<Way> after, List<Cut> cuts) {
+        Plan(List<Anchor> anchors, List<LegPlan> legs, List<Way> chain, List<Way> added, List<Way> removed,
+                Set<Way> offTrack, List<Way> before, List<Way> after) {
+            this(anchors, legs, chain, added, removed, offTrack, before, after, List.of());
+        }
+
         boolean changes() {
             return !added.isEmpty() || !removed.isEmpty() || !newLegs().isEmpty();
         }
@@ -326,7 +333,18 @@ final class StopLegConnector {
     }
 
     private static boolean touch(Way a, Way b) {
-        return org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils.shareNode(a, b);
+        // a part of a roundabout is driven whole: ways that meet it in the middle do not join it
+        for (Node n : a.getNodes()) {
+            if (b.containsNode(n) && (!isRoundaboutPart(a) || a.isFirstLastNode(n))
+                    && (!isRoundaboutPart(b) || b.isFirstLastNode(n))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isRoundaboutPart(Way way) {
+        return !way.isClosed() && WayUtils.isRoundabout(way);
     }
 
     /**
@@ -388,6 +406,7 @@ final class StopLegConnector {
             return new Plan(anchors, legs, List.of(), List.of(), List.of(), Set.of(), List.of(), List.of());
         }
         Node entry = null;
+        List<Cut> cuts = new ArrayList<>();
         for (int k = 1; k < anchors.size(); k++) {
             Anchor a = anchors.get(k - 1);
             Anchor b = anchors.get(k);
@@ -433,6 +452,8 @@ final class StopLegConnector {
                 found = search(route, a.way(), exits(a, entry), b.way(), guide);
             }
             if (found != null) {
+                found.cuts().stream().map(c -> new Cut(c.way(), c.node(), a)).filter(c -> !cuts.contains(c))
+                    .forEach(cuts::add);
                 legs.add(new LegPlan(a, b, found.ways(), false, true, guide != null && followsAll(guide, found.ways()),
                     replaced, learnedFrom));
                 entry = found.entry();
@@ -454,7 +475,7 @@ final class StopLegConnector {
         routeWays.forEach(idx -> inRoute.add(ms.get(idx).getWay()));
         List<Way> added = chain.stream().filter(w -> !inRoute.contains(w)).distinct().toList();
         List<Way> removed = removals(ms, chain);
-        return new Plan(anchors, legs, chain, added, removed, offTrack(ms, removed, guide), before, after);
+        return new Plan(anchors, legs, chain, added, removed, offTrack(ms, removed, guide), before, after, cuts);
     }
 
     /** Longest stretch on the track, among ways that leave it, that goes along with them. */
@@ -698,9 +719,52 @@ final class StopLegConnector {
     }
 
     /** @param entry where the path reaches the target way */
-    private record Search(List<Way> ways, Node entry, long learnedFrom) {
+    private record Search(List<Way> ways, Node entry, long learnedFrom, List<Cut> cuts) {
         Search(List<Way> ways, Node entry) {
-            this(ways, entry, 0);
+            this(ways, entry, 0, List.of());
+        }
+
+        Search(List<Way> ways, Node entry, long learnedFrom) {
+            this(ways, entry, learnedFrom, List.of());
+        }
+    }
+
+    /**
+     * A node in the middle of a part of a roundabout where the route leaves it or joins it: the part has to be split
+     * there, as a route drives whole ways.
+     */
+    record Cut(Way way, Node node, Anchor from) {
+        Cut(Way way, Node node) {
+            this(way, node, null);
+        }
+    }
+
+    /**
+     * @return the places where the path of {@code last} leaves or joins a part of a roundabout in the middle of it
+     * (a closed roundabout is no part: it is one way for the whole ring)
+     */
+    private static List<Cut> cuts(Step last, Way target, Node at) {
+        List<Cut> out = new ArrayList<>();
+        for (Step s = last; s != null && s.previous() != null; s = s.previous()) {
+            if (s.previous().way() != s.way()) {
+                // the path changes from one way to the other at the node it left from
+                addCut(out, s.previous().way(), s.from());
+                addCut(out, s.way(), s.from());
+            }
+        }
+        addCut(out, last.way(), at);
+        addCut(out, target, at);
+        return out;
+    }
+
+    private static void addCut(List<Cut> out, Way way, Node node) {
+        if (way == null || node == null || way.isClosed() || !WayUtils.isRoundabout(way)
+                || way.isFirstLastNode(node) || !way.containsNode(node)) {
+            return;
+        }
+        Cut cut = new Cut(way, node);
+        if (!out.contains(cut)) {
+            out.add(cut);
         }
     }
 
@@ -737,7 +801,11 @@ final class StopLegConnector {
     private static Search search(Relation route, Way start, Collection<Node> exits, Way target, GpxGuide guide) {
         for (Node e : exits) {
             if (target.containsNode(e)) {
-                return new Search(List.of(), e);
+                // the start way meets the target at e: in the middle of a part of a roundabout, that part needs a cut
+                List<Cut> direct = new ArrayList<>();
+                addCut(direct, start, e);
+                addCut(direct, target, e);
+                return new Search(List.of(), e, 0, direct);
             }
         }
         double limit = Double.POSITIVE_INFINITY;
@@ -768,7 +836,7 @@ final class StopLegConnector {
                     && PublicTransportMendRelationAction.violatedRestriction(route, target, step.way(), step.node())
                         == null
                     && PublicTransportMendRelationAction.checkOneWaySatisfiability(route, target, step.node())) {
-                return new Search(ways(step), step.node());
+                return new Search(ways(step), step.node(), 0, cuts(step, target, step.node()));
             }
             for (Way candidate : step.node().getParentWays()) {
                 if (candidate == target || candidate == start || !candidate.isUsable()

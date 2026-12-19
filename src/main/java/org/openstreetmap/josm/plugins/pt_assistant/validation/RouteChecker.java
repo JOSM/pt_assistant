@@ -6,6 +6,7 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Map.Entry;
 
 import org.openstreetmap.josm.command.ChangeCommand;
@@ -119,6 +120,9 @@ public class RouteChecker extends Checker {
                     Way after = waysToCheck.get(gap.a + 1).getWay();
 
                     Way fix = findTrivialFix(before, gap.b.a, after, gap.b.b);
+                    if (fix == null) {
+                        addStubError(waysToCheck, gap.a, numOfGaps);
+                    }
                     if (fix != null) {
                         TestError.Builder builder = TestError.builder(this.test, Severity.WARNING,
                                 PTAssistantValidatorTest.ERROR_CODE_TRIVIAL_FIX);
@@ -132,13 +136,138 @@ public class RouteChecker extends Checker {
         }
     }
 
+    /** The members of the route a gap can be closed by removing, by their place in the relation. */
+    private record StubPlan(List<Integer> indices, List<Way> ways) {
+    }
+
+    private static final Map<TestError, StubPlan> STUBS = java.util.Collections.synchronizedMap(
+        new java.util.WeakHashMap<>());
+
+    /**
+     * Raises a warning if removing one or two ways next to the gap makes the ways around them connect: a stub that
+     * leaves the route and comes back to nothing.
+     */
+    private void addStubError(List<RelationMember> waysToCheck, int gapAfter, int gaps) {
+        List<Way> stub = findStub(waysToCheck, gapAfter, gaps);
+        if (stub.isEmpty()) {
+            return;
+        }
+        List<Integer> indices = new ArrayList<>();
+        List<RelationMember> members = relation.getMembers();
+        for (Way w : stub) {
+            for (int k = 0; k < members.size(); k++) {
+                if (members.get(k).getMember() == w && !indices.contains(k)) {
+                    indices.add(k);
+                    break;
+                }
+            }
+        }
+        if (indices.size() != stub.size()) {
+            return;
+        }
+        TestError.Builder builder = TestError.builder(this.test, Severity.WARNING,
+            PTAssistantValidatorTest.ERROR_CODE_STUB_GAP);
+        builder.message(stub.size() == 1 ? tr("PT: Route gap can be closed by removing a single way")
+            : tr("PT: Route gap can be closed by removing two ways"));
+        List<OsmPrimitive> primitives = new ArrayList<>();
+        primitives.add(relation);
+        primitives.addAll(stub);
+        builder.primitives(primitives);
+        TestError e = builder.build();
+        STUBS.put(e, new StubPlan(indices, stub));
+        this.errors.add(e);
+    }
+
+    /**
+     * @param waysToCheck the ways of the route in order
+     * @param gapAfter the index of the way right before the gap
+     * @param gaps how many gaps the route has
+     * @return one or two neighbouring ways around the gap whose removal leaves fewer gaps and no new ones; the
+     * smallest such set, else empty
+     */
+    static List<Way> findStub(List<RelationMember> waysToCheck, int gapAfter, int gaps) {
+        int[][] windows = {{gapAfter, gapAfter}, {gapAfter + 1, gapAfter + 1}, {gapAfter, gapAfter + 1},
+            {gapAfter - 1, gapAfter}, {gapAfter + 1, gapAfter + 2}};
+        List<Way> best = List.of();
+        for (int[] w : windows) {
+            if (closesGap(waysToCheck, w[0], w[1]) && (best.isEmpty() || w[1] - w[0] + 1 < best.size())) {
+                best = new ArrayList<>();
+                for (int k = w[0]; k <= w[1]; k++) {
+                    best.add(waysToCheck.get(k).getWay());
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * @param ways the ways of the route in order
+     * @param from the first way to take out
+     * @param to the last way to take out
+     * @return whether taking them out leaves fewer gaps and joins the ways that were on either side of them: a way
+     * is a stub only if the route goes on without it, so there must be ways before and after
+     */
+    static boolean closesGap(List<RelationMember> ways, int from, int to) {
+        if (from < 1 || to >= ways.size() - 1 || to < from) {
+            return false;
+        }
+        List<RelationMember> rest = new ArrayList<>(ways);
+        for (int k = to; k >= from; k--) {
+            rest.remove(k);
+        }
+        return getGaps(rest).stream().noneMatch(g -> g.a == from - 1) && countGaps(rest) < countGaps(ways);
+    }
+
+    /** @return the command that removes the stub ways from the route */
+    protected static Command fixStubError(TestError testError) {
+        StubPlan plan = STUBS.get(testError);
+        if (plan == null || !(testError.getPrimitives().iterator().next() instanceof Relation original)) {
+            return null;
+        }
+        List<RelationMember> members = new ArrayList<>(original.getMembers());
+        for (int k = 0; k < plan.indices().size(); k++) {
+            int at = plan.indices().get(k);
+            if (at >= members.size() || members.get(at).getMember() != plan.ways().get(k)) {
+                return null; // the route was changed since: do not guess
+            }
+        }
+        // the ways may have been edited since: it must still be a stub that the route goes on without
+        List<RelationMember> itinerary = new ArrayList<>();
+        List<Integer> places = new ArrayList<>();
+        for (int k = 0; k < members.size(); k++) {
+            RelationMember m = members.get(k);
+            if (RouteUtils.isPTWay(m) && m.getType().equals(OsmPrimitiveType.WAY)) {
+                if (plan.indices().contains(k)) {
+                    places.add(itinerary.size());
+                }
+                itinerary.add(m);
+            }
+        }
+        if (places.size() != plan.indices().size()
+                || places.get(places.size() - 1) - places.get(0) != places.size() - 1
+                || !closesGap(itinerary, places.get(0), places.get(places.size() - 1))) {
+            return null;
+        }
+        for (int k = plan.indices().size() - 1; k >= 0; k--) {
+            members.remove((int) plan.indices().get(k));
+        }
+        Relation fixed = new Relation(original);
+        fixed.setMembers(members);
+        return new ChangeCommand(original, fixed);
+    }
+
     //given two ways and the direction of the route on those two ways, it seeks
     //another way that connects the two given ones respecting the directions
     private Way findTrivialFix(Way before, Direction beforeDirection, Way after, Direction afterDirection) {
         Node startNode = beforeDirection == Direction.FORWARD ? before.lastNode() : before.firstNode();
         Node lastNode = afterDirection == Direction.FORWARD ? after.firstNode() : after.lastNode();
         List<Way> candidates = startNode.getParentWays();
-        candidates.removeIf(w -> !RouteUtils.isWaySuitableForPublicTransport(w));
+        // a way the route's own mode can use: a tram track is no way for a bus route
+        boolean known = relation.hasTag("route", "bus", "coach", "share_taxi", "tram", "subway", "light_rail", "rail",
+            "train", "monorail", "trolleybus");
+        candidates.removeIf(w -> known
+            ? !org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder.isWaySuitableForMode(relation, w)
+            : !RouteUtils.isWaySuitableForPublicTransport(w));
 
         for (Way candidate : candidates) {
             if (candidate.equals(before)) continue;
@@ -302,7 +431,7 @@ public class RouteChecker extends Checker {
      * @param waysToCheck ways to check
      * @return number of gaps
      */
-    private int countGaps(List<RelationMember> waysToCheck) {
+    private static int countGaps(List<RelationMember> waysToCheck) {
         return getGaps(waysToCheck).size();
     }
 
@@ -316,7 +445,7 @@ public class RouteChecker extends Checker {
      * of the way right before the gap) and a pair of directions of the two ways
      * around the gap.
      */
-    private List<Pair<Integer, Pair<Direction, Direction>>> getGaps(List<RelationMember> waysToCheck) {
+    private static List<Pair<Integer, Pair<Direction, Direction>>> getGaps(List<RelationMember> waysToCheck) {
 
         WayConnectionTypeCalculator connectionTypeCalculator = new WayConnectionTypeCalculator();
         final List<WayConnectionType> links = connectionTypeCalculator.updateLinks(waysToCheck);

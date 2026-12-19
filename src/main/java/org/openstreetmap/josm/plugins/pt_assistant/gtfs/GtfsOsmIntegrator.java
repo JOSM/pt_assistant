@@ -210,7 +210,12 @@ public final class GtfsOsmIntegrator {
             }
         }
         if (!candidates.isEmpty()) {
-            OsmPrimitive byRef = closestPrimitive(stop, candidates, MAX_REF_MATCH_METERS);
+            // a platform mapped as a node goes before one mapped as a way, as the node is what a route's stop is
+            List<OsmPrimitive> nodes = candidates.stream().filter(Node.class::isInstance).toList();
+            OsmPrimitive byRef = nodes.isEmpty() ? null : closestPrimitive(stop, nodes, MAX_REF_MATCH_METERS);
+            if (byRef == null) {
+                byRef = closestPrimitive(stop, candidates, MAX_REF_MATCH_METERS);
+            }
             if (byRef != null) {
                 return byRef;
             }
@@ -223,6 +228,8 @@ public final class GtfsOsmIntegrator {
                 ? profile.getStopMatchDistanceMeters() : GtfsOperatorProfile.GENERIC.getStopMatchDistanceMeters();
             OsmPrimitive best = null;
             double bestDist = maxDistance;
+            OsmPrimitive bestNode = null;
+            double bestNodeDist = maxDistance;
             for (OsmPrimitive p : dataSet.allNonDeletedPrimitives()) {
                 if (!isOsmPlatform(p)) {
                     continue;
@@ -236,10 +243,38 @@ public final class GtfsOsmIntegrator {
                     bestDist = dist;
                     best = p;
                 }
+                if (p instanceof Node && dist < bestNodeDist && !refersToOtherStop(p, stop, profile)) {
+                    bestNodeDist = dist;
+                    bestNode = p;
+                }
             }
-            return best;
+            // a platform node within the radius goes before a nearer platform way
+            return bestNode != null ? bestNode : best;
         }
         return null;
+    }
+
+    /** @return whether the platform has a stop reference, and none of them is the one of {@code stop} */
+    private static boolean refersToOtherStop(OsmPrimitive platform, GtfsStop stop, GtfsOperatorProfile profile) {
+        List<String> keys = profile != null ? profile.getStopRefKeys() : List.of(STOP_REF_KEYS);
+        boolean any = false;
+        for (String key : keys) {
+            String raw = platform.get(key);
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            for (String part : raw.split(";")) {
+                String ref = part.trim();
+                if (ref.isEmpty()) {
+                    continue;
+                }
+                any = true;
+                if (ref.equals(stop.getStopId()) || ref.equals(stop.getEffectiveRef())) {
+                    return false;
+                }
+            }
+        }
+        return any;
     }
 
     /**
