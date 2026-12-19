@@ -9,6 +9,7 @@ import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.GridLayout;
 import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyAdapter;
@@ -1926,12 +1927,24 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             list.add(box, c);
         }
         JPanel panel = new JPanel(new BorderLayout());
-        panel.add(new JLabel(trn("This way of the route is on no leg between the stops. Remove it?",
+        JPanel why = new JPanel(new GridLayout(0, 1));
+        why.add(new JLabel(trn("This way of the route is on no leg between the stops. Remove it?",
             "These {0} ways of the route are on no leg between the stops. Remove the ticked ones?",
-            candidates.size(), candidates.size())), BorderLayout.NORTH);
+            candidates.size(), candidates.size())));
+        why.add(new JLabel(gpxGuide == null ? tr("None is ticked: there is no GPX track to compare them with.")
+            : tr("Ticked: the ways that leave the GPX track, and short ways between those.")));
+        panel.add(why, BorderLayout.NORTH);
         javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(list);
         scroll.setPreferredSize(new java.awt.Dimension(480, Math.min(400, 30 + 26 * candidates.size())));
         panel.add(scroll, BorderLayout.CENTER);
+        JPanel ticks = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT));
+        javax.swing.JButton all = new javax.swing.JButton(tr("Select all"));
+        all.addActionListener(e -> boxes.keySet().forEach(box -> box.setSelected(true)));
+        javax.swing.JButton none = new javax.swing.JButton(tr("Select none"));
+        none.addActionListener(e -> boxes.keySet().forEach(box -> box.setSelected(false)));
+        ticks.add(all);
+        ticks.add(none);
+        panel.add(ticks, BorderLayout.SOUTH);
         int answer = JOptionPane.showConfirmDialog(MainApplication.getMainFrame(), panel,
             tr("Ways the stops do not need"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
         GuidedZoom.cancel();
