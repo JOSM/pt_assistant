@@ -152,4 +152,31 @@ class RoundaboutCutTest {
         StopLegConnector.Plan plan = StopLegConnector.plan(route, null);
         assertEquals(List.of(upper), plan.cuts().stream().map(StopLegConnector.Cut::way).distinct().toList());
     }
+
+    /** A stop the mapper chose a roundabout part for is served by the part that has it once the part is split. */
+    @Test
+    void aSplitPartGivesTheStopTheChosenWayToThePartThatHasIt() throws Exception {
+        build();
+        // the stop is on the shorter part: the split leaves the original way with the longer one
+        Node onRing = node(4.0011, 51.0001);
+        upper.setNodes(List.of(upper.firstNode(), onRing, exitJunction, node(4.0013, 51.0004), node(4.0012, 51.0005),
+            upper.lastNode()));
+        Node nowhere = stop(node(4.0100, 51.0100), "Nowhere");
+        RoutingHelperHarness helper = RoutingHelperHarness.on(route);
+        helper.stopWays().put(onRing, upper);
+        helper.stopWays().put(nowhere, null);
+
+        SplitWayCommand split = SplitWayCommand.split(upper, List.of(exitJunction), List.of());
+        assertNotNull(split);
+        split.executeCommand();
+        List<Way> parts = new java.util.ArrayList<>(List.of(split.getOriginalWay()));
+        parts.addAll(split.getNewWays());
+        assertFalse(split.getOriginalWay().containsNode(onRing), "the original way is left without the stop");
+        helper.remapStopWays(Map.of(upper, parts));
+
+        Way chosen = helper.stopWays().get(onRing);
+        assertTrue(chosen.containsNode(onRing), "the part that has the stop");
+        assertTrue(helper.stopWays().containsKey(nowhere) && helper.stopWays().get(nowhere) == null,
+            "no way stays no way");
+    }
 }

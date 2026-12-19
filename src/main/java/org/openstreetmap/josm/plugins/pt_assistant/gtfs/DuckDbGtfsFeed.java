@@ -952,19 +952,33 @@ public class DuckDbGtfsFeed {
             }
         }
 
-        Map<String, Set<LocalDate>> datesByService = (hasServiceId && !serviceIds.isEmpty())
+        // Whether the feed says on which dates its services run decides how every stop is treated, so a stop gets the
+        // same references whatever other stops are asked for with it: a service without dates counts as no dates.
+        boolean calendarKnown = hasServiceId && (hasTable("calendar") || hasTable("calendar_dates"));
+        Map<String, Set<LocalDate>> datesByService = calendarKnown && !serviceIds.isEmpty()
             ? loadServiceDates(conn, serviceIds) : Map.of();
 
-        Map<String, Set<String>> refsByStop = new HashMap<>();
-        for (StopRefRow row : rawRows) {
-            if (!datesByService.isEmpty() && !row.serviceId().isEmpty()) {
-                Set<LocalDate> dates = datesByService.get(row.serviceId());
-                if (dates == null || dates.size() < 5) {
-                    continue;
-                }
-            }
-            refsByStop.computeIfAbsent(row.stopId(), k -> new HashSet<>()).add(row.routeRef());
+        // a route reference counts at a stop if its services run on at least five dates together: a feed may list
+        // one date per service, and a route then has many services with one date each
+        record StopRef(String stopId, String routeRef) {
         }
+        Map<StopRef, Set<LocalDate>> datesByRef = new LinkedHashMap<>();
+        Set<StopRef> withoutCalendar = new HashSet<>();
+        for (StopRefRow row : rawRows) {
+            StopRef ref = new StopRef(row.stopId(), row.routeRef());
+            Set<LocalDate> dates = datesByRef.computeIfAbsent(ref, k -> new HashSet<>());
+            if (!calendarKnown || row.serviceId().isEmpty()) {
+                withoutCalendar.add(ref);
+            } else {
+                dates.addAll(datesByService.getOrDefault(row.serviceId(), Set.of()));
+            }
+        }
+        Map<String, Set<String>> refsByStop = new HashMap<>();
+        datesByRef.forEach((ref, dates) -> {
+            if (withoutCalendar.contains(ref) || dates.size() >= 5) {
+                refsByStop.computeIfAbsent(ref.stopId(), k -> new HashSet<>()).add(ref.routeRef());
+            }
+        });
         for (Map.Entry<String, Set<String>> e : refsByStop.entrySet()) {
             List<String> sorted = new ArrayList<>(e.getValue());
             sorted.sort(Comparator

@@ -42,9 +42,10 @@ final class MendRelationWayOps {
      * Asks to split the parts of a roundabout where the route would leave or join them in the middle, and splits them.
      * Every route that has such a part gets the new parts next to it (what splitting a way does for its relations).
      *
-     * @return whether the roundabout was split
+     * @return the parts that each split way resulted in, the original way among them (empty if none could be split);
+     *         null if the mapper declined
      */
-    static boolean splitRoundabouts(
+    static Map<Way, List<Way>> splitRoundabouts(
         Relation relation,
         List<StopLegConnector.Cut> cuts,
         Function<List<Way>, String> describeWays
@@ -69,9 +70,9 @@ final class MendRelationWayOps {
         int choice = JOptionPane.showConfirmDialog(MainApplication.getMainFrame(), message, tr("Split the roundabout"),
             JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
         if (choice != JOptionPane.YES_OPTION) {
-            return false;
+            return null;
         }
-        List<Command> commands = new ArrayList<>();
+        Map<Way, List<Way>> parts = new LinkedHashMap<>();
         // each way is split at all of its nodes at once; the ways that result are not split again
         for (Map.Entry<Way, List<Node>> e : byWay.entrySet()) {
             SplitWayCommand split = SplitWayCommand.split(e.getKey(), e.getValue(), Collections.emptyList());
@@ -79,9 +80,10 @@ final class MendRelationWayOps {
                 continue;
             }
             UndoRedoHandler.getInstance().add(split);
-            commands.add(split);
+            parts.put(e.getKey(), Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
+                .collect(Collectors.toList()));
         }
-        return !commands.isEmpty();
+        return parts;
     }
 
     /**

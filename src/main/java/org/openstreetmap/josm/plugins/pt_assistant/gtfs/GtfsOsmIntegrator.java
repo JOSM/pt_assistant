@@ -235,7 +235,6 @@ public final class GtfsOsmIntegrator {
             List<OsmPrimitive> nearby = new ArrayList<>();
             nearby.addAll(dataSet.searchNodes(searchBox));
             nearby.addAll(dataSet.searchWays(searchBox));
-            nearby.addAll(dataSet.searchRelations(searchBox));
             for (OsmPrimitive p : nearby) {
                 if (!isOsmPlatform(p)) {
                     continue;
@@ -474,7 +473,7 @@ public final class GtfsOsmIntegrator {
         String fallbackRouteRef = activeProfile.isRouteRefExcluded(route.getShortName()) ? "" : route.getShortName();
 
         applyVariantToRelation(
-            dataSet, route, variant, schedule, List.of(), stops, existingMatch, createMissingStopNodes,
+            dataSet, route, variant, schedule, null, stops, existingMatch, createMissingStopNodes,
             activeProfile, platformsByRef, createdPlaceholders, Map.of(),
             stopId -> fallbackRouteRef, commands, null
         );
@@ -589,7 +588,8 @@ public final class GtfsOsmIntegrator {
         } else {
             target.remove("gtfs:shape_id");
         }
-        if (subVariants != null && !subVariants.isEmpty()) {
+        // null: the caller does not note shorter variants; an empty list removes the tags left from before
+        if (subVariants != null) {
             putSubVariantTags(target, subVariants, stops, platformsByRef, dataSet, activeProfile);
         }
         if (!route.getColor().isEmpty()) {
@@ -1070,7 +1070,14 @@ public final class GtfsOsmIntegrator {
         return best;
     }
 
+    /** @return the position of a node, or the middle of a way; null for a relation, which is never a match by place */
     private static LatLon primitiveCenter(OsmPrimitive p) {
-        return org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.primitiveCenter(p);
+        if (p instanceof Node n) {
+            return n.getCoor();
+        }
+        if (p instanceof Way w && w.getNodesCount() > 0) {
+            return w.getBBox().getCenter();
+        }
+        return null;
     }
 }

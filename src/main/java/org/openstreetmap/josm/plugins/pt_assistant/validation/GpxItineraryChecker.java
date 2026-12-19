@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -168,7 +169,9 @@ public final class GpxItineraryChecker {
             final List<Way> waysToMark = List.copyOf(activeDiverging);
             errors.add(TestError.builder(test, Severity.WARNING,
                     PTAssistantValidatorTest.ERROR_CODE_GPX_ITINERARY_DIVERGENCE)
-                .message(tr("PT: Route itinerary diverges from GPX track ''{0}'' (max {1} m, {2} way(s))",
+                .message(trn("PT: Route itinerary diverges from GPX track ''{0}'' (max {1} m, {2} way)",
+                    "PT: Route itinerary diverges from GPX track ''{0}'' (max {1} m, {2} ways)",
+                    activeDiverging.size(),
                     matchedTrack.name(),
                     String.format(Locale.ROOT, "%.0f", res.maxDeviationMetres()),
                     activeDiverging.size()))
@@ -190,8 +193,9 @@ public final class GpxItineraryChecker {
             }
             errors.add(TestError.builder(test, Severity.OTHER,
                     PTAssistantValidatorTest.ERROR_CODE_GPX_STOP_MISMATCH)
-                .message(tr("PT: {0} stop(s) deviate from or are out of order along GPX track ''{1}''",
-                    res.stopIssues().size(), matchedTrack.name()))
+                .message(trn("PT: {0} stop deviates from or is out of order along GPX track ''{1}''",
+                    "PT: {0} stops deviate from or are out of order along GPX track ''{1}''",
+                    res.stopIssues().size(), res.stopIssues().size(), matchedTrack.name()))
                 .primitives(primitives)
                 .highlight(badStops)
                 .build());
