@@ -73,7 +73,16 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_SORTING, PTAssistantValidatorTest.ERROR_CODE_PARTIAL_SORTING,
                 PTAssistantValidatorTest.ERROR_CODE_TRIVIAL_FIX, PTAssistantValidatorTest.ERROR_CODE_STUB_GAP),
             error -> List.of(error.getCode(), new HashSet<Object>(error.getPrimitives())),
-            RouteErrorReevaluator::sortingErrors));
+            RouteErrorReevaluator::sortingErrors),
+        // a way that is passed against its oneway direction, told by the ways it highlights
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_DIRECTION),
+            error -> new HashSet<Object>(error.getHighlighted()), RouteErrorReevaluator::directionErrors),
+        // the first and the last stop: no stop_position, a way that needs a split, or a way that is not in the route;
+        // told by their code and what they highlight
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_END_STOP, PTAssistantValidatorTest.ERROR_CODE_SPLIT_WAY,
+                PTAssistantValidatorTest.ERROR_CODE_END_STOP_WAY),
+            error -> List.of(error.getCode(), new HashSet<Object>(error.getHighlighted())),
+            RouteErrorReevaluator::endStopErrors));
 
     /** The relations that changed, by data set. Only used on the event dispatch thread. */
     private final Map<DataSet, Set<Relation>> pending = new LinkedHashMap<>();
@@ -192,6 +201,47 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         RouteChecker checker = new RouteChecker(route, new PTAssistantValidatorTest());
         checker.performSortingTest();
         return checker.getErrors();
+    }
+
+    /**
+     * Finds the ways of a route that are passed against their oneway direction now.
+     *
+     * @param route the route relation
+     * @return the direction errors; null if the route cannot be checked now
+     */
+    static Collection<TestError> directionErrors(Relation route) {
+        if (!canCheck(route)) {
+            return null;
+        }
+        WayChecker checker = new WayChecker(route, new PTAssistantValidatorTest());
+        checker.performDirectionTest();
+        return checker.getErrors();
+    }
+
+    /**
+     * Finds the errors of the first and the last stop of a route now, as the validator reports them: an end whose way
+     * is not in the route is reported as that, and not also as lacking a stop_position.
+     *
+     * @param route the route relation
+     * @return the end stop, split way and end stop way errors; null if the route cannot be checked now
+     */
+    static Collection<TestError> endStopErrors(Relation route) {
+        if (!canCheck(route)) {
+            return null;
+        }
+        PTAssistantValidatorTest test = new PTAssistantValidatorTest();
+        PTRouteDataManager manager = new PTRouteDataManager(route);
+        SegmentChecker checker = new SegmentChecker(route, test);
+        checker.setManager(manager);
+        checker.setAssigner(new StopToWayAssigner(manager.getPTWays()));
+        checker.performFirstStopTest();
+        checker.performLastStopTest();
+        List<TestError> wayErrors = EndStopWayChecker.check(test, route, manager);
+        List<TestError> errors = new ArrayList<>(checker.getErrors());
+        errors.removeIf(e -> e.getCode() == PTAssistantValidatorTest.ERROR_CODE_END_STOP && wayErrors.stream()
+            .anyMatch(w -> w.getHighlighted().stream().anyMatch(h -> e.getHighlighted().contains(h))));
+        errors.addAll(wayErrors);
+        return errors;
     }
 
     /**

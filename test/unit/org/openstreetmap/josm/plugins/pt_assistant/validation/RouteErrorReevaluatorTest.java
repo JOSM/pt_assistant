@@ -88,6 +88,91 @@ class RouteErrorReevaluatorTest {
         assertTrue(errors.isEmpty());
     }
 
+    /** Clears with the rule of one group of errors. */
+    private static boolean clearWith(List<TestError> errors, Relation route, Set<Integer> codes,
+            Function<TestError, Object> key, Function<Relation, Collection<TestError>> check) {
+        return RouteErrorReevaluator.clearResolvedErrors(errors, List.of(route),
+            List.of(new RouteErrorReevaluator.Rule(codes, key, check)));
+    }
+
+    @Test
+    void aDirectionErrorGoesWhenTheWayIsNotOnewayAnyMore() {
+        DataSet data = new DataSet();
+        Node n1 = new Node(new LatLon(50.0, 4.0));
+        Node n2 = new Node(new LatLon(50.001, 4.0));
+        Node n3 = new Node(new LatLon(50.002, 4.0));
+        Way w2 = new Way();
+        w2.put("highway", "residential");
+        w2.setNodes(List.of(n2, n3));
+        Way w1 = new Way();
+        w1.put("highway", "residential");
+        w1.put("oneway", "yes");
+        w1.setNodes(List.of(n1, n2));
+        for (Node n : List.of(n1, n2, n3)) {
+            data.addPrimitive(n);
+        }
+        data.addPrimitive(w2);
+        data.addPrimitive(w1);
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.put("public_transport:version", "2");
+        route.addMember(new RelationMember("", w2));
+        route.addMember(new RelationMember("", w1));
+        data.addPrimitive(route);
+
+        List<TestError> errors = new ArrayList<>(RouteErrorReevaluator.directionErrors(route));
+        assertEquals(1, errors.size(), "w1 is passed against its direction");
+        Set<Integer> codes = Set.of(PTAssistantValidatorTest.ERROR_CODE_DIRECTION);
+        Function<TestError, Object> key = error -> new HashSet<Object>(error.getHighlighted());
+
+        assertFalse(clearWith(errors, route, codes, key, RouteErrorReevaluator::directionErrors));
+        assertEquals(1, errors.size());
+
+        w1.remove("oneway");
+        assertTrue(clearWith(errors, route, codes, key, RouteErrorReevaluator::directionErrors));
+        assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void aSplitWayErrorGoesWhenTheWayEndsAtTheStop() {
+        DataSet data = new DataSet();
+        Node a = new Node(new LatLon(50.0, 4.0));
+        Node stopPosition = new Node(new LatLon(50.0, 4.01));
+        stopPosition.put("public_transport", "stop_position");
+        stopPosition.put("bus", "yes");
+        stopPosition.put("name", "A stop");
+        Node c = new Node(new LatLon(50.0, 4.02));
+        Way way = new Way();
+        way.put("highway", "residential");
+        way.setNodes(List.of(a, stopPosition, c));
+        for (Node n : List.of(a, stopPosition, c)) {
+            data.addPrimitive(n);
+        }
+        data.addPrimitive(way);
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.put("public_transport:version", "2");
+        route.addMember(new RelationMember("stop", stopPosition));
+        route.addMember(new RelationMember("", way));
+        data.addPrimitive(route);
+
+        List<TestError> errors = new ArrayList<>(RouteErrorReevaluator.endStopErrors(route));
+        assertTrue(errors.stream().anyMatch(e -> e.getCode() == PTAssistantValidatorTest.ERROR_CODE_SPLIT_WAY),
+            "the stop is an inner node of the only way");
+        Set<Integer> codes = Set.of(PTAssistantValidatorTest.ERROR_CODE_END_STOP,
+            PTAssistantValidatorTest.ERROR_CODE_SPLIT_WAY, PTAssistantValidatorTest.ERROR_CODE_END_STOP_WAY);
+        Function<TestError, Object> key = error -> List.of(error.getCode(), new HashSet<Object>(error.getHighlighted()));
+
+        assertFalse(clearWith(errors, route, codes, key, RouteErrorReevaluator::endStopErrors));
+
+        // the way is split at the stop
+        way.setNodes(List.of(a, stopPosition));
+        assertTrue(clearWith(errors, route, codes, key, RouteErrorReevaluator::endStopErrors));
+        assertTrue(errors.stream().noneMatch(e -> e.getCode() == PTAssistantValidatorTest.ERROR_CODE_SPLIT_WAY));
+    }
+
     private static boolean clearGaps(List<TestError> errors, Relation route) {
         return RouteErrorReevaluator.clearResolvedErrors(errors, List.of(route), List.of(
             new RouteErrorReevaluator.Rule(
