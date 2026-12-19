@@ -224,7 +224,7 @@ public final class CorridorView {
             List<Line> previousLines = List.of();
             for (TripWay tw : trip.ways()) {
                 BundleSegment segment = tw.segment();
-                if (segment == null || segment == previous && tw.linkedToPrevious()) {
+                if (segment == null || (segment == previous && tw.linkedToPrevious())) {
                     continue;
                 }
                 List<Line> lines = linesOf(network, segment);

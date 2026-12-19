@@ -431,7 +431,7 @@ final class PtNetworkBuilder {
             if (start <= end) {
                 for (int w = start; w <= end; w++) {
                     TripWay tw = ways.get(w);
-                    if (!tw.way().known() || w > start && !tw.linkedToPrevious()) {
+                    if (!tw.way().known() || (w > start && !tw.linkedToPrevious())) {
                         gap = true;
                     }
                     SegmentSpan last = spans.isEmpty() ? null : spans.get(spans.size() - 1);

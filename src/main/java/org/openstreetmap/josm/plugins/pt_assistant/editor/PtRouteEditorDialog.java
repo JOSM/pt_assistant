@@ -479,7 +479,7 @@ public final class PtRouteEditorDialog extends JDialog {
     private Map<StopVisit, List<RelationMember>> unplacedStopMembers(Trip trip, Set<Integer> only) {
         Map<StopVisit, List<RelationMember>> out = new java.util.LinkedHashMap<>();
         for (StopVisit v : trip.visits()) {
-            if (v.placed() || only != null && !only.contains(v.memberIndex())) {
+            if (v.placed() || (only != null && !only.contains(v.memberIndex()))) {
                 continue;
             }
             List<RelationMember> ms = membersOf(v);

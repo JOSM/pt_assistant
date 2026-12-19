@@ -362,7 +362,7 @@ public final class LearnedHops {
             for (long id : h.wayIds()) {
                 OsmPrimitive p = data.getPrimitiveById(id, OsmPrimitiveType.WAY);
                 if (!(p instanceof Way w) || !w.isUsable() || w.getNodesCount() < 2
-                    || !ways.isEmpty() && !touch(ways.get(ways.size() - 1), w)) {
+                    || (!ways.isEmpty() && !touch(ways.get(ways.size() - 1), w))) {
                     ways = null;
                     break;
                 }

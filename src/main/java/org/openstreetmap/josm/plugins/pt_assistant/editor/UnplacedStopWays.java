@@ -102,7 +102,7 @@ public final class UnplacedStopWays {
         int hi = next == null ? ways.size() - 1 : next.wayIndex();
         int inRoute = -1;
         for (int k = 0; k < ways.size(); k++) {
-            if (ways.get(k).way().way() == way && (inRoute < 0 || k >= lo && k <= hi)) {
+            if (ways.get(k).way().way() == way && (inRoute < 0 || (k >= lo && k <= hi))) {
                 inRoute = k;
             }
         }

@@ -120,8 +120,8 @@ public record TripSnap(List<WayRow> ways, List<StopRow> stops, List<LegRow> legs
             return false;
         }
         for (RelationMember m : r.getMembers()) {
-            if (m.isWay() && (m.getWay().isIncomplete() || m.getWay().getNodesCount() < 2)
-                || m.isRelation() && RouteUtils.isPTWay(m) && !complete(m.getRelation(), depth + 1)) {
+            if ((m.isWay() && (m.getWay().isIncomplete() || m.getWay().getNodesCount() < 2))
+                || (m.isRelation() && RouteUtils.isPTWay(m) && !complete(m.getRelation(), depth + 1))) {
                 return false;
             }
         }
@@ -137,7 +137,7 @@ public record TripSnap(List<WayRow> ways, List<StopRow> stops, List<LegRow> legs
             return false;
         }
         int oneway = RouteUtils.isOnewayForPublicTransport(way.way());
-        return oneway == 1 && !way.forward() || oneway == -1 && way.forward();
+        return (oneway == 1 && !way.forward()) || (oneway == -1 && way.forward());
     }
 
     private static PathWay pathWay(Way w) {

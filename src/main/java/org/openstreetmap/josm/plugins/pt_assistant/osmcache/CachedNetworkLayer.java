@@ -219,7 +219,7 @@ public final class CachedNetworkLayer extends Layer {
         Loaded data = loaded;
         // load again when the view leaves the loaded area, or is much smaller than it (more detail is worth it)
         boolean stale = data == null || !covers(data.bounds(), box)
-            || data.tooMany() && box.getArea() < data.bounds().getArea() / 9;
+            || (data.tooMany() && box.getArea() < data.bounds().getArea() / 9);
         if (stale) {
             Bounds want = around(box);
             if (wanted == null || !covers(wanted, box)) {

@@ -42,6 +42,6 @@ public record DirectedWay(Way way, List<Node> nodes) {
         if (a < 0 || b < 0) {
             return true;
         }
-        return way.isClosed() && a == own.size() - 2 && b == 0 || b == a + 1;
+        return (way.isClosed() && a == own.size() - 2 && b == 0) || b == a + 1;
     }
 }

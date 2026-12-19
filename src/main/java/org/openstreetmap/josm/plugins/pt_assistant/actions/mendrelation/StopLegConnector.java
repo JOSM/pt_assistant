@@ -312,7 +312,7 @@ final class StopLegConnector {
                 continue;
             }
             Way w = ms.get(idx).getWay();
-            if (!touch(previous, w) || idx < b.routeIndex() && !follows(guide, w)) {
+            if (!touch(previous, w) || (idx < b.routeIndex() && !follows(guide, w))) {
                 return null;
             }
             if (idx < b.routeIndex()) {
@@ -698,7 +698,7 @@ final class StopLegConnector {
             OsmPrimitive p = data.getPrimitiveById(id, org.openstreetmap.josm.data.osm.OsmPrimitiveType.WAY);
             if (!(p instanceof Way w) || !w.isUsable() || w.getNodesCount() < 2
                     || !StopWayFinder.isWaySuitableForMode(route, w)
-                    || !ways.isEmpty() && !touch(ways.get(ways.size() - 1), w) || !follows(guide, w)) {
+                    || (!ways.isEmpty() && !touch(ways.get(ways.size() - 1), w)) || !follows(guide, w)) {
                 break; // from here on the run cannot be taken
             }
             ways.add(w);
@@ -799,7 +799,7 @@ final class StopLegConnector {
      */
     private static Search learned(Relation route, Anchor a, Anchor b, Node entry, GpxGuide guide) {
         LearnedHops.Path path = LearnedHops.between(a.stop(), a.way(), b.stop(), b.way(), route);
-        if (path == null || guide != null && !followsAll(guide, path.ways())) {
+        if (path == null || (guide != null && !followsAll(guide, path.ways()))) {
             return null;
         }
         Way first = path.ways().isEmpty() ? b.way() : path.ways().get(0);
@@ -888,7 +888,7 @@ final class StopLegConnector {
                 continue;
             }
             for (int offset : new int[] {1, -1}) {
-                if (offset > 0 && direction < 0 || offset < 0 && direction > 0) {
+                if ((offset > 0 && direction < 0) || (offset < 0 && direction > 0)) {
                     continue;
                 }
                 int j = i + offset;
@@ -907,7 +907,7 @@ final class StopLegConnector {
                 double cost = step.cost() + length;
                 if (guide != null) {
                     double deviation = guide.edgeDeviation(a, b);
-                    if (deviation > CORRIDOR_METRES || !ring && guide.progressDelta(a, b) < -BACKWARD_METRES) {
+                    if (deviation > CORRIDOR_METRES || (!ring && guide.progressDelta(a, b) < -BACKWARD_METRES)) {
                         continue;
                     }
                     double ratio = deviation / GpxGuide.FOLLOW_THRESHOLD_METRES;

@@ -533,7 +533,7 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
             return false;
         }
         int oneway = RouteUtils.isOnewayForPublicTransport(way.way());
-        return oneway == 1 && !way.forward() || oneway == -1 && way.forward();
+        return (oneway == 1 && !way.forward()) || (oneway == -1 && way.forward());
     }
 
     static String stopLabel(PtStop stop) {

@@ -70,8 +70,8 @@ public final class GpxGuide {
         for (TrackEntry candidate : tracks) {
             double onTrack = shareWithin(waySamples, candidate, FOLLOW_THRESHOLD_METRES);
             double stopsPassed = shareWithin(stops, candidate, GpxRouteComparison.DEFAULT_STOP_THRESHOLD_METRES);
-            if (!waySamples.isEmpty() && onTrack < MIN_WAY_SHARE
-                    || waySamples.isEmpty() && stopsPassed < MIN_STOP_SHARE) {
+            if ((!waySamples.isEmpty() && onTrack < MIN_WAY_SHARE)
+                    || (waySamples.isEmpty() && stopsPassed < MIN_STOP_SHARE)) {
                 continue;
             }
             double covered = waySamples.isEmpty() ? 1 : shareCovered(candidate, waySamples);

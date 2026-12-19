@@ -1549,8 +1549,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (partTo != null) {
             int from = IntStream.range(0, members.size()).filter(i -> isRouteWayMember(members.get(i))
                 && members.get(i).getWay() == partFrom).findFirst().orElse(-1);
-            if (from < 0 || !selectionFirst
-                    && selectedGap(relation, members, List.of(partFrom, partTo), gpxGuide) == null) {
+            if (from < 0 || (!selectionFirst
+                    && selectedGap(relation, members, List.of(partFrom, partTo), gpxGuide) == null)) {
                 // the leg between the stops closed the gap
                 deleteExtraWays();
                 return;
@@ -1619,7 +1619,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             // the parts of the roundabout now end where the route leaves them: the legs are found again
             plan = StopLegConnector.plan(relation, members, gpxGuide, stopWays());
         }
-        if (!plan.changes() || legsOfPart(plan.newLegs()).isEmpty() && partTo != null) {
+        if (!plan.changes() || (legsOfPart(plan.newLegs()).isEmpty() && partTo != null)) {
             return;
         }
         for (StopLegConnector.LegPlan leg : plan.legs()) {
@@ -3539,7 +3539,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         Area area = way.getDataSet().getDataSourceArea();
         for (Node end : List.of(way.firstNode(), way.lastNode())) {
             if (out.contains(end) || !end.isLatLonKnown() || downloadedAlready.contains(end)
-                    || area != null && !end.isOutsideDownloadArea()) {
+                    || (area != null && !end.isOutsideDownloadArea())) {
                 continue;
             }
             boolean joined = end.getParentWays().stream()

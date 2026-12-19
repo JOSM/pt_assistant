@@ -56,7 +56,7 @@ public final class JosmJump {
         DataSet ds = layer.getDataSet();
         List<PrimitiveId> missing = target.load().stream().filter(id -> {
             OsmPrimitive p = ds.getPrimitiveById(id);
-            return p == null || p.isIncomplete() || p instanceof Relation r && r.hasIncompleteMembers();
+            return p == null || p.isIncomplete() || (p instanceof Relation r && r.hasIncompleteMembers());
         }).toList();
         if (missing.isEmpty()) {
             selectAndZoom(ds, target.select(), status);

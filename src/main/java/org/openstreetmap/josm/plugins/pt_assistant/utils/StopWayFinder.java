@@ -133,7 +133,7 @@ public final class StopWayFinder {
         }
         Candidate best = nearestFirst.get(0);
         if (nearestFirst.size() == 1
-                || best.distanceMetres() == 0 && nearestFirst.get(1).distanceMetres() > 0) {
+                || (best.distanceMetres() == 0 && nearestFirst.get(1).distanceMetres() > 0)) {
             return new Pick(best.way(), null);
         }
         Candidate reserved = nearestFirst.stream().filter(c -> isReservedForMode(route, c.way())).findFirst().orElse(null);
