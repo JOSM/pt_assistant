@@ -63,10 +63,10 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     Way lastBackWay;
     int brokenidx;
     HashMap<Node, Integer> isThere = new HashMap<>();
-    static HashMap<Way, Integer> isWaythere = new HashMap<>();
-    static List<WayConnectionType> links;
-    static WayConnectionType link;
-    static WayConnectionType prelink;
+    HashMap<Way, Integer> isWaythere = new HashMap<>();
+    List<WayConnectionType> links;
+    WayConnectionType link;
+    WayConnectionType prelink;
     List<List<Way>> directroutes;
     WayConnectionTypeCalculator connectionTypeCalculator = new WayConnectionTypeCalculator();
 
@@ -74,10 +74,6 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
     public PersonalTransportMendRelationAction(IRelationEditorActionAccess editorAccess) {
         super(editorAccess);
-        super.editor = (GenericRelationEditor) editorAccess.getEditor();
-        super.memberTableModel = editorAccess.getMemberTableModel();
-        super.relation = editor.getRelation();
-        super.editor.addWindowListener(new WindowEventHandler());
     }
 
     /////////////on action call initialise()/////////////

@@ -674,21 +674,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** Where the stop that is asked about lies; an orange circle is drawn around it while the question is open. */
     private LatLon askedStopAt;
 
-    private class StopWayLayer extends AbstractMapViewPaintable {
-        @Override
-        public void paint(Graphics2D g, MapView mv, Bounds bbox) {
-            new MendRelationPaintVisitor(g, mv).drawWays(stopWayColors);
-            if (askedStopAt != null) {
-                Point at = mv.getPoint(askedStopAt);
-                int radius = 18;
-                g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-                g.setColor(Color.ORANGE);
-                g.setStroke(new java.awt.BasicStroke(4));
-                g.drawOval(at.x - radius, at.y - radius, 2 * radius, 2 * radius);
-            }
-        }
-    }
-
     /**
      * Shows the stop and the roads near it, each in the colour of its choice, and asks in the helper's panel which
      * one the route uses there. The map stays free: the mapper can zoom in or look at the imagery before answering.
@@ -719,7 +704,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         stopWayColors = colors;
         askedStopAt = stop.getMember().getBBox().isValid() ? stop.getMember().getBBox().getCenter() : null;
-        temporaryLayer = new StopWayLayer();
+        temporaryLayer = MendRelationOverlay.stopWayLayer(() -> stopWayColors, () -> askedStopAt);
         MapView mapView = MainApplication.getMap().mapView;
         mapView.addTemporaryLayer(temporaryLayer);
 
@@ -2304,7 +2289,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         Way best = null;
         double bestDistance = STOP_ROAD_METRES;
         for (Way way : relation.getDataSet().searchWays(box)) {
-            if (!isGpxRoad(way) || way.isClosed() || !gpxGuide.followsPath(Collections.singletonList(way))) {
+            if (!GpxPathFinder.isGpxRoad(relation, way) || way.isClosed() || !gpxGuide.followsPath(Collections.singletonList(way))) {
                 continue;
             }
             double distance = distanceToWay(stop, way);
@@ -3151,199 +3136,23 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     List<List<Way>> getDirectRouteBetweenWaysByLookingAtOtherRouteRelations(Way current, Way next) {
-        List<List<Way>> list = new ArrayList<>();
-        List<Relation> r1;
-        List<Relation> r2;
-        try {
-            r1 = new ArrayList<>(Utils.filteredCollection(current.getReferrers(), Relation.class));
-            r2 = new ArrayList<>(Utils.filteredCollection(next.getReferrers(), Relation.class));
-        } catch (Exception e) {
-            return list;
-        }
-
-        List<Relation> rel = new ArrayList<>();
-        String value = relation.get("route");
-
-        for (Relation R1 : r1) {
-            if (r2.contains(R1) && value.equals(R1.get("route")))
-                rel.add(R1);
-        }
-        rel.remove(relation);
-        donorLines = new HashMap<>();
-
-        // the same routes as directed trips: this also follows composed routes' sub-relations and travel direction
-        PtNetwork network = rel.isEmpty() ? null : PtNetwork.build(rel);
-        Set<OsmPrimitive> served = servedStops();
-        List<Donor> donors = new ArrayList<>();
-        for (Relation r : rel) {
-            addDonor(donors, searchWaySequenceFromOtherRouteRelations(r, current, next), r, network.trip(r), current,
-                next, served);
-        }
-        if (network != null) {
-            for (Trip trip : network.trips()) {
-                addDonor(donors, trip.waysBetween(current, next), trip.relation(), trip, current, next, served);
-            }
-        }
-        // a route that serves the same stops here shows the way; one that goes by a stop this route does not serve
-        // may go where it goes for that stop
-        boolean sameStops = donors.stream().anyMatch(donor -> donor.foreign() == null);
-        for (Donor donor : donors) {
-            if (sameStops && donor.foreign() != null
-                    && donors.stream().noneMatch(d -> d.foreign() == null && d.path().equals(donor.path()))) {
-                journal().reasonedOnce(HelperJournal.Kind.DECISION, () -> tr("The way line {0} goes on from {1} is not "
-                    + "proposed — it goes by {2}, which this route does not serve, and other lines that serve the "
-                    + "same stops as this route go another way", lineOf(donor.from()),
-                    names(Collections.singletonList(current)), donor.foreign()));
-                continue;
-            }
-            List<Way> known = list.stream().filter(donor.path()::equals).findFirst().orElse(null);
-            if (known == null) {
-                list.add(donor.path());
-                known = donor.path();
-            }
-            String ref = donor.from().get("ref");
-            if (ref != null && !ref.isBlank() && !donor.cut()) {
-                donorLines.computeIfAbsent(known, k -> new TreeSet<>(new PTAssistantPaintVisitor.RefTagComparator()))
-                    .add(ref);
-            }
-        }
-
-        return list;
+        DonorRouteExtractor.Result result = DonorRouteExtractor.extract(
+            relation, members, current, next,
+            PublicTransportMendRelationAction::isRouteWayMember,
+            path -> isUsableDonor(current, path, next),
+            PublicTransportMendRelationAction::names,
+            journal()
+        );
+        donorLines = result.donorLines();
+        return result.paths();
     }
 
     /** The public numbers of the other routes each donor path was taken from, for the choice labels. */
     private Map<List<Way>, Set<String>> donorLines = new HashMap<>();
 
-    /**
-     * The ways another route takes across the gap.
-     *
-     * @param cut whether a loop that the other route makes for a stop of its own was left out of the path
-     * @param foreign the name of a stop the other route serves on the path and this route does not, or null
-     */
-    private record Donor(List<Way> path, Relation from, boolean cut, String foreign) {
-    }
-
-    private static String lineOf(Relation route) {
-        String ref = route.get("ref");
-        return ref != null && !ref.isBlank() ? ref : route.getDisplayName(DefaultNameFormatter.getInstance());
-    }
-
-    private void addDonor(List<Donor> donors, List<Way> path, Relation from, Trip trip, Way current, Way next,
-            Set<OsmPrimitive> served) {
-        if (path == null || path.isEmpty() || !isUsableDonor(current, path, next)) {
-            return;
-        }
-        Map<Way, PtStop> foreign = trip == null || served.isEmpty() ? Map.of() : stopsNotServedHere(trip, path, served);
-        List<Way> direct = foreign.isEmpty() ? path : withoutLoopsFor(current, path, foreign.keySet(),
-            trip == null ? Set.of() : stopWays(trip));
-        boolean cut = !direct.equals(path);
-        if (cut) {
-            if (direct.isEmpty() || !isUsableDonor(current, direct, next)) {
-                return;
-            }
-            String stops = path.stream().filter(w -> !direct.contains(w)).map(foreign::get).filter(Objects::nonNull)
-                .map(PtStop::name).distinct().collect(Collectors.joining(", "));
-            journal().reasonedOnce(HelperJournal.Kind.DECISION, () -> tr("The loop line {0} makes past {1} is left "
-                + "out of what is proposed — this route does not serve that stop", lineOf(from), stops));
-        }
-        String left = direct.stream().map(foreign::get).filter(Objects::nonNull).map(PtStop::name).findFirst()
-            .orElse(null);
-        Donor donor = new Donor(direct, from, cut, left);
-        if (!donors.contains(donor)) {
-            donors.add(donor);
-        }
-    }
-
-    /** @return the stops this route lists, with their stop areas; empty if it lists none */
-    private Set<OsmPrimitive> servedStops() {
-        Set<OsmPrimitive> served = new HashSet<>();
-        for (RelationMember member : members) {
-            if (isRouteWayMember(member) || member.isRelation()) {
-                continue;
-            }
-            OsmPrimitive stop = member.getMember();
-            served.add(stop);
-            for (Relation area : OsmPrimitive.getParentRelations(List.of(stop))) {
-                if (StopUtils.isStopArea(area)) {
-                    served.add(area);
-                }
-            }
-        }
-        return served;
-    }
-
-    private static Set<Way> stopWays(Trip trip) {
-        Set<Way> ways = new HashSet<>();
-        for (StopVisit visit : trip.visits()) {
-            if (visit.placed() && visit.wayIndex() < trip.ways().size()) {
-                ways.add(trip.ways().get(visit.wayIndex()).way().way());
-            }
-        }
-        return ways;
-    }
-
-    /** @return the ways of the path on which the trip serves a stop that this route does not list */
-    private static Map<Way, PtStop> stopsNotServedHere(Trip trip, List<Way> path, Set<OsmPrimitive> served) {
-        Map<Way, PtStop> foreign = new HashMap<>();
-        for (StopVisit visit : trip.visits()) {
-            if (!visit.placed() || visit.wayIndex() >= trip.ways().size()) {
-                continue;
-            }
-            Way at = trip.ways().get(visit.wayIndex()).way().way();
-            PtStop stop = visit.stop();
-            if (path.contains(at) && Stream.of(stop.platform(), stop.stopPosition(), stop.stopArea())
-                    .noneMatch(p -> p != null && served.contains(p))) {
-                foreign.put(at, stop);
-            }
-        }
-        return foreign;
-    }
-
-    /**
-     * @param foreign the ways of the path with a stop that this route does not serve
-     * @param stopWays all the ways on which the other route serves a stop
-     * @return the path without its loops (it comes back to a node it passed) that only serve such stops
-     */
-    private static List<Way> withoutLoopsFor(Way current, List<Way> path, Set<Way> foreign, Set<Way> stopWays) {
-        Way first = path.get(0);
-        if (first.isClosed()) {
-            return path;
-        }
-        Node at = current.containsNode(first.firstNode()) ? first.firstNode()
-            : current.containsNode(first.lastNode()) ? first.lastNode() : null;
-        List<Node> nodes = new ArrayList<>();
-        nodes.add(at);
-        for (Way way : path) {
-            if (at == null || way.isClosed() || !way.isFirstLastNode(at)) {
-                return path;
-            }
-            at = way.firstNode().equals(at) ? way.lastNode() : way.firstNode();
-            nodes.add(at);
-        }
-        List<Way> ways = new ArrayList<>(path);
-        for (int i = 0; i < nodes.size(); i++) {
-            int back = nodes.lastIndexOf(nodes.get(i));
-            if (back <= i) {
-                continue;
-            }
-            // ways i to back - 1 leave the node and come back to it
-            List<Way> loop = ways.subList(i, back);
-            if (loop.stream().anyMatch(foreign::contains)
-                    && loop.stream().allMatch(w -> foreign.contains(w) || !stopWays.contains(w))) {
-                loop.clear();
-                nodes.subList(i + 1, back + 1).clear();
-            }
-        }
-        return ways;
-    }
-
     /** @return e.g. " · line 538, 539" for a path that other routes take, else "" */
     private String donorBadge(List<Way> candidate) {
-        Set<String> refs = donorLines == null ? null : donorLines.get(candidate);
-        if (refs == null || refs.isEmpty()) {
-            return "";
-        }
-        return " \u00b7 " + trn("as line {0}", "as lines {0}", refs.size(), String.join(", ", refs));
+        return DonorRouteExtractor.donorBadge(donorLines, candidate);
     }
 
     private boolean isUsableDonor(Way start, List<Way> path, Way target) {
@@ -3379,30 +3188,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     List<Way> searchWaySequenceFromOtherRouteRelations(Relation r, Way current, Way next) {
-        List<RelationMember> member = r.getMembers();
-        List<Way> lst = new ArrayList<>();
-        boolean canAdd = false;
-        Way prev = null;
-        for (int i = 0; i < member.size(); i++) {
-            if (member.get(i).isWay()) {
-                Way w = member.get(i).getWay();
-                if (w.equals(current)) {
-                    lst.clear();
-                    canAdd = true;
-                    prev = w;
-                } else if (w.equals(next) && lst.size() > 0) {
-                    return lst;
-                } else if (canAdd) {
-                    if (findNumberOfCommonNodes(w, prev) != 0) {
-                        lst.add(w);
-                        prev = w;
-                    } else {
-                        break;
-                    }
-                }
-            }
-        }
-        return null;
+        return DonorRouteExtractor.searchWaySequence(r, current, next);
     }
 
     void goToNextWays(Way way, Way prevWay, List<Way> wayList) {
@@ -4287,7 +4073,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         zoomToProposals(fixVariants.stream().map(w -> List.of(w)).collect(Collectors.toList()), fixVariants);
 
         // display the fix variants:
-        temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
+        temporaryLayer = MendRelationOverlay.addLayer(() -> wayColoring, () -> currentWay, () -> wayToReachAfterGap,
+            CHARACTER_COLOR_MAP, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         List<List<Way>> candidates = fixVariants.stream()
@@ -4341,7 +4128,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         zoomToProposals(fixVariants.stream().map(w -> List.of(w)).collect(Collectors.toList()), fixVariants);
 
         // display the fix variants:
-        temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
+        temporaryLayer = MendRelationOverlay.addLayer(() -> wayColoring, () -> currentWay, () -> wayToReachAfterGap,
+            CHARACTER_COLOR_MAP, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         List<List<Way>> candidates = fixVariants.stream()
@@ -4719,31 +4507,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
-    private static final int GPX_SEARCH_LIMIT = 20_000;
-    /** Roads further than this from the GPX track are not considered at all. */
-    private static final double GPX_CORRIDOR_METRES = 3 * GpxGuide.FOLLOW_THRESHOLD_METRES;
-    /** Moving this far back along the track counts as going against it. */
-    private static final double GPX_BACKWARD_METRES = 30;
-
-    private static final class GpxStep {
-        private final Node node;
-        private final Way way;
-        private final Node from;
-        private final double cost;
-        private final GpxStep previous;
-        /** How many of the stops that have to be passed have been passed. */
-        private final int stage;
-
-        private GpxStep(Node node, Way way, Node from, double cost, GpxStep previous, int stage) {
-            this.node = node;
-            this.way = way;
-            this.from = from;
-            this.cost = cost;
-            this.previous = previous;
-            this.stage = stage;
-        }
-    }
-
     private List<Way> findGpxPath(Way start, Node exit, Node otherExit) {
         List<Way> path = findGpxPath(start, exit, wayToReachAfterGap);
         if (path.isEmpty() && otherExit != null) {
@@ -4760,91 +4523,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      *     there is no GPX track, or no way along it to {@code target}
      */
     List<Way> findGpxPath(Way start, Node exit, Way target) {
-        if (gpxGuide == null || target == null || exit == null || !exit.isLatLonKnown() || start == null
-                || !start.isUsable()) {
-            return Collections.emptyList();
-        }
-        // the stops listed between the two members have to be passed on the way, but the track alone is good enough
-        // when it cannot be done (a stop on the other side of a dual carriageway, say)
-        List<LatLon> stops = stopsBetweenMembers(start, target);
-        List<Way> path = stops.isEmpty() ? Collections.emptyList() : searchGpxPath(start, exit, target, stops);
-        return path.isEmpty() ? searchGpxPath(start, exit, target, Collections.emptyList()) : path;
-    }
-
-    /** The positions of the stops that the relation lists after {@code start} and before {@code target}. */
-    private List<LatLon> stopsBetweenMembers(Way start, Way target) {
-        List<LatLon> stops = new ArrayList<>();
-        if (members == null || currentIndex < 0 || currentIndex >= members.size()
-                || members.get(currentIndex).getWay() != start) {
-            return stops;
-        }
-        for (int i = currentIndex + 1; i < members.size() && members.get(i).getMember() != target; i++) {
-            RelationMember member = members.get(i);
-            if (!PTStop.isPTStop(member) && !member.hasRole("platform", "platform_entry_only", "platform_exit_only",
-                    "stop", "stop_entry_only", "stop_exit_only")) {
-                continue;
-            }
-            OsmPrimitive primitive = member.getMember();
-            if (primitive == null || !primitive.isUsable()) {
-                continue;
-            }
-            LatLon position = primitive instanceof Node node ? node.getCoor() : null;
-            if (position == null && primitive.getBBox().isValid()) {
-                position = new LatLon(primitive.getBBox().getCenter().lat(), primitive.getBBox().getCenter().lon());
-            }
-            if (position != null) {
-                stops.add(position);
-            }
-        }
-        return stops;
-    }
-
-    /** What a step of the search has passed of the stops, besides where it is. */
-    private record GpxKey(Node node, Way way, int stage) {
-    }
-
-    private List<Way> searchGpxPath(Way start, Node exit, Way target, List<LatLon> stops) {
-        PriorityQueue<GpxStep> queue = new PriorityQueue<>(Comparator.comparingDouble(step -> step.cost));
-        Map<GpxKey, Double> visited = new HashMap<>();
-        queue.add(new GpxStep(exit, start, null, 0, null, 0));
-        int expanded = 0;
-        while (!queue.isEmpty() && expanded < GPX_SEARCH_LIMIT) {
-            GpxStep step = queue.remove();
-            GpxKey key = new GpxKey(step.node, step.way, step.stage);
-            if (visited.getOrDefault(key, Double.POSITIVE_INFINITY) <= step.cost) {
-                continue;
-            }
-            visited.put(key, step.cost);
-            expanded++;
-            if (step.way != start && step.stage == stops.size() && target.containsNode(step.node)
-                    && violatedRestriction(relation, target, step.way, step.node) == null) {
-                List<Way> end = enterTargetAt(target, step.node);
-                if (end != null) {
-                    List<Way> path = gpxSpans(step);
-                    path.addAll(end);
-                    return path;
-                }
-            }
-            for (Way candidate : step.node.getParentWays()) {
-                if (candidate == target || candidate == start || !isGpxRoad(candidate)
-                        || waysAlreadyPresent.containsKey(candidate)
-                        || candidate != step.way && violatedRestriction(relation, candidate, step.way, step.node) != null) {
-                    continue;
-                }
-                if (candidate != step.way && (isSplitRoundaboutPart(step.way) && !step.way.isFirstLastNode(step.node)
-                        || isSplitRoundaboutPart(candidate) && !candidate.isFirstLastNode(step.node))) {
-                    // a split roundabout is driven in whole ways: nothing is cut out of one
-                    continue;
-                }
-                addGpxSteps(queue, step, candidate, stops);
-            }
-        }
-        return Collections.emptyList();
-    }
-
-    /** Roads the GPX path can use: those open to the mode of transport, including roundabouts. */
-    private boolean isGpxRoad(Way way) {
-        return way != null && way.isUsable() && way.getNodesCount() >= 2 && isWaySuitableForMode(relation, way);
+        return GpxPathFinder.findGpxPath(
+            gpxGuide, relation, members, currentIndex, start, exit, target,
+            waysAlreadyPresent, previewSources, this::enterTargetAt
+        );
     }
 
     /** @return the part of {@code target} that is entered at {@code node} (none when it is entered as a whole), or null */
@@ -4863,102 +4545,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     /** @return the distance in metres from {@code point} to the stretch {@code a}-{@code b} */
     static double distanceToSegment(LatLon point, LatLon a, LatLon b) {
-        double metresPerDegree = 111_320.0;
-        double lonScale = Math.cos(Math.toRadians(point.lat())) * metresPerDegree;
-        double ax = (a.lon() - point.lon()) * lonScale;
-        double ay = (a.lat() - point.lat()) * metresPerDegree;
-        double bx = (b.lon() - point.lon()) * lonScale;
-        double by = (b.lat() - point.lat()) * metresPerDegree;
-        double dx = bx - ax;
-        double dy = by - ay;
-        double lengthSquared = dx * dx + dy * dy;
-        double t = lengthSquared == 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / lengthSquared));
-        return Math.hypot(ax + t * dx, ay + t * dy);
-    }
-
-    private static boolean isSplitRoundaboutPart(Way way) {
-        return !way.isClosed() && WayUtils.isRoundabout(way);
-    }
-
-    /** A stop counts as passed when the path comes this close to it. */
-    private static final double GPX_STOP_REACH_METRES = 35;
-
-    private void addGpxSteps(PriorityQueue<GpxStep> queue, GpxStep step, Way candidate, List<LatLon> stops) {
-        List<Node> nodes = candidate.getNodes();
-        // a closed way is a ring: its last node is its first one, and it can be driven round
-        boolean ring = candidate.isClosed();
-        int size = ring ? nodes.size() - 1 : nodes.size();
-        int direction = RouteUtils.isOnewayForPublicTransport(candidate);
-        for (int i = 0; i < size; i++) {
-            if (!nodes.get(i).equals(step.node)) {
-                continue;
-            }
-            for (int offset : new int[] {1, -1}) {
-                int j = i + offset;
-                if (ring) {
-                    j = (j + size) % size;
-                } else if (j < 0 || j >= size) {
-                    continue;
-                }
-                if (offset > 0 && direction < 0 || offset < 0 && direction > 0) {
-                    continue;
-                }
-                Node next = nodes.get(j);
-                if (!next.isLatLonKnown() || !step.node.isLatLonKnown() || next.equals(step.from)) {
-                    continue;
-                }
-                LatLon a = step.node.getCoor();
-                LatLon b = next.getCoor();
-                double deviation = gpxGuide.edgeDeviation(a, b);
-                // going round a roundabout may well go back along the track for a moment
-                if (deviation > GPX_CORRIDOR_METRES
-                        || !ring && gpxGuide.progressDelta(a, b) < -GPX_BACKWARD_METRES) {
-                    continue;
-                }
-                double ratio = deviation / GpxGuide.FOLLOW_THRESHOLD_METRES;
-                int stage = step.stage;
-                while (stage < stops.size() && distanceToSegment(stops.get(stage), a, b) <= GPX_STOP_REACH_METRES) {
-                    stage++;
-                }
-                queue.add(new GpxStep(next, candidate, step.node,
-                        step.cost + a.greatCircleDistance(b) * (1 + ratio * ratio), step, stage));
-            }
-        }
-    }
-
-    /** Turns the steps leading to {@code last} into one span per road driven. */
-    private List<Way> gpxSpans(GpxStep last) {
-        LinkedList<GpxStep> steps = new LinkedList<>();
-        for (GpxStep step = last; step != null && step.previous != null; step = step.previous) {
-            steps.addFirst(step);
-        }
-        List<Way> spans = new ArrayList<>();
-        int i = 0;
-        while (i < steps.size()) {
-            Way road = steps.get(i).way;
-            Node begin = steps.get(i).from;
-            int end = i;
-            while (end + 1 < steps.size() && steps.get(end + 1).way == road) {
-                end++;
-            }
-            Node finish = steps.get(end).node;
-            if (road.isClosed()) {
-                // a roundabout is added as a whole, like the relation holds it
-                spans.add(road);
-                i = end + 1;
-                continue;
-            }
-            List<Node> nodes = road.getNodes();
-            int a = nodes.indexOf(begin);
-            int b = nodes.indexOf(finish);
-            Way span = new Way();
-            span.setNodes(nodes.subList(Math.min(a, b), Math.max(a, b) + 1));
-            span.setKeys(road.getKeys());
-            previewSources.put(span, road);
-            spans.add(span);
-            i = end + 1;
-        }
-        return spans;
+        return GpxPathFinder.distanceToSegment(point, a, b);
     }
 
     private boolean isOpenRouteWay(Way way) {
@@ -5151,7 +4738,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
         }
         zoomToDecisionArea(currentNode, blockedWays.isEmpty() ? Collections.singletonList(way) : blockedWays);
-        temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddLayer();
+        temporaryLayer = MendRelationOverlay.addLayer(() -> wayColoring, () -> currentWay, () -> wayToReachAfterGap,
+            CHARACTER_COLOR_MAP, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         holder[0] = installChoicePrompt(
@@ -5461,7 +5049,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         zoomToProposals(fixVariants, fixVariants.stream().flatMap(Collection::stream).collect(Collectors.toList()));
 
         // display the fix variants:
-        temporaryLayer = new PublicTransportMendRelationAction.MendRelationAddMultipleLayer();
+        temporaryLayer = MendRelationOverlay.addMultipleLayer(() -> wayListColoring, this::findCurrentEdge,
+            () -> wayToReachAfterGap, CHARACTER_COLOR_MAP, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         List<List<Way>> candidates = fixVariants.stream().limit(5).toList();
@@ -5526,7 +5115,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
 
         // display the fix variants:
-        temporaryLayer = new PublicTransportMendRelationAction.MendRelationRemoveLayer();
+        temporaryLayer = MendRelationOverlay.removeLayer(() -> wayColoring, () -> currentWay,
+            CHARACTER_COLOR_MAP, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         final KeyListener[] keyListenerHolder = new KeyListener[1];
@@ -6439,189 +6029,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     public void save() {
         editor.apply();
-    }
-
-    private class MendRelationAddLayer extends AbstractMapViewPaintable {
-
-        @Override
-        public void paint(Graphics2D g, MapView mv, Bounds bbox) {
-            PublicTransportMendRelationAction.MendRelationPaintVisitor paintVisitor = new PublicTransportMendRelationAction.MendRelationPaintVisitor(g, mv);
-            paintVisitor.drawVariants();
-        }
-    }
-
-    private class MendRelationRemoveLayer extends AbstractMapViewPaintable {
-
-        @Override
-        public void paint(Graphics2D g, MapView mv, Bounds bbox) {
-            PublicTransportMendRelationAction.MendRelationPaintVisitor paintVisitor = new PublicTransportMendRelationAction.MendRelationPaintVisitor(g, mv);
-            paintVisitor.drawOptionsToRemoveWays();
-        }
-    }
-
-    private class MendRelationAddMultipleLayer extends AbstractMapViewPaintable {
-
-        @Override
-        public void paint(Graphics2D g, MapView mv, Bounds bbox) {
-            PublicTransportMendRelationAction.MendRelationPaintVisitor paintVisitor = new PublicTransportMendRelationAction.MendRelationPaintVisitor(g, mv);
-            paintVisitor.drawMultipleVariants(wayListColoring);
-        }
-    }
-
-    class MendRelationPaintVisitor extends PaintVisitor {
-        /** The graphics */
-        private final Graphics2D g;
-        /** The MapView */
-        private final MapView mv;
-        private HashMap<Way, List<Character>> waysColoring;
-
-        MendRelationPaintVisitor(Graphics2D g, MapView mv) {
-            super(g, mv);
-            this.g = g;
-            this.mv = mv;
-        }
-
-        /*
-         * Functions in this class are directly taken from PTAssistantPaintVisitor with
-         * some slight modification
-         */
-
-        void drawVariants() {
-            drawFixVariantsWithParallelLines(true);
-        }
-
-        void drawOptionsToRemoveWays() {
-            drawFixVariantsWithParallelLines(false);
-        }
-
-        /** Draws each way in its colour, and nothing else. */
-        void drawWays(Map<Way, Color> ways) {
-            ways.forEach((way, color) -> drawSegmentsWithParallelLines(way.getNodePairs(false), color));
-        }
-
-        void drawMultipleVariants(Map<Character, List<Way>> fixVariants) {
-            waysColoring = new HashMap<>();
-            addFixVariants(fixVariants);
-            drawFixVariantsWithParallelLines(waysColoring);
-        }
-
-        protected void drawFixVariantsWithParallelLines(final boolean drawNextWay) {
-            wayColoring.entrySet().stream()
-                    // Create pairs of a color and an associated pair of nodes
-                    .flatMap(entry -> entry.getKey().getNodePairs(false).stream()
-                            .map(it -> Pair.create(CHARACTER_COLOR_MAP.get(entry.getValue()), it)))
-                    // Grouping by color: groups stream into a map, each map entry has a color and all associated pairs of nodes
-                    .collect(Collectors.groupingBy(it -> it.a, Collectors.mapping(it -> it.b, Collectors.toList())))
-                    .forEach((color, nodePairs) -> drawSegmentsWithParallelLines(nodePairs, color));
-            drawSegmentsWithParallelLines(currentWay.getNodePairs(false), CURRENT_WAY_COLOR);
-            if (drawNextWay) {
-                drawSegmentsWithParallelLines(wayToReachAfterGap.getNodePairs(false), NEXT_WAY_COLOR);
-            }
-        }
-
-        protected void drawFixVariantsWithParallelLines(Map<Way, List<Character>> waysColoring) {
-            for (final Entry<Way, List<Character>> entry : waysColoring.entrySet()) {
-                final List<Color> wayColors = entry.getValue().stream().map(CHARACTER_COLOR_MAP::get)
-                        .collect(Collectors.toList());
-                for (final Pair<Node, Node> nodePair : entry.getKey().getNodePairs(false)) {
-                    drawSegmentWithParallelLines(nodePair.a, nodePair.b, wayColors);
-                }
-            }
-
-            drawSegmentsWithParallelLines(findCurrentEdge().stream().flatMap(it -> it.getNodePairs(false).stream())
-                    .collect(Collectors.toList()), CURRENT_WAY_COLOR);
-
-            drawSegmentsWithParallelLines(wayToReachAfterGap.getNodePairs(false), NEXT_WAY_COLOR);
-
-        }
-
-        /**
-         * Convenience method for {@link #drawSegmentWithParallelLines(Node, Node, List)}.
-         */
-        private void drawSegmentsWithParallelLines(List<Pair<Node, Node>> nodePairs, final Color color) {
-            final List<Color> colorList = Collections.singletonList(color);
-            nodePairs.forEach(it -> drawSegmentWithParallelLines(it.a, it.b, colorList));
-        }
-
-        void drawSegmentWithParallelLines(Node n1, Node n2, List<Color> colors) {
-            if (!n1.isDrawable() || !n2.isDrawable() || !isSegmentVisible(n1, n2)) {
-                return;
-            }
-
-            Point p1 = mv.getPoint(n1);
-            Point p2 = mv.getPoint(n2);
-            double t = Math.atan2((double) p2.x - p1.x, (double) p2.y - p1.y);
-            double cosT = 9 * Math.cos(t);
-            double sinT = 9 * Math.sin(t);
-            double heightCosT = 9 * Math.cos(t);
-            double heightSinT = 9 * Math.sin(t);
-
-            double prevPointX = p1.x;
-            double prevPointY = p1.y;
-            double nextPointX = p1.x + heightSinT;
-            double nextPointY = p1.y + heightCosT;
-
-            Color currentColor = colors.get(0);
-            int i = 0;
-            g.setColor(currentColor);
-            g.fillOval(p1.x - 9, p1.y - 9, 18, 18);
-
-            if (colors.size() == 1) {
-                int[] xPoints = { (int) (p1.x + cosT), (int) (p2.x + cosT), (int) (p2.x - cosT), (int) (p1.x - cosT) };
-                int[] yPoints = { (int) (p1.y - sinT), (int) (p2.y - sinT), (int) (p2.y + sinT), (int) (p1.y + sinT) };
-                g.setColor(currentColor);
-                g.fillPolygon(xPoints, yPoints, 4);
-            } else if (colors.size() > 1) {
-                boolean iterate = true;
-                while (iterate) {
-                    currentColor = colors.get(i % colors.size());
-
-                    int[] xPoints = { (int) (prevPointX + cosT), (int) (nextPointX + cosT), (int) (nextPointX - cosT),
-                            (int) (prevPointX - cosT) };
-                    int[] yPoints = { (int) (prevPointY - sinT), (int) (nextPointY - sinT), (int) (nextPointY + sinT),
-                            (int) (prevPointY + sinT) };
-                    g.setColor(currentColor);
-                    g.fillPolygon(xPoints, yPoints, 4);
-
-                    prevPointX = prevPointX + heightSinT;
-                    prevPointY = prevPointY + heightCosT;
-                    nextPointX = nextPointX + heightSinT;
-                    nextPointY = nextPointY + heightCosT;
-                    i++;
-                    if ((p1.x < p2.x && nextPointX >= p2.x) || (p1.x >= p2.x && nextPointX <= p2.x)) {
-                        iterate = false;
-                    }
-                }
-
-                int[] lastXPoints = { (int) (prevPointX + cosT), (int) (p2.x + cosT), (int) (p2.x - cosT),
-                        (int) (prevPointX - cosT) };
-                int[] lastYPoints = { (int) (prevPointY - sinT), (int) (p2.y - sinT), (int) (p2.y + sinT),
-                        (int) (prevPointY + sinT) };
-                g.setColor(currentColor);
-                g.fillPolygon(lastXPoints, lastYPoints, 4);
-            }
-
-            g.setColor(currentColor);
-            g.fillOval(p2.x - 9, p2.y - 9, 18, 18);
-        }
-
-        void addFixVariants(Map<Character, List<Way>> fixVariants) {
-            for (Entry<Character, List<Way>> entry : fixVariants.entrySet()) {
-                Character currentFixVariantLetter = entry.getKey();
-                List<Way> fixVariant = entry.getValue();
-                for (Way way : fixVariant) {
-                    if (waysColoring.containsKey(way)) {
-                        if (!waysColoring.get(way).contains(currentFixVariantLetter)) {
-                            waysColoring.get(way).add(currentFixVariantLetter);
-                        }
-                    } else {
-                        List<Character> letterList = new ArrayList<>();
-                        letterList.add(currentFixVariantLetter);
-                        waysColoring.put(way, letterList);
-                    }
-                }
-            }
-        }
     }
 
     class WindowEventHandler extends WindowAdapter {
