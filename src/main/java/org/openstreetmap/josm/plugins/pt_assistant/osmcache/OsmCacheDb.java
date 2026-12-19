@@ -1438,6 +1438,77 @@ public final class OsmCacheDb {
         return out;
     }
 
+    /** An OSM stop of the cache that carries a GTFS stop's reference. */
+    public record RefHolder(String osmType, long osmId, String name, double distanceMetres) {
+    }
+
+    /**
+     * A GTFS stop close to a place.
+     *
+     * @param refKey the OSM key of the feed's operator reference (e.g. {@code ref:De_Lijn}), or null
+     * @param stopRef the value that key has for the stop
+     * @param holders the OSM stops of the cache that carry this reference
+     */
+    public record GtfsStopNear(String feedId, String stopId, String name, double lat, double lon, String refKey,
+        String stopRef, double distanceMetres, List<RefHolder> holders) {
+    }
+
+    /** @return the GTFS stops of the cache within {@code radiusMetres} of the place, nearest first */
+    public static List<GtfsStopNear> gtfsStopsNear(double lat, double lon, double radiusMetres, int limit)
+        throws SQLException {
+        List<GtfsStopNear> out = new ArrayList<>();
+        double dLat = radiusMetres / 111_320.0;
+        double dLon = dLat / Math.max(0.01, Math.cos(Math.toRadians(lat)));
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT g.feed_id, g.stop_id, g.stop_name, g.lat, g.lon, g.stop_ref, haversine_m(?, ?, g.lat, g.lon) AS d, "
+                        + "(SELECT k.ref_key FROM gtfs_feed_key k WHERE k.feed_id = g.feed_id AND k.ref_key <> 'gtfs:stop_id' "
+                        + "ORDER BY k.is_primary DESC LIMIT 1) FROM gtfs_stop g "
+                        + "WHERE g.lat BETWEEN ? AND ? AND g.lon BETWEEN ? AND ? AND haversine_m(?, ?, g.lat, g.lon) <= ? "
+                        + "ORDER BY d LIMIT ?")) {
+                    ps.setDouble(1, lat);
+                    ps.setDouble(2, lon);
+                    ps.setDouble(3, lat - dLat);
+                    ps.setDouble(4, lat + dLat);
+                    ps.setDouble(5, lon - dLon);
+                    ps.setDouble(6, lon + dLon);
+                    ps.setDouble(7, lat);
+                    ps.setDouble(8, lon);
+                    ps.setDouble(9, radiusMetres);
+                    ps.setInt(10, limit);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            out.add(new GtfsStopNear(rs.getString(1), rs.getString(2), rs.getString(3), rs.getDouble(4),
+                                rs.getDouble(5), rs.getString(8), rs.getString(6), rs.getDouble(7), new ArrayList<>()));
+                        }
+                    }
+                }
+                for (GtfsStopNear stop : out) {
+                    if (stop.refKey() == null || stop.stopRef() == null || stop.stopRef().isBlank()) {
+                        continue;
+                    }
+                    try (PreparedStatement ps = conn.prepareStatement(
+                        "SELECT r.osm_type, r.osm_id, s.name, haversine_m(?, ?, s.lat, s.lon) FROM osm_stop_ref r "
+                            + "JOIN osm_stop s ON s.osm_type = r.osm_type AND s.osm_id = r.osm_id "
+                            + "WHERE r.ref_key = ? AND r.ref_value = ? ORDER BY 4")) {
+                        ps.setDouble(1, lat);
+                        ps.setDouble(2, lon);
+                        ps.setString(3, stop.refKey());
+                        ps.setString(4, stop.stopRef());
+                        try (ResultSet rs = ps.executeQuery()) {
+                            while (rs.next()) {
+                                stop.holders().add(new RefHolder(rs.getString(1), rs.getLong(2), rs.getString(3),
+                                    rs.getDouble(4)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     /** @return {lat, lon} of these GTFS stops of the feed, for those with valid coordinates */
     public static List<double[]> gtfsStopCoords(String feedId, Collection<String> stopIds) throws SQLException {
         List<double[]> out = new ArrayList<>();
