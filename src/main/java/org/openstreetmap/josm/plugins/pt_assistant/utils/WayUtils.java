@@ -91,6 +91,9 @@ public final class WayUtils {
     }
 
     public static NodePair findCommonFirstLastNodes(final Way w1, final Way w2) {
+        if (w1 == null || w2 == null || w1.getNodesCount() == 0 || w2.getNodesCount() == 0) {
+            return new NodePair(null, null);
+        }
         final Node[] nodes = {
             /* [0] */ w1.firstNode(),
             /* [1] */ w1.lastNode(),
@@ -101,6 +104,14 @@ public final class WayUtils {
             nodes[0].equals(nodes[2]) || nodes[0].equals(nodes[3]) ? nodes[0] : null,
             nodes[1].equals(nodes[2]) || nodes[1].equals(nodes[3]) ? nodes[1] : null
         );
+    }
+
+    /** @return the endpoint of {@code way} opposite {@code node}, or {@code null} if {@code way} is empty */
+    public static Node getOtherNode(final Way way, final Node node) {
+        if (way == null || way.getNodesCount() == 0) {
+            return null;
+        }
+        return way.firstNode().equals(node) ? way.lastNode() : way.firstNode();
     }
 
     public static List<Relation> findPTRouteParents(final Way w) {
@@ -128,12 +139,26 @@ public final class WayUtils {
                 return true;
             }
         }
-        return false;
+        return hasBuswayTrackOrLane(way) && !forbidsBusAndPsv(way);
+    }
+
+    /** @return whether the road has a bus lane or a bus track, on either side; a busway mapped as a way of its own does not count */
+    private static boolean hasBuswayTrackOrLane(Way way) {
+        return way.hasKey("highway") && (way.hasTag("busway", "lane", "opposite_lane", "track", "opposite_track")
+            || way.hasTag("busway:left", "lane", "track") || way.hasTag("busway:right", "lane", "track")
+            || way.hasTag("busway:both", "lane", "track"));
+    }
+
+    private static boolean forbidsBusAndPsv(Way way) {
+        return way.hasTag("bus", "no") || way.hasTag("psv", "no");
     }
 
     public static boolean isSuitableForBuses(Way way) {
         if (way == null) {
             return false;
+        }
+        if (hasBuswayTrackOrLane(way) && !forbidsBusAndPsv(way)) {
+            return true;
         }
         boolean hasBusOrPsvOverride = hasPositiveBusOrPsvAccess(way);
         if (way.hasTag("access", "no") && !hasBusOrPsvOverride) {
@@ -178,11 +203,11 @@ public final class WayUtils {
     }
 
     public static boolean isNonSplitRoundAbout(final Way way) {
-        return isRoundabout(way) && way.firstNode().equals(way.lastNode());
+        return way != null && isRoundabout(way) && way.isClosed();
     }
 
     public static boolean isPartOfSplitRoundAbout(final Way way) {
-        return isRoundabout(way) && !way.firstNode().equals(way.lastNode());
+        return way != null && isRoundabout(way) && way.getNodesCount() >= 2 && !way.isClosed();
     }
 
     /**

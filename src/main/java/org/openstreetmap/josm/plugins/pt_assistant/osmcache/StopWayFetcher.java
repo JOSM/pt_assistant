@@ -68,8 +68,8 @@ public final class StopWayFetcher {
     }
 
     static OsmCacheDb.BBox box(LatLon p, double halfMetres) {
-        double dLat = halfMetres / 111_320.0;
-        double dLon = halfMetres / (111_320.0 * Math.max(0.01, Math.cos(Math.toRadians(p.lat()))));
+        double dLat = org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.latDeltaDegrees(halfMetres);
+        double dLon = org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.lonDeltaDegrees(halfMetres, p.lat());
         return new OsmCacheDb.BBox(p.lat() - dLat, p.lon() - dLon, p.lat() + dLat, p.lon() + dLon);
     }
 }

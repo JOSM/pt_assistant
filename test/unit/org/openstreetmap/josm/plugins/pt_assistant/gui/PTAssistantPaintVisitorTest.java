@@ -43,15 +43,19 @@ class PTAssistantPaintVisitorTest {
     }
 
     @Test
-    void theLabelsOfAllStopsAreDrawnOncePerPassAndAgainWhenTheVisitorIsReused() {
+    void theLabelsOfAllStopsAreDrawnOncePerPassAfterTheRoutesAndAgainWhenTheVisitorIsReused() {
         java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(10, 10,
             java.awt.image.BufferedImage.TYPE_INT_ARGB);
         PTAssistantPaintVisitor visitor = new PTAssistantPaintVisitor(image.createGraphics(), null);
-        assertTrue(visitor.claimAllStopRefLabels(), "the first route of a pass draws them");
-        assertFalse(visitor.claimAllStopRefLabels(), "the others of that pass do not");
-        // the layer repaints at once with the visitor of the last paint
+        // every route of a pass asks for them, and they are due once
+        visitor.requestAllStopRefLabels();
+        visitor.requestAllStopRefLabels();
+        assertTrue(visitor.takeAllStopRefLabelsDue());
+        assertFalse(visitor.takeAllStopRefLabelsDue(), "and then not again");
+        // a pass draws them at its end, so that nothing is due after it
+        visitor.requestAllStopRefLabels();
         visitor.visitPrimitives(java.util.Set.of());
-        assertTrue(visitor.claimAllStopRefLabels(), "a new pass draws them again");
+        assertFalse(visitor.takeAllStopRefLabelsDue(), "the pass drew them");
     }
 
     @Test

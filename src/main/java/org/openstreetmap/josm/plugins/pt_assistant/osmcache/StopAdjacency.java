@@ -306,9 +306,7 @@ public final class StopAdjacency {
 
     /** @return an east/north vector in metres from {@code a} to {@code b} */
     private static double[] vector(LatLon a, LatLon b) {
-        double y = (b.lat() - a.lat()) * 111_320.0;
-        double x = (b.lon() - a.lon()) * 111_320.0 * Math.cos(Math.toRadians((a.lat() + b.lat()) / 2));
-        return new double[] {x, y};
+        return org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.eastNorthMetres(a, b);
     }
 
     /** @return whether the platform is on the traffic side (right or left) of a vehicle heading {@code h} at the joint */

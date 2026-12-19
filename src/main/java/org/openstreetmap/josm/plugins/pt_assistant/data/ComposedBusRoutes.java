@@ -111,8 +111,8 @@ public final class ComposedBusRoutes {
         WayConnectionTypeCalculator calculator = new WayConnectionTypeCalculator();
         for (Relation relation : relations) {
             boolean isBus = RouteUtils.isBusRoute(relation);
-            boolean isOtherPt = allPtModes && relation.hasTag("route",
-                "trolleybus", "share_taxi", "tram", "light_rail", "subway", "train", "railway", "monorail", "ferry");
+            // the modes that have always been composed: ferry and railway too, which RouteUtils.isPTRoute leaves out
+            boolean isOtherPt = allPtModes && (RouteUtils.isPTRoute(relation) || relation.hasTag("route", "ferry", "railway"));
             boolean isNonPt = includeNonPtRoutes && relation.hasTag("route", "bicycle", "foot", "horse");
             if (relation.isIncomplete() || !relation.hasTag("type", "route") || (!isBus && !isOtherPt && !isNonPt)
                     || membersByRoute.containsKey(relation)) {

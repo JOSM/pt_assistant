@@ -401,10 +401,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
     }
 
     public static Node getOtherNode(Way way, Node currentNode) {
-        if (way.firstNode().equals(currentNode))
-            return way.lastNode();
-        else
-            return way.firstNode();
+        return WayUtils.getOtherNode(way, currentNode);
     }
 
     /***
@@ -733,12 +730,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
     }
 
     static Node findFirstCommonNode(Way w1, Way w2) {
-        if (w1.firstNode().equals(w2.firstNode()) || w1.firstNode().equals(w2.lastNode())) {
-            return w1.firstNode();
-        } else if (w1.lastNode().equals(w2.firstNode()) || w1.lastNode().equals(w2.lastNode())) {
-            return w1.lastNode();
-        }
-        return null;
+        return WayUtils.findCommonFirstLastNode(w1, w2).orElse(null);
     }
 
     private static void addStopToRelation(Relation rel, PTStop stop) {

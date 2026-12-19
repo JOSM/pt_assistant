@@ -130,4 +130,65 @@ class WayUtilsTest {
         busNoOnly.put("bus:backward", "no");
         assertFalse(WayUtils.isSuitableForBuses(busNoOnly));
     }
+
+    @Test
+    void testBuswayTrackIsSuitableForAllPsvVehicles() {
+        Way buswayTrack = new Way();
+        buswayTrack.put("highway", "pedestrian");
+        buswayTrack.put("access", "no");
+        buswayTrack.put("busway", "track");
+        assertTrue(WayUtils.isSuitableForBuses(buswayTrack));
+        assertTrue(RouteUtils.isWaySuitableForBuses(buswayTrack));
+        assertTrue(RouteUtils.isWaySuitableForPublicTransport(buswayTrack));
+
+        Way buswayTrackOneway = new Way();
+        buswayTrackOneway.put("highway", "residential");
+        buswayTrackOneway.put("oneway", "yes");
+        buswayTrackOneway.put("busway", "track");
+        org.junit.jupiter.api.Assertions.assertEquals(0, RouteUtils.isOnewayForPublicTransport(buswayTrackOneway));
+
+        Way buswayNone = new Way();
+        buswayNone.put("highway", "pedestrian");
+        buswayNone.put("busway", "no");
+        assertFalse(WayUtils.isSuitableForBuses(buswayNone));
+    }
+
+    @Test
+    void testBuswayOnlyCountsAsALaneOrATrackOnARoadThatBusesMayUse() {
+        Way separate = new Way();
+        separate.put("highway", "pedestrian");
+        separate.put("busway", "separate");
+        assertFalse(WayUtils.isSuitableForBuses(separate), "the bus goes on the other way");
+
+        Way noHighway = new Way();
+        noHighway.put("busway", "lane");
+        assertFalse(WayUtils.isSuitableForBuses(noHighway));
+
+        Way forbidden = new Way();
+        forbidden.put("highway", "footway");
+        forbidden.put("busway", "lane");
+        forbidden.put("bus", "no");
+        assertFalse(WayUtils.isSuitableForBuses(forbidden));
+    }
+
+    @Test
+    void testExplicitOnewayForBusesBeatsABuswayLaneOrTrack() {
+        Way plain = new Way();
+        plain.put("highway", "residential");
+        plain.put("oneway", "yes");
+        plain.put("busway", "track");
+        plain.put("oneway:bus", "yes");
+        org.junit.jupiter.api.Assertions.assertEquals(1, RouteUtils.isOnewayForPublicTransport(plain));
+        plain.put("busway:both", "lane");
+        plain.remove("busway");
+        org.junit.jupiter.api.Assertions.assertEquals(1, RouteUtils.isOnewayForPublicTransport(plain));
+
+        Way contraflow = new Way();
+        contraflow.put("highway", "residential");
+        contraflow.put("oneway", "yes");
+        contraflow.put("busway", "opposite_track");
+        contraflow.put("oneway:bus", "yes");
+        org.junit.jupiter.api.Assertions.assertEquals(0, RouteUtils.isOnewayForPublicTransport(contraflow),
+            "a way against the traffic is still an exemption");
+    }
 }

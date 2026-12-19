@@ -89,8 +89,8 @@ final class OsmApiFallback {
         points.sort(Comparator.<double[]>comparingDouble(c -> c[1]).thenComparingDouble(c -> c[0]));
         List<double[]> boxes = new ArrayList<>();
         for (double[] c : points) {
-            double padLat = padMetres / 111_320.0;
-            double padLon = padMetres / (111_320.0 * Math.max(0.01, Math.cos(Math.toRadians(c[0]))));
+            double padLat = org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.latDeltaDegrees(padMetres);
+            double padLon = org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.lonDeltaDegrees(padMetres, c[0]);
             boxes.add(new double[] {c[0] - padLat, c[1] - padLon, c[0] + padLat, c[1] + padLon});
         }
         boolean joined = true;
