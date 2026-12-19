@@ -230,7 +230,15 @@ public final class GtfsOsmIntegrator {
             double bestDist = maxDistance;
             OsmPrimitive bestNode = null;
             double bestNodeDist = maxDistance;
-            for (OsmPrimitive p : dataSet.allNonDeletedPrimitives()) {
+            double padMetres = maxDistance + 20.0;
+            double dLat = padMetres / 111_320.0;
+            double dLon = padMetres / (111_320.0 * Math.max(0.01, Math.cos(Math.toRadians(target.lat()))));
+            org.openstreetmap.josm.data.osm.BBox searchBox = new org.openstreetmap.josm.data.osm.BBox(
+                target.lon() - dLon, target.lat() - dLat, target.lon() + dLon, target.lat() + dLat);
+            List<OsmPrimitive> nearby = new ArrayList<>();
+            nearby.addAll(dataSet.searchNodes(searchBox));
+            nearby.addAll(dataSet.searchWays(searchBox));
+            for (OsmPrimitive p : nearby) {
                 if (!isOsmPlatform(p)) {
                     continue;
                 }

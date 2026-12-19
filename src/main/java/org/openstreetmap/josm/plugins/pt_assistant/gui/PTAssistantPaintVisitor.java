@@ -81,6 +81,8 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
      * @param primitives primitives to render
      */
     public void visitPrimitives(Collection<OsmPrimitive> primitives) {
+        // a new pass: the layer reuses a visitor to repaint at once, and the stop labels are due again
+        drewAllStopRefLabels = false;
         if (primitives == null || primitives.isEmpty()) {
             return;
         }
@@ -118,6 +120,35 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
     }
 
+    private static final BasicStroke STROKE_LEG_SOLID = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
+    private static final BasicStroke STROKE_LEG_DASHED = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND,
+        10f, new float[] {8f, 6f}, 0f);
+    private static final BasicStroke STROKE_CACHED_LEG = new BasicStroke(13f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+    private static final BasicStroke STROKE_HALO_WIDE = new BasicStroke(17f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+    private static final BasicStroke STROKE_HALO_NARROW = new BasicStroke(12f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+    private static final BasicStroke STROKE_SEGMENT = new BasicStroke(5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
+    private static final BasicStroke STROKE_SPLIT = new BasicStroke(7f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
+    private static final BasicStroke STROKE_NET_LEG = new BasicStroke(2.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
+    private static final BasicStroke STROKE_NET_GAP_LEG = new BasicStroke(2.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND,
+        10f, new float[] {6f, 4f}, 0f);
+    private static final BasicStroke STROKE_SEGMENT_END = new BasicStroke(2.5f);
+    private static final BasicStroke STROKE_POLYLINE_DEFAULT = new BasicStroke(4.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
+    private static final Font FONT_VISIT_NUMBER = new Font(Font.SANS_SERIF, Font.BOLD, 16);
+    private static final Color COLOR_HALO_OUTER = new Color(255, 193, 7, 90);
+    private static final Color COLOR_HALO_INNER = new Color(255, 255, 255, 140);
+    private static final Color COLOR_LEG_STOP = new Color(0x1565C0);
+    private static final Color COLOR_VISIT_BADGE = new Color(0x0D47A1);
+    private static final Color COLOR_UNPLACED_STOP = new Color(120, 120, 120, 220);
+
+    private boolean drewAllStopRefLabels;
+
+    /** @return whether the labels of all the routes' stops are still to be drawn in this pass; true once per pass */
+    boolean claimAllStopRefLabels() {
+        boolean first = !drewAllStopRefLabels;
+        drewAllStopRefLabels = true;
+        return first;
+    }
+
     private static Color withOpacity(Color base, int opacityPercent) {
         int alpha = Math.round((Math.max(0, Math.min(100, opacityPercent)) / 100.0f) * 255);
         return new Color(base.getRed(), base.getGreen(), base.getBlue(), alpha);
@@ -128,8 +159,8 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         boolean showLabels = PTProperties.isShowStopLabels(PTViewMode.DEFAULT);
         int opacity = PTProperties.getModeOpacity(PTViewMode.DEFAULT);
 
-        List<RelationMember> rmList = new ArrayList<>();
-        List<RelationMember> revisitedWayList = new ArrayList<>();
+        java.util.Set<RelationMember> rmSet = new java.util.HashSet<>();
+        java.util.Set<RelationMember> revisitedWaySet = new java.util.HashSet<>();
         List<Way> visitedWays = new ArrayList<>();
         // first, draw primitives (colored bands before oneway triangles):
         for (RelationMember rm : r.getMembers()) {
@@ -144,10 +175,9 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 }
             } else if (RouteUtils.isPTWay(rm)) {
                 if (rm.isWay()) {
-                    if (rmList.contains(rm)) {
-                        if (!revisitedWayList.contains(rm)) {
+                    if (rmSet.contains(rm)) {
+                        if (revisitedWaySet.add(rm)) {
                             visit(rm.getWay().getNodes(), 0, true, opacity);
-                            revisitedWayList.add(rm);
                         }
                     } else {
                         visit(rm.getWay().getNodes(), 0, false, opacity);
@@ -156,7 +186,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 } else if (rm.isRelation()) {
                     visit(rm.getRelation());
                 }
-                rmList.add(rm);
+                rmSet.add(rm);
             }
         }
 
@@ -230,13 +260,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             if (!SpiderOffsetCalculator.shouldShowWayForMinLength(way, minWayLengthMeters)) {
                 continue;
             }
-            List<SpiderOffsetCalculator.OffsetPoint> screenPts = new ArrayList<>(way.getNodesCount());
-            for (Node node : way.getNodes()) {
-                if (node.isDrawable()) {
-                    Point pt = mv.getPoint(node);
-                    screenPts.add(new SpiderOffsetCalculator.OffsetPoint(pt.x, pt.y));
-                }
-            }
+            List<SpiderOffsetCalculator.OffsetPoint> screenPts = screenPoints(way.getNodes(), false);
             if (screenPts.size() < 2) {
                 continue;
             }
@@ -289,13 +313,11 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
 
         List<LegMixPlanner.Leg> legs = plan.legs().stream()
             .map(l -> new LegMixPlanner.Leg(l.nodes(), l.leg().gap())).toList();
-        BasicStroke solid = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
-        BasicStroke dashed = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f,
-            new float[] {8f, 6f}, 0f);
         for (LegMixPlanner.Run run : LegMixPlanner.plan(legs)) {
             List<SpiderOffsetCalculator.OffsetPoint> points = screenPoints(run.nodes(), false);
             if (run.legs().size() < 2) {
-                drawPolyline(points, withOpacity(run.colour(), Math.max(opacity, 70)), run.gap() ? dashed : solid);
+                drawPolyline(points, withOpacity(run.colour(), Math.max(opacity, 70)),
+                    run.gap() ? STROKE_LEG_DASHED : STROKE_LEG_SOLID);
                 continue;
             }
             // a stretch of several legs: their colours take turns along it, like a dashed line
@@ -309,12 +331,13 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
         trip.ways().stream().map(tw -> tw.way().way()).distinct().forEach(this::drawWayOnewayTriangles);
         if (showStops) {
+            Color stopColor = withOpacity(COLOR_LEG_STOP, Math.max(opacity, 60));
             for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
                 if (!mark.placed()) {
                     drawUnplacedStop(mark.primitive());
                     continue;
                 }
-                drawStop(mark.primitive(), mark.stopPosition(), withOpacity(new Color(0x1565C0), Math.max(opacity, 60)));
+                drawStop(mark.primitive(), mark.stopPosition(), stopColor);
             }
         }
         if (showLabels && labelsAtThisScale()) {
@@ -340,7 +363,6 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                     map.mapView.repaint();
                 }
             });
-        BasicStroke wide = new BasicStroke(13f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
         int index = 0;
         for (org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedLegs.Leg leg : cached) {
             Color colour = withOpacity(LegMixPlanner.lighter(LegMixPlanner.legColour(index++)), Math.max(opacity, 70));
@@ -350,7 +372,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                     Point pt = mv.getPoint(p);
                     points.add(new SpiderOffsetCalculator.OffsetPoint(pt.x, pt.y));
                 }
-                drawPolyline(points, colour, wide);
+                drawPolyline(points, colour, STROKE_CACHED_LEG);
             }
         }
     }
@@ -363,14 +385,12 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         if (!(g instanceof Graphics2D) || !PTAssistantLayerManager.PTLM.getLayer().isFocused(r)) {
             return;
         }
-        BasicStroke wide = new BasicStroke(17f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
-        BasicStroke narrow = new BasicStroke(12f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
         List<Way> ways = trip.ways().stream().map(tw -> tw.way().way()).distinct().toList();
         for (Way way : ways) {
-            drawPolyline(screenPoints(way.getNodes(), false), new Color(255, 193, 7, 90), wide);
+            drawPolyline(screenPoints(way.getNodes(), false), COLOR_HALO_OUTER, STROKE_HALO_WIDE);
         }
         for (Way way : ways) {
-            drawPolyline(screenPoints(way.getNodes(), false), new Color(255, 255, 255, 140), narrow);
+            drawPolyline(screenPoints(way.getNodes(), false), COLOR_HALO_INNER, STROKE_HALO_NARROW);
         }
     }
 
@@ -392,26 +412,22 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         NetworkLevelsPlanner.Plan plan = NetworkLevelsPlanner.plan(trip);
         drawFocusHalo(r, trip);
 
-        BasicStroke segmentStroke = new BasicStroke(5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
         for (NetworkLevelsPlanner.SegmentPiece piece : plan.segments()) {
-            drawPolyline(screenPoints(piece.nodes(), false), withOpacity(piece.colour(), opacity), segmentStroke);
+            drawPolyline(screenPoints(piece.nodes(), false), withOpacity(piece.colour(), opacity), STROKE_SEGMENT);
         }
-        BasicStroke splitStroke = new BasicStroke(7f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
         for (NetworkLevelsPlanner.StopSplit split : plan.splits()) {
             drawPolyline(screenPoints(split.arriving().getNodes(), false),
-                withOpacity(NetworkLevelsPlanner.ARRIVING, Math.max(opacity, 70)), splitStroke);
+                withOpacity(NetworkLevelsPlanner.ARRIVING, Math.max(opacity, 70)), STROKE_SPLIT);
             drawPolyline(screenPoints(split.leaving().getNodes(), false),
-                withOpacity(NetworkLevelsPlanner.LEAVING, Math.max(opacity, 70)), splitStroke);
+                withOpacity(NetworkLevelsPlanner.LEAVING, Math.max(opacity, 70)), STROKE_SPLIT);
         }
         for (NetworkLevelsPlanner.SegmentEnd end : plan.segmentEnds()) {
             drawSegmentEnd(end);
         }
-        BasicStroke legStroke = new BasicStroke(2.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
-        BasicStroke gapLegStroke = new BasicStroke(2.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f,
-            new float[] {6f, 4f}, 0f);
         for (NetworkLevelsPlanner.LegPiece leg : plan.legs()) {
             drawPolyline(SpiderOffsetCalculator.offsetPolyline(screenPoints(leg.nodes(), false), 8.0),
-                withOpacity(leg.colour(), Math.max(opacity, 70)), leg.leg().gap() ? gapLegStroke : legStroke);
+                withOpacity(leg.colour(), Math.max(opacity, 70)),
+                leg.leg().gap() ? STROKE_NET_GAP_LEG : STROKE_NET_LEG);
         }
         trip.ways().stream().map(tw -> tw.way().way()).distinct().forEach(this::drawWayOnewayTriangles);
         if (showStops) {
@@ -494,7 +510,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         Stroke prevStroke = g2d.getStroke();
         Color prevColor = g2d.getColor();
         g2d.setColor(Color.BLACK);
-        g2d.setStroke(new BasicStroke(2.5f));
+        g2d.setStroke(STROKE_SEGMENT_END);
         g2d.drawLine((int) Math.round(a.x - nx), (int) Math.round(a.y - ny),
             (int) Math.round(a.x + nx), (int) Math.round(a.y + ny));
         g2d.setStroke(prevStroke);
@@ -509,14 +525,14 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         String text = mark.visits().stream().map(String::valueOf).collect(java.util.stream.Collectors.joining(","));
         Color prevColor = g.getColor();
         Font prevFont = g.getFont();
-        g.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 16));
+        g.setFont(FONT_VISIT_NUMBER);
         java.awt.FontMetrics metrics = g.getFontMetrics();
         int width = metrics.stringWidth(text) + 10;
         int height = metrics.getAscent() + 6;
         int x = p.x + 12;
         int y = p.y - 12 - height;
         // a badge, so that the number reads on any background
-        g.setColor(new Color(0x0D47A1));
+        g.setColor(COLOR_VISIT_BADGE);
         g.fillRoundRect(x, y, width, height, 8, 8);
         g.setColor(Color.WHITE);
         g.drawRoundRect(x, y, width, height, 8, 8);
@@ -620,7 +636,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
         Point p = mv.getPoint(primitive.getBBox().getCenter());
         Color prevColor = g.getColor();
-        g.setColor(new Color(120, 120, 120, 220));
+        g.setColor(COLOR_UNPLACED_STOP);
         g.fillOval(p.x - 8, p.y - 8, 16, 16);
         g.setColor(Color.WHITE);
         g.drawLine(p.x - 4, p.y - 4, p.x + 4, p.y + 4);
@@ -629,7 +645,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     }
 
     private void drawPolyline(List<SpiderOffsetCalculator.OffsetPoint> points, Color color) {
-        drawPolyline(points, color, new BasicStroke(4.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        drawPolyline(points, color, STROKE_POLYLINE_DEFAULT);
     }
 
     private void drawPolyline(List<SpiderOffsetCalculator.OffsetPoint> points, Color color, Stroke stroke) {
@@ -691,7 +707,10 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             }
         }
 
-        // show the magenta ref value of all the routes
+        // show the magenta ref value of all the routes once per paint pass (and once per stop)
+        if (!claimAllStopRefLabels()) {
+            return;
+        }
 
         Collection<Relation> allRelations = null;
         if (MainApplication.getLayerManager().getEditLayer() != null
@@ -699,18 +718,16 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             allRelations = MainApplication.getLayerManager().getEditLayer().getDataSet().getRelations();
 
         if (allRelations != null) {
+            java.util.Set<OsmPrimitive> drawnStops = new java.util.HashSet<>();
             for (Relation rel : allRelations) {
                 for (RelationMember rm : rel.getMembers()) {
                     if (PTStop.isPTStop(rm) || (rm.getMember().isIncomplete()
                             && (rm.isNode() || rm.hasRole(PUBLIC_TRANSPORT_NODE_ROLES)))) {
-
-                        if (PTStop.isPTStopPosition(rm)) {
-                            drawStopLabel(rm.getMember());
-                        } else if (PTStop.isPTPlatform(rm)) {
+                        if ((PTStop.isPTStopPosition(rm) || PTStop.isPTPlatform(rm))
+                                && drawnStops.add(rm.getMember())) {
                             drawStopLabel(rm.getMember());
                         }
                     }
-
                 }
             }
         }
