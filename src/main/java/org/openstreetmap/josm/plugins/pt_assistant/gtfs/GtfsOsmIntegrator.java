@@ -235,7 +235,6 @@ public final class GtfsOsmIntegrator {
             List<OsmPrimitive> nearby = new ArrayList<>();
             nearby.addAll(dataSet.searchNodes(searchBox));
             nearby.addAll(dataSet.searchWays(searchBox));
-            nearby.addAll(dataSet.searchRelations(searchBox));
             for (OsmPrimitive p : nearby) {
                 if (!isOsmPlatform(p)) {
                     continue;

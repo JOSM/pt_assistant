@@ -81,6 +81,8 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
      * @param primitives primitives to render
      */
     public void visitPrimitives(Collection<OsmPrimitive> primitives) {
+        // a new pass: the layer reuses a visitor to repaint at once, and the stop labels are due again
+        drewAllStopRefLabels = false;
         if (primitives == null || primitives.isEmpty()) {
             return;
         }
@@ -139,6 +141,13 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     private static final Color COLOR_UNPLACED_STOP = new Color(120, 120, 120, 220);
 
     private boolean drewAllStopRefLabels;
+
+    /** @return whether the labels of all the routes' stops are still to be drawn in this pass; true once per pass */
+    boolean claimAllStopRefLabels() {
+        boolean first = !drewAllStopRefLabels;
+        drewAllStopRefLabels = true;
+        return first;
+    }
 
     private static Color withOpacity(Color base, int opacityPercent) {
         int alpha = Math.round((Math.max(0, Math.min(100, opacityPercent)) / 100.0f) * 255);
@@ -699,10 +708,9 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
 
         // show the magenta ref value of all the routes once per paint pass (and once per stop)
-        if (drewAllStopRefLabels) {
+        if (!claimAllStopRefLabels()) {
             return;
         }
-        drewAllStopRefLabels = true;
 
         Collection<Relation> allRelations = null;
         if (MainApplication.getLayerManager().getEditLayer() != null
