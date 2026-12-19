@@ -415,8 +415,10 @@ public class DuckDbGtfsFeed {
         int[] feedWeekdayCounts = new int[7];
         Map<String, Set<LocalDate>> datesByService = Map.of();
         Map<String, List<GtfsShapePoint>> shapesById = Map.of();
+        LocalDate[] feedRange = {null, null};
 
         try (Connection conn = DuckDbBridge.openConnection()) {
+            feedRange = loadFeedDateRange(conn);
             Set<String> tripCols = tableColumns(conn, "trips");
             Set<String> stCols = tableColumns(conn, "stop_times");
             boolean hasServiceId = tripCols.contains("service_id");
@@ -666,12 +668,49 @@ public class DuckDbGtfsFeed {
             List<String> notes = GtfsScheduleAnalyzer.buildNotes(
                 activeWeekdays, minutesByDay.get(i), rawMinutes.get(i), cls);
             List<Integer> sortedDepMins = rawMinutes.get(i).stream().sorted().collect(Collectors.toList());
+            LocalDate firstDate = variantDates.get(i).stream().min(Comparator.naturalOrder()).orElse(null);
+            LocalDate lastDate = variantDates.get(i).stream().max(Comparator.naturalOrder()).orElse(null);
             schedules.add(new GtfsVariantSchedule(
                 i, variantTrips[i], variantDates.get(i).size(), cls.getCategory(),
-                cls.getExactDates(), oh, interval, duration, distanceKm, notes, gridAvg, gridDays, sortedDepMins
+                cls.getExactDates(), oh, interval, duration, distanceKm, notes, gridAvg, gridDays, sortedDepMins,
+                firstDate, lastDate, feedRange[0], feedRange[1]
             ));
         }
         return schedules;
+    }
+
+    /**
+     * @return the first and the last date that the feed's calendar and calendar_dates cover, whatever routes are
+     *         asked for; null for either if the feed gives no dates
+     */
+    private LocalDate[] loadFeedDateRange(Connection conn) throws SQLException {
+        LocalDate first = null;
+        LocalDate last = null;
+        List<String[]> sources = new ArrayList<>();
+        if (hasTable("calendar") && tableColumns(conn, "calendar").containsAll(List.of("start_date", "end_date"))) {
+            sources.add(new String[] {"calendar", "start_date", "end_date"});
+        }
+        if (hasTable("calendar_dates") && tableColumns(conn, "calendar_dates").contains("date")) {
+            sources.add(new String[] {"calendar_dates", "date", "date"});
+        }
+        for (String[] s : sources) {
+            // dates are written 20261207 or 2026-12-07: either sorts by date as text
+            String sql = "SELECT MIN(CAST(" + s[1] + " AS VARCHAR)), MAX(CAST(" + s[2] + " AS VARCHAR)) FROM "
+                + tableExpr(s[0]);
+            try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+                if (rs.next()) {
+                    LocalDate a = GtfsScheduleAnalyzer.parseGtfsDate(rs.getString(1));
+                    LocalDate b = GtfsScheduleAnalyzer.parseGtfsDate(rs.getString(2));
+                    if (a != null && (first == null || a.isBefore(first))) {
+                        first = a;
+                    }
+                    if (b != null && (last == null || b.isAfter(last))) {
+                        last = b;
+                    }
+                }
+            }
+        }
+        return new LocalDate[] {first, last};
     }
 
     private Map<String, Set<LocalDate>> loadServiceDates(Connection conn, Set<String> wantedServices)

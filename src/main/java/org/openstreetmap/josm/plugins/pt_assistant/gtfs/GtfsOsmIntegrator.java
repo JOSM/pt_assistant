@@ -620,7 +620,7 @@ public final class GtfsOsmIntegrator {
             target.put("colour:text", gtfsTextColour);
         }
         if (schedule != null) {
-            if (!schedule.getOpeningHours().isEmpty()) {
+            if (activeProfile.getScheduleOptions().openingHours() && !schedule.getOpeningHours().isEmpty()) {
                 target.put("opening_hours", schedule.getOpeningHours());
             }
             if (!schedule.getInterval().isEmpty()) {

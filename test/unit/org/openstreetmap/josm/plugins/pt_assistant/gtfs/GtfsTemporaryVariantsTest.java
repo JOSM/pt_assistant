@@ -1,0 +1,171 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.openstreetmap.josm.data.Preferences;
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSchedule;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile.ScheduleOptions;
+import org.openstreetmap.josm.spi.preferences.Config;
+
+/** Variants that run for a short time only, and what a feed's profile says about opening hours. */
+class GtfsTemporaryVariantsTest {
+
+    @TempDir
+    Path tempDir;
+
+    @BeforeAll
+    static void initConfig() {
+        Config.setPreferencesInstance(new Preferences());
+    }
+
+    private static final LocalDate FEED_FIRST = LocalDate.of(2026, 12, 1);
+    private static final LocalDate FEED_LAST = LocalDate.of(2027, 2, 11);
+
+    @Test
+    void aVariantIsShortLivedWhenItRunsForFewDaysInsideTheFeed() {
+        LocalDate first = LocalDate.of(2026, 12, 10);
+        assertTrue(GtfsScheduleAnalyzer.isShortLived(first, LocalDate.of(2026, 12, 14), FEED_FIRST, FEED_LAST, 31));
+        // 31 days counted from the first to the last date, both included
+        assertTrue(GtfsScheduleAnalyzer.isShortLived(first, first.plusDays(30), FEED_FIRST, FEED_LAST, 31));
+        assertFalse(GtfsScheduleAnalyzer.isShortLived(first, first.plusDays(31), FEED_FIRST, FEED_LAST, 31));
+        // a single day
+        assertTrue(GtfsScheduleAnalyzer.isShortLived(first, first, FEED_FIRST, FEED_LAST, 1));
+    }
+
+    @Test
+    void aVariantThatTheFeedCutsShortIsNotShortLived() {
+        LocalDate mid = LocalDate.of(2026, 12, 10);
+        // begins with the feed: it may have run for long before
+        assertFalse(GtfsScheduleAnalyzer.isShortLived(FEED_FIRST, mid, FEED_FIRST, FEED_LAST, 31));
+        // ends with the feed: it may go on
+        assertFalse(GtfsScheduleAnalyzer.isShortLived(LocalDate.of(2027, 2, 1), FEED_LAST, FEED_FIRST, FEED_LAST, 31));
+    }
+
+    @Test
+    void nothingIsShortLivedWithoutALimitOrWithoutDates() {
+        LocalDate d = LocalDate.of(2026, 12, 10);
+        assertFalse(GtfsScheduleAnalyzer.isShortLived(d, d, FEED_FIRST, FEED_LAST, 0));
+        assertFalse(GtfsScheduleAnalyzer.isShortLived(null, null, FEED_FIRST, FEED_LAST, 31));
+        assertFalse(GtfsScheduleAnalyzer.isShortLived(d, d, null, null, 31));
+    }
+
+    @Test
+    void theScheduleOptionsOfAProfileArePassedOnAndKeptInItsJson() throws Exception {
+        // a profile that does not say keeps what it did before: opening hours everywhere
+        GtfsOperatorProfile old = GtfsOperatorProfile.fromJson(new ByteArrayInputStream(
+            "{\"id\":\"x\",\"name\":\"X\"}".getBytes(StandardCharsets.UTF_8)));
+        assertEquals(ScheduleOptions.DEFAULT, old.getScheduleOptions());
+        assertTrue(old.getScheduleOptions().openingHours());
+        assertTrue(old.getScheduleOptions().shorterVariantOpeningHours());
+
+        ScheduleOptions set = new ScheduleOptions(14, false, false);
+        GtfsOperatorProfile profile = GtfsOperatorProfile.GENERIC.withScheduleOptions(set);
+        assertEquals(set, profile.getScheduleOptions());
+        assertEquals(set, GtfsOperatorProfile.fromJson(new ByteArrayInputStream(
+            profile.toJsonString().getBytes(StandardCharsets.UTF_8))).getScheduleOptions());
+        // the other settings keep them
+        assertEquals(set, profile.withLeftHandTraffic(true).getScheduleOptions());
+        assertEquals(set, profile.withStopMembers(GtfsOperatorProfile.StopMembers.BOTH).getScheduleOptions());
+        assertEquals(set, profile.withStopRefKeys(List.of("ref")).getScheduleOptions());
+        assertEquals(set, profile.asProfileFor("y", "Y", "gr:").getScheduleOptions());
+        assertEquals(0, new ScheduleOptions(-5, true, true).temporaryMaxDays());
+    }
+
+    @Test
+    void aRouteGetsNoOpeningHoursWhenTheProfileLeavesThemOut() {
+        GtfsRoute bus = new GtfsRoute("r1", "7", "Bus 7", 3, "", "");
+        GtfsVariant variant = new GtfsVariant("r1", List.of("s1", "s2"), 20, "full", "Two");
+        GtfsVariantSchedule schedule = new GtfsVariantSchedule(0, 20, 60, GtfsModels.ScheduleCategory.REGULAR,
+            List.of(), "Mo-Fr 06:00-20:00", List.of(), new double[7][24], new int[7][24]);
+        Map<String, GtfsStop> stops = Map.of(
+            "s1", new GtfsStop("s1", "1", "One", 51.21, 4.40),
+            "s2", new GtfsStop("s2", "2", "Two", 51.22, 4.41));
+
+        for (boolean on : new boolean[] {true, false}) {
+            GtfsOperatorProfile profile = GtfsOperatorProfile.GENERIC
+                .withScheduleOptions(new ScheduleOptions(31, on, true));
+            GtfsModels.GtfsLine line = GtfsModels.GtfsLine.groupRoutes(List.of(bus), profile).get(0);
+            DataSet ds = new DataSet();
+            GtfsOsmIntegrator.LineApplyResult res = GtfsOsmIntegrator.buildApplyLine(ds, line,
+                List.of(new GtfsOsmIntegrator.VariantApplySpec(bus, variant, schedule, null)),
+                stops, true, profile, Map.of());
+            assertTrue(res.getCommand().executeCommand());
+            Relation route = ds.getRelations().stream().filter(r -> "route".equals(r.get("type"))).findFirst()
+                .orElseThrow();
+            if (on) {
+                assertEquals("Mo-Fr 06:00-20:00", route.get("opening_hours"));
+            } else {
+                assertNull(route.get("opening_hours"));
+            }
+        }
+    }
+
+    @Test
+    void theFeedGivesWhenEachVariantRunsFirstAndLastAndWhatTheFeedCovers() throws Exception {
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement()) {
+            copy(stmt, "routes", "SELECT 'r1' AS route_id, '7' AS route_short_name, 'Line' AS route_long_name, 3 AS route_type");
+            copy(stmt, "trips", "SELECT 'main' AS trip_id, 'r1' AS route_id, 'svcMain' AS service_id, '' AS shape_id, 'End' AS trip_headsign "
+                + "UNION ALL SELECT 'detour', 'r1', 'svcDetour', '', 'End'");
+            copy(stmt, "stop_times", "SELECT 'main' AS trip_id, 's1' AS stop_id, 1 AS stop_sequence, '08:00:00' AS departure_time "
+                + "UNION ALL SELECT 'main', 's2', 2, '08:10:00' "
+                + "UNION ALL SELECT 'detour', 's1', 1, '09:00:00' "
+                + "UNION ALL SELECT 'detour', 's3', 2, '09:05:00' "
+                + "UNION ALL SELECT 'detour', 's2', 3, '09:15:00'");
+            copy(stmt, "stops", "SELECT 's1' AS stop_id, '1' AS stop_code, 'A' AS stop_name, 51.21 AS stop_lat, 4.40 AS stop_lon "
+                + "UNION ALL SELECT 's2', '2', 'B', 51.22, 4.41 UNION ALL SELECT 's3', '3', 'C', 51.215, 4.405");
+            // the main service runs from the first to the last date of the feed; the detour for five days between
+            copy(stmt, "calendar_dates", "SELECT 'svcMain' AS service_id, '20261201' AS date, 1 AS exception_type "
+                + "UNION ALL SELECT 'svcMain', '20261215', 1 UNION ALL SELECT 'svcMain', '20270211', 1 "
+                + "UNION ALL SELECT 'svcDetour', '20261210', 1 UNION ALL SELECT 'svcDetour', '20261214', 1");
+        }
+        DuckDbGtfsFeed feed = new DuckDbGtfsFeed(tempDir);
+        List<GtfsVariant> variants = feed.loadStopPatterns(List.of("r1"), false, 1);
+        List<GtfsVariantSchedule> schedules = feed.loadSchedules(List.of("r1"), variants);
+        assertEquals(2, schedules.size());
+        for (int i = 0; i < 2; i++) {
+            boolean detour = variants.get(i).getStopIds().size() == 3;
+            GtfsVariantSchedule s = schedules.get(i);
+            if (detour) {
+                assertEquals(LocalDate.of(2026, 12, 10), s.getFirstDate());
+                assertEquals(LocalDate.of(2026, 12, 14), s.getLastDate());
+                assertEquals(5, s.getLifespanDays());
+                assertTrue(s.isShortLived(31));
+                assertFalse(s.isShortLived(0));
+                assertFalse(s.isShortLived(4));
+            } else {
+                assertEquals(FEED_FIRST, s.getFirstDate());
+                assertEquals(FEED_LAST, s.getLastDate());
+                // it is the feed that stops it, not a short life
+                assertFalse(s.isShortLived(100000));
+            }
+        }
+    }
+
+    private void copy(Statement stmt, String table, String select) throws Exception {
+        Files.createDirectories(tempDir);
+        stmt.execute("COPY (" + select + ") TO '" + DuckDbBridge.escapeSqlString(
+            tempDir.resolve(table + ".parquet").toString()) + "' (FORMAT PARQUET)");
+    }
+}
