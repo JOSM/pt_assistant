@@ -1759,7 +1759,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     names(Collections.singletonList(leg.from().way())), names(Collections.singletonList(leg.to().way()))));
             }
         }
-        List<StopLegConnector.LegPlan> legs = legsOfPart(plan.newLegs());
+        // a leg whose path still leaves or joins a roundabout part in the middle (the split was declined, or did not
+        // happen) would put the whole part in the route, which does not join up: it is not offered
+        Set<OsmPrimitive> blockedFrom = plan.cuts().stream().map(c -> c.from().stop()).collect(Collectors.toSet());
+        List<StopLegConnector.LegPlan> legs = legsOfPart(plan.newLegs()).stream()
+            .filter(l -> !blockedFrom.contains(l.from().stop())).collect(Collectors.toList());
+        if (legs.size() < legsOfPart(plan.newLegs()).size()) {
+            journal().reasonedOnce(HelperJournal.Kind.DECISION, () -> tr("Legs that leave or join a roundabout "
+                + "in the middle of one of its ways are not offered: the roundabout was not split there"));
+        }
         List<StopLegConnector.LegPlan> accepted = new ArrayList<>();
         // the number of each accepted leg, and of the leg at which "Add all" was chosen (0: never)
         List<Integer> numbers = new ArrayList<>();
@@ -1898,6 +1906,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return false;
         }
         List<org.openstreetmap.josm.command.Command> commands = new ArrayList<>();
+        Map<Way, List<Way>> parts = new LinkedHashMap<>();
         // each way is split at all of its nodes at once; the ways that result are not split again
         for (Map.Entry<Way, List<Node>> e : byWay.entrySet()) {
             SplitWayCommand split = SplitWayCommand.split(e.getKey(), e.getValue(), Collections.emptyList());
@@ -1906,8 +1915,60 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
             UndoRedoHandler.getInstance().add(split);
             commands.add(split);
+            parts.put(e.getKey(), Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
+                .collect(Collectors.toList()));
         }
+        remapStopWays(parts);
+        syncMembersWithEditor();
         return !commands.isEmpty();
+    }
+
+    /**
+     * After ways were split: a stop the mapper chose a split way for is served by the part that lies at the stop, not
+     * by the original way, which may be left with the part that has no stop. A stop that was chosen to have no way
+     * keeps that.
+     *
+     * @param parts the parts that each split way resulted in, the original way among them
+     */
+    void remapStopWays(Map<Way, List<Way>> parts) {
+        for (Map.Entry<OsmPrimitive, Way> e : stopWays().entrySet()) {
+            List<Way> options = e.getValue() == null ? null : parts.get(e.getValue());
+            LatLon at = StopLegConnector.position(e.getKey());
+            if (options == null || at == null) {
+                continue;
+            }
+            Way best = options.get(0);
+            double bestDistance = Double.MAX_VALUE;
+            for (Way part : options) {
+                double d = e.getKey() instanceof Node n && part.containsNode(n) ? 0 : StopWayFinder.distanceMetres(at, part);
+                if (d < bestDistance) {
+                    bestDistance = d;
+                    best = part;
+                }
+            }
+            e.setValue(best);
+        }
+    }
+
+    /**
+     * After a split the relation editor may have reloaded its member table, as the split changed the relation: the
+     * helper's list follows it, so the walk and the plans use the same members as the editor lists.
+     */
+    void syncMembersWithEditor() {
+        if (memberTableModel == null || members == null || inStepWithEditor()) {
+            return;
+        }
+        RelationMember current = currentIndex >= 0 && currentIndex < members.size() ? members.get(currentIndex) : null;
+        List<RelationMember> now = new ArrayList<>();
+        for (int i = 0; i < memberTableModel.getRowCount(); i++) {
+            now.add(memberTableModel.getValue(i));
+        }
+        members = now;
+        waysAlreadyPresent.clear();
+        getListOfAllWays();
+        int at = current == null ? -1 : IntStream.range(0, now.size())
+            .filter(i -> now.get(i).getMember() == current.getMember()).findFirst().orElse(-1);
+        currentIndex = at >= 0 ? at : Math.min(currentIndex, Math.max(0, now.size() - 1));
     }
 
     LegAnswer askLeg(StopLegConnector.LegPlan leg, int number, int count) {
