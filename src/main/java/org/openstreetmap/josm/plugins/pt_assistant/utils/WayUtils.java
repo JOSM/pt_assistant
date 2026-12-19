@@ -54,7 +54,7 @@ public final class WayUtils {
         );
     }
 
-    /** @return whether the ways have a node in common, anywhere along them (not only at their ends) */
+    /** Returns whether the ways have a node in common, anywhere along them (not only at their ends). */
     public static boolean shareNode(final Way w1, final Way w2) {
         return findFirstCommonNode(w1, w2).isPresent();
     }
@@ -106,7 +106,7 @@ public final class WayUtils {
         );
     }
 
-    /** @return the endpoint of {@code way} opposite {@code node}, or {@code null} if {@code way} is empty */
+    /** Returns the endpoint of {@code way} opposite {@code node}, or {@code null} if {@code way} is empty. */
     public static Node getOtherNode(final Way way, final Node node) {
         if (way == null || way.getNodesCount() == 0) {
             return null;
@@ -142,7 +142,7 @@ public final class WayUtils {
         return hasBuswayTrackOrLane(way) && !forbidsBusAndPsv(way);
     }
 
-    /** @return whether the road has a bus lane or a bus track, on either side; a busway mapped as a way of its own does not count */
+    /** Returns whether the road has a bus lane or a bus track, on either side; a busway mapped as a way of its own does not count. */
     private static boolean hasBuswayTrackOrLane(Way way) {
         return way.hasKey("highway") && (way.hasTag("busway", "lane", "opposite_lane", "track", "opposite_track")
             || way.hasTag("busway:left", "lane", "track") || way.hasTag("busway:right", "lane", "track")

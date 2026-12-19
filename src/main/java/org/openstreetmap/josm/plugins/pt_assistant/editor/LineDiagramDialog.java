@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.editor;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trc;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BasicStroke;
@@ -87,7 +88,7 @@ public final class LineDiagramDialog extends JDialog {
     private final DataSet dataSet;
     private final String lineKey;
     private final JComboBox<Style> style = new JComboBox<>(Style.values());
-    private final JCheckBox portrait = new JCheckBox(tr("Portrait"));
+    private final JCheckBox portrait = new JCheckBox(trc("page orientation, as opposed to landscape", "Portrait"));
     private final JCheckBox showGtfs = new JCheckBox(tr("GTFS variants without a route"), true);
     private final JLabel status = new JLabel();
     private final DiagramPanel diagram = new DiagramPanel();
@@ -222,14 +223,11 @@ public final class LineDiagramDialog extends JDialog {
         if (s == null) {
             return "";
         }
-        switch (s) {
-        case PER_DIRECTION:
-            return tr("one diagram per direction");
-        case PER_VARIANT:
-            return tr("one row per variant");
-        default:
-            return tr("folded metro map");
-        }
+        return switch (s) {
+            case PER_DIRECTION -> tr("one diagram per direction");
+            case PER_VARIANT -> tr("one row per variant");
+            default -> tr("folded metro map");
+        };
     }
 
     // ------------------------------------------------------------------ data
@@ -260,7 +258,7 @@ public final class LineDiagramDialog extends JDialog {
         for (Trip trip : line.trips()) {
             List<DiagramStop> stops = trip.visits().stream().map(StopVisit::stop).map(LineDiagramDialog::diagramStop)
                 .toList();
-            out.add(new Variant(routeLabel(trip) + "  (" + tr("{0} stops", stops.size()) + ")", Kind.ROUTE,
+            out.add(new Variant(routeLabel(trip) + "  (" + trn("{0} stop", "{0} stops", stops.size(), stops.size()) + ")", Kind.ROUTE,
                 VARIANT_COLOURS[i++ % VARIANT_COLOURS.length], stops, trip));
         }
         return out;
@@ -322,8 +320,8 @@ public final class LineDiagramDialog extends JDialog {
                 if (partOf != null) {
                     List<DiagramStop> stops = partOf.visits().subList(part.fromVisit(), part.toVisit() + 1).stream()
                         .map(StopVisit::stop).map(LineDiagramDialog::diagramStop).toList();
-                    out.add(new Variant(tr("GTFS → {0}, {1} trips: part of {2}", headsign, variant.getTripCount(),
-                        routeLabel(partOf)), Kind.GTFS_PART, c, stops, variant));
+                    out.add(new Variant(trn("GTFS → {0}, {1} trip: part of {2}", "GTFS → {0}, {1} trips: part of {2}",
+                        variant.getTripCount(), headsign, variant.getTripCount(), routeLabel(partOf)), Kind.GTFS_PART, c, stops, variant));
                 } else {
                     List<DiagramStop> stops = new ArrayList<>();
                     for (String id : variant.getStopIds()) {
@@ -331,7 +329,8 @@ public final class LineDiagramDialog extends JDialog {
                         stops.add(new DiagramStop(s == null ? id : s.getStopName(),
                             s == null ? null : new LatLon(s.getLat(), s.getLon()), "gtfs:" + f.feedId() + ":" + id, null));
                     }
-                    out.add(new Variant(tr("GTFS → {0}, {1} trips: no route", headsign, variant.getTripCount()),
+                    out.add(new Variant(trn("GTFS → {0}, {1} trip: no route", "GTFS → {0}, {1} trips: no route",
+                        variant.getTripCount(), headsign, variant.getTripCount()),
                         Kind.GTFS_UNMAPPED, c, stops, variant));
                 }
             }

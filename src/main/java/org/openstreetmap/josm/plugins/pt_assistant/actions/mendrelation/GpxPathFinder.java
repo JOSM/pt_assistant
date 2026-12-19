@@ -93,7 +93,7 @@ final class GpxPathFinder {
             : path;
     }
 
-    /** @return the distance in metres from {@code point} to the stretch {@code a}-{@code b} */
+    /** Returns the distance in metres from {@code point} to the stretch {@code a}-{@code b}. */
     static double distanceToSegment(LatLon point, LatLon a, LatLon b) {
         double metresPerDegree = GeometryUtils.METRES_PER_DEGREE_LAT;
         double lonScale = Math.cos(Math.toRadians(point.lat())) * metresPerDegree;
@@ -168,12 +168,12 @@ final class GpxPathFinder {
             for (Way candidate : step.node.getParentWays()) {
                 if (candidate == target || candidate == start || !isGpxRoad(relation, candidate)
                         || waysAlreadyPresent.containsKey(candidate)
-                        || candidate != step.way
-                            && PublicTransportMendRelationAction.violatedRestriction(relation, candidate, step.way, step.node) != null) {
+                        || (candidate != step.way
+                            && PublicTransportMendRelationAction.violatedRestriction(relation, candidate, step.way, step.node) != null)) {
                     continue;
                 }
-                if (candidate != step.way && (WayUtils.isPartOfSplitRoundAbout(step.way) && !step.way.isFirstLastNode(step.node)
-                        || WayUtils.isPartOfSplitRoundAbout(candidate) && !candidate.isFirstLastNode(step.node))) {
+                if (candidate != step.way && ((WayUtils.isPartOfSplitRoundAbout(step.way) && !step.way.isFirstLastNode(step.node))
+                        || (WayUtils.isPartOfSplitRoundAbout(candidate) && !candidate.isFirstLastNode(step.node)))) {
                     // a split roundabout is driven in whole ways: nothing is cut out of one
                     continue;
                 }
@@ -212,7 +212,7 @@ final class GpxPathFinder {
                 } else if (j < 0 || j >= size) {
                     continue;
                 }
-                if (offset > 0 && direction < 0 || offset < 0 && direction > 0) {
+                if ((offset > 0 && direction < 0) || (offset < 0 && direction > 0)) {
                     continue;
                 }
                 Node next = nodes.get(j);
@@ -224,7 +224,7 @@ final class GpxPathFinder {
                 double deviation = gpxGuide.edgeDeviation(a, b);
                 // going round a roundabout may well go back along the track for a moment
                 if (deviation > GPX_CORRIDOR_METRES
-                        || !ring && gpxGuide.progressDelta(a, b) < -GPX_BACKWARD_METRES) {
+                        || (!ring && gpxGuide.progressDelta(a, b) < -GPX_BACKWARD_METRES)) {
                     continue;
                 }
                 double ratio = deviation / GpxGuide.FOLLOW_THRESHOLD_METRES;

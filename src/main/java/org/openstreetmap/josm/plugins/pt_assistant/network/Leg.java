@@ -15,7 +15,7 @@ import java.util.List;
 public record Leg(Trip trip, StopVisit from, StopVisit to, int fromWay, int toWay, List<SegmentSpan> spans,
     boolean gap) {
 
-    /** @return the leg's ways in the order of travel */
+    /** Returns the leg's ways in the order of travel. */
     public List<DirectedWay> ways() {
         List<DirectedWay> out = new ArrayList<>();
         for (SegmentSpan span : spans) {

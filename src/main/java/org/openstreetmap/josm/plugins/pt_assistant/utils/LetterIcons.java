@@ -36,7 +36,7 @@ public final class LetterIcons {
         window.setIconImages(images(letters, background));
     }
 
-    /** @return the icon in the sizes window managers ask for, smallest first */
+    /** Returns the icon in the sizes window managers ask for, smallest first. */
     public static List<Image> images(String letters, Color background) {
         List<Image> out = new ArrayList<>(SIZES.length);
         for (int size : SIZES) {
@@ -45,7 +45,7 @@ public final class LetterIcons {
         return out;
     }
 
-    /** @return one square icon of {@code size} pixels */
+    /** Returns one square icon of {@code size} pixels. */
     public static BufferedImage image(String letters, Color background, int size) {
         BufferedImage img = new BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = img.createGraphics();
@@ -96,7 +96,7 @@ public final class LetterIcons {
         return w;
     }
 
-    /** @return the height of the capitals of {@code count} lines with their gaps */
+    /** Returns the height of the capitals of {@code count} lines with their gaps. */
     private static float blockHeight(FontMetrics fm, int count) {
         float capHeight = fm.getAscent() * 0.72f;
         return capHeight * (count + 0.2f * (count - 1));

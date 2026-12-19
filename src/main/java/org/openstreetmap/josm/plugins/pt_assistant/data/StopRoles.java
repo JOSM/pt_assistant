@@ -31,8 +31,8 @@ public final class StopRoles {
     }
 
     /**
-     * @return what the member is: by its tags, or, if it is not downloaded, by its role ({@code stop*} for a node,
-     * {@code platform*}); null if it is no stop of the route
+     * Returns what the member is: by its tags, or, if it is not downloaded, by its role ({@code stop*} for a node,
+     * {@code platform*}); null if it is no stop of the route.
      */
     public static Kind kindOf(RelationMember member) {
         OsmPrimitive p = member.getMember();
@@ -49,7 +49,7 @@ public final class StopRoles {
         return PTStop.isPTPlatform(member) ? Kind.PLATFORM : null;
     }
 
-    /** @return whether the member counts as a stop when the stops of a route are numbered */
+    /** Returns whether the member counts as a stop when the stops of a route are numbered. */
     public static boolean isStopLike(RelationMember member) {
         if (kindOf(member) != null) {
             return true;
@@ -69,9 +69,9 @@ public final class StopRoles {
     }
 
     /**
-     * @return whether a stop_position and a platform that the route lists next to each other are one stop: one is
+     * Returns whether a stop_position and a platform that the route lists next to each other are one stop: one is
      * not downloaded (the roles are all there is), or they are in one stop_area, have the same name, or lie within
-     * {@value #SAME_STOP_METRES} m of each other
+     * {@value #SAME_STOP_METRES} m of each other.
      */
     public static boolean sameStop(RelationMember a, RelationMember b) {
         Kind ka = kindOf(a);
@@ -98,7 +98,7 @@ public final class StopRoles {
     }
 
     /**
-     * @return for each member the number of its stop, counted from 1, or 0 for a member that is no stop. A stop_position
+     * Returns for each member the number of its stop, counted from 1, or 0 for a member that is no stop. A stop_position
      * and a platform listed next to each other have the same number.
      */
     public static int[] numbers(List<RelationMember> members) {

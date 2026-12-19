@@ -454,6 +454,8 @@ public class PTStop extends RelationMember implements ILatLon {
     }
 
     /**
+     * Returns the latitude or longitude of the stop, as given by the function.
+     *
      * @param fun set this to the method reference of either {@link ILatLon#lat()} or {@link ILatLon#lon()} to make this return the latitude or longitude
      * @return the result of applying {@code fun} to the center of {@link #platform}.
      * Or if no platform is set, the result of applying {@code fun} to the {@link #stopPosition} is returned.

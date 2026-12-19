@@ -205,8 +205,8 @@ final class GpxRerouteSupport {
                     "put in {0} ways along the track: {1}", p.path().size(), p.path().size(),
                     streets(p.path().stream().map(Step::way).toList())));
             if (splits > 0) {
-                text.append("\n   ").append(trn("{0} are split where the track enters or leaves",
-                "{0} are split where the track enters or leaves", splits, splits));
+                text.append("\n   ").append(trn("{0} way is split where the track enters or leaves",
+                "{0} ways are split where the track enters or leaves", splits, splits));
             }
         }
         if (skipped > 0) {
@@ -222,7 +222,7 @@ final class GpxRerouteSupport {
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION;
     }
 
-    /** @return the street names of the ways, each once, in order */
+    /** Returns the street names of the ways, each once, in order. */
     private static String streets(List<Way> ways) {
         Set<String> names = new LinkedHashSet<>();
         for (Way w : ways) {
@@ -285,7 +285,7 @@ final class GpxRerouteSupport {
                 route.getDisplayName(DefaultNameFormatter.getInstance())), done), true);
     }
 
-    /** @return the piece of a split way that the step runs along: the one holding both its nodes */
+    /** Returns the piece of a split way that the step runs along: the one holding both its nodes. */
     private static Way pieceOf(Step step, List<Way> pieces) {
         for (Way w : pieces) {
             if (w.containsNode(step.from()) && w.containsNode(step.to())) {

@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -81,8 +82,8 @@ public class GtfsServiceTimelinePanel extends JPanel {
 
         GtfsVariantSchedule sc = row.schedule;
         String meta = sc == null ? ""
-            : tr("{0} trips · {1} · interval: {2} · duration: {3}",
-                sc.getTripCount(),
+            : trn("{0} trip", "{0} trips", sc.getTripCount(), sc.getTripCount()) + " · "
+            + tr("{0} · interval: {1} · duration: {2}",
                 sc.getOpeningHours().isEmpty() ? "-" : sc.getOpeningHours(),
                 sc.getInterval().isEmpty() ? "-" : sc.getInterval(),
                 sc.getDuration().isEmpty() ? "-" : sc.getDuration());
@@ -141,7 +142,7 @@ public class GtfsServiceTimelinePanel extends JPanel {
                 }
             }
             if (count == 0) {
-                return GtfsScheduleAnalyzer.formatHhMm(centerMin) + " — " + tr("no departures within ±15m");
+                return GtfsScheduleAnalyzer.formatHhMm(centerMin) + " — " + tr("no departures within ±15 min");
             }
             if (count > 10) {
                 sb.append(" ... (+").append(count - 10).append(")");

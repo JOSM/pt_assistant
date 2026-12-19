@@ -70,8 +70,8 @@ public final class GpxGuide {
         for (TrackEntry candidate : tracks) {
             double onTrack = shareWithin(waySamples, candidate, FOLLOW_THRESHOLD_METRES);
             double stopsPassed = shareWithin(stops, candidate, GpxRouteComparison.DEFAULT_STOP_THRESHOLD_METRES);
-            if (!waySamples.isEmpty() && onTrack < MIN_WAY_SHARE
-                    || waySamples.isEmpty() && stopsPassed < MIN_STOP_SHARE) {
+            if ((!waySamples.isEmpty() && onTrack < MIN_WAY_SHARE)
+                    || (waySamples.isEmpty() && stopsPassed < MIN_STOP_SHARE)) {
                 continue;
             }
             double covered = waySamples.isEmpty() ? 1 : shareCovered(candidate, waySamples);
@@ -132,7 +132,7 @@ public final class GpxGuide {
         return (double) near / points.size();
     }
 
-    /** @return the share of the track (sampled) that lies within a way length of the relation's samples */
+    /** Returns the share of the track (sampled) that lies within a way length of the relation's samples. */
     private static double shareCovered(TrackEntry track, List<LatLon> waySamples) {
         List<LatLon> trackSamples = sampleAlong(track.points(), MEMBER_SAMPLE_SPACING_METRES * 2);
         if (trackSamples.isEmpty()) {
@@ -153,7 +153,7 @@ public final class GpxGuide {
         return (double) covered / trackSamples.size();
     }
 
-    /** @return the points of {@code coordinates} plus extra ones, so that none are further apart than {@code spacing} */
+    /** Returns the points of {@code coordinates} plus extra ones, so that none are further apart than {@code spacing}. */
     static List<LatLon> sampleAlong(List<LatLon> coordinates, double spacing) {
         List<LatLon> samples = new ArrayList<>();
         for (int i = 0; i < coordinates.size(); i++) {
@@ -187,7 +187,7 @@ public final class GpxGuide {
         return walk == null ? Double.NaN : walk.mean();
     }
 
-    /** @return whether the start of {@code way} follows the track (see {@link #deviation}) */
+    /** Returns whether the start of {@code way} follows the track (see {@link #deviation}). */
     public boolean follows(Way way, Node entry) {
         double deviation = deviation(way, entry);
         return !Double.isNaN(deviation) && deviation <= FOLLOW_THRESHOLD_METRES;
@@ -209,7 +209,7 @@ public final class GpxGuide {
     }
 
     /**
-     * @return the share (0 to 1) of the points along all of {@code path} that are within
+     * Returns the share (0 to 1) of the points along all of {@code path} that are within.
      *     {@value #FOLLOW_THRESHOLD_METRES} metres of the track; {@code NaN} for an empty path
      */
     public double followShare(List<Way> path) {
@@ -227,7 +227,7 @@ public final class GpxGuide {
     }
 
     /**
-     * @return the share (0 to 1) of the track that the {@code ways} lie on: how much of the track a route with
+     * Returns the share (0 to 1) of the track that the {@code ways} lie on: how much of the track a route with.
      *     these ways covers already; {@code NaN} when the track has no points
      */
     public double coverage(List<Way> ways) {
@@ -248,18 +248,18 @@ public final class GpxGuide {
         return shareCovered(track, samples);
     }
 
-    /** @return whether (nearly) all of the ways in {@code path} lie on the track */
+    /** Returns whether (nearly) all of the ways in {@code path} lie on the track. */
     public boolean followsPath(List<Way> path) {
         double share = followShare(path);
         return !Double.isNaN(share) && share >= PATH_FOLLOW_SHARE;
     }
 
-    /** @return the distance of the middle of the stretch {@code a}-{@code b} from the track, in metres */
+    /** Returns the distance of the middle of the stretch {@code a}-{@code b} from the track, in metres. */
     public double edgeDeviation(LatLon a, LatLon b) {
         return track.distanceMetres(interpolate(a, b, 0.5));
     }
 
-    /** @return how far along the track {@code b} is compared to {@code a}: negative when going against it */
+    /** Returns how far along the track {@code b} is compared to {@code a}: negative when going against it. */
     public double progressDelta(LatLon a, LatLon b) {
         return track.progressMetres(b) - track.progressMetres(a);
     }
@@ -408,7 +408,7 @@ public final class GpxGuide {
         return runs;
     }
 
-    /** @return the points with extra points in between, so that no two are more than {@code step} metres apart */
+    /** Returns the points with extra points in between, so that no two are more than {@code step} metres apart. */
     static List<LatLon> densify(List<LatLon> points, double step) {
         List<LatLon> out = new ArrayList<>();
         out.add(points.get(0));
@@ -429,7 +429,7 @@ public final class GpxGuide {
 
     static List<Bounds> splitIntoPieces(List<LatLon> points, double pieceMetres, double bufferMetres) {
         if (points == null || points.isEmpty()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         List<Bounds> pieces = new ArrayList<>();
         double[] box = startBox(points.get(0));

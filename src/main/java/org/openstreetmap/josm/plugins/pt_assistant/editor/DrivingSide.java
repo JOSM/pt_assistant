@@ -23,7 +23,7 @@ public final class DrivingSide {
     private DrivingSide() {
     }
 
-    /** @return whether vehicles of this route (or route_master) drive on the left */
+    /** Returns whether vehicles of this route (or route_master) drive on the left. */
     public static boolean isLeftHand(Relation route) {
         String operator = route.get("operator");
         Relation master = LineColors.routeMaster(route);

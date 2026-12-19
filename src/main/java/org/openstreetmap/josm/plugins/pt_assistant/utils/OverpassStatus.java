@@ -13,12 +13,12 @@ public final class OverpassStatus {
     private OverpassStatus() {
     }
 
-    /** @return whether Overpass is still worth trying in this session */
+    /** Returns whether Overpass is still worth trying in this session. */
     public static boolean usable() {
         return failure == null;
     }
 
-    /** @return why Overpass is not used any more in this session, or null if it still is */
+    /** Returns why Overpass is not used any more in this session, or null if it still is. */
     public static String failure() {
         return failure;
     }
@@ -30,8 +30,8 @@ public final class OverpassStatus {
     }
 
     /**
-     * @return a server's error as one short line: without the HTML of an error page, without line breaks, and at
-     * most 160 characters
+     * Returns a server's error as one short line: without the HTML of an error page, without line breaks, and at
+     * most 160 characters.
      */
     public static String shortMessage(String message) {
         if (message == null) {

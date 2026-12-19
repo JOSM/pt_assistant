@@ -85,7 +85,7 @@ public class DuckDbGtfsFeed {
         return null;
     }
 
-    /** @return a SQL table expression (read_parquet/read_csv_auto) for a GTFS table in this feed. */
+    /** Returns a SQL table expression (read_parquet/read_csv_auto) for a GTFS table in this feed. */
     public String sqlTableExpr(String tableName) throws SQLException {
         return tableExpr(tableName);
     }
@@ -102,7 +102,7 @@ public class DuckDbGtfsFeed {
         return "read_csv_auto('" + escaped + "', ALL_VARCHAR=true, HEADER=true)";
     }
 
-    /** @return whether the feed's table (e.g. "stops") has this column */
+    /** Returns whether the feed's table (e.g. "stops") has this column. */
     public boolean hasColumn(String tableName, String column) throws SQLException {
         try (Connection conn = DuckDbBridge.openConnection()) {
             return tableColumns(conn, tableName).contains(column.toLowerCase(Locale.ROOT));
@@ -680,7 +680,7 @@ public class DuckDbGtfsFeed {
     }
 
     /**
-     * @return the first and the last date that the feed's calendar and calendar_dates cover, whatever routes are
+     * Returns the first and the last date that the feed's calendar and calendar_dates cover, whatever routes are.
      *         asked for; null for either if the feed gives no dates
      */
     private LocalDate[] loadFeedDateRange(Connection conn) throws SQLException {

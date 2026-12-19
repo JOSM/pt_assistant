@@ -125,6 +125,8 @@ public final class RouteUtils {
     }
 
     /**
+     * Tells whether the relation is a route driven by bus on roads.
+     *
      * @param r a relation
      * @return whether it is a route driven by bus on roads: {@code route=bus} or {@code route=coach}
      */
@@ -235,9 +237,9 @@ public final class RouteUtils {
         // a bus lane or track is a way against the traffic too, unless the way says that buses go one way
         boolean busesOneway = way.hasTag("oneway:bus", "yes", "-1", "1", "true", "reverse")
             || way.hasTag("oneway:psv", "yes", "-1", "1", "true", "reverse");
-        if (way.hasTag("busway", "opposite_lane", "opposite_track") || !busesOneway && (way.hasTag("busway", "lane", "track")
+        if (way.hasTag("busway", "opposite_lane", "opposite_track") || (!busesOneway && (way.hasTag("busway", "lane", "track")
                 || way.hasTag("busway:left", "lane", "track") || way.hasTag("busway:right", "lane", "track")
-                || way.hasTag("busway:both", "lane", "track"))
+                || way.hasTag("busway:both", "lane", "track")))
                 || way.hasTag("trolley_wire", "backward")) {
             return true;
         }

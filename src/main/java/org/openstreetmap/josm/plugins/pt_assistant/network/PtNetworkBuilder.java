@@ -392,7 +392,7 @@ final class PtNetworkBuilder {
         }
     }
 
-    /** @return the distance in metres from {@code p} to the segment {@code a}-{@code b} */
+    /** Returns the distance in metres from {@code p} to the segment {@code a}-{@code b}. */
     static double segmentMetres(LatLon p, LatLon a, LatLon b) {
         double scale = Math.cos(Math.toRadians(p.lat()));
         double dx = (b.lon() - a.lon()) * scale;
@@ -403,7 +403,7 @@ final class PtNetworkBuilder {
         return p.greatCircleDistance(new LatLon(a.lat() + t * (b.lat() - a.lat()), a.lon() + t * (b.lon() - a.lon())));
     }
 
-    /** @return the way's nodes in the direction of travel, or in its own order if that is unknown */
+    /** Returns the way's nodes in the direction of travel, or in its own order if that is unknown. */
     private static List<Node> pathNodes(TripWay tw) {
         return tw.way().known() ? tw.way().nodes() : tw.way().way().getNodes();
     }
@@ -431,7 +431,7 @@ final class PtNetworkBuilder {
             if (start <= end) {
                 for (int w = start; w <= end; w++) {
                     TripWay tw = ways.get(w);
-                    if (!tw.way().known() || w > start && !tw.linkedToPrevious()) {
+                    if (!tw.way().known() || (w > start && !tw.linkedToPrevious())) {
                         gap = true;
                     }
                     SegmentSpan last = spans.isEmpty() ? null : spans.get(spans.size() - 1);
@@ -455,7 +455,7 @@ final class PtNetworkBuilder {
         return v.departureWay() != v.arrivalWay() && !isExit(v, ways) ? v.wayIndex() - 1 : v.wayIndex();
     }
 
-    /** @return whether the visit's node is the exit of its way (rather than the entry of it) */
+    /** Returns whether the visit's node is the exit of its way (rather than the entry of it). */
     private static boolean isExit(StopVisit v, List<TripWay> ways) {
         DirectedWay w = ways.get(v.wayIndex()).way();
         return w.known() && v.node() == w.exit();

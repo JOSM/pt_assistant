@@ -100,12 +100,12 @@ public final class GpxRouteComparison {
             return bbox;
         }
 
-        /** @return the distance in metres from {@code point} to the nearest part of this track */
+        /** Returns the distance in metres from {@code point} to the nearest part of this track. */
         public double distanceMetres(LatLon point) {
             return indexed.project(point).distance;
         }
 
-        /** @return how far along this track, in metres from its start, the point nearest to {@code point} lies */
+        /** Returns how far along this track, in metres from its start, the point nearest to {@code point} lies. */
         public double progressMetres(LatLon point) {
             return indexed.project(point).progress;
         }
@@ -222,8 +222,8 @@ public final class GpxRouteComparison {
         }
 
         /**
-         * @return the diverging ways that lie mostly away from the track: less than
-         * {@link #OFF_TRACK_MAX_MATCHED_SHARE} of the part the route takes is near it
+         * Returns the diverging ways that lie mostly away from the track: less than
+         * {@link #OFF_TRACK_MAX_MATCHED_SHARE} of the part the route takes is near it.
          */
         public List<Way> offTrackWays() {
             return offTrackWays;
@@ -238,8 +238,8 @@ public final class GpxRouteComparison {
         }
 
         /**
-         * @return whether the route's ways were not loaded and its stored approximate shape was compared instead;
-         * then no diverging ways are known
+         * Returns whether the route's ways were not loaded and its stored approximate shape was compared instead;
+         * then no diverging ways are known.
          */
         public boolean fromCachedShape() {
             return fromCachedShape;
@@ -251,7 +251,7 @@ public final class GpxRouteComparison {
     }
 
     /**
-     * @return the route's line as {@link #compare} sees it, or null if one of its ways (other than platforms) is
+     * Returns the route's line as {@link #compare} sees it, or null if one of its ways (other than platforms) is
      * not loaded completely. Call while holding the data set's read lock or on the EDT.
      */
     public static OsmShape osmShape(Relation relation) {
@@ -274,7 +274,7 @@ public final class GpxRouteComparison {
 
     public static List<TrackEntry> extractTracks(GpxData gpxData, String fallbackName) {
         if (gpxData == null) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         List<TrackEntry> result = new ArrayList<>();
         int index = 1;
@@ -300,7 +300,7 @@ public final class GpxRouteComparison {
 
     public static List<TrackEntry> loadTracksFromFile(File file) throws IOException, SAXException {
         if (file == null || !file.isFile()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         String lower = file.getName().toLowerCase(Locale.ROOT);
         if (lower.endsWith(".zip")) {
@@ -336,7 +336,7 @@ public final class GpxRouteComparison {
     public static List<Relation> filterCandidateRelations(
             DataSet data, List<TrackEntry> tracks, double bboxBufferMetres) {
         if (data == null || tracks == null || tracks.isEmpty()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         BBox unionBox = bufferedUnionBBox(tracks, bboxBufferMetres);
         List<Relation> tagged = new ArrayList<>();
@@ -371,6 +371,8 @@ public final class GpxRouteComparison {
     }
 
     /**
+     * Compares the routes with the tracks, using stored shapes for routes whose ways are not loaded.
+     *
      * @param cachedShapes for routes whose ways are not loaded: a stored approximate shape (e.g. from the OSM
      * cache), or null if there is none; may be null itself
      */
@@ -378,7 +380,7 @@ public final class GpxRouteComparison {
             double wayThresholdMetres, double stopThresholdMetres, double bboxBufferMetres,
             Function<Relation, OsmShape> cachedShapes) {
         if (composed == null || tracks == null || tracks.isEmpty()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
 
         Map<TrackEntry, BBox> bufferedTrackBoxes = new HashMap<>(tracks.size());
@@ -668,12 +670,12 @@ public final class GpxRouteComparison {
         return result;
     }
 
-    /** @return the share of the line's length that lies within {@code thresholdMetres} of the track */
+    /** Returns the share of the line's length that lies within {@code thresholdMetres} of the track. */
     public static double followShare(List<LatLon> line, TrackEntry track, double thresholdMetres) {
         return matchedShare(line, track.indexed(), thresholdMetres);
     }
 
-    /** @return the share of the line's length that lies within {@code threshold} metres of the track */
+    /** Returns the share of the line's length that lies within {@code threshold} metres of the track. */
     private static double matchedShare(List<LatLon> line, IndexedPolyline track, double threshold) {
         double total = 0;
         double matched = 0;
@@ -698,8 +700,8 @@ public final class GpxRouteComparison {
     }
 
     /**
-     * @return the route's members without the given ways; members with a stop or platform role stay, as a platform
-     * can be drawn as a way
+     * Returns the route's members without the given ways; members with a stop or platform role stay, as a platform
+     * can be drawn as a way.
      */
     public static List<RelationMember> membersWithout(Relation route, Collection<Way> ways) {
         Set<Way> remove = new HashSet<>(ways);

@@ -86,10 +86,10 @@ public class ExtractRelationMembersToNewRelationAction extends AbstractRelationE
                 Utils.filteredCollection(originalRelation.getReferrers(), Relation.class));
         parentRelations.removeIf(parentRelation -> !Objects.equals(parentRelation.get("type"), "superroute"));
         final int numberOfParentRelations = parentRelations.size();
-        final JCheckBox cbReplaceInSuperrouteRelations = new JCheckBox(I18n.tr(
-                "This route is a member of {0} superroute {1}, add the extracted relation there instead of in this relation?",
-                numberOfParentRelations,
-                I18n.trn("relation", "relations", numberOfParentRelations)));
+        final JCheckBox cbReplaceInSuperrouteRelations = new JCheckBox(I18n.trn(
+                "This route is a member of {0} superroute relation, add the extracted relation there instead of in this relation?",
+                "This route is a member of {0} superroute relations, add the extracted relation there instead of in these relations?",
+                numberOfParentRelations, numberOfParentRelations));
         final JCheckBox cbConvertToSuperroute = new JCheckBox(I18n.tr("Convert this relation to superroute"));
         final JCheckBox cbProposed = new JCheckBox(I18n.tr("subrelation is proposed"));
         final JCheckBox cbDeviation = new JCheckBox(I18n.tr("subrelation is deviation"));
@@ -160,10 +160,10 @@ public class ExtractRelationMembersToNewRelationAction extends AbstractRelationE
             String name = tfNameTag.getText();
             if (cbProposed.isSelected()) {
                 extraTags.put("state", "proposed");
-                name = I18n.tr("%s (proposed)", name);
+                name = I18n.tr("{0} (proposed)", name);
             }
             if (cbDeviation.isSelected()) {
-                name = I18n.tr("%s (deviation)", name);
+                name = I18n.tr("{0} (deviation)", name);
             }
             if (name != null && !name.isEmpty()) {
                 extraTags.put("name", name);

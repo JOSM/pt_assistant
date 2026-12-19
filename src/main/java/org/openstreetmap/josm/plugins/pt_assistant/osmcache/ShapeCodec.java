@@ -20,7 +20,7 @@ final class ShapeCodec {
     private ShapeCodec() {
     }
 
-    /** @return the line simplified with Douglas-Peucker, keeping its first and last point */
+    /** Returns the line simplified with Douglas-Peucker, keeping its first and last point. */
     static List<LatLon> simplify(List<LatLon> points, double toleranceMetres) {
         if (points.size() < 3) {
             return new ArrayList<>(points);
@@ -80,7 +80,7 @@ final class ShapeCodec {
         return Math.sqrt(ex * ex + ey * ey);
     }
 
-    /** @return the length of the line in metres */
+    /** Returns the length of the line in metres. */
     static double lengthMetres(List<LatLon> points) {
         double sum = 0;
         for (int i = 1; i < points.size(); i++) {
@@ -129,7 +129,7 @@ final class ShapeCodec {
         return out;
     }
 
-    /** @return {value, next index} */
+    /** Returns {value, next index}. */
     private static long[] decodeValue(String s, int start) {
         long result = 0;
         int shift = 0;

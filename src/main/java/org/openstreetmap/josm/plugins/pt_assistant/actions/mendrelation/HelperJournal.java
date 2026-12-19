@@ -41,16 +41,13 @@ public final class HelperJournal {
         /** Those changes, and the decisions behind them. */
         DETAILED;
 
-        /** @return the name of this level, for the mapper */
+        /** Returns the name of this level, for the mapper. */
         public String label() {
-            switch (this) {
-            case OFF:
-                return tr("Off");
-            case BRIEF:
-                return tr("Brief");
-            default:
-                return tr("Detailed");
-            }
+            return switch (this) {
+                case OFF -> tr("Off");
+                case BRIEF -> tr("Brief");
+                default -> tr("Detailed");
+            };
         }
 
         @Override
@@ -90,7 +87,7 @@ public final class HelperJournal {
             this.bubble = bubble;
         }
 
-        /** @return whether the mapper also gets a notification bubble for this kind of entry */
+        /** Returns whether the mapper also gets a notification bubble for this kind of entry. */
         public boolean raisesBubble() {
             return bubble;
         }
@@ -104,9 +101,9 @@ public final class HelperJournal {
      * @param why the reason, or {@code null} when none was recorded
      */
     public record Entry(Kind kind, String what, String why) {
-        /** @return the line as the mapper reads it */
+        /** Returns the line as the mapper reads it. */
         public String text() {
-            return why == null || why.isBlank() ? what : tr("{0} — {1}", what, why);
+            return why == null || why.isBlank() ? what : what + " — " + why;
         }
     }
 
@@ -133,7 +130,7 @@ public final class HelperJournal {
     private final Map<Kind, Integer> batchCounts = new EnumMap<>(Kind.class);
     private boolean finished;
 
-    /** @return the level in use right now */
+    /** Returns the level in use right now. */
     public Verbosity verbosity() {
         Verbosity v = level.get();
         return v == null ? Verbosity.OFF : v;
@@ -296,7 +293,7 @@ public final class HelperJournal {
             return;
         }
         boolean bubble = batchCounts.keySet().stream().anyMatch(Kind::raisesBubble);
-        Entry entry = new Entry(Kind.DECISION, tr("{0}: {1}", batchLabel, describe(batchCounts)), null);
+        Entry entry = new Entry(Kind.DECISION, batchLabel + ": " + describe(batchCounts), null);
         batchCounts.clear();
         add(entry);
         if (bubble) {
@@ -324,17 +321,19 @@ public final class HelperJournal {
         bubbles.accept(entry.text());
     }
 
-    /** @return whether {@link #finish(String)} was called */
+    /** Returns whether {@link #finish(String)} was called. */
     public boolean isFinished() {
         return finished;
     }
 
-    /** @return the lines recorded so far, oldest first */
+    /** Returns the lines recorded so far, oldest first. */
     public List<Entry> entries() {
         return Collections.unmodifiableList(entries);
     }
 
     /**
+     * Counts how many changes of the given kind the journal recorded during this run.
+     *
      * @param kind a kind of change
      * @return how many ways, downloads or relations were changed that way during this run, at any level
      */
@@ -342,7 +341,7 @@ public final class HelperJournal {
         return totals.getOrDefault(kind, 0);
     }
 
-    /** @return all lines as text, one on each line */
+    /** Returns all lines as text, one on each line. */
     public String text() {
         StringBuilder sb = new StringBuilder();
         for (Entry entry : entries) {
@@ -355,6 +354,8 @@ public final class HelperJournal {
     }
 
     /**
+     * Adds a listener that is run after each new journal line.
+     *
      * @param listener called after each new line
      */
     public void addListener(Runnable listener) {
@@ -362,6 +363,8 @@ public final class HelperJournal {
     }
 
     /**
+     * Removes a listener that was added before.
+     *
      * @param listener no longer called
      */
     public void removeListener(Runnable listener) {
@@ -371,6 +374,8 @@ public final class HelperJournal {
     private String progress;
 
     /**
+     * Sets the text that tells how far the route is, for the panel to show.
+     *
      * @param text how far the route is, for the panel to show; null when nothing can be told
      */
     public void progress(String text) {
@@ -380,7 +385,7 @@ public final class HelperJournal {
         }
     }
 
-    /** @return how far the route is, as last told; null when unknown */
+    /** Returns how far the route is, as last told; null when unknown. */
     public String progress() {
         return progress;
     }
@@ -395,32 +400,17 @@ public final class HelperJournal {
         for (Map.Entry<Kind, Integer> e : counts.entrySet()) {
             int n = e.getValue();
             switch (e.getKey()) {
-            case DOWNLOAD:
-                parts.add(trn("{0} download", "{0} downloads", n, n));
-                break;
-            case SPLIT:
-                parts.add(trn("{0} way split", "{0} ways split", n, n));
-                break;
-            case ADDED:
-                parts.add(trn("{0} way added", "{0} ways added", n, n));
-                break;
-            case REMOVED:
-                parts.add(trn("{0} way removed", "{0} ways removed", n, n));
-                break;
-            case REORDERED:
-                parts.add(trn("{0} way put in another place", "{0} ways put in another place", n, n));
-                break;
-            case TAGS:
-                parts.add(trn("{0} tag set", "{0} tags set", n, n));
-                break;
-            case OTHER_RELATIONS:
-                parts.add(trn("{0} other relation changed", "{0} other relations changed", n, n));
-                break;
-            case SKIPPED:
-                parts.add(trn("{0} gap left open", "{0} gaps left open", n, n));
-                break;
-            default:
-                break;
+                case DOWNLOAD -> parts.add(trn("{0} download", "{0} downloads", n, n));
+                case SPLIT -> parts.add(trn("{0} way split", "{0} ways split", n, n));
+                case ADDED -> parts.add(trn("{0} way added", "{0} ways added", n, n));
+                case REMOVED -> parts.add(trn("{0} way removed", "{0} ways removed", n, n));
+                case REORDERED -> parts.add(trn("{0} way put in another place", "{0} ways put in another place", n, n));
+                case TAGS -> parts.add(trn("{0} tag set", "{0} tags set", n, n));
+                case OTHER_RELATIONS ->
+                    parts.add(trn("{0} other relation changed", "{0} other relations changed", n, n));
+                case SKIPPED -> parts.add(trn("{0} gap left open", "{0} gaps left open", n, n));
+                default -> {
+                }
             }
         }
         return String.join(", ", parts);

@@ -11,7 +11,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.network;
 public record GtfsVariantRef(String routeId, String shapeId, String headsign, int tripCount, int fromVisit,
     int toVisit) {
 
-    /** @return whether the variant runs the whole trip, rather than a shorter part of it */
+    /** Returns whether the variant runs the whole trip, rather than a shorter part of it. */
     public boolean whole(Trip trip) {
         return fromVisit == 0 && toVisit == trip.visits().size() - 1;
     }

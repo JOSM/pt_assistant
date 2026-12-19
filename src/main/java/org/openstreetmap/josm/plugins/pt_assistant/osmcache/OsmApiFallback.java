@@ -68,7 +68,7 @@ final class OsmApiFallback {
         }
     }
 
-    /** @return the areas to download around the stops: {@link #PAD_M} around each, joined where they overlap */
+    /** Returns the areas to download around the stops: {@link #PAD_M} around each, joined where they overlap. */
     static List<OsmCacheDb.BBox> boxesAround(Collection<double[]> coords) {
         return clusterBoxes(coords, PAD_M, MAX_SPAN_DEG);
     }
@@ -109,7 +109,7 @@ final class OsmApiFallback {
                     double maxLat = Math.max(a[2], b[2]);
                     double maxLon = Math.max(a[3], b[3]);
                     boolean inside = minLat == a[0] && minLon == a[1] && maxLat == a[2] && maxLon == a[3];
-                    if (inside || maxLat - minLat <= maxSpanDeg && maxLon - minLon <= maxLonSpan) {
+                    if (inside || (maxLat - minLat <= maxSpanDeg && maxLon - minLon <= maxLonSpan)) {
                         a[0] = minLat;
                         a[1] = minLon;
                         a[2] = maxLat;
@@ -172,8 +172,8 @@ final class OsmApiFallback {
         // the API's map call returns the routes of the stops, but not the route masters of those routes
         List<Relation> routes = all.getRelations().stream()
             .filter(r -> "route".equals(r.get("type")) && (gtfsRouteIds.contains(r.get("gtfs:route_id"))
-                || r.get("ref") != null && Arrays.stream(r.get("ref").split(";"))
-                    .anyMatch(x -> refs.contains(x.trim().toLowerCase(Locale.ROOT)))))
+                || (r.get("ref") != null && Arrays.stream(r.get("ref").split(";"))
+                    .anyMatch(x -> refs.contains(x.trim().toLowerCase(Locale.ROOT))))))
             .limit(MAX_PARENT_LOOKUPS).toList();
         for (Relation r : routes) {
             try {

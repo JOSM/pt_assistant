@@ -103,7 +103,7 @@ final class GtfsReferenceChecker {
         String networkName = snapshot.profile().getNetworkDisplayNames().get(network);
         return (operator.isBlank() || operator.equalsIgnoreCase(relation.get("operator")))
             && (network.isBlank() || network.equalsIgnoreCase(relation.get("network"))
-                || networkName != null && networkName.equalsIgnoreCase(relation.get("network")));
+                || (networkName != null && networkName.equalsIgnoreCase(relation.get("network"))));
     }
 
     private static void checkStops(Test test, Relation relation, Reference reference, List<TestError> errors) {
@@ -234,7 +234,7 @@ final class GtfsReferenceChecker {
             for (String ref : refs) {
                 possible.addAll(aliases.getOrDefault(ref, Set.of()));
             }
-            if (possible.size() > 1 || possible.size() == 1 && refs.size() > 1) {
+            if (possible.size() > 1 || (possible.size() == 1 && refs.size() > 1)) {
                 return null;
             }
             if (possible.size() == 1) {

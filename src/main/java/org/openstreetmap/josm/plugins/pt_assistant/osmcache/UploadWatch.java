@@ -98,10 +98,11 @@ final class UploadWatch implements UploadHook {
         OsmCacheUpdater.submit(() -> {
             OsmCacheDb.ingestSnapshots(snaps, Instant.now(), true);
             int removed = OsmCacheDb.removeRefs(gone);
-            OsmCacheStatus.set(tr("OSM cache: took over your upload: {0} object stored in their new version, {1}",
-            "OSM cache: took over your upload: {0} objects stored in their new version, {1}",
-            snaps.size(), snaps.size(),
-            trn("{0} deleted one removed.", "{0} deleted ones removed.", removed, removed)));
+            OsmCacheStatus.set(trn("OSM cache: took over your upload, {0} object stored in its new version.",
+                "OSM cache: took over your upload, {0} objects stored in their new version.",
+                snaps.size(), snaps.size())
+                + " " + trn("{0} deleted object was removed from the cache.",
+                    "{0} deleted objects were removed from the cache.", removed, removed));
         });
         return true;
     }

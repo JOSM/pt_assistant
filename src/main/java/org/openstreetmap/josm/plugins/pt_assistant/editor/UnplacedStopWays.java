@@ -30,6 +30,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 public final class UnplacedStopWays {
 
     /**
+     * Holds the result of placing the ways of stops that had none in the route.
+     *
      * @param members the route's new members
      * @param inPlace ways put next to a way they touch
      * @param inOrder ways that touch no way of the route, put where their stops are in the order of the stops
@@ -38,7 +40,7 @@ public final class UnplacedStopWays {
      */
     public record Result(List<RelationMember> members, List<Way> inPlace, List<Way> inOrder, List<Way> atEnd,
             List<Way> alreadyInRoute) {
-        /** @return the number of ways added */
+        /** Returns the number of ways added. */
         public int added() {
             return inPlace.size() + inOrder.size() + atEnd.size();
         }
@@ -77,7 +79,7 @@ public final class UnplacedStopWays {
     private UnplacedStopWays() {
     }
 
-    /** @return where {@code way}, found for the unplaced {@code visit} of {@code trip}, would go */
+    /** Returns where {@code way}, found for the unplaced {@code visit} of {@code trip}, would go. */
     public static Placement preview(Trip trip, StopVisit visit, Way way) {
         List<StopVisit> visits = trip.visits();
         int p = visits.indexOf(visit);
@@ -100,7 +102,7 @@ public final class UnplacedStopWays {
         int hi = next == null ? ways.size() - 1 : next.wayIndex();
         int inRoute = -1;
         for (int k = 0; k < ways.size(); k++) {
-            if (ways.get(k).way().way() == way && (inRoute < 0 || k >= lo && k <= hi)) {
+            if (ways.get(k).way().way() == way && (inRoute < 0 || (k >= lo && k <= hi))) {
                 inRoute = k;
             }
         }
@@ -124,9 +126,9 @@ public final class UnplacedStopWays {
     }
 
     /**
-     * @return the index of the route way after which a way that joins none of them goes, between the ways {@code lo}
+     * Returns the index of the route way after which a way that joins none of them goes, between the ways {@code lo}
      * and {@code hi} of the neighbouring placed stops: before the first gap there, otherwise after the way nearest
-     * the stop (but not after {@code hi}, which leads to the next stop)
+     * the stop (but not after {@code hi}, which leads to the next stop).
      */
     private static int slotBetween(List<TripWay> ways, int lo, int hi, StopVisit visit) {
         for (int k = lo + 1; k <= hi && k < ways.size(); k++) {
@@ -148,6 +150,8 @@ public final class UnplacedStopWays {
     }
 
     /**
+     * Plans where the ways found for unplaced stops go in the route.
+     *
      * @param trip the route's trip, built from its current members
      * @param found per unplaced visit of {@code trip}, the way found for it (visits without a way are left out)
      */
@@ -183,27 +187,24 @@ public final class UnplacedStopWays {
             }
             Placement pl = preview(trip, visit, way);
             switch (pl.kind()) {
-                case BEFORE:
+                case BEFORE -> {
                     before.computeIfAbsent(ways.get(pl.pathWay()).memberIndex(), x -> new ArrayList<>()).add(way);
                     inPlace.add(way);
-                    break;
-                case AFTER:
+                }
+                case AFTER -> {
                     after.computeIfAbsent(ways.get(pl.pathWay()).memberIndex(), x -> new ArrayList<>()).add(way);
                     inPlace.add(way);
-                    break;
-                case IN_ORDER:
+                }
+                case IN_ORDER -> {
                     if (pl.pathWay() < 0) {
                         before.computeIfAbsent(ways.get(0).memberIndex(), x -> new ArrayList<>()).add(way);
                     } else {
                         after.computeIfAbsent(ways.get(pl.pathWay()).memberIndex(), x -> new ArrayList<>()).add(way);
                     }
                     inOrder.add(way);
-                    break;
-                case AT_END:
-                    atEnd.add(way);
-                    break;
-                default:
-                    already.add(way);
+                }
+                case AT_END -> atEnd.add(way);
+                default -> already.add(way);
             }
         }
 
@@ -226,6 +227,8 @@ public final class UnplacedStopWays {
     private enum Touch { NONE, ENTRY, LATER }
 
     /**
+     * Tells how a way touches the path way, from where the trip enters it.
+     *
      * @param stopComesFirst whether the stop lies before every placed stop: decides the side when the direction of
      * travel on the path way is unknown (e.g. a route of one way)
      * @return whether {@code way} touches the path way only where the trip enters it, or further on

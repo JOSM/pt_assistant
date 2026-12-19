@@ -112,6 +112,8 @@ public class SegmentChecker extends Checker {
     }
 
     /**
+     * Returns the key under which a segment is stored by its endpoints.
+     *
      * @param segment a route segment
      * @return the key of the bucket in {@code correctSegmentsByEndpoints} that holds the segments with the same first
      *         and last way: segments that are equal ({@link PTRouteSegment#equalsRouteSegment}) have the same key
@@ -1032,7 +1034,7 @@ public class SegmentChecker extends Checker {
                         .collect(Collectors.joining(", "));
                 labels.add(tr("{0} from {1}", i + 1, routes));
             }
-            message = tr("{0} ({1})", message, String.join("; ", labels));
+            message = message + " (" + String.join("; ", labels) + ")";
         }
         if (nextPage != null) {
             message = tr("{0}. Press N for more paths", message);
@@ -1194,7 +1196,7 @@ public class SegmentChecker extends Checker {
     private static List<TestError> promptForRepairTargets(TestError primary,
             Map<TestError, ComposedRouteRepair.Target> eligible) {
         if (eligible.size() == 1) {
-            return List.of(primary);
+            return new ArrayList<>(List.of(primary));
         }
         JList<TestError> additionalRoutes = new JList<>(eligible.keySet().stream()
                 .filter(error -> error != primary).toArray(TestError[]::new));
@@ -1209,7 +1211,7 @@ public class SegmentChecker extends Checker {
                 routeLabel(eligible.get(primary).relation)), new JScrollPane(additionalRoutes)};
         if (JOptionPane.showConfirmDialog(MainApplication.getMainFrame(), preview, tr("Repair shared bus route section"),
                 JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         List<TestError> selected = new ArrayList<>();
         selected.add(primary);

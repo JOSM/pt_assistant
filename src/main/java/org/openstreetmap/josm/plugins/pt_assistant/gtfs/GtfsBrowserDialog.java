@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trc;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
@@ -252,7 +253,7 @@ public class GtfsBrowserDialog extends JFrame {
         lineTree.setRootVisible(false);
         lineTree.setShowsRootHandles(true);
         lineTree.getSelectionModel().setSelectionMode(TreeSelectionModel.DISCONTIGUOUS_TREE_SELECTION);
-        JButton inspectBtn = new JButton(tr("Inspect Selected Line(s)"));
+        JButton inspectBtn = new JButton(tr("Inspect Selected Lines"));
         inspectBtn.addActionListener(e -> loadSelectedRoutesAsync(true));
         // double-clicking a line does the same as "Inspect Selected Line(s)"; folders keep expanding/collapsing
         lineTree.addMouseListener(new MouseAdapter() {
@@ -297,7 +298,7 @@ public class GtfsBrowserDialog extends JFrame {
         bottom.setBorder(BorderFactory.createEmptyBorder(0, 8, 8, 8));
 
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
-        JButton loadGpxBtn = new JButton(tr("Load Selected GPX Track(s)"));
+        JButton loadGpxBtn = new JButton(tr("Load Selected GPX Tracks"));
         loadGpxBtn.addActionListener(e -> loadGpxAsync(getSelectedVariantRows(), null));
 
         JButton referenceBtn = new JButton(tr("Create GTFS reference"));
@@ -356,7 +357,7 @@ public class GtfsBrowserDialog extends JFrame {
         OsmCacheGtfsSync.syncAsync(feedId, feed, profile, variants, lineRefs(rows));
     }
 
-    /** @return the public line numbers (route_short_name) of the rows' routes */
+    /** Returns the public line numbers (route_short_name) of the rows' routes. */
     private static Set<String> lineRefs(List<VariantRow> rows) {
         return rows.stream().map(r -> r.route == null ? "" : r.route.getShortName())
             .filter(s -> s != null && !s.isBlank()).collect(Collectors.toCollection(java.util.TreeSet::new));
@@ -473,14 +474,17 @@ public class GtfsBrowserDialog extends JFrame {
                 SwingUtilities.invokeLater(this::proposeStopKey);
                 String msg;
                 if (r.found() == 0 && downloadedNow == 0) {
-                    msg = tr("OSM has no stops or routes yet for the selected variant(s) (the download worked). "
-                        + "They will be created from the GTFS data.");
+                    msg = trn("OSM has no stops or routes yet for the selected variant (the download worked). "
+                        + "They will be created from the GTFS data.",
+                        "OSM has no stops or routes yet for the selected variants (the download worked). "
+                        + "They will be created from the GTFS data.", selected.size());
                 } else {
                     msg = trn("Put {0} OSM object downloaded now into layer ''{1}'', and {2} more from the cache.",
                         "Put {0} OSM objects downloaded now into layer ''{1}'', and {2} more from the cache.",
                         downloadedNow, downloadedNow, layerName, r.added());
                     if (r.stale() > 0) {
-                        msg += " " + tr("{0} could not be confirmed today and carry fid=<date>.", r.stale());
+                        msg += " " + trn("{0} object could not be confirmed today and carries fid=<date>.",
+                            "{0} objects could not be confirmed today and carry fid=<date>.", r.stale(), r.stale());
                     }
                     if (r.added() > 0) {
                         msg += " " + tr("Ctrl+Z takes the ones from the cache out again.");
@@ -769,7 +773,7 @@ public class GtfsBrowserDialog extends JFrame {
                 continue;
             }
             String netCode = line.getNetwork();
-            String folderLabel = netCode.isEmpty() ? tr("Other") : profile.resolveNetworkDisplayName(netCode);
+            String folderLabel = netCode.isEmpty() ? trc("group of networks that are not listed separately", "Other") : profile.resolveNetworkDisplayName(netCode);
             DefaultMutableTreeNode folder = folderNodes.computeIfAbsent(folderLabel, label -> new DefaultMutableTreeNode(label));
             folder.add(new DefaultMutableTreeNode(line));
         }
@@ -962,7 +966,7 @@ public class GtfsBrowserDialog extends JFrame {
         stopDiffPanel.setGroups(groups);
     }
 
-    /** @return what tells a trip pattern from the others, also after the list was loaded again */
+    /** Returns what tells a trip pattern from the others, also after the list was loaded again. */
     private static String variantKey(VariantRow row) {
         return row.variant.getRouteId() + '\u001f' + String.join("\u001f", row.variant.getStopIds());
     }
@@ -1115,7 +1119,8 @@ public class GtfsBrowserDialog extends JFrame {
             .collect(Collectors.toSet());
         if (shapeIds.isEmpty()) {
             if (k == null) {
-                JOptionPane.showMessageDialog(this, tr("Selected variant(s) do not have a GTFS shape_id."));
+                JOptionPane.showMessageDialog(this, trn("The selected variant does not have a GTFS shape_id.",
+                    "The selected variants do not have a GTFS shape_id.", selected.size()));
             } else {
                 proceed(k); // nothing to load, the other steps can still go on
             }
@@ -1162,7 +1167,7 @@ public class GtfsBrowserDialog extends JFrame {
                         // adding a layer activates it; the next steps work on the OSM data
                         MainApplication.getLayerManager().setActiveLayer(editLayer);
                     }
-                    statusLabel.setText(trn("Added {0} GPX layers to JOSM.",
+                    statusLabel.setText(trn("Added {0} GPX layer to JOSM.",
                         "Added {0} GPX layers to JOSM.",
                         layers.size(), layers.size()));
                     proceed(k);
@@ -1234,9 +1239,10 @@ public class GtfsBrowserDialog extends JFrame {
                 try {
                     if (applyVariantsToOsm(rows)) {
                         int count = selectMatchedRelations(rows, false);
-                        statusLabel.setText(trn("Done: OSM data, GPX, references and OSM routes for {0} variant; {1}.",
-                            "Done: OSM data, GPX, references and OSM routes for {0} variants; {1}.",
-                            rows.size(), rows.size(), trn("{1} relation selected", "{1} relations selected", count, count)));
+                        statusLabel.setText(trn("Done: OSM data, GPX, references and OSM routes for {0} variant.",
+                            "Done: OSM data, GPX, references and OSM routes for {0} variants.",
+                            rows.size(), rows.size())
+                            + " " + trn("{0} relation selected.", "{0} relations selected.", count, count));
                     }
                 } finally {
                     finished.run();
@@ -1268,7 +1274,7 @@ public class GtfsBrowserDialog extends JFrame {
         }
     }
 
-    /** @return whether the variants were applied */
+    /** Returns whether the variants were applied. */
     private boolean applyVariantsToOsm(List<VariantRow> selected) {
         OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
         if (activeLayer == null) {
@@ -1333,8 +1339,9 @@ public class GtfsBrowserDialog extends JFrame {
                 .setIcon(JOptionPane.WARNING_MESSAGE)
                 .show();
         }
-        statusLabel.setText(tr("Applied {0} line(s) / {1} route variant(s) to active OSM layer (undoable).",
-            specsByLine.size(), selected.size()));
+        statusLabel.setText(trn("Applied {0} route variant to the active OSM layer (undoable).",
+            "Applied {0} route variants to the active OSM layer (undoable).", selected.size(), selected.size())
+            + " " + tr("Lines: {0}.", specsByLine.size()));
         applyBtn.setEnabled(false);
         rematchCurrentRowsWithActiveProfile();
         applyTableFilter();
@@ -1342,7 +1349,7 @@ public class GtfsBrowserDialog extends JFrame {
         return true;
     }
 
-    /** @return all the lines of the feed that call at the stops that are about to be created, by stop_id */
+    /** Returns all the lines of the feed that call at the stops that are about to be created, by stop_id. */
     private Map<String, String> routeRefsOfMissingStops(DataSet ds, List<VariantRow> selected, GtfsOperatorProfile profile) {
         if (currentFeed == null) {
             return Map.of();
@@ -1413,8 +1420,11 @@ public class GtfsBrowserDialog extends JFrame {
 
     private static final class VariantTableModel extends AbstractTableModel {
         private static final String[] COLS = {
-            "#", tr("From -> To"), tr("Stops"), tr("Trips"), tr("Dates"), tr("Interval"), tr("Duration"), tr("Dist (km)"),
-            tr("Opening hours"), tr("Notes"), tr("Matched OSM"), tr("Runs")
+            "#", tr("From -> To"), trc("table column, noun (plural)", "Stops"), trc("table column, noun (plural)", "Trips"),
+            tr("Dates"), tr("Interval"), tr("Duration"), trc("table column, distance in kilometres", "Dist (km)"),
+            tr("Opening hours"), trc("table column, noun (plural): remarks about the variant", "Notes"),
+            trc("table column: the OSM route this variant matches", "Matched OSM"),
+            trc("table column: the dates from and to which the variant is in service", "Runs")
         };
         private List<VariantRow> rows = Collections.emptyList();
         private Map<String, GtfsStop> stops = Collections.emptyMap();
@@ -1478,7 +1488,7 @@ public class GtfsBrowserDialog extends JFrame {
             return from + " -> " + to;
         }
 
-        /** @return the dates a variant runs from and to, and "temporary" if that is a short time for this feed */
+        /** Returns the dates a variant runs from and to, and "temporary" if that is a short time for this feed. */
         private String formatLifespan(GtfsVariantSchedule s) {
             if (s == null || s.getFirstDate() == null) {
                 return "";
@@ -1492,7 +1502,7 @@ public class GtfsBrowserDialog extends JFrame {
 
         private String formatMatch(Relation rel) {
             if (rel == null) {
-                return tr("new");
+                return trc("adjective: there is no OSM route for this variant yet, one will be created", "new");
             }
             String name = rel.get("name");
             return rel.getUniqueId() + (name != null ? " (" + name + ")" : "");

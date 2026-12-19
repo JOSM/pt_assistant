@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.editor;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trc;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
@@ -128,7 +129,7 @@ public final class PtRouteEditorDialog extends JDialog {
         dialog.toFront();
     }
 
-    /** @return whether the window can show this relation */
+    /** Returns whether the window can show this relation. */
     public static boolean canOpen(Relation relation) {
         return relation != null && relation.getDataSet() != null && RouteUtils.isPTRoute(relation);
     }
@@ -248,10 +249,10 @@ public final class PtRouteEditorDialog extends JDialog {
     private JToolBar toolbar() {
         JToolBar bar = new JToolBar();
         bar.setFloatable(false);
-        editActions.add(action(tr("Remove"), tr("Remove the selected way or stop from the route (Delete)"), this::removeSelected));
-        editActions.add(action(tr("Stop earlier"), tr("Move the selected stop before the previous stop in the member list"),
+        editActions.add(action(trc("verb: take the way or stop out of the route", "Remove"), tr("Remove the selected way or stop from the route (Delete)"), this::removeSelected));
+        editActions.add(action(tr("Move stop earlier"), tr("Move the selected stop before the previous stop in the member list"),
             () -> moveStop(-1)));
-        editActions.add(action(tr("Stop later"), tr("Move the selected stop after the next stop in the member list"),
+        editActions.add(action(tr("Move stop later"), tr("Move the selected stop after the next stop in the member list"),
             () -> moveStop(1)));
         editActions.add(action(tr("Sort stops"), tr("Order the stop members by where the stops lie along the ways"),
             this::sortStops));
@@ -431,7 +432,7 @@ public final class PtRouteEditorDialog extends JDialog {
         return box != null && box.isValid() ? box.getCenter() : null;
     }
 
-    /** @return the position along the path (row + fraction) of the path node nearest to the primitive */
+    /** Returns the position along the path (row + fraction) of the path node nearest to the primitive. */
     private double pathPosition(OsmPrimitive p) {
         LatLon at = center(p);
         double best = Double.MAX_VALUE;
@@ -479,7 +480,7 @@ public final class PtRouteEditorDialog extends JDialog {
     private Map<StopVisit, List<RelationMember>> unplacedStopMembers(Trip trip, Set<Integer> only) {
         Map<StopVisit, List<RelationMember>> out = new java.util.LinkedHashMap<>();
         for (StopVisit v : trip.visits()) {
-            if (v.placed() || only != null && !only.contains(v.memberIndex())) {
+            if (v.placed() || (only != null && !only.contains(v.memberIndex()))) {
                 continue;
             }
             List<RelationMember> ms = membersOf(v);
@@ -490,7 +491,7 @@ public final class PtRouteEditorDialog extends JDialog {
         return out;
     }
 
-    /** @return the members of a stop visit, the stop_position first */
+    /** Returns the members of a stop visit, the stop_position first. */
     private List<RelationMember> membersOf(StopVisit v) {
         List<RelationMember> ms = new ArrayList<>();
         for (RelationMember m : relation.getMembers()) {
@@ -503,7 +504,7 @@ public final class PtRouteEditorDialog extends JDialog {
         return ms;
     }
 
-    /** @return the way the stop lies on in the loaded data (as the routing helper finds it), or null */
+    /** Returns the way the stop lies on in the loaded data (as the routing helper finds it), or null. */
     private Way wayOf(StopVisit v) {
         for (RelationMember m : membersOf(v)) {
             Way way = StopWayFinder.find(relation, m);
@@ -570,41 +571,39 @@ public final class PtRouteEditorDialog extends JDialog {
         }
         String way = RouteStripPanel.wayName(pl.way());
         int total = strip.trip().ways().size();
-        switch (pl.kind()) {
-            case BEFORE:
-            case AFTER: {
+        return switch (pl.kind()) {
+            case BEFORE, AFTER -> {
                 TripWay next = strip.trip().ways().get(pl.pathWay());
                 int position = pl.pathWay() + (pl.kind() == UnplacedStopWays.Kind.AFTER ? 2 : 1);
-                return why + " " + tr("It lies on {0}, which is not in the route. Added, it becomes way {1} of {2}, "
-                    + "{3} {4}.", way, position, total + 1,
-                    pl.kind() == UnplacedStopWays.Kind.AFTER ? tr("right after") : tr("right before"),
-                    RouteStripPanel.wayName(next.way().way()));
+                yield why + " " + (pl.kind() == UnplacedStopWays.Kind.AFTER
+                    ? tr("It lies on {0}, which is not in the route. Added, it becomes way {1} of {2}, right after {3}.",
+                        way, position, total + 1, RouteStripPanel.wayName(next.way().way()))
+                    : tr("It lies on {0}, which is not in the route. Added, it becomes way {1} of {2}, right before {3}.",
+                        way, position, total + 1, RouteStripPanel.wayName(next.way().way())));
             }
-            case IN_ORDER:
+            case IN_ORDER -> {
                 if (pl.pathWay() < 0) {
-                    return why + " " + tr("It lies on {0}, which is not in the route and joins none of its ways. Its stop "
-                        + "comes before the others, so added, it becomes the first way: the route then needs the ways "
-                        + "from there to way 2.", way);
+                    yield why + " " + tr("It lies on {0}, which is not in the route and joins none of its ways. "
+                        + "Its stop comes before the others, so added, it becomes the first way: the route then "
+                        + "needs the ways from there to way 2.", way);
                 }
-                return why + " " + tr("It lies on {0}, which is not in the route and joins none of the route''s ways "
+                yield why + " " + tr("It lies on {0}, which is not in the route and joins none of the route''s ways "
                     + "{1}. Added in the order of the stops, it becomes way {2} of {3}, after {4}: the route then needs "
                     + "the ways around it.", way, between, pl.pathWay() + 2, total + 1,
                     RouteStripPanel.wayName(strip.trip().ways().get(pl.pathWay()).way().way()));
-            case AT_END:
-                return why + " " + tr("It lies on {0}, which is not in the route and joins none of the route''s ways "
-                    + "{1}. Added, it goes after the last way (way {2}): the route then needs the ways in between.",
-                    way, between, total + 1);
-            case IN_ROUTE_ELSEWHERE:
-                return why + " " + tr("It lies on {0}, which the route already uses as way {1}, but not {2}: the stop "
-                    + "is probably listed in the wrong place among the stops, or belongs to the other direction.",
-                    way, pl.pathWay() + 1, between);
-            default:
-                return why + " " + tr("It lies on {0}, way {1} of the route: check where the stop is drawn and which "
-                    + "part of the way the route takes.", way, pl.pathWay() + 1);
-        }
+            }
+            case AT_END -> why + " " + tr("It lies on {0}, which is not in the route and joins none of the "
+                + "route''s ways {1}. Added, it goes after the last way (way {2}): the route then needs the ways in "
+                + "between.", way, between, total + 1);
+            case IN_ROUTE_ELSEWHERE -> why + " " + tr("It lies on {0}, which the route already uses as way {1}, but "
+                + "not {2}: the stop is probably listed in the wrong place among the stops, or belongs to the other "
+                + "direction.", way, pl.pathWay() + 1, between);
+            default -> why + " " + tr("It lies on {0}, way {1} of the route: check where the stop is drawn and which "
+                + "part of the way the route takes.", way, pl.pathWay() + 1);
+        };
     }
 
-    /** @return the nearest placed visit before (step -1) or after (step 1) {@code v} */
+    /** Returns the nearest placed visit before (step -1) or after (step 1) {@code v}. */
     private StopVisit previousPlaced(StopVisit v, int step) {
         List<StopVisit> visits = strip.trip().visits();
         for (int q = visits.indexOf(v) + step; q >= 0 && q < visits.size(); q += step) {
@@ -814,25 +813,20 @@ public final class PtRouteEditorDialog extends JDialog {
         unplacedList.repaint();
     }
 
-    /** @return what a search found for one stop, for the list */
+    /** Returns what a search found for one stop, for the list. */
     private String outcome(Trip trip, StopVisit v, Way way, boolean added) {
         if (way == null) {
             return tr("no suitable way found near it");
         }
         String name = RouteStripPanel.wayName(way);
-        switch (UnplacedStopWays.preview(trip, v, way).kind()) {
-            case IN_ROUTE_ELSEWHERE:
-                return tr("lies on {0}, used elsewhere in the route: listed in the wrong place?", name);
-            case IN_ROUTE:
-                return tr("lies on {0}, already in the route here: check its position", name);
-            case IN_ORDER:
-                return added ? tr("way added in stop order: {0}", name)
-                    : tr("its way {0} would go in stop order (it joins no way of the route yet)", name);
-            case AT_END:
-                return added ? tr("way added at the end: {0}", name) : tr("its way {0} would go at the end", name);
-            default:
-                return added ? tr("way added: {0}", name) : tr("its way {0} can be added", name);
-        }
+        return switch (UnplacedStopWays.preview(trip, v, way).kind()) {
+            case IN_ROUTE_ELSEWHERE -> tr("lies on {0}, used elsewhere in the route: listed in the wrong place?", name);
+            case IN_ROUTE -> tr("lies on {0}, already in the route here: check its position", name);
+            case IN_ORDER -> added ? tr("way added in stop order: {0}", name)
+                : tr("its way {0} would go in stop order (it joins no way of the route yet)", name);
+            case AT_END -> added ? tr("way added at the end: {0}", name) : tr("its way {0} would go at the end", name);
+            default -> added ? tr("way added: {0}", name) : tr("its way {0} can be added", name);
+        };
     }
 
     private void openRelationEditor() {
@@ -896,8 +890,8 @@ public final class PtRouteEditorDialog extends JDialog {
         strip = new RouteStrip(trip, leftHand.isSelected());
         LineInfo info = trip.line().info();
         lineBadges.add(LineBadges.badge(info));
-        lineBadges.add(new JLabel(tr("{0} stops, {1} ways, {2} legs{3}", trip.visits().size(), trip.ways().size(),
-            trip.legs().size(), info.routeMaster() == null ? "" : " · " + trn("line has {0} route", "line has {0} routes",
+        lineBadges.add(new JLabel(tr("Stops: {0}, ways: {1}, legs: {2}", trip.visits().size(), trip.ways().size(),
+            trip.legs().size()) + (info.routeMaster() == null ? "" : " · " + trn("line has {0} route", "line has {0} routes",
                 trip.line().trips().size(), trip.line().trips().size()))));
         lineBadges.revalidate();
         if (!strip.editable()) {
@@ -939,14 +933,14 @@ public final class PtRouteEditorDialog extends JDialog {
         }
     }
 
-    /** @return the first unplaced visit listed after the stop at {@code memberIndex}, else the first one, or null */
+    /** Returns the first unplaced visit listed after the stop at {@code memberIndex}, else the first one, or null. */
     private StopVisit nextUnplacedAfter(int memberIndex) {
         List<StopVisit> unplaced = strip.unplaced();
         return unplaced.stream().filter(x -> x.memberIndex() > memberIndex).findFirst()
             .orElse(unplaced.stream().filter(x -> x.memberIndex() != memberIndex).findFirst().orElse(null));
     }
 
-    /** @return the unplaced visit of the current strip for a member index, or null */
+    /** Returns the unplaced visit of the current strip for a member index, or null. */
     private StopVisit visitAt(int memberIndex) {
         if (strip == null) {
             return null;

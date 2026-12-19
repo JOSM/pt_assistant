@@ -316,7 +316,7 @@ public class CompareRoutesWithGpxAction extends JosmAction {
                 "Remove {0} ways from {1}? More than half of the part the route takes lies over {2} m "
                 + "from the GPX track ''{3}''.", off.size(), off.size(), route.getDisplayName(DefaultNameFormatter.getInstance()),
                 (int) GpxRouteComparison.DEFAULT_WAY_THRESHOLD_METRES, result.track().name()) + names
-                + (kept > 0 ? "\n\n" + trn("{0} other diverging way mostly follow the track and are kept.",
+                + (kept > 0 ? "\n\n" + trn("{0} other diverging way mostly follows the track and is kept.",
                 "{0} other diverging ways mostly follow the track and are kept.", kept, kept) : "")
                 + "\n\n" + tr("The ways are selected on the map. This can be undone.");
         if (JOptionPane.showConfirmDialog(parent, message, tr("Remove ways off the GPX track"),
@@ -455,39 +455,31 @@ public class CompareRoutesWithGpxAction extends JosmAction {
         @Override
         public Object getValueAt(int rowIndex, int columnIndex) {
             ComparisonResult r = results.get(rowIndex);
-            switch (columnIndex) {
-            case 0:
-                return r.relation().getDisplayName(DefaultNameFormatter.getInstance());
-            case 1:
-                return r.track().name();
-            case 2:
-                return String.format(Locale.ROOT, "%.0f", r.osmLengthMetres());
-            case 3:
-                return String.format(Locale.ROOT, "%.0f", r.gpxLengthMetres());
-            case 4:
-                return String.format(Locale.ROOT, "%.1f", r.maxDeviationMetres());
-            case 5:
-                return r.divergingWays().size();
-            case 6:
-                return r.uncoveredGpxSegments().size();
-            case 7:
-                return r.stopIssues().size();
-            case 8:
-                List<String> flags = new ArrayList<>();
-                if (r.reversed()) {
-                    flags.add(tr("REVERSED"));
+            return switch (columnIndex) {
+                case 0 -> r.relation().getDisplayName(DefaultNameFormatter.getInstance());
+                case 1 -> r.track().name();
+                case 2 -> String.format(Locale.ROOT, "%.0f", r.osmLengthMetres());
+                case 3 -> String.format(Locale.ROOT, "%.0f", r.gpxLengthMetres());
+                case 4 -> String.format(Locale.ROOT, "%.1f", r.maxDeviationMetres());
+                case 5 -> r.divergingWays().size();
+                case 6 -> r.uncoveredGpxSegments().size();
+                case 7 -> r.stopIssues().size();
+                case 8 -> {
+                    List<String> flags = new ArrayList<>();
+                    if (r.reversed()) {
+                        flags.add(tr("REVERSED"));
+                    }
+                    if (r.hasGaps()) {
+                        flags.add(tr("GAPS"));
+                    }
+                    if (r.fromCachedShape()) {
+                        // ways not loaded: compared with the shape stored in the OSM cache
+                        flags.add(tr("CACHED SHAPE"));
+                    }
+                    yield String.join(", ", flags);
                 }
-                if (r.hasGaps()) {
-                    flags.add(tr("GAPS"));
-                }
-                if (r.fromCachedShape()) {
-                    // ways not loaded: compared with the shape stored in the OSM cache
-                    flags.add(tr("CACHED SHAPE"));
-                }
-                return String.join(", ", flags);
-            default:
-                return "";
-            }
+                default -> "";
+            };
         }
     }
 }

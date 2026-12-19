@@ -38,6 +38,8 @@ final class TrackRoads {
     }
 
     /**
+     * Finds the road the track runs on at the stop.
+     *
      * @param near the roads near the stop, nearest first
      * @return the one the track runs on at the stop (the nearest to the track, within {@link #ON_TRACK_METRES}),
      *         or null if there is no track, it does not pass the stop, or none of the roads is on it
@@ -61,7 +63,7 @@ final class TrackRoads {
     }
 
     /**
-     * @return the way chosen for the stop: the road the track runs on if there is one, else what
+     * Returns the way chosen for the stop: the road the track runs on if there is one, else what.
      *         {@link StopWayFinder#pick} says
      */
     static StopWayFinder.Pick pick(Relation route, GpxGuide guide, LatLon stop, List<StopWayFinder.Candidate> near) {
@@ -71,7 +73,7 @@ final class TrackRoads {
     }
 
     /**
-     * @return the areas to download from the OSM API for the stops that the track passes where no road on the track
+     * Returns the areas to download from the OSM API for the stops that the track passes where no road on the track.
      *         is loaded, and that are not downloaded around: a small box each
      */
     static List<Bounds> downloadsNeeded(Relation route, GpxGuide guide) {
@@ -182,7 +184,7 @@ final class TrackRoads {
         return false;
     }
 
-    /** @return small areas along a way, for the roads that start at its nodes (and so are its parents) */
+    /** Returns small areas along a way, for the roads that start at its nodes (and so are its parents). */
     static List<Bounds> boxesAlong(Way way, double metres) {
         List<Bounds> boxes = new ArrayList<>();
         for (Node n : way.getNodes()) {
@@ -199,7 +201,7 @@ final class TrackRoads {
         return new Bounds(p.lat() - dLat, p.lon() - dLon, p.lat() + dLat, p.lon() + dLon);
     }
 
-    /** @return the point of the way nearest to {@code p}, or null for a way without known nodes */
+    /** Returns the point of the way nearest to {@code p}, or null for a way without known nodes. */
     static LatLon nearestPoint(LatLon p, Way way) {
         LatLon best = null;
         double bestD = Double.MAX_VALUE;

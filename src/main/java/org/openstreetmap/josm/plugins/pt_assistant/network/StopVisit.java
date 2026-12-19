@@ -16,7 +16,7 @@ import org.openstreetmap.josm.data.osm.Way;
  */
 public record StopVisit(PtStop stop, int memberIndex, int wayIndex, Node node, Way arrivalWay, Way departureWay) {
 
-    /** @return whether the visit could be placed on the trip's path */
+    /** Returns whether the visit could be placed on the trip's path. */
     public boolean placed() {
         return wayIndex >= 0;
     }

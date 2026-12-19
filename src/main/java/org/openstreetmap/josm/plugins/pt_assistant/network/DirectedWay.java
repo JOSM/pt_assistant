@@ -16,22 +16,22 @@ public record DirectedWay(Way way, List<Node> nodes) {
         nodes = List.copyOf(nodes);
     }
 
-    /** @return whether the direction of travel is known */
+    /** Returns whether the direction of travel is known. */
     public boolean known() {
         return nodes.size() >= 2;
     }
 
-    /** @return the node where the route enters the way, or null if the direction is unknown */
+    /** Returns the node where the route enters the way, or null if the direction is unknown. */
     public Node entry() {
         return known() ? nodes.get(0) : null;
     }
 
-    /** @return the node where the route leaves the way, or null if the direction is unknown */
+    /** Returns the node where the route leaves the way, or null if the direction is unknown. */
     public Node exit() {
         return known() ? nodes.get(nodes.size() - 1) : null;
     }
 
-    /** @return whether the route travels in the way's own node order */
+    /** Returns whether the route travels in the way's own node order. */
     public boolean forward() {
         if (!known()) {
             return true;
@@ -42,6 +42,6 @@ public record DirectedWay(Way way, List<Node> nodes) {
         if (a < 0 || b < 0) {
             return true;
         }
-        return way.isClosed() && a == own.size() - 2 && b == 0 || b == a + 1;
+        return (way.isClosed() && a == own.size() - 2 && b == 0) || b == a + 1;
     }
 }

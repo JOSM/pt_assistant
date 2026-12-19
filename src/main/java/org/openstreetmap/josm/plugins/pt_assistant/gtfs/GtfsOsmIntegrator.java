@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -76,7 +77,11 @@ public final class GtfsOsmIntegrator {
             this(route, variant, schedule, existingMatch, List.of());
         }
 
-        /** @param subVariants the shorter variants the route stands for, each to be noted in a tag of its own */
+        /**
+         * Creates a spec that also lists the shorter variants the route stands for.
+         *
+         * @param subVariants the shorter variants the route stands for, each to be noted in a tag of its own
+         */
         public VariantApplySpec(
             GtfsRoute route,
             GtfsVariant variant,
@@ -259,7 +264,7 @@ public final class GtfsOsmIntegrator {
         return null;
     }
 
-    /** @return whether the platform has a stop reference, and none of them is the one of {@code stop} */
+    /** Returns whether the platform has a stop reference, and none of them is the one of {@code stop}. */
     private static boolean refersToOtherStop(OsmPrimitive platform, GtfsStop stop, GtfsOperatorProfile profile) {
         List<String> keys = profile != null ? profile.getStopRefKeys() : List.of(STOP_REF_KEYS);
         boolean any = false;
@@ -283,6 +288,8 @@ public final class GtfsOsmIntegrator {
     }
 
     /**
+     * Creates a new platform node for a GTFS stop, with the tags of the profile.
+     *
      * @param stop a GTFS stop with usable coordinates
      * @param mode the OSM route type of the line that calls there, {@code bus} for instance
      * @param profile the operator profile that says how its stops are tagged
@@ -344,10 +351,10 @@ public final class GtfsOsmIntegrator {
     }
 
     /**
-     * @return what the tag of a shorter variant says: its GTFS reference (the shape, else its first trip), the OSM
+     * Returns what the tag of a shorter variant says: its GTFS reference (the shape, else its first trip), the OSM
      * id of its first and of its last stop (type and number, {@code n123}; empty if the stop is not on the server),
      * the names of those two stops and when it runs, separated by semicolons without spaces, cut to the longest
-     * value OSM takes
+     * value OSM takes.
      */
     static String subVariantValue(SubVariant sub, Map<String, GtfsStop> stops,
         Map<String, List<OsmPrimitive>> platformsByRef, DataSet dataSet, GtfsOperatorProfile profile) {
@@ -382,7 +389,7 @@ public final class GtfsOsmIntegrator {
         return value;
     }
 
-    /** @return the lines among {@code specs} that call at the stop, for its route_ref */
+    /** Returns the lines among {@code specs} that call at the stop, for its route_ref. */
     private static String appliedRouteRefs(List<VariantApplySpec> specs, String stopId, GtfsOperatorProfile profile) {
         Set<String> refs = new LinkedHashSet<>();
         for (VariantApplySpec spec : specs) {
@@ -743,6 +750,8 @@ public final class GtfsOsmIntegrator {
     }
 
     /**
+     * Builds the commands that apply a GTFS line to the data, creating or updating its routes and stops.
+     *
      * @param stopRouteRefs the lines that call at each stop, by stop_id, as the feed has them; a new stop
      * that is not in it gets the lines that are applied here
      */
@@ -887,8 +896,12 @@ public final class GtfsOsmIntegrator {
         }
 
         String desc = existingMaster != null
-            ? tr("Update line {0} (route_master + {1} route(s)) from GTFS", line.getShortName(), specs.size())
-            : tr("Create line {0} (route_master + {1} route(s)) from GTFS", line.getShortName(), specs.size());
+            ? trn("Update line {0} (route_master + {1} route) from GTFS",
+                "Update line {0} (route_master + {1} routes) from GTFS",
+                specs.size(), line.getShortName(), specs.size())
+            : trn("Create line {0} (route_master + {1} route) from GTFS",
+                "Create line {0} (route_master + {1} routes) from GTFS",
+                specs.size(), line.getShortName(), specs.size());
         return new LineApplyResult(new SequenceCommand(desc, commands), colorChangeNotes);
     }
 
@@ -945,7 +958,7 @@ public final class GtfsOsmIntegrator {
         return out;
     }
 
-    /** @return whether the stop is at least as near to {@code way} as to {@code other} */
+    /** Returns whether the stop is at least as near to {@code way} as to {@code other}. */
     private static boolean nearer(OsmPrimitive stop, Way way, Way other) {
         LatLon at = primitiveCenter(stop);
         return at != null && StopWayFinder.distanceMetres(at, way) <= StopWayFinder.distanceMetres(at, other);
@@ -1070,7 +1083,7 @@ public final class GtfsOsmIntegrator {
         return best;
     }
 
-    /** @return the position of a node, or the middle of a way; null for a relation, which is never a match by place */
+    /** Returns the position of a node, or the middle of a way; null for a relation, which is never a match by place. */
     private static LatLon primitiveCenter(OsmPrimitive p) {
         if (p instanceof Node n) {
             return n.getCoor();

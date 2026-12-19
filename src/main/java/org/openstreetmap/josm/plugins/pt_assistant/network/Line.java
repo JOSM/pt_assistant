@@ -16,7 +16,7 @@ public final class Line {
         this.info = info;
     }
 
-    /** @return a key that identifies the line within one network */
+    /** Returns a key that identifies the line within one network. */
     public String key() {
         return key;
     }
@@ -25,7 +25,7 @@ public final class Line {
         return info;
     }
 
-    /** @return the route relations (trip variants) of the line */
+    /** Returns the route relations (trip variants) of the line. */
     public List<Trip> trips() {
         return Collections.unmodifiableList(trips);
     }

@@ -146,8 +146,8 @@ public final class NetworkLevelsPlanner {
     }
 
     /**
-     * @return the split between two joined ways of the path nearest the visit's node, if it is at most
-     * {@link #NEAR_SPLIT_METRES} along the path from it
+     * Returns the split between two joined ways of the path nearest the visit's node, if it is at most
+     * {@link #NEAR_SPLIT_METRES} along the path from it.
      */
     static StopSplit splitNear(List<TripWay> ways, StopVisit v) {
         if (!v.placed() || v.node() == null || v.wayIndex() < 0 || v.wayIndex() >= ways.size()) {

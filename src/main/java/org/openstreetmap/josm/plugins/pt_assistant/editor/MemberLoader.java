@@ -39,7 +39,7 @@ public final class MemberLoader {
     }
 
     /**
-     * @return the relations to download, each with all its members: those of {@code relations} that are incomplete
+     * Returns the relations to download, each with all its members: those of {@code relations} that are incomplete
      * or lack members, and the routes of a route_master that do. New relations are not on the server and are left out.
      */
     public static List<Relation> toDownload(Collection<Relation> relations) {

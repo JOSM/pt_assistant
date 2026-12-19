@@ -167,7 +167,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         allStopRefLabelsDue = true;
     }
 
-    /** @return whether the labels of all stops were requested and not drawn yet; they are then no longer due */
+    /** Returns whether the labels of all stops were requested and not drawn yet; they are then no longer due. */
     boolean takeAllStopRefLabelsDue() {
         boolean due = allStopRefLabelsDue;
         allStopRefLabelsDue = false;
@@ -721,7 +721,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 stopOrderMap.computeIfPresent(rm.getUniqueId(),
                         (x, y) -> sb.append(y).append(";").append(innerCount).toString());
                 stopOrderMap.computeIfAbsent(rm.getUniqueId(), y -> sb
-                        .append(r.hasKey("ref") ? r.get("ref") : (r.hasKey("name") ? r.get("name") : I18n.tr("NA")))
+                        .append(r.hasKey("ref") ? r.get("ref") : (r.hasKey("name") ? r.get("name") : I18n.trc("abbreviation of 'not available': the route has no ref and no name", "NA")))
                         .append("-").append(innerCount).toString());
 
                 if (PTStop.isPTStopPosition(rm)) {

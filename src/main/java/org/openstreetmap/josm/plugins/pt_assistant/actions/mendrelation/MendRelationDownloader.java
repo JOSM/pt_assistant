@@ -63,7 +63,7 @@ final class MendRelationDownloader {
                     double maxLat = Math.max(a[2], b[2]);
                     double maxLon = Math.max(a[3], b[3]);
                     boolean inside = minLat == a[0] && minLon == a[1] && maxLat == a[2] && maxLon == a[3];
-                    if (inside || maxLat - minLat <= maxLatSpan && maxLon - minLon <= maxLonSpan) {
+                    if (inside || (maxLat - minLat <= maxLatSpan && maxLon - minLon <= maxLonSpan)) {
                         a[0] = minLat;
                         a[1] = minLon;
                         a[2] = maxLat;
@@ -81,7 +81,7 @@ final class MendRelationDownloader {
         return out;
     }
 
-    /** @return a square of about {@code 2 * metres} around each node, for a download from the OSM API */
+    /** Returns a square of about {@code 2 * metres} around each node, for a download from the OSM API. */
     static List<Bounds> boxesAround(List<Node> nodes, double metres) {
         List<Bounds> boxes = new ArrayList<>();
         double dLat = GeometryUtils.latDeltaDegrees(metres);

@@ -83,14 +83,14 @@ public final class GtfsReferenceLookup {
         }
     }
 
-    /** @return the feeds loaded in the GTFS browser (call on the event dispatch thread) */
+    /** Returns the feeds loaded in the GTFS browser (call on the event dispatch thread). */
     static List<GtfsRelationMatcher.Feed> loadedFeeds() {
         return new ArrayList<>(FEEDS.values());
     }
 
     /** A GTFS shape that a loaded GTFS reference layer has, whose GPX track is not loaded as a layer. */
     public record UnloadedShape(GtfsReferenceLayer layer, GtfsReferenceSnapshot.Entry entry) {
-        /** @return the shape id, and what the reference layer calls its line */
+        /** Returns the shape id, and what the reference layer calls its line. */
         public String label() {
             return entry.variant().getShapeId();
         }
@@ -102,6 +102,8 @@ public final class GtfsReferenceLookup {
     }
 
     /**
+     * Finds the shape in a loaded GTFS reference layer whose GPX track is not loaded.
+     *
      * @param shapeId the {@code gtfs:shape_id} of a route, with or without the feed prefix
      * @return the shape in a loaded GTFS reference layer whose GPX track is not loaded as a layer, or null if there
      *         is none, or the GPX track is loaded already. Call on the event dispatch thread.
@@ -257,8 +259,8 @@ public final class GtfsReferenceLookup {
             String shape = variant.getShapeId().isEmpty() ? tr("no shape") : variant.getShapeId();
             String destination = variant.getHeadsign().isEmpty() ? entry.route().getDisplayLabel()
                 : variant.getHeadsign();
-            return tr("{0} — {1} — shape {2} — {3} stops",
-                snapshot.feedSource(), destination, shape, variant.getStopIds().size());
+            return tr("{0} — {1} — shape {2}", snapshot.feedSource(), destination, shape)
+                + " — " + trn("{0} stop", "{0} stops", variant.getStopIds().size(), variant.getStopIds().size());
         }
     }
 
@@ -479,7 +481,7 @@ public final class GtfsReferenceLookup {
                     T option = options.get(i);
                     String detail = option instanceof Variant variant ? String.join(" \u2192 ", variant.pattern().getStopIds())
                         : Integer.toString(i + 1);
-                    numbered.add(tr("{0} ({1})", labels.get(i), detail));
+                    numbered.add(labels.get(i) + " (" + detail + ")");
                 }
                 labels = numbered;
             }
@@ -490,8 +492,10 @@ public final class GtfsReferenceLookup {
 
         private static String variantLabel(Variant variant) {
             String description = variant.destination().isEmpty() ? variant.route().getDisplayLabel() : variant.destination();
-            return tr("{0} — route {1}, shape {2}, {3} stops", description,
-                variant.pattern().getRouteId(), variant.pattern().getShapeId(), variant.pattern().getStopIds().size());
+            return tr("{0} — route {1}, shape {2}", description,
+                variant.pattern().getRouteId(), variant.pattern().getShapeId())
+                + ", " + trn("{0} stop", "{0} stops", variant.pattern().getStopIds().size(),
+                    variant.pattern().getStopIds().size());
         }
 
         private static String matchStatus(List<LineMatch> result, Query query) {
@@ -506,8 +510,8 @@ public final class GtfsReferenceLookup {
                 return tr("GTFS match: {0}. Choose the variants to capture.", match.label());
             }
             if (query.line() != null) {
-                return tr("GTFS match: {0} ({1} of {2} member routes)",
-                    match.label(), match.choices().size(), query.routes().size());
+                return trn("GTFS match: {0} ({1} of {2} member route)", "GTFS match: {0} ({1} of {2} member routes)",
+                    query.routes().size(), match.label(), match.choices().size(), query.routes().size());
             }
             if (match.choices().size() == 1) {
                 Variant variant = match.choices().get(0).variants().get(0);
@@ -526,7 +530,7 @@ public final class GtfsReferenceLookup {
             super(access, org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION);
             putValue(NAME, tr("Update stops from GTFS"));
             putValue(SHORT_DESCRIPTION,
-                tr("Fetch the matching GTFS variation's stops and update this route's stop order"));
+                tr("Fetch the stops of the matching GTFS variant and update this route's stop order"));
             new ImageProvider("dialogs/relation", "gpx_select.svg").getResource().attachImageIcon(this, true);
             updateEnabledState();
         }
@@ -547,7 +551,7 @@ public final class GtfsReferenceLookup {
             List<ReferenceVariant> candidates = findReferenceVariants(relation);
             if (candidates.isEmpty()) {
                 JOptionPane.showMessageDialog(editorAccess.getMemberTable(),
-                    tr("No matching GTFS variation is available in the loaded GTFS data layers."));
+                    tr("No matching GTFS variant is available in the loaded GTFS data layers."));
                 return;
             }
 
@@ -577,11 +581,11 @@ public final class GtfsReferenceLookup {
             }
             List<String> labels = new ArrayList<>();
             for (int i = 0; i < candidates.size(); i++) {
-                labels.add(tr("{0}. {1}", i + 1, candidates.get(i).label()));
+                labels.add((i + 1) + ". " + candidates.get(i).label());
             }
             Object chosen = JOptionPane.showInputDialog(
                 editorAccess.getMemberTable(),
-                tr("Choose the GTFS variation to use for this route:"),
+                tr("Choose the GTFS variant to use for this route:"),
                 tr("Update stops from GTFS"),
                 JOptionPane.QUESTION_MESSAGE,
                 null,

@@ -52,12 +52,12 @@ final class TripNavigator {
         return runs;
     }
 
-    /** @return trip way indices that do not connect to the way before them */
+    /** Returns trip way indices that do not connect to the way before them. */
     List<Integer> gaps() {
         return gaps;
     }
 
-    /** @return the index of the run containing trip way {@code wayIndex}, or -1 */
+    /** Returns the index of the run containing trip way {@code wayIndex}, or -1. */
     int runAt(int wayIndex) {
         for (int i = 0; i < runs.size(); i++) {
             if (runs.get(i).fromWay() <= wayIndex && wayIndex <= runs.get(i).toWay()) {
@@ -67,7 +67,7 @@ final class TripNavigator {
         return -1;
     }
 
-    /** @return the index of the first leg ending at or after trip way {@code wayIndex}, or -1 */
+    /** Returns the index of the first leg ending at or after trip way {@code wayIndex}, or -1. */
     int legAt(int wayIndex) {
         List<Leg> legs = trip.legs();
         for (int i = 0; i < legs.size(); i++) {
@@ -78,7 +78,7 @@ final class TripNavigator {
         return -1;
     }
 
-    /** @return the first gap after (n &gt; 0) or before (n &lt; 0) trip way {@code wayIndex}, or -1 */
+    /** Returns the first gap after (n &gt; 0) or before (n &lt; 0) trip way {@code wayIndex}, or -1. */
     int gapFrom(int wayIndex, int n) {
         if (n > 0) {
             return gaps.stream().filter(g -> g > wayIndex).findFirst().orElse(-1);

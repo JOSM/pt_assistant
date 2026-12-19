@@ -38,7 +38,7 @@ public final class GtfsStopKeyDetector {
      * @param platforms platforms that have the tag at all
      */
     public record Finding(String key, int byStopId, int byCode, int platforms) {
-        /** @return platforms on which the tag holds a stop of the feed */
+        /** Returns platforms on which the tag holds a stop of the feed. */
         public int matches() {
             return byStopId + byCode;
         }
@@ -47,7 +47,7 @@ public final class GtfsStopKeyDetector {
     private GtfsStopKeyDetector() {
     }
 
-    /** @return whether the tag may hold an identifier of a stop: {@code ref}, {@code ref:*}, {@code gtfs:*} and the like */
+    /** Returns whether the tag may hold an identifier of a stop: {@code ref}, {@code ref:*}, {@code gtfs:*} and the like. */
     static boolean isIdKey(String key) {
         String k = key.toLowerCase(Locale.ROOT);
         return k.equals("ref") || k.startsWith("ref:") || k.endsWith(":ref") || k.endsWith("_ref")
@@ -55,6 +55,8 @@ public final class GtfsStopKeyDetector {
     }
 
     /**
+     * Counts, for each identifier tag on the platforms in the data, how often it holds one of the stops.
+     *
      * @param data the OSM data
      * @param stops stops of the feed
      * @return for each identifier tag on the platforms in the data, how often it holds one of the stops; the tag
@@ -105,6 +107,8 @@ public final class GtfsStopKeyDetector {
     }
 
     /**
+     * Proposes an identifier tag that holds the feed's stops, if the profile does not look at it yet.
+     *
      * @param data the OSM data
      * @param stops stops of the feed
      * @param profile the profile in use

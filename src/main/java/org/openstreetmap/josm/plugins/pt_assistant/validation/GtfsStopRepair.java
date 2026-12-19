@@ -308,7 +308,7 @@ final class GtfsStopRepair {
             List<Call> donorCalls = calls(donor, identify);
             for (int i = 0; i + ids.size() <= donorCalls.size(); i++) {
                 int end = i + ids.size();
-                if (gap.before() == null && i != 0 || (gap.after() == null && end != donorCalls.size())
+                if ((gap.before() == null && i != 0) || (gap.after() == null && end != donorCalls.size())
                         || !donorCalls.subList(i, end).stream().map(Call::id).toList().equals(ids)) {
                     continue;
                 }
@@ -445,7 +445,7 @@ final class GtfsStopRepair {
 
             @Override
             public boolean executeCommand() {
-                if ((!applied && (currentLayer() != layer) || existingEditor(layer) != null) || !super.executeCommand()) {
+                if (((!applied && (currentLayer() != layer)) || existingEditor(layer) != null) || !super.executeCommand()) {
                     return false;
                 }
                 if (!applied) {

@@ -324,7 +324,7 @@ public final class ComposedBusRoutes {
     private static List<Location> stopLocations(List<RelationMember> members, int index, Map<Node, List<Location>> locations) {
         RelationMember member = members.get(index);
         if (member.getMember().isIncomplete()) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         if (member.isNode() && locations.containsKey(member.getNode())) {
             return locations.get(member.getNode());
@@ -513,7 +513,7 @@ public final class ComposedBusRoutes {
             return nodes;
         }
 
-        /** @return whether {@code next} directly follows this way on the route, joined at this way's exit node */
+        /** Returns whether {@code next} directly follows this way on the route, joined at this way's exit node. */
         public boolean connectsTo(WayOccurrence next) {
             return key != null && next.key != null && next.linkedToPrevious
                     && memberIndex + 1 == next.memberIndex && nodes.get(nodes.size() - 1).equals(next.nodes.get(0));

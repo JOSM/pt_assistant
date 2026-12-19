@@ -179,6 +179,8 @@ public class RouteChecker extends Checker {
     }
 
     /**
+     * Finds the neighbouring ways around a gap that can be removed.
+     *
      * @param waysToCheck the ways of the route in order
      * @param gapAfter the index of the way right before the gap
      * @param gaps how many gaps the route has
@@ -201,6 +203,8 @@ public class RouteChecker extends Checker {
     }
 
     /**
+     * Tells whether taking out the given ways leaves fewer gaps.
+     *
      * @param ways the ways of the route in order
      * @param from the first way to take out
      * @param to the last way to take out
@@ -218,7 +222,7 @@ public class RouteChecker extends Checker {
         return getGaps(rest).stream().noneMatch(g -> g.a == from - 1) && countGaps(rest) < countGaps(ways);
     }
 
-    /** @return the command that removes the stub ways from the route */
+    /** Returns the command that removes the stub ways from the route. */
     protected static Command fixStubError(TestError testError) {
         StubPlan plan = STUBS.get(testError);
         if (plan == null || !(testError.getPrimitives().iterator().next() instanceof Relation original)) {

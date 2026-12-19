@@ -54,7 +54,7 @@ final class ComposedRouteRepair {
     List<Donor> findDonors(PTRouteSegment segment) {
         Target target = target(segment);
         if (target == null) {
-            return Collections.emptyList();
+            return new ArrayList<>();
         }
         Map<List<Way>, Donor> choices = new LinkedHashMap<>();
         for (RouteOccurrence occurrence : byWay.getOrDefault(target.first.way(), Collections.emptyList())) {

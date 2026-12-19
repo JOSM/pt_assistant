@@ -115,7 +115,7 @@ public final class OsmCacheUpdater {
     }
 
     /**
-     * @return a copy of a download as it goes to the data layer: without the stop_position nodes that came only
+     * Returns a copy of a download as it goes to the data layer: without the stop_position nodes that came only
      * because they lie near a stop or are in its stop area, and are neither on a way of the download nor a member
      * of one of its routes. On the map those would be loose nodes, which the validator reports. The cache gets them
      * all the same. A node that is in the layer already stays as it is there.
@@ -156,8 +156,8 @@ public final class OsmCacheUpdater {
     }
 
     /**
-     * @return everything downloaded for the cache since the last call (stops, routes with their ways, the roads and
-     * stop_positions next to the stops), to merge into the data layer; afterwards it is no longer kept here
+     * Returns everything downloaded for the cache since the last call (stops, routes with their ways, the roads and
+     * stop_positions next to the stops), to merge into the data layer; afterwards it is no longer kept here.
      */
     public static synchronized DataSet takeDownloaded() {
         DataSet d = downloaded;
@@ -382,8 +382,8 @@ public final class OsmCacheUpdater {
             removed += OsmCacheDb.remove(gone);
         }
         if (any) {
-            OsmCacheStatus.set(tr("OSM cache up to date: stored {0} stops, {1} routes, {2} route masters, "
-                + "{3} stop areas from the data layers; removed {4}.", stops, routes, masters, areas, removed));
+            OsmCacheStatus.set(tr("OSM cache up to date, stored from the data layers. Stops: {0}, routes: {1}, route masters: {2}, "
+                + "stop areas: {3}. Removed: {4}.", stops, routes, masters, areas, removed));
         }
     }
 
@@ -420,8 +420,9 @@ public final class OsmCacheUpdater {
             ? trn("OSM cache: fetching all stops of the feed''s area and {0} route from Overpass ({1})…",
                 "OSM cache: fetching all stops of the feed''s area and {0} routes from Overpass ({1})…",
                 routes.size(), routes.size(), OverpassServer.name())
-            : tr("OSM cache: fetching {0} stop(s) and {1} route(s) from Overpass ({2})…", stops.size(), routes.size(),
-                OverpassServer.name()));
+            : trn("OSM cache: fetching {0} stop and its routes from Overpass ({1})…",
+                "OSM cache: fetching {0} stops and their routes from Overpass ({1})…",
+                stops.size(), stops.size(), OverpassServer.name()));
         // the routes are found through their stops, so then all stops of the variants are asked for
         Set<String> queryStops = new LinkedHashSet<>(stops);
         queryStops.addAll(unlinked);
@@ -456,8 +457,8 @@ public final class OsmCacheUpdater {
         if (overpassProblem == null) {
             OsmCacheDb.recordFetchAttempt(feedId, "stop", stops);
             OsmCacheDb.recordFetchAttempt(feedId, "route", routes);
-            OsmCacheStatus.set(tr("OSM cache up to date: fetched {0} stops, {1} routes, {2} route masters, "
-                + "{3} stop areas from Overpass.", stored.stops(), stored.routes(), stored.routeMasters(),
+            OsmCacheStatus.set(tr("OSM cache up to date, fetched from Overpass. Stops: {0}, routes: {1}, route masters: {2}, "
+                + "stop areas: {3}.", stored.stops(), stored.routes(), stored.routeMasters(),
                 stored.stopAreas()));
             return stored;
         }
@@ -491,13 +492,16 @@ public final class OsmCacheUpdater {
         if (d.complete()) {
             OsmCacheDb.recordFetchAttempt(feedId, "stop", stops);
             OsmCacheDb.recordFetchAttempt(feedId, "route", routes);
-            OsmCacheStatus.set(tr("OSM cache up to date: fetched {0} stops, {1} routes, {2} route masters, "
-                + "{3} stop areas from the OSM API ({4} areas).", api.stops(), api.routes(), api.routeMasters(),
-                api.stopAreas(), d.boxes()));
+            OsmCacheStatus.set(tr("OSM cache up to date, fetched from the OSM API. Stops: {0}, routes: {1}, route masters: {2}, "
+                + "stop areas: {3}.", api.stops(), api.routes(), api.routeMasters(), api.stopAreas())
+                + " " + trn("The OSM API was asked for {0} area.", "The OSM API was asked for {0} areas.",
+                    d.boxes(), d.boxes()));
         } else {
-            OsmCacheStatus.set(tr("OSM cache: fetched {0} stops and {1} routes from the OSM API, but {2} of {3} "
-                + "areas could not be downloaded ({4}); they will be asked for again later.", api.stops(),
-                api.routes(), d.failedBoxes() + d.skippedBoxes(), d.boxes() + d.skippedBoxes(), d.lastError()));
+            OsmCacheStatus.set(tr("OSM cache: fetched from the OSM API. Stops: {0}, routes: {1}.", api.stops(), api.routes())
+                + " " + trn("{0} of {1} area could not be downloaded ({2}).",
+                    "{0} of {1} areas could not be downloaded ({2}).", d.boxes() + d.skippedBoxes(),
+                    d.failedBoxes() + d.skippedBoxes(), d.boxes() + d.skippedBoxes(), d.lastError())
+                + " " + tr("The download will be tried again later."));
         }
         return api;
     }
@@ -546,7 +550,7 @@ public final class OsmCacheUpdater {
         return result.dataSet();
     }
 
-    /** @return the box around these {lat, lon} points, or null if there are none */
+    /** Returns the box around these {lat, lon} points, or null if there are none. */
     static OsmCacheDb.BBox boxAround(Collection<double[]> coords) {
         if (coords.isEmpty()) {
             return null;
@@ -646,7 +650,7 @@ public final class OsmCacheUpdater {
         if (stale.isEmpty()) {
             return 0;
         }
-        OsmCacheStatus.set(trn("OSM cache: checking {0} cached objectof these lines older than {1} days against "
+        OsmCacheStatus.set(trn("OSM cache: checking {0} cached object of these lines older than {1} days against "
             + "the server…", "OSM cache: checking {0} cached objects of these lines older than {1} days against "
             + "the server…", stale.size(), stale.size(), REFRESH_AFTER.toDays()));
         DataSet answer;
@@ -658,9 +662,10 @@ public final class OsmCacheUpdater {
         }
         keepDownloaded(answer);
         int removed = applyRefresh(stale, answer);
-        OsmCacheStatus.set(trn("OSM cache: checked {0} old object(s); {1}", "OSM cache: checked {0} old object(s); {1}",
-        stale.size(), stale.size(), trn("{0} was deleted or retagged on the server and was removed.",
-        "{0} were deleted or retagged on the server and were removed.", removed, removed)));
+        OsmCacheStatus.set(trn("OSM cache: checked {0} old object.", "OSM cache: checked {0} old objects.",
+            stale.size(), stale.size())
+            + " " + trn("{0} was deleted or retagged on the server and was removed.",
+                "{0} were deleted or retagged on the server and were removed.", removed, removed));
         return removed;
     }
 
@@ -683,6 +688,8 @@ public final class OsmCacheUpdater {
     }
 
     /**
+     * Refreshes the cached objects of a feed, skipping those that the given data already has up to date.
+     *
      * @param have what was fetched for the line just now ({@link #refreshLine}), or null: the objects that are in
      * it, in a version that is not older than the cached one, are not asked for again
      */
@@ -732,8 +739,8 @@ public final class OsmCacheUpdater {
     }
 
     /**
-     * @return the cached objects that {@code answer} lacks or has an older version of: the answer may be from a
-     * server that is behind
+     * Returns the cached objects that {@code answer} lacks or has an older version of: the answer may be from a
+     * server that is behind.
      */
     static List<OsmCacheDb.ObjRef> behind(List<OsmCacheDb.CachedObject> cached, DataSet answer) {
         List<OsmCacheDb.ObjRef> behind = new ArrayList<>();
@@ -769,7 +776,11 @@ public final class OsmCacheUpdater {
         return buildRefreshQuery(refs, false);
     }
 
-    /** @param withRouteWays also return the ways of the relations (for route shapes) */
+    /**
+     * Builds the query that fetches the given objects again, optionally with the ways of the relations.
+     *
+     * @param withRouteWays also return the ways of the relations (for route shapes)
+     */
     static String buildRefreshQuery(List<OsmCacheDb.ObjRef> refs, boolean withRouteWays) {
         StringBuilder q = new StringBuilder("[out:xml][timeout:180];\n(\n");
         for (String type : List.of("n", "w", "r")) {
@@ -883,7 +894,11 @@ public final class OsmCacheUpdater {
         return buildQuery(bbox, stopKeyValues, routeIds, lineRefs, allStops, null);
     }
 
-    /** @param operator also the routes in the box with this operator and one of the line numbers; null: not */
+    /**
+     * Builds the query that fetches the objects of a feed in a box, optionally including routes of an operator.
+     *
+     * @param operator also the routes in the box with this operator and one of the line numbers; null: not
+     */
     static String buildQuery(OsmCacheDb.BBox bbox, Map<String, Set<String>> stopKeyValues,
         Collection<String> routeIds, Collection<String> lineRefs, boolean allStops, String operator) {
         StringBuilder q = new StringBuilder(String.format(Locale.ROOT,
@@ -963,7 +978,7 @@ public final class OsmCacheUpdater {
         return q.toString();
     }
 
-    /** @return the escaped, sorted values joined with "|", in chunks of {@link #IDS_PER_REGEX} */
+    /** Returns the escaped, sorted values joined with "|", in chunks of {@link #IDS_PER_REGEX}. */
     static List<String> regexChunks(Collection<String> values) {
         List<String> sorted = new ArrayList<>(new TreeSet<>(values));
         List<String> chunks = new ArrayList<>();

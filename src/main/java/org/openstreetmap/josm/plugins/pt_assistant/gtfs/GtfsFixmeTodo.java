@@ -29,7 +29,7 @@ public final class GtfsFixmeTodo {
         // utility class
     }
 
-    /** @return the stops among {@code primitives} that were added from GTFS and still have that fixme */
+    /** Returns the stops among {@code primitives} that were added from GTFS and still have that fixme. */
     public static List<OsmPrimitive> stopsToCheck(Collection<? extends OsmPrimitive> primitives) {
         return primitives.stream()
             .filter(p -> p.isNew() && !p.isDeleted() && FIXME_POSITION.equals(p.get("fixme")))

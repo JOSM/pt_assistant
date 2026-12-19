@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -200,7 +201,7 @@ public final class CachedNetworkLayer extends Layer {
         return new Loaded(box, CachedNetwork.ways(rows, CachedNetwork.lines(lineRows)), false);
     }
 
-    /** @return the area to load for a view: the view and half of it again on every side */
+    /** Returns the area to load for a view: the view and half of it again on every side. */
     private static Bounds around(Bounds view) {
         double dLat = view.getHeight() / 2;
         double dLon = view.getWidth() / 2;
@@ -219,7 +220,7 @@ public final class CachedNetworkLayer extends Layer {
         Loaded data = loaded;
         // load again when the view leaves the loaded area, or is much smaller than it (more detail is worth it)
         boolean stale = data == null || !covers(data.bounds(), box)
-            || data.tooMany() && box.getArea() < data.bounds().getArea() / 9;
+            || (data.tooMany() && box.getArea() < data.bounds().getArea() / 9);
         if (stale) {
             Bounds want = around(box);
             if (wanted == null || !covers(wanted, box)) {
@@ -327,7 +328,7 @@ public final class CachedNetworkLayer extends Layer {
         super.destroy();
     }
 
-    /** @return the way drawn nearest to the mouse, within a few pixels, or null */
+    /** Returns the way drawn nearest to the mouse, within a few pixels, or null. */
     private CachedWay wayAt(MouseEvent e) {
         if (!isVisible()) {
             return null;
@@ -385,7 +386,8 @@ public final class CachedNetworkLayer extends Layer {
             return tr("PT network from the OSM cache");
         }
         return data.tooMany() ? tr("Zoom in to see the cached PT network")
-            : tr("{0} ways of cached routes around the view", data.ways().size());
+            : trn("{0} way of cached routes around the view",
+                "{0} ways of cached routes around the view", data.ways().size(), data.ways().size());
     }
 
     @Override

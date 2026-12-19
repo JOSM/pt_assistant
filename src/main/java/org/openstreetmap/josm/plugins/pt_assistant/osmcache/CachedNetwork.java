@@ -27,6 +27,8 @@ public final class CachedNetwork {
     }
 
     /**
+     * Holds a way of the cached network with its shape and the lines using it.
+     *
      * @param points the way's simplified shape, in its own node order
      * @param reversed whether to draw it against that order
      * @param lines the lines using it, in lane order
@@ -51,7 +53,7 @@ public final class CachedNetwork {
         // static only
     }
 
-    /** @return the lines by key, each with its colour; fallback colours depend on all lines, not only those in view */
+    /** Returns the lines by key, each with its colour; fallback colours depend on all lines, not only those in view. */
     public static Map<String, CachedLine> lines(List<LineRow> rows) {
         List<LineRow> sorted = new ArrayList<>(rows);
         sorted.sort(Comparator.comparing(LineRow::ref, CorridorView::compareRefs).thenComparing(LineRow::key));
@@ -85,7 +87,7 @@ public final class CachedNetwork {
         return lines;
     }
 
-    /** @return the ways of {@code rows} with their lanes, oriented together */
+    /** Returns the ways of {@code rows} with their lanes, oriented together. */
     public static List<CachedWay> ways(List<Row> rows, Map<String, CachedLine> lines) {
         Map<Long, List<LatLon>> shapes = new LinkedHashMap<>();
         Map<Long, Set<CachedLine>> lanes = new HashMap<>();

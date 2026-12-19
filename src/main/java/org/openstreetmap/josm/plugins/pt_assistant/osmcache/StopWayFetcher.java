@@ -26,7 +26,7 @@ public final class StopWayFetcher {
     private StopWayFetcher() {
     }
 
-    /** @return the ways near the points (with their nodes), downloaded now; never null */
+    /** Returns the ways near the points (with their nodes), downloaded now; never null. */
     public static DataSet fetch(List<LatLon> points, String routeMode) throws IOException {
         DataSet ds = new DataSet();
         if (points.isEmpty()) {

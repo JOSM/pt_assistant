@@ -167,9 +167,9 @@ final class GtfsRelationMatcher {
 
     private static boolean identifiesLine(Route relation, GtfsLine line, GtfsOperatorProfile profile) {
         String operatorRef = operatorRef(relation, profile);
-        return !operatorRef.isEmpty() && operatorRef.equals(line.getLineId())
+        return (!operatorRef.isEmpty() && operatorRef.equals(line.getLineId()))
             || matchesLinePublicRef(relation.tag("ref"), line)
-            || !relation.tag("gtfs:route_id").isEmpty() && line.getRouteIds().contains(relation.tag("gtfs:route_id"));
+            || (!relation.tag("gtfs:route_id").isEmpty() && line.getRouteIds().contains(relation.tag("gtfs:route_id")));
     }
 
     private static boolean matchesLinePublicRef(String publicRef, GtfsLine line) {
@@ -229,7 +229,7 @@ final class GtfsRelationMatcher {
         for (GtfsVariant pattern : patterns) {
             GtfsRoute route = routesById.get(pattern.getRouteId());
             boolean exactRoute = routeId.equals(pattern.getRouteId());
-            if (route == null || routesById.containsKey(routeId) && !exactRoute) {
+            if (route == null || (routesById.containsKey(routeId) && !exactRoute)) {
                 continue;
             }
             boolean exactShape = !shapeId.isEmpty() && shapeId.equals(pattern.getShapeId())
@@ -261,12 +261,12 @@ final class GtfsRelationMatcher {
             int geolocatedShared = GtfsRouteMatcher.orderedOverlap(osmSequence, geolocatedSequence);
             int smallerStopCount = Math.min(osmSequence.size(), gtfsSequence.size());
             boolean distinctStops = gtfsSequence.stream().filter(Objects::nonNull).distinct().limit(3).count() >= 3;
-            boolean orderedStopsMatch = 2 * shared >= smallerStopCount && (reliableShared >= 2 || shared >= 3 && distinctStops);
+            boolean orderedStopsMatch = 2 * shared >= smallerStopCount && (reliableShared >= 2 || (shared >= 3 && distinctStops));
             var geography = geolocatedShared >= 2 ? GtfsLookupGeometry.Evidence.NEARBY
                 : geometry.compare(shapes.getOrDefault(pattern.getShapeId(), List.of()), gtfsLocations);
             boolean geometryMatches = mayInferFromGeometry && geography == GtfsLookupGeometry.Evidence.MATCHES;
             boolean areaCompatible = geography != GtfsLookupGeometry.Evidence.DISTANT || geolocatedShared >= 2;
-            if (exactShape || exactRoute || areaCompatible && (orderedStopsMatch || geometryMatches)) {
+            if (exactShape || exactRoute || (areaCompatible && (orderedStopsMatch || geometryMatches))) {
                 int mismatch = orderedStopsMatch ? osmSequence.size() + gtfsSequence.size() - 2 * shared : Integer.MAX_VALUE;
                 boolean anchored = geolocatedShared >= 2 || geometryMatches;
                 matches.add(new Variant(route, pattern, destination(pattern, stops),

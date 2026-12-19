@@ -34,6 +34,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 public record TripSnap(List<WayRow> ways, List<StopRow> stops, List<LegRow> legs, List<PathWay> pathWays) {
 
     /**
+     * Holds a way of the trip, with how the trip enters and leaves it.
+     *
      * @param entryNode where the trip enters the way, or null if the direction is unknown
      * @param linked whether the way joins the previous one
      * @param againstOneway whether the trip runs against the way's oneway direction
@@ -43,6 +45,8 @@ public record TripSnap(List<WayRow> ways, List<StopRow> stops, List<LegRow> legs
     }
 
     /**
+     * Holds a stop of the trip, with the platform and stop_position it uses.
+     *
      * @param platformType 'n', 'w' or 'r', or null without a platform
      * @param waySeq the {@link WayRow#seq()} of the way it lies on, or -1 if it could not be placed
      */
@@ -54,7 +58,11 @@ public record TripSnap(List<WayRow> ways, List<StopRow> stops, List<LegRow> legs
         }
     }
 
-    /** @param fromPos the {@link StopRow#pos()} of the stop the leg starts at */
+    /**
+     * Holds a leg of the trip, from one stop to the next.
+     *
+     * @param fromPos the {@link StopRow#pos()} of the stop the leg starts at
+     */
     public record LegRow(int fromPos, int toPos, int wayFrom, int wayTo, double lengthMetres, boolean gap) {
     }
 
@@ -64,8 +72,8 @@ public record TripSnap(List<WayRow> ways, List<StopRow> stops, List<LegRow> legs
     }
 
     /**
-     * @return the trip of a route relation, or null if it is not a PT route or not all of its ways (also in
-     * sub-relations) are loaded
+     * Returns the trip of a route relation, or null if it is not a PT route or not all of its ways (also in
+     * sub-relations) are loaded.
      */
     public static TripSnap of(Relation route) {
         if (route == null || !RouteUtils.isPTRoute(route) || !complete(route, 0)) {
@@ -112,8 +120,8 @@ public record TripSnap(List<WayRow> ways, List<StopRow> stops, List<LegRow> legs
             return false;
         }
         for (RelationMember m : r.getMembers()) {
-            if (m.isWay() && (m.getWay().isIncomplete() || m.getWay().getNodesCount() < 2)
-                || m.isRelation() && RouteUtils.isPTWay(m) && !complete(m.getRelation(), depth + 1)) {
+            if ((m.isWay() && (m.getWay().isIncomplete() || m.getWay().getNodesCount() < 2))
+                || (m.isRelation() && RouteUtils.isPTWay(m) && !complete(m.getRelation(), depth + 1))) {
                 return false;
             }
         }
@@ -129,7 +137,7 @@ public record TripSnap(List<WayRow> ways, List<StopRow> stops, List<LegRow> legs
             return false;
         }
         int oneway = RouteUtils.isOnewayForPublicTransport(way.way());
-        return oneway == 1 && !way.forward() || oneway == -1 && way.forward();
+        return (oneway == 1 && !way.forward()) || (oneway == -1 && way.forward());
     }
 
     private static PathWay pathWay(Way w) {
@@ -152,7 +160,7 @@ public record TripSnap(List<WayRow> ways, List<StopRow> stops, List<LegRow> legs
             minLat, minLon, maxLat, maxLon);
     }
 
-    /** @return the length along the path from the leg's first stop to the next one, cut at the stop nodes */
+    /** Returns the length along the path from the leg's first stop to the next one, cut at the stop nodes. */
     static double legLength(Trip trip, Leg leg) {
         if (leg.fromWay() < 0 || leg.toWay() < leg.fromWay()) {
             return 0;

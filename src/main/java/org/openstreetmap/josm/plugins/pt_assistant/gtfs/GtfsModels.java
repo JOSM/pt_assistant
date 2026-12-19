@@ -325,14 +325,14 @@ public final class GtfsModels {
         }
 
         /**
-         * @return the shorter variants of the same route that run over a part of these stops and were left out of
-         * the list for that reason; most trips first
+         * Returns the shorter variants of the same route that run over a part of these stops and were left out of
+         * the list for that reason; most trips first.
          */
         public List<GtfsVariant> getSubVariants() {
             return subVariants;
         }
 
-        /** @return this variant, with the shorter variants that it stands for */
+        /** Returns this variant, with the shorter variants that it stands for. */
         public GtfsVariant withSubVariants(List<GtfsVariant> shorter) {
             return new GtfsVariant(routeId, stopIds, tripCount, shapeId, headsign, tripIds, shorter);
         }
@@ -465,6 +465,8 @@ public final class GtfsModels {
         }
 
         /**
+         * Creates the schedule of a variant with the dates it runs and the dates the feed covers.
+         *
          * @param firstDate the first date the variant runs on; null if the feed gives no dates
          * @param lastDate the last date it runs on
          * @param feedFirstDate the first date the whole feed covers
@@ -564,23 +566,25 @@ public final class GtfsModels {
             return departureMinutes;
         }
 
-        /** @return the first date the variant runs on, null if the feed gives no dates */
+        /** Returns the first date the variant runs on, null if the feed gives no dates. */
         public LocalDate getFirstDate() {
             return firstDate;
         }
 
-        /** @return the last date the variant runs on, null if the feed gives no dates */
+        /** Returns the last date the variant runs on, null if the feed gives no dates. */
         public LocalDate getLastDate() {
             return lastDate;
         }
 
-        /** @return the days from the first to the last date the variant runs on, both counted; 0 without dates */
+        /** Returns the days from the first to the last date the variant runs on, both counted; 0 without dates. */
         public int getLifespanDays() {
             return firstDate == null || lastDate == null ? 0
                 : (int) java.time.temporal.ChronoUnit.DAYS.between(firstDate, lastDate) + 1;
         }
 
         /**
+         * Tells whether the variant runs for a short time only.
+         *
          * @param maxDays the longest lifespan in days that counts as short; 0 or less: none does
          * @return whether the variant runs for a short time only, see {@link GtfsScheduleAnalyzer#isShortLived}
          */

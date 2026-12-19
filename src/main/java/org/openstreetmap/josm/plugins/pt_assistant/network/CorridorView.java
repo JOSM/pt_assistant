@@ -70,24 +70,24 @@ public final class CorridorView {
         this.anchors = anchors;
     }
 
-    /** @return the corridor view of {@code network}, built once per network instance */
+    /** Returns the corridor view of {@code network}, built once per network instance. */
     public static CorridorView of(PtNetwork network) {
         synchronized (CACHE) {
             return CACHE.computeIfAbsent(network, CorridorView::build);
         }
     }
 
-    /** @return all ways used by a line, with their lanes */
+    /** Returns all ways used by a line, with their lanes. */
     public Collection<WayLanes> all() {
         return Collections.unmodifiableCollection(lanes.values());
     }
 
-    /** @return the lanes of {@code way}, or null if no line uses it */
+    /** Returns the lanes of {@code way}, or null if no line uses it. */
     public WayLanes lanes(Way way) {
         return lanes.get(way);
     }
 
-    /** @return the lines of {@code shown} that use {@code way}, in lane order */
+    /** Returns the lines of {@code shown} that use {@code way}, in lane order. */
     public List<Line> lanes(Way way, Set<Line> shown) {
         WayLanes wl = lanes.get(way);
         if (wl == null) {
@@ -96,13 +96,13 @@ public final class CorridorView {
         return wl.lines().stream().filter(shown::contains).toList();
     }
 
-    /** @return the lane colour of {@code line}: its tagged colour, else a distinct fallback colour */
+    /** Returns the lane colour of {@code line}: its tagged colour, else a distinct fallback colour. */
     public Color colour(Line line) {
         Color c = colours.get(line);
         return c != null ? c : LineColors.badgeBackground(line.info());
     }
 
-    /** @return the places where lines join or leave a corridor */
+    /** Returns the places where lines join or leave a corridor. */
     public List<BadgeAnchor> anchors() {
         return Collections.unmodifiableList(anchors);
     }
@@ -224,7 +224,7 @@ public final class CorridorView {
             List<Line> previousLines = List.of();
             for (TripWay tw : trip.ways()) {
                 BundleSegment segment = tw.segment();
-                if (segment == null || segment == previous && tw.linkedToPrevious()) {
+                if (segment == null || (segment == previous && tw.linkedToPrevious())) {
                     continue;
                 }
                 List<Line> lines = linesOf(network, segment);
@@ -256,7 +256,7 @@ public final class CorridorView {
         return lines.stream().sorted(LINE_ORDER).toList();
     }
 
-    /** @return the order of two line refs: numerically where both start with a number; empty refs first */
+    /** Returns the order of two line refs: numerically where both start with a number; empty refs first. */
     public static int compareRefs(String a, String b) {
         boolean aEmpty = a == null || a.isEmpty();
         boolean bEmpty = b == null || b.isEmpty();

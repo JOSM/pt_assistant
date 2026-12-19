@@ -29,28 +29,28 @@ public final class Trip {
         return line;
     }
 
-    /** @return the trip's path, way by way */
+    /** Returns the trip's path, way by way. */
     public List<TripWay> ways() {
         return Collections.unmodifiableList(ways);
     }
 
-    /** @return the stops in member order; see {@link StopVisit#placed()} */
+    /** Returns the stops in member order; see {@link StopVisit#placed()}. */
     public List<StopVisit> visits() {
         return Collections.unmodifiableList(visits);
     }
 
-    /** @return the visits that could not be placed on the path */
+    /** Returns the visits that could not be placed on the path. */
     public List<StopVisit> unplaced() {
         return visits.stream().filter(v -> !v.placed()).toList();
     }
 
-    /** @return the legs between consecutive placed stops */
+    /** Returns the legs between consecutive placed stops. */
     public List<Leg> legs() {
         return Collections.unmodifiableList(legs);
     }
 
     /**
-     * @return the ways this trip travels between leaving {@code from} and reaching {@code to}, all joined in order,
+     * Returns the ways this trip travels between leaving {@code from} and reaching {@code to}, all joined in order,
      * or null if the trip does not go from one to the other without a gap. Empty if {@code to} directly follows.
      */
     public List<Way> waysBetween(Way from, Way to) {
@@ -73,12 +73,12 @@ public final class Trip {
         return null;
     }
 
-    /** @return {@code gtfs:shape_id} of the relation, or null */
+    /** Returns {@code gtfs:shape_id} of the relation, or null. */
     public String gtfsShapeId() {
         return relation.get("gtfs:shape_id");
     }
 
-    /** @return {@code gtfs:route_id} of the relation, else of its line; or null */
+    /** Returns {@code gtfs:route_id} of the relation, else of its line; or null. */
     public String gtfsRouteId() {
         String own = relation.get("gtfs:route_id");
         return own != null ? own : line.info().gtfsRouteId();

@@ -35,6 +35,8 @@ public final class JosmJump {
     }
 
     /**
+     * Shows the object or place of a report row in JOSM.
+     *
      * @param status receives progress and problems as text
      */
     public static void show(ReportJump.Target target, Consumer<String> status) {
@@ -54,7 +56,7 @@ public final class JosmJump {
         DataSet ds = layer.getDataSet();
         List<PrimitiveId> missing = target.load().stream().filter(id -> {
             OsmPrimitive p = ds.getPrimitiveById(id);
-            return p == null || p.isIncomplete() || p instanceof Relation r && r.hasIncompleteMembers();
+            return p == null || p.isIncomplete() || (p instanceof Relation r && r.hasIncompleteMembers());
         }).toList();
         if (missing.isEmpty()) {
             selectAndZoom(ds, target.select(), status);
@@ -120,7 +122,7 @@ public final class JosmJump {
             new Bounds(point.lat() - dLat, point.lon() - dLon, point.lat() + dLat, point.lon() + dLon));
     }
 
-    /** @return the active data layer, or a new empty one (which also opens the map) */
+    /** Returns the active data layer, or a new empty one (which also opens the map). */
     static OsmDataLayer dataLayer() {
         OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
         if (layer == null) {

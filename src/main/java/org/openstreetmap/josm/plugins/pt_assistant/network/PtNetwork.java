@@ -51,7 +51,7 @@ public final class PtNetwork {
         this.legsFrom = Map.copyOf(legsFrom);
     }
 
-    /** @return the network of the data set's route relations, rebuilt only when the data set changed */
+    /** Returns the network of the data set's route relations, rebuilt only when the data set changed. */
     public static PtNetwork forDataSet(DataSet data) {
         if (data == null) {
             return EMPTY;
@@ -63,7 +63,7 @@ public final class PtNetwork {
         return snapshot.get(data);
     }
 
-    /** @return the network of these route relations (not cached) */
+    /** Returns the network of these route relations (not cached). */
     public static PtNetwork build(Collection<Relation> relations) {
         return PtNetworkBuilder.build(relations);
     }
@@ -117,27 +117,27 @@ public final class PtNetwork {
         return stops;
     }
 
-    /** @return the trip of a route relation, or null if it is not a (complete) PT route */
+    /** Returns the trip of a route relation, or null if it is not a (complete) PT route. */
     public Trip trip(Relation route) {
         return tripByRelation.get(route);
     }
 
-    /** @return the stop that a platform or stop_position belongs to, or null */
+    /** Returns the stop that a platform or stop_position belongs to, or null. */
     public PtStop stop(OsmPrimitive platformOrStopPosition) {
         return stopByPrimitive.get(platformOrStopPosition);
     }
 
-    /** @return the segments that contain the way (in either direction) */
+    /** Returns the segments that contain the way (in either direction). */
     public List<BundleSegment> segmentsOf(Way way) {
         return segmentsByWay.getOrDefault(way, List.of());
     }
 
-    /** @return the legs of all trips that leave this stop */
+    /** Returns the legs of all trips that leave this stop. */
     public List<Leg> legsFrom(PtStop stop) {
         return legsFrom.getOrDefault(stop, List.of());
     }
 
-    /** @return the legs of all trips going directly from {@code from} to {@code to} */
+    /** Returns the legs of all trips going directly from {@code from} to {@code to}. */
     public List<Leg> legsBetween(PtStop from, PtStop to) {
         return legsFrom(from).stream().filter(l -> l.to().stop() == to).toList();
     }
@@ -150,13 +150,13 @@ public final class PtNetwork {
      */
     public record Continuation(BundleSegment segment, int index) {
 
-        /** @return the ways after this one, up to the end of the segment */
+        /** Returns the ways after this one, up to the end of the segment. */
         public List<DirectedWay> after() {
             return segment.ways().subList(index + 1, segment.ways().size());
         }
     }
 
-    /** @return the segments in which routes travel {@code way} towards {@code exit}, most lines first */
+    /** Returns the segments in which routes travel {@code way} towards {@code exit}, most lines first. */
     public List<Continuation> continuations(Way way, Node exit) {
         List<Continuation> out = new ArrayList<>();
         for (BundleSegment s : segmentsOf(way)) {

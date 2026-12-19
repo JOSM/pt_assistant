@@ -105,17 +105,29 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         return strip;
     }
 
-    /** @param listener receives the selected {@link RouteStrip.Row}, {@link RouteStrip.StopMark} or null */
+    /**
+     * Sets the listener that is told which row or stop is selected.
+     *
+     * @param listener receives the selected {@link RouteStrip.Row}, {@link RouteStrip.StopMark} or null
+     */
     public void onSelection(Consumer<Object> listener) {
         this.selectionListener = listener;
     }
 
-    /** @param listener receives a double-clicked row or stop */
+    /**
+     * Sets the listener that is told which row or stop is double-clicked.
+     *
+     * @param listener receives a double-clicked row or stop
+     */
     public void onActivation(Consumer<Object> listener) {
         this.activationListener = listener;
     }
 
-    /** @param listener receives the hovered way or stop primitive, or null */
+    /**
+     * Sets the listener that is told which way or stop is hovered.
+     *
+     * @param listener receives the hovered way or stop primitive, or null
+     */
     public void onHover(Consumer<OsmPrimitive> listener) {
         this.hoverListener = listener;
     }
@@ -223,7 +235,7 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         }
     }
 
-    /** @return the index of the last row of the bundle segment that starts at row {@code start} */
+    /** Returns the index of the last row of the bundle segment that starts at row {@code start}. */
     private int segmentEnd(int start) {
         List<RouteStrip.Row> rows = strip.rows();
         int end = start;
@@ -297,9 +309,11 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         if (hit instanceof RouteStrip.Row row) {
             List<LineInfo> lines = row.way().segment().lines();
             return "<html>" + escapeHtml(wayLabel(row)) + "<br>"
-                + escapeHtml(I18n.tr("bundle segment of {0} ways, {1} m, {2} route(s)", row.way().segment().ways().size(),
-                    String.format(Locale.ROOT, "%.0f", row.way().segment().lengthMetres()),
-                    row.way().segment().routes().size()))
+                + escapeHtml(I18n.trn("bundle segment of {0} way, {1} m", "bundle segment of {0} ways, {1} m",
+                    row.way().segment().ways().size(), row.way().segment().ways().size(),
+                    String.format(Locale.ROOT, "%.0f", row.way().segment().lengthMetres())))
+                + "<br>" + escapeHtml(I18n.trn("shared by {0} route", "shared by {0} routes",
+                    row.way().segment().routes().size(), row.way().segment().routes().size()))
                 + (lines.isEmpty() ? "" : "<br>" + escapeHtml(I18n.tr("lines: {0}",
                     String.join(", ", lines.stream().map(l -> l.ref() == null ? "?" : l.ref()).toList()))))
                 + "</html>";
@@ -479,7 +493,7 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
             g.setColor(new Color(SELECTION.getRed(), SELECTION.getGreen(), SELECTION.getBlue(), 50));
             g.fillRoundRect(label.x, label.y, label.width, label.height, 6, 6);
         }
-        int textX = strip.leftHand() ? edge + side * 14 : edge + side * 14;
+        int textX = edge + side * 14;
         g.setColor(UIManager.getColor("Label.foreground"));
         g.setFont(getFont().deriveFont(Font.BOLD, 12f));
         drawAligned(g, stopLabel(mark.visit().stop()), textX, label.y + 12, strip.leftHand());
@@ -519,7 +533,7 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
             return false;
         }
         int oneway = RouteUtils.isOnewayForPublicTransport(way.way());
-        return oneway == 1 && !way.forward() || oneway == -1 && way.forward();
+        return (oneway == 1 && !way.forward()) || (oneway == -1 && way.forward());
     }
 
     static String stopLabel(PtStop stop) {

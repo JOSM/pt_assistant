@@ -82,7 +82,7 @@ public class FixTask extends PleaseWaitRunnable {
             } finally {
                 SwingUtilities.invokeAndWait(() -> MainApplication.getLayerManager().getEditDataSet().endUpdate());
             }
-            monitor.subTask(tr("Updating map ..."));
+            monitor.subTask(tr("Updating map …"));
             SwingUtilities.invokeAndWait(() -> {
                 UndoRedoHandler.getInstance().afterAdd(fixCommands);
                 MainApplication.getMap().repaint();

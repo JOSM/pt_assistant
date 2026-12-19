@@ -27,7 +27,7 @@ public final class RouteStrip {
      */
     public record StopMark(StopVisit visit, int visitIndex, int row, double fraction) {
 
-        /** @return whether the stop lies where this way joins the next one */
+        /** Returns whether the stop lies where this way joins the next one. */
         public boolean atJoint() {
             return fraction >= 1.0 && visit.departureWay() != visit.arrivalWay();
         }
@@ -106,32 +106,32 @@ public final class RouteStrip {
         return trip;
     }
 
-    /** @return whether stops are drawn on the left of the ways */
+    /** Returns whether stops are drawn on the left of the ways. */
     public boolean leftHand() {
         return leftHand;
     }
 
-    /** @return the rows, first way of the trip first (drawn at the bottom) */
+    /** Returns the rows, first way of the trip first (drawn at the bottom). */
     public List<Row> rows() {
         return Collections.unmodifiableList(rows);
     }
 
-    /** @return all placed stops in the order of the trip's visits */
+    /** Returns all placed stops in the order of the trip's visits. */
     public List<StopMark> marks() {
         return Collections.unmodifiableList(marks);
     }
 
-    /** @return the stops that could not be placed on the path */
+    /** Returns the stops that could not be placed on the path. */
     public List<StopVisit> unplaced() {
         return Collections.unmodifiableList(unplaced);
     }
 
-    /** @return whether the members can be edited here (no sub-relations in the route) */
+    /** Returns whether the members can be edited here (no sub-relations in the route). */
     public boolean editable() {
         return editable;
     }
 
-    /** @return the first row of the way, or -1 */
+    /** Returns the first row of the way, or -1. */
     public int rowOf(Way way) {
         for (Row row : rows) {
             if (row.way().way().way() == way) {
@@ -141,7 +141,7 @@ public final class RouteStrip {
         return -1;
     }
 
-    /** @return the stop shown for a platform or stop_position, or null */
+    /** Returns the stop shown for a platform or stop_position, or null. */
     public StopMark markOf(OsmPrimitive primitive) {
         for (StopMark mark : marks) {
             if (mark.visit().stop().platform() == primitive || mark.visit().stop().stopPosition() == primitive) {
@@ -151,7 +151,7 @@ public final class RouteStrip {
         return null;
     }
 
-    /** @return the position of a visit along the path (row + fraction), or NaN if unplaced */
+    /** Returns the position of a visit along the path (row + fraction), or NaN if unplaced. */
     public double position(StopVisit visit) {
         for (StopMark mark : marks) {
             if (mark.visit() == visit) {
