@@ -7,8 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.coor.LatLon;
@@ -23,7 +26,7 @@ import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
 
-class StopNotServedReevaluatorTest {
+class RouteErrorReevaluatorTest {
 
     private static TestError notServed(PTAssistantValidatorTest test, Relation route, OsmPrimitive... stop) {
         return TestError.builder(test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_STOP_NOT_SERVED)
@@ -31,6 +34,67 @@ class StopNotServedReevaluatorTest {
                 .primitives(route)
                 .highlight(List.of(stop))
                 .build();
+    }
+
+    /** Clears with the rule of the stops, whose check is the given one. */
+    private static boolean clearStops(List<TestError> errors, Relation route,
+            Function<Relation, Collection<TestError>> check) {
+        return RouteErrorReevaluator.clearResolvedErrors(errors, List.of(route), List.of(
+            new RouteErrorReevaluator.Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_NOT_SERVED),
+                error -> new HashSet<Object>(error.getHighlighted()), check)));
+    }
+
+    /** A route of three ways in a row whose members are in the wrong order: sorting fixes its gap. */
+    private static Relation unsortedRoute(DataSet data) {
+        Node[] nodes = new Node[4];
+        for (int k = 0; k < nodes.length; k++) {
+            nodes[k] = new Node(new LatLon(50.0, 4.0 + 0.01 * k));
+            data.addPrimitive(nodes[k]);
+        }
+        Way[] ways = new Way[3];
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.put("public_transport:version", "2");
+        for (int k = 0; k < ways.length; k++) {
+            ways[k] = new Way();
+            ways[k].put("highway", "residential");
+            ways[k].setNodes(List.of(nodes[k], nodes[k + 1]));
+            data.addPrimitive(ways[k]);
+        }
+        route.addMember(new RelationMember("", ways[0]));
+        route.addMember(new RelationMember("", ways[2]));
+        route.addMember(new RelationMember("", ways[1]));
+        data.addPrimitive(route);
+        return route;
+    }
+
+    @Test
+    void aGapErrorGoesWhenTheMembersAreInOrder() {
+        DataSet data = new DataSet();
+        Relation route = unsortedRoute(data);
+        Collection<TestError> gap = RouteErrorReevaluator.sortingErrors(route);
+        assertEquals(1, gap.size(), "the route has a gap that sorting fixes");
+        List<TestError> errors = new ArrayList<>(gap);
+
+        assertFalse(clearGaps(errors, route));
+        assertEquals(1, errors.size());
+
+        // the mapper puts the last two members in order
+        List<RelationMember> members = new ArrayList<>(route.getMembers());
+        members.add(members.remove(1));
+        route.setMembers(members);
+        assertTrue(clearGaps(errors, route));
+        assertTrue(errors.isEmpty());
+    }
+
+    private static boolean clearGaps(List<TestError> errors, Relation route) {
+        return RouteErrorReevaluator.clearResolvedErrors(errors, List.of(route), List.of(
+            new RouteErrorReevaluator.Rule(
+                Set.of(PTAssistantValidatorTest.ERROR_CODE_SORTING, PTAssistantValidatorTest.ERROR_CODE_PARTIAL_SORTING,
+                    PTAssistantValidatorTest.ERROR_CODE_TRIVIAL_FIX, PTAssistantValidatorTest.ERROR_CODE_STUB_GAP),
+                error -> List.of(error.getCode(), new HashSet<Object>(error.getPrimitives())),
+                RouteErrorReevaluator::sortingErrors)));
     }
 
     @Test
@@ -49,8 +113,8 @@ class StopNotServedReevaluatorTest {
                 .message("unrelated").primitives(route).highlight(List.of(served)).build();
         List<TestError> errors = new ArrayList<>(List.of(servedError, unservedError, otherRouteError, otherKind));
 
-        boolean removed = StopNotServedReevaluator.clearServedStopErrors(errors, List.of(route),
-                r -> Set.of(Set.of(stillUnserved)));
+        boolean removed = clearStops(errors, route,
+                r -> List.of(notServed(test, route, stillUnserved)));
 
         assertTrue(removed);
         assertEquals(List.of(unservedError, otherRouteError, otherKind), errors);
@@ -63,7 +127,7 @@ class StopNotServedReevaluatorTest {
         TestError error = notServed(test, route, new Node(new LatLon(50.0, 4.0)));
         List<TestError> errors = new ArrayList<>(List.of(error));
 
-        assertFalse(StopNotServedReevaluator.clearServedStopErrors(errors, List.of(route), r -> null));
+        assertFalse(clearStops(errors, route, r -> null));
 
         assertEquals(1, errors.size());
         assertSame(error, errors.get(0));
@@ -78,11 +142,10 @@ class StopNotServedReevaluatorTest {
                 .message("PT: Stop not served").primitives(route).build();
         List<TestError> errors = new ArrayList<>(List.of(error));
 
-        assertFalse(StopNotServedReevaluator.clearServedStopErrors(errors, List.of(route),
-                r -> Set.of(Set.of(route))));
+        assertFalse(clearStops(errors, route, r -> List.of(notServed(test, route, route))));
         assertEquals(1, errors.size());
 
-        assertTrue(StopNotServedReevaluator.clearServedStopErrors(errors, List.of(route), r -> Set.of()));
+        assertTrue(clearStops(errors, route, r -> List.of()));
         assertTrue(errors.isEmpty());
     }
 
@@ -120,14 +183,12 @@ class StopNotServedReevaluatorTest {
         assertEquals(1, checker.getErrors().size());
         List<TestError> errors = new ArrayList<>(checker.getErrors());
 
-        assertFalse(StopNotServedReevaluator.clearServedStopErrors(errors, List.of(route),
-                StopNotServedReevaluator::unservedStops));
+        assertFalse(clearStops(errors, route, RouteErrorReevaluator::unservedStops));
         assertEquals(1, errors.size());
 
         // the mapper puts the stop on the way: the error goes, without validating again
         routeWay.setNodes(List.of(routeStart, stopPosition, routeEnd));
-        assertTrue(StopNotServedReevaluator.clearServedStopErrors(errors, List.of(route),
-                StopNotServedReevaluator::unservedStops));
+        assertTrue(clearStops(errors, route, RouteErrorReevaluator::unservedStops));
         assertTrue(errors.isEmpty());
     }
 
@@ -136,7 +197,7 @@ class StopNotServedReevaluatorTest {
         Relation route = new Relation();
         List<TestError> errors = new ArrayList<>();
 
-        assertFalse(StopNotServedReevaluator.clearServedStopErrors(errors, List.of(route), r -> {
+        assertFalse(clearStops(errors, route, r -> {
             throw new AssertionError("the route has no such error, so it need not be checked");
         }));
     }
