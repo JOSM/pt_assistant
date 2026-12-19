@@ -1741,6 +1741,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
         }
         StopLegConnector.Plan plan = StopLegConnector.plan(relation, members, gpxGuide, stopWays());
+        // only the roundabouts of the part that is being fixed, if it is a part
+        StopLegConnector.Plan whole = plan;
+        List<StopLegConnector.Cut> cuts = plan.cuts().stream().filter(c -> partTo == null
+            || legsOfPart(whole.legs()).stream().anyMatch(l -> l.from().stop() == c.from().stop())).toList();
+        if (!cuts.isEmpty() && splitRoundabouts(cuts)) {
+            // the parts of the roundabout now end where the route leaves them: the legs are found again
+            plan = StopLegConnector.plan(relation, members, gpxGuide, stopWays());
+        }
         if (!plan.changes() || legsOfPart(plan.newLegs()).isEmpty() && partTo != null) {
             return;
         }
@@ -1860,6 +1868,48 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /** Shows the leg on the map, its ways selected, and asks whether to add it. */
+    /**
+     * Asks to split the parts of a roundabout where the route would leave or join them in the middle, and splits them.
+     * Every route that has such a part gets the new parts next to it (what splitting a way does for its relations).
+     *
+     * @return whether the roundabout was split
+     */
+    boolean splitRoundabouts(List<StopLegConnector.Cut> cuts) {
+        Map<Way, List<Node>> byWay = new LinkedHashMap<>();
+        for (StopLegConnector.Cut cut : cuts) {
+            byWay.computeIfAbsent(cut.way(), w -> new ArrayList<>()).add(cut.node());
+        }
+        List<Way> shown = new ArrayList<>(byWay.keySet());
+        if (relation.getDataSet() != null) {
+            relation.getDataSet().setSelected(shown);
+        }
+        AutoScaleAction.zoomTo(new ArrayList<>(shown));
+        int routes = (int) shown.stream().flatMap(w -> w.getReferrers().stream()).filter(Relation.class::isInstance)
+            .distinct().count();
+        String message = trn("The route leaves or joins the roundabout in the middle of one of its ways.",
+            "The route leaves or joins the roundabout in the middle of {0} of its ways.", shown.size(), shown.size())
+            + "\n" + tr("Split {0} at {1} places, so the route can follow the roundabout up to there?",
+                names(shown), cuts.size())
+            + (routes == 0 ? "" : "\n" + trn("{0} relation has this part of the roundabout: it gets the new parts next to it.",
+                "{0} relations have this part of the roundabout: they get the new parts next to it.", routes, routes));
+        int choice = JOptionPane.showConfirmDialog(MainApplication.getMainFrame(), message, tr("Split the roundabout"),
+            JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (choice != JOptionPane.YES_OPTION) {
+            return false;
+        }
+        List<org.openstreetmap.josm.command.Command> commands = new ArrayList<>();
+        // each way is split at all of its nodes at once; the ways that result are not split again
+        for (Map.Entry<Way, List<Node>> e : byWay.entrySet()) {
+            SplitWayCommand split = SplitWayCommand.split(e.getKey(), e.getValue(), Collections.emptyList());
+            if (split == null) {
+                continue;
+            }
+            UndoRedoHandler.getInstance().add(split);
+            commands.add(split);
+        }
+        return !commands.isEmpty();
+    }
+
     LegAnswer askLeg(StopLegConnector.LegPlan leg, int number, int count) {
         if (relation.getDataSet() != null) {
             relation.getDataSet().setSelected(leg.ways());
@@ -2799,10 +2849,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     deleteWayAfterIndex(ways.get(k), i);
                 }
             }
-            // the ways of the itinerary go after all the stops and platforms, also those mapped as ways
-            int after = RouteMembers.itineraryInsertionIndex(members, i + 1);
-            memberTableModel.addMembersAfterIdx(ways, after - 1);
-            members.addAll(after, c);
+            // the walk counts on the new ways sitting right after index i: they are not moved past stops that follow
+            memberTableModel.addMembersAfterIdx(ways, i);
+            members.addAll(i + 1, c);
             noteAdded(ways);
         } catch (Exception e) {
             Logging.error(e);
@@ -6121,11 +6170,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 stopOutOfStepWithEditor();
                 return;
             }
+            if (!members.get(currentIndex).isWay() || currentIndex + 1 >= members.size()
+                    || !members.get(currentIndex + 1).isWay()) {
+                // a stop or platform sits where a way was expected: the list is not as the walk left it
+                stopOutOfStepWithEditor();
+                return;
+            }
             Way way = members.get(currentIndex).getWay();
             if (ind > currentIndex) {
                 mendedWays.add(way);
                 for (int index = currentIndex + 1; index <= ind; index++) {
-                    mendedWays.add(members.get(index).getWay());
+                    if (members.get(index).isWay()) {
+                        mendedWays.add(members.get(index).getWay());
+                    }
                 }
             }
             Way nexWay = members.get(currentIndex + 1).getWay();

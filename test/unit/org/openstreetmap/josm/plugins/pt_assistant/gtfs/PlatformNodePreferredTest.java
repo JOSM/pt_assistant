@@ -75,4 +75,13 @@ class PlatformNodePreferredTest {
         Map<String, List<OsmPrimitive>> idx = GtfsOsmIntegrator.indexPlatformsByRef(ds, GtfsOperatorProfile.GENERIC);
         assertSame(way, GtfsOsmIntegrator.findMatchingPlatform(stop, idx, ds));
     }
+
+    @Test
+    void aNodeOfAnotherStopDoesNotOverrideTheWayAtTheStop() {
+        Way way = platformWay(null);
+        platformNode("999"); // near, but it is the platform of stop 999
+        GtfsStop stop = new GtfsStop("s80", "80", "Stop", 51.2, 4.5);
+        Map<String, List<OsmPrimitive>> idx = GtfsOsmIntegrator.indexPlatformsByRef(ds, GtfsOperatorProfile.GENERIC);
+        assertSame(way, GtfsOsmIntegrator.findMatchingPlatform(stop, idx, ds));
+    }
 }

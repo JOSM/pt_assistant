@@ -243,7 +243,7 @@ public final class GtfsOsmIntegrator {
                     bestDist = dist;
                     best = p;
                 }
-                if (p instanceof Node && dist < bestNodeDist) {
+                if (p instanceof Node && dist < bestNodeDist && !refersToOtherStop(p, stop, profile)) {
                     bestNodeDist = dist;
                     bestNode = p;
                 }
@@ -252,6 +252,29 @@ public final class GtfsOsmIntegrator {
             return bestNode != null ? bestNode : best;
         }
         return null;
+    }
+
+    /** @return whether the platform has a stop reference, and none of them is the one of {@code stop} */
+    private static boolean refersToOtherStop(OsmPrimitive platform, GtfsStop stop, GtfsOperatorProfile profile) {
+        List<String> keys = profile != null ? profile.getStopRefKeys() : List.of(STOP_REF_KEYS);
+        boolean any = false;
+        for (String key : keys) {
+            String raw = platform.get(key);
+            if (raw == null || raw.isBlank()) {
+                continue;
+            }
+            for (String part : raw.split(";")) {
+                String ref = part.trim();
+                if (ref.isEmpty()) {
+                    continue;
+                }
+                any = true;
+                if (ref.equals(stop.getStopId()) || ref.equals(stop.getEffectiveRef())) {
+                    return false;
+                }
+            }
+        }
+        return any;
     }
 
     /**
