@@ -379,6 +379,25 @@ class OsmCacheDbTest {
         n.put(OsmCacheDb.MARKER_KEY, "2026-01-02");
         assertFalse(OsmCacheDb.isServerCopy(n));
     }
+    /** The GTFS stops near a stop, with the reference under the operator key and the OSM stops that carry it. */
+    @Test
+    void gtfsStopsNearTellTheReferenceAndWhoHasIt() throws Exception {
+        OsmCacheDb.syncGtfsStops(FEED, "SELECT * FROM (VALUES ('gs:delijn:304181', 'A', 51.0, 4.0, '304181'), "
+            + "('gs:delijn:304182', 'B', 51.0004, 4.0, '304182'), ('gs:delijn:999', 'Far', 51.01, 4.0, '999')) "
+            + "t(stop_id, stop_name, lat, lon, stop_ref)", KEYS);
+        DataSet ds = new DataSet();
+        stop(ds, 1, 1, 51.0, 4.0, "ref:De_Lijn", "304181", "name", "Old stop");
+        OsmCacheDb.ingest(ds.allPrimitives());
+
+        List<OsmCacheDb.GtfsStopNear> near = OsmCacheDb.gtfsStopsNear(51.0001, 4.0, 100, 10);
+        assertEquals(2, near.size(), "the one 1 km away is left out");
+        assertEquals("304181", near.get(0).stopRef());
+        assertEquals("ref:De_Lijn", near.get(0).refKey());
+        assertEquals(1, near.get(0).holders().size());
+        assertEquals(1L, near.get(0).holders().get(0).osmId());
+        assertTrue(near.get(1).holders().isEmpty(), "304182 is not on any OSM stop: it is free");
+    }
+
     /**
      * Real feeds: GTFS stop_id "gs:delijn:304181" is ref:De_Lijn=304181 in OSM, and OSM routes carry the public line
      * number in ref but no gtfs:route_id. The cache must still find both.
