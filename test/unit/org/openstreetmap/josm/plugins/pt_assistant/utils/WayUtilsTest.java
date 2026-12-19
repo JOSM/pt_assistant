@@ -130,4 +130,26 @@ class WayUtilsTest {
         busNoOnly.put("bus:backward", "no");
         assertFalse(WayUtils.isSuitableForBuses(busNoOnly));
     }
+
+    @Test
+    void testBuswayTrackIsSuitableForAllPsvVehicles() {
+        Way buswayTrack = new Way();
+        buswayTrack.put("highway", "pedestrian");
+        buswayTrack.put("access", "no");
+        buswayTrack.put("busway", "track");
+        assertTrue(WayUtils.isSuitableForBuses(buswayTrack));
+        assertTrue(RouteUtils.isWaySuitableForBuses(buswayTrack));
+        assertTrue(RouteUtils.isWaySuitableForPublicTransport(buswayTrack));
+
+        Way buswayTrackOneway = new Way();
+        buswayTrackOneway.put("highway", "residential");
+        buswayTrackOneway.put("oneway", "yes");
+        buswayTrackOneway.put("busway", "track");
+        org.junit.jupiter.api.Assertions.assertEquals(0, RouteUtils.isOnewayForPublicTransport(buswayTrackOneway));
+
+        Way buswayNone = new Way();
+        buswayNone.put("highway", "pedestrian");
+        buswayNone.put("busway", "no");
+        assertFalse(WayUtils.isSuitableForBuses(buswayNone));
+    }
 }

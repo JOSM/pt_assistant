@@ -12,7 +12,6 @@ import org.openstreetmap.josm.actions.upload.UploadHook;
 import org.openstreetmap.josm.data.APIDataSet;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
-import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 
 /**
  * Brings the cache in line with the mapper's own uploads, at once: what was uploaded is stored in its new version,
@@ -85,7 +84,7 @@ final class UploadWatch implements UploadHook {
         List<OsmCacheDb.ObjRef> gone = new ArrayList<>();
         for (OsmCacheDb.ObjRef ref : pending.deleted()) {
             // after an upload the deleted objects are no longer in the data set
-            OsmPrimitive p = ds.getPrimitiveById(ref.id(), primitiveType(ref.type()));
+            OsmPrimitive p = ds.getPrimitiveById(ref.id(), OsmCacheDb.primitiveType(ref.type()));
             if (p == null || p.getDataSet() != ds) {
                 gone.add(ref);
             }
@@ -102,13 +101,5 @@ final class UploadWatch implements UploadHook {
                 + "deleted one(s) removed.", snaps.size(), removed));
         });
         return true;
-    }
-
-    private static OsmPrimitiveType primitiveType(String typeCode) {
-        return switch (typeCode) {
-            case "n" -> OsmPrimitiveType.NODE;
-            case "w" -> OsmPrimitiveType.WAY;
-            default -> OsmPrimitiveType.RELATION;
-        };
     }
 }

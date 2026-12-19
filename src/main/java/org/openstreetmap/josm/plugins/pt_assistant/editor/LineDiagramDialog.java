@@ -238,14 +238,7 @@ public final class LineDiagramDialog extends JDialog {
     }
 
     private static LatLon center(OsmPrimitive p) {
-        if (p == null) {
-            return null;
-        }
-        if (p instanceof Node n) {
-            return n.isLatLonKnown() ? n.getCoor() : null;
-        }
-        BBox box = p.getBBox();
-        return box != null && box.isValid() ? box.getCenter() : null;
+        return org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.primitiveCenter(p);
     }
 
     private static String routeLabel(Trip trip) {

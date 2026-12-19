@@ -722,11 +722,7 @@ public final class OsmCacheUpdater {
     static List<OsmCacheDb.ObjRef> behind(List<OsmCacheDb.CachedObject> cached, DataSet answer) {
         List<OsmCacheDb.ObjRef> behind = new ArrayList<>();
         for (OsmCacheDb.CachedObject o : cached) {
-            OsmPrimitive p = answer.getPrimitiveById(o.id(), switch (o.type()) {
-                case "n" -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE;
-                case "w" -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.WAY;
-                default -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.RELATION;
-            });
+            OsmPrimitive p = answer.getPrimitiveById(o.id(), OsmCacheDb.primitiveType(o.type()));
             if (p == null || p.isIncomplete() || p.getVersion() < o.version()) {
                 behind.add(new OsmCacheDb.ObjRef(o.type(), o.id()));
             }
@@ -744,11 +740,7 @@ public final class OsmCacheUpdater {
         OsmCacheDb.ingest(answer.allPrimitives());
         List<OsmCacheDb.ObjRef> gone = new ArrayList<>();
         for (OsmCacheDb.ObjRef r : requested) {
-            OsmPrimitive p = answer.getPrimitiveById(r.id(), switch (r.type()) {
-                case "n" -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE;
-                case "w" -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.WAY;
-                default -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.RELATION;
-            });
+            OsmPrimitive p = answer.getPrimitiveById(r.id(), OsmCacheDb.primitiveType(r.type()));
             if (p == null || p.isIncomplete() || !p.isVisible() || !OsmCacheDb.isRelevant(p)) {
                 gone.add(r);
             }

@@ -232,8 +232,9 @@ public final class RouteUtils {
         if (route != null && route.hasTag("route", "tram")) {
             return way.hasTag("oneway:tram", "no");
         }
-        if (way.hasTag("busway", "lane") || way.hasTag("busway", "opposite_lane")
-                || way.hasTag("busway:left", "lane") || way.hasTag("busway:right", "lane")
+        if (way.hasTag("busway", "lane", "opposite_lane", "track", "opposite_track")
+                || way.hasTag("busway:left", "lane", "track") || way.hasTag("busway:right", "lane", "track")
+                || way.hasTag("busway:both", "lane", "track")
                 || way.hasTag("trolley_wire", "backward")) {
             return true;
         }

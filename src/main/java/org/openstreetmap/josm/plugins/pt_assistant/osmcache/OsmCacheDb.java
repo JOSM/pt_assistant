@@ -618,6 +618,14 @@ public final class OsmCacheDb {
         }
     }
 
+    static org.openstreetmap.josm.data.osm.OsmPrimitiveType primitiveType(String typeCode) {
+        return switch (typeCode) {
+            case "n" -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE;
+            case "w" -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.WAY;
+            default -> org.openstreetmap.josm.data.osm.OsmPrimitiveType.RELATION;
+        };
+    }
+
     /** Removes objects from the cache, e.g. because they were deleted on the server or no longer are PT objects. */
     public static int remove(Collection<? extends OsmPrimitive> primitives) throws SQLException {
         List<ObjRef> refs = new ArrayList<>(primitives.size());
@@ -1452,8 +1460,8 @@ public final class OsmCacheDb {
     public static List<GtfsStopNear> gtfsStopsNear(double lat, double lon, double radiusMetres, int limit)
         throws SQLException {
         List<GtfsStopNear> out = new ArrayList<>();
-        double dLat = radiusMetres / 111_320.0;
-        double dLon = dLat / Math.max(0.01, Math.cos(Math.toRadians(lat)));
+        double dLat = org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.latDeltaDegrees(radiusMetres);
+        double dLon = org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.lonDeltaDegrees(radiusMetres, lat);
         synchronized (LOCK) {
             try (Connection conn = open()) {
                 try (PreparedStatement ps = conn.prepareStatement(

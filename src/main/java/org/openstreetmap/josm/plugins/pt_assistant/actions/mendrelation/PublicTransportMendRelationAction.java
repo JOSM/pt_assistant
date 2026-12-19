@@ -127,7 +127,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     @Deprecated
     private static final Map<Character, Color> CHARACTER_COLOR_MAP = IntStream.range(0, 5).boxed()
-        .flatMap(it -> Stream.of(Pair.create((char) ('A' + it), ColorPalette.FIVE_COLORS[it]), Pair.create((char) ('1' + it), ColorPalette.FIVE_COLORS[it])))
+        .flatMap(it -> Stream.of(Pair.create((char) ('A' + it), ColorPalette.FIVE_COLORS.get(it)), Pair.create((char) ('1' + it), ColorPalette.FIVE_COLORS.get(it))))
         .collect(Collectors.toMap(it -> it.a, it -> it.b));
 
     private static final Color CURRENT_WAY_COLOR = new Color(255, 255, 255, 190);
@@ -712,10 +712,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             data.setSelected(stop.getMember());
         }
         boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
-        List<StopWayFinder.Candidate> offered = candidates.subList(0, Math.min(candidates.size(), ColorPalette.FIVE_COLORS.length));
+        List<StopWayFinder.Candidate> offered = candidates.subList(0, Math.min(candidates.size(), ColorPalette.FIVE_COLORS.size()));
         Map<Way, Color> colors = new LinkedHashMap<>();
         for (int k = 0; k < offered.size(); k++) {
-            colors.put(offered.get(k).way(), ColorPalette.FIVE_COLORS[k]);
+            colors.put(offered.get(k).way(), ColorPalette.FIVE_COLORS.get(k));
         }
         stopWayColors = colors;
         askedStopAt = stop.getMember().getBBox().isValid() ? stop.getMember().getBBox().getCenter() : null;
@@ -739,7 +739,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         List<ChoiceOption> variants = new ArrayList<>();
         for (int k = 0; k < offered.size(); k++) {
             Way way = offered.get(k).way();
-            variants.add(new ChoiceOption((char) (first + k), roadAtStopLabel(offered.get(k)), ColorPalette.FIVE_COLORS[k],
+            variants.add(new ChoiceOption((char) (first + k), roadAtStopLabel(offered.get(k)), ColorPalette.FIVE_COLORS.get(k),
                 () -> answer.accept(new StopWayAnswer(way, false))));
         }
         List<ChoiceOption> actions = new ArrayList<>();
@@ -5200,14 +5200,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         char firstChar = numeric ? '1' : 'A';
         List<ChoiceOption> variantOptions = new ArrayList<>(candidates.size());
-        for (int i = 0; i < candidates.size() && i < ColorPalette.FIVE_COLORS.length; i++) {
+        for (int i = 0; i < candidates.size() && i < ColorPalette.FIVE_COLORS.size(); i++) {
             final int choiceIdx = i;
             char key = (char) (firstChar + i);
             variantOptions.add(new ChoiceOption(
                 key,
                 RoutingHelperChoicePanel.describeWays(candidates.get(i)) + gpxBadge(candidates.get(i))
                     + donorBadge(candidates.get(i)) + pullUpBadge(candidates.get(i)),
-                ColorPalette.FIVE_COLORS[i],
+                ColorPalette.FIVE_COLORS.get(i),
                 () -> {
                     downloadCounter = 0;
                     nextIndex = true;

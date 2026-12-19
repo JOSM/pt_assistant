@@ -6,6 +6,9 @@ import java.util.Optional;
 
 import org.openstreetmap.josm.data.coor.ILatLon;
 import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.BBox;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.tools.Pair;
 
 
@@ -16,8 +19,47 @@ import org.openstreetmap.josm.tools.Pair;
  * At the moment the euclidean distance is used, but most of the time the great circle distance is probably best.
  */
 public final class GeometryUtils {
+    /** Approximate metres per degree of latitude on a spherical Earth. */
+    public static final double METRES_PER_DEGREE_LAT = 111_320.0;
+
     private GeometryUtils() {
         // Private constructor to avoid instantiation
+    }
+
+    /** @return latitude span in degrees corresponding to {@code metres} */
+    public static double latDeltaDegrees(double metres) {
+        return metres / METRES_PER_DEGREE_LAT;
+    }
+
+    /** @return longitude span in degrees corresponding to {@code metres} at {@code atLatDegrees} */
+    public static double lonDeltaDegrees(double metres, double atLatDegrees) {
+        return metres / (METRES_PER_DEGREE_LAT * Math.max(0.01, Math.cos(Math.toRadians(atLatDegrees))));
+    }
+
+    /** @return a bounding box padded by {@code radiusMetres} around {@code center} */
+    public static BBox bboxAround(ILatLon center, double radiusMetres) {
+        double dLat = latDeltaDegrees(radiusMetres);
+        double dLon = lonDeltaDegrees(radiusMetres, center.lat());
+        return new BBox(center.lon() - dLon, center.lat() - dLat, center.lon() + dLon, center.lat() + dLat);
+    }
+
+    /** @return an equirectangular {@code {east, north}} vector in metres from {@code a} to {@code b} */
+    public static double[] eastNorthMetres(ILatLon a, ILatLon b) {
+        double y = (b.lat() - a.lat()) * METRES_PER_DEGREE_LAT;
+        double x = (b.lon() - a.lon()) * METRES_PER_DEGREE_LAT * Math.cos(Math.toRadians((a.lat() + b.lat()) / 2.0));
+        return new double[] {x, y};
+    }
+
+    /** @return the coordinate of a node, or the bounding-box center of a way/relation, or {@code null} if unknown */
+    public static LatLon primitiveCenter(OsmPrimitive p) {
+        if (p == null) {
+            return null;
+        }
+        if (p instanceof Node n) {
+            return n.isLatLonKnown() ? n.getCoor() : null;
+        }
+        BBox bbox = p.getBBox();
+        return bbox != null && bbox.isValid() ? bbox.getCenter() : null;
     }
 
     /**

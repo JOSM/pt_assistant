@@ -230,11 +230,8 @@ public final class GtfsOsmIntegrator {
             double bestDist = maxDistance;
             OsmPrimitive bestNode = null;
             double bestNodeDist = maxDistance;
-            double padMetres = maxDistance + 20.0;
-            double dLat = padMetres / 111_320.0;
-            double dLon = padMetres / (111_320.0 * Math.max(0.01, Math.cos(Math.toRadians(target.lat()))));
-            org.openstreetmap.josm.data.osm.BBox searchBox = new org.openstreetmap.josm.data.osm.BBox(
-                target.lon() - dLon, target.lat() - dLat, target.lon() + dLon, target.lat() + dLat);
+            org.openstreetmap.josm.data.osm.BBox searchBox =
+                org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.bboxAround(target, maxDistance + 20.0);
             List<OsmPrimitive> nearby = new ArrayList<>();
             nearby.addAll(dataSet.searchNodes(searchBox));
             nearby.addAll(dataSet.searchWays(searchBox));
@@ -404,6 +401,16 @@ public final class GtfsOsmIntegrator {
         Map<String, List<OsmPrimitive>> platformsByRef,
         DataSet dataSet
     ) {
+        return resolveVariantPlatformKeys(variant, stops, platformsByRef, dataSet, GtfsOperatorProfile.GENERIC);
+    }
+
+    public static List<PlatformKey> resolveVariantPlatformKeys(
+        GtfsVariant variant,
+        Map<String, GtfsStop> stops,
+        Map<String, List<OsmPrimitive>> platformsByRef,
+        DataSet dataSet,
+        GtfsOperatorProfile profile
+    ) {
         List<PlatformKey> keys = new ArrayList<>();
         String prevStopId = null;
         for (String stopId : variant.getStopIds()) {
@@ -411,7 +418,7 @@ public final class GtfsOsmIntegrator {
                 continue;
             }
             prevStopId = stopId;
-            OsmPrimitive matched = findMatchingPlatform(stops.get(stopId), platformsByRef, dataSet);
+            OsmPrimitive matched = findMatchingPlatform(stops.get(stopId), platformsByRef, dataSet, profile);
             if (matched != null && matched.getUniqueId() != 0) {
                 keys.add(new PlatformKey(matched.getType(), matched.getUniqueId()));
             }
@@ -464,8 +471,43 @@ public final class GtfsOsmIntegrator {
         Map<String, List<OsmPrimitive>> platformsByRef = indexPlatformsByRef(dataSet, activeProfile);
         Map<String, Node> createdPlaceholders = new LinkedHashMap<>();
         List<Command> commands = new ArrayList<>();
-        List<RelationMember> platformMembers = new ArrayList<>();
+        String fallbackRouteRef = activeProfile.isRouteRefExcluded(route.getShortName()) ? "" : route.getShortName();
 
+        applyVariantToRelation(
+            dataSet, route, variant, schedule, List.of(), stops, existingMatch, createMissingStopNodes,
+            activeProfile, platformsByRef, createdPlaceholders, Map.of(),
+            stopId -> fallbackRouteRef, commands, null
+        );
+
+        String desc = existingMatch != null
+            ? tr("Update route relation from GTFS ({0})", variant.getShapeId())
+            : tr("Create route relation from GTFS ({0})", variant.getShapeId());
+        return new SequenceCommand(desc, commands);
+    }
+
+    /**
+     * Resolves platforms, builds tags and merged members, and appends Add/Change commands for a single GTFS variant.
+     *
+     * @return the target relation (newly created {@code Relation} or modified copy of {@code existingMatch})
+     */
+    private static Relation applyVariantToRelation(
+        DataSet dataSet,
+        GtfsRoute route,
+        GtfsVariant variant,
+        GtfsVariantSchedule schedule,
+        List<SubVariant> subVariants,
+        Map<String, GtfsStop> stops,
+        Relation existingMatch,
+        boolean createMissingStopNodes,
+        GtfsOperatorProfile activeProfile,
+        Map<String, List<OsmPrimitive>> platformsByRef,
+        Map<String, Node> placeholders,
+        Map<String, String> inheritedTags,
+        java.util.function.Function<String, String> placeholderRouteRef,
+        List<Command> commands,
+        List<String> colorChangeNotes
+    ) {
+        List<RelationMember> platformMembers = new ArrayList<>();
         boolean hasUnresolvedStops = false;
         String mode = route.getOsmRouteType();
         String prevStopId = null;
@@ -477,9 +519,8 @@ public final class GtfsOsmIntegrator {
             GtfsStop stop = stops.get(stopId);
             OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, activeProfile);
             if (platform == null && createMissingStopNodes && stop != null && stop.hasValidCoords()) {
-                Node placeholder = createdPlaceholders.computeIfAbsent(stopId, k -> {
-                    Node n = newStopNode(stop, mode, activeProfile,
-                        activeProfile.isRouteRefExcluded(route.getShortName()) ? "" : route.getShortName());
+                Node placeholder = placeholders.computeIfAbsent(stopId, k -> {
+                    Node n = newStopNode(stop, mode, activeProfile, placeholderRouteRef.apply(stopId));
                     n.put("fixme", GtfsFixmeTodo.FIXME_POSITION);
                     commands.add(new AddCommand(dataSet, n));
                     return n;
@@ -510,6 +551,11 @@ public final class GtfsOsmIntegrator {
         }
 
         Relation target = existingMatch != null ? new Relation(existingMatch) : new Relation();
+        for (Map.Entry<String, String> entry : inheritedTags.entrySet()) {
+            if (target.get(entry.getKey()) == null || target.get(entry.getKey()).isBlank()) {
+                target.put(entry.getKey(), entry.getValue());
+            }
+        }
         target.put("type", "route");
         target.put("route", mode);
         target.put("public_transport:version", "2");
@@ -534,7 +580,8 @@ public final class GtfsOsmIntegrator {
             target.put("to", toName);
         }
         if (!route.getShortName().isEmpty() && !fromName.isEmpty() && !toName.isEmpty()) {
-            target.put("name", GtfsModels.capitalize(mode) + " " + route.getShortName() + ": " + fromName + " => " + toName);
+            target.put("name", GtfsModels.capitalize(mode) + " " + route.getShortName()
+                + ": " + fromName + " => " + toName);
         }
         target.put("gtfs:route_id", variant.getRouteId());
         if (!variant.getShapeId().isEmpty()) {
@@ -542,13 +589,35 @@ public final class GtfsOsmIntegrator {
         } else {
             target.remove("gtfs:shape_id");
         }
+        if (subVariants != null && !subVariants.isEmpty()) {
+            putSubVariantTags(target, subVariants, stops, platformsByRef, dataSet, activeProfile);
+        }
         if (!route.getColor().isEmpty()) {
             String c = route.getColor();
-            target.put("colour", c.startsWith("#") ? c : "#" + c);
+            String gtfsColour = c.startsWith("#") ? c : "#" + c;
+            if (colorChangeNotes != null) {
+                String oldColour = existingMatch != null ? existingMatch.get("colour") : null;
+                if (oldColour != null && !oldColour.isBlank() && !oldColour.equalsIgnoreCase(gtfsColour)) {
+                    colorChangeNotes.add(tr("route {0}: colour {1} -> {2}",
+                        existingMatch.getUniqueId() > 0 ? existingMatch.getUniqueId() : variant.getShapeId(),
+                        oldColour, gtfsColour));
+                }
+            }
+            target.put("colour", gtfsColour);
         }
         if (!route.getTextColor().isEmpty()) {
             String tc = route.getTextColor();
-            target.put("colour:text", tc.startsWith("#") ? tc : "#" + tc);
+            String gtfsTextColour = tc.startsWith("#") ? tc : "#" + tc;
+            if (colorChangeNotes != null) {
+                String oldTextColour = existingMatch != null ? existingMatch.get("colour:text") : null;
+                if (oldTextColour != null && !oldTextColour.isBlank()
+                    && !oldTextColour.equalsIgnoreCase(gtfsTextColour)) {
+                    colorChangeNotes.add(tr("route {0}: colour:text {1} -> {2}",
+                        existingMatch.getUniqueId() > 0 ? existingMatch.getUniqueId() : variant.getShapeId(),
+                        oldTextColour, gtfsTextColour));
+                }
+            }
+            target.put("colour:text", gtfsTextColour);
         }
         if (schedule != null) {
             if (!schedule.getOpeningHours().isEmpty()) {
@@ -575,11 +644,7 @@ public final class GtfsOsmIntegrator {
         } else {
             commands.add(new AddCommand(dataSet, target));
         }
-
-        String desc = existingMatch != null
-            ? tr("Update route relation from GTFS ({0})", variant.getShapeId())
-            : tr("Create route relation from GTFS ({0})", variant.getShapeId());
-        return new SequenceCommand(desc, commands);
+        return target;
     }
 
     /**
@@ -715,151 +780,23 @@ public final class GtfsOsmIntegrator {
 
         List<Relation> appliedRouteRelations = new ArrayList<>(specs.size());
         for (VariantApplySpec spec : specs) {
-            GtfsRoute route = spec.getRoute();
-            GtfsVariant variant = spec.getVariant();
             Relation existingMatch = spec.getExistingMatch();
-            String mode = route.getOsmRouteType();
-
-            List<RelationMember> platformMembers = new ArrayList<>();
-            boolean hasUnresolvedLineStops = false;
-            String prevStopId = null;
-            for (String stopId : variant.getStopIds()) {
-                if (stopId.equals(prevStopId)) {
-                    continue;
-                }
-                prevStopId = stopId;
-                GtfsStop stop = stops.get(stopId);
-                OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, activeProfile);
-                if (platform == null && createMissingStopNodes && stop != null && stop.hasValidCoords()) {
-                    Node placeholder = sharedPlaceholders.computeIfAbsent(stopId, k -> {
-                        String routeRef = stopRouteRefs == null ? null : stopRouteRefs.get(stopId);
-                        if (routeRef == null || routeRef.isBlank()) {
-                            routeRef = appliedRouteRefs(specs, stopId, activeProfile);
-                        }
-                        Node n = newStopNode(stop, mode, activeProfile, routeRef);
-                        n.put("fixme", GtfsFixmeTodo.FIXME_POSITION);
-                        commands.add(new AddCommand(dataSet, n));
-                        return n;
-                    });
-                    platform = placeholder;
-                }
-                if (platform != null) {
-                    platformMembers.add(new RelationMember("platform", platform));
-                } else {
-                    hasUnresolvedLineStops = true;
-                }
-            }
-
-            String fromName = "";
-            String toName = "";
-            if (!variant.getStopIds().isEmpty()) {
-                GtfsStop first = stops.get(variant.getStopIds().get(0));
-                GtfsStop last = stops.get(variant.getStopIds().get(variant.getStopIds().size() - 1));
-                if (first != null) {
-                    fromName = activeProfile.normalizeStopName(first.getStopName());
-                }
-                if (last != null) {
-                    toName = activeProfile.normalizeStopName(last.getStopName());
-                }
-            }
-            if (toName.isEmpty()) {
-                toName = activeProfile.normalizeStopName(variant.getHeadsign());
-            }
-
-            Relation target = existingMatch != null ? new Relation(existingMatch) : new Relation();
-            for (Map.Entry<String, String> entry : inheritedTags.entrySet()) {
-                if (target.get(entry.getKey()) == null || target.get(entry.getKey()).isBlank()) {
-                    target.put(entry.getKey(), entry.getValue());
-                }
-            }
-            target.put("type", "route");
-            target.put("route", mode);
-            target.put("public_transport:version", "2");
-            if (!activeProfile.getOperatorTag().isEmpty()) {
-                target.put("operator", activeProfile.getOperatorTag());
-            }
-            String lineId = activeProfile.resolveLineId(variant.getRouteId());
-            if (!lineId.isEmpty() && !activeProfile.getOperatorRefKey().isEmpty()) {
-                target.put(activeProfile.getOperatorRefKey(), lineId);
-            }
-            String network = activeProfile.resolveNetwork(lineId);
-            if (!network.isEmpty() && (target.get("network") == null || target.get("network").isBlank())) {
-                target.put("network", network);
-            }
-            if (!route.getShortName().isEmpty()) {
-                target.put("ref", route.getShortName());
-            }
-            if (!fromName.isEmpty()) {
-                target.put("from", fromName);
-            }
-            if (!toName.isEmpty()) {
-                target.put("to", toName);
-            }
-            if (!route.getShortName().isEmpty() && !fromName.isEmpty() && !toName.isEmpty()) {
-                target.put("name", GtfsModels.capitalize(mode) + " " + route.getShortName()
-                    + ": " + fromName + " => " + toName);
-            }
-            target.put("gtfs:route_id", variant.getRouteId());
-            if (!variant.getShapeId().isEmpty()) {
-                target.put("gtfs:shape_id", variant.getShapeId());
-            } else {
-                target.remove("gtfs:shape_id");
-            }
-            putSubVariantTags(target, spec.getSubVariants(), stops, platformsByRef, dataSet, activeProfile);
-            if (!route.getColor().isEmpty()) {
-                String c = route.getColor();
-                String gtfsColour = c.startsWith("#") ? c : "#" + c;
-                String oldColour = existingMatch != null ? existingMatch.get("colour") : null;
-                if (oldColour != null && !oldColour.isBlank() && !oldColour.equalsIgnoreCase(gtfsColour)) {
-                    colorChangeNotes.add(tr("route {0}: colour {1} -> {2}",
-                        existingMatch.getUniqueId() > 0 ? existingMatch.getUniqueId() : variant.getShapeId(),
-                        oldColour, gtfsColour));
-                }
-                target.put("colour", gtfsColour);
-            }
-            if (!route.getTextColor().isEmpty()) {
-                String tc = route.getTextColor();
-                String gtfsTextColour = tc.startsWith("#") ? tc : "#" + tc;
-                String oldTextColour = existingMatch != null ? existingMatch.get("colour:text") : null;
-                if (oldTextColour != null && !oldTextColour.isBlank()
-                    && !oldTextColour.equalsIgnoreCase(gtfsTextColour)) {
-                    colorChangeNotes.add(tr("route {0}: colour:text {1} -> {2}",
-                        existingMatch.getUniqueId() > 0 ? existingMatch.getUniqueId() : variant.getShapeId(),
-                        oldTextColour, gtfsTextColour));
-                }
-                target.put("colour:text", gtfsTextColour);
-            }
-            if (spec.getSchedule() != null) {
-                if (!spec.getSchedule().getOpeningHours().isEmpty()) {
-                    target.put("opening_hours", spec.getSchedule().getOpeningHours());
-                }
-                if (!spec.getSchedule().getInterval().isEmpty()) {
-                    target.put("interval", spec.getSchedule().getInterval());
-                }
-                if (!spec.getSchedule().getDuration().isEmpty()) {
-                    target.put("duration", spec.getSchedule().getDuration());
-                }
-                if (!spec.getSchedule().getFormattedDistanceKm().isEmpty()) {
-                    target.put("distance", spec.getSchedule().getFormattedDistanceKm());
-                }
-            }
-
-            List<RelationMember> newMembers = mergeRouteMembers(existingMatch,
-                existingMatch == null ? withStopStyle(platformMembers, activeProfile) : platformMembers,
-                hasUnresolvedLineStops);
-            target.setMembers(withLearnedWays(newMembers, dataSet,
-                existingMatch == null ? 0 : existingMatch.getUniqueId()));
-
+            Relation target = applyVariantToRelation(
+                dataSet, spec.getRoute(), spec.getVariant(), spec.getSchedule(), spec.getSubVariants(),
+                stops, existingMatch, createMissingStopNodes, activeProfile, platformsByRef, sharedPlaceholders,
+                inheritedTags,
+                stopId -> {
+                    String routeRef = stopRouteRefs == null ? null : stopRouteRefs.get(stopId);
+                    if (routeRef == null || routeRef.isBlank()) {
+                        routeRef = appliedRouteRefs(specs, stopId, activeProfile);
+                    }
+                    return routeRef;
+                },
+                commands, colorChangeNotes
+            );
             // Capture any newly populated shared tags for the route_master.
             copySharedTags(target, inheritedTags);
-
-            if (existingMatch != null) {
-                commands.add(new ChangeCommand(existingMatch, target));
-                appliedRouteRelations.add(existingMatch);
-            } else {
-                commands.add(new AddCommand(dataSet, target));
-                appliedRouteRelations.add(target);
-            }
+            appliedRouteRelations.add(existingMatch != null ? existingMatch : target);
         }
 
         // Create or update the parent type=route_master relation.
@@ -1134,12 +1071,6 @@ public final class GtfsOsmIntegrator {
     }
 
     private static LatLon primitiveCenter(OsmPrimitive p) {
-        if (p instanceof Node n) {
-            return n.getCoor();
-        }
-        if (p instanceof Way w && w.getNodesCount() > 0) {
-            return w.getBBox().getCenter();
-        }
-        return null;
+        return org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.primitiveCenter(p);
     }
 }
