@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.sql.SQLException;
 import java.util.List;
@@ -59,7 +60,7 @@ public final class JosmJump {
             selectAndZoom(ds, target.select(), status);
             return;
         }
-        status.accept(tr("Downloading {0} object(s)...", missing.size()));
+        status.accept(trn("Downloading {0} object...", "Downloading {0} objects...", missing.size(), missing.size()));
         // the worker runs one task after the other: select once the download is done
         MainApplication.worker.submit(new DownloadPrimitivesTask(layer, missing, true));
         MainApplication.worker.submit(() -> GuiHelper.runInEDT(() -> {

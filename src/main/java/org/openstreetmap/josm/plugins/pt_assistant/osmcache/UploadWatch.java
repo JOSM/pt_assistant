@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.lang.ref.WeakReference;
 import java.time.Instant;
@@ -87,8 +88,10 @@ final class UploadWatch implements UploadHook {
         OsmCacheUpdater.submit(() -> {
             OsmCacheDb.ingestSnapshots(snaps, Instant.now(), true);
             int removed = OsmCacheDb.removeRefs(gone);
-            OsmCacheStatus.set(tr("OSM cache: took over your upload: {0} object(s) stored in their new version, {1} "
-                + "deleted one(s) removed.", snaps.size(), removed));
+            OsmCacheStatus.set(tr("OSM cache: took over your upload: {0} object stored in their new version, {1}",
+            "OSM cache: took over your upload: {0} objects stored in their new version, {1}",
+            snaps.size(), snaps.size(),
+            trn("{0} deleted one removed.", "{0} deleted ones removed.", removed, removed)));
         });
         return true;
     }

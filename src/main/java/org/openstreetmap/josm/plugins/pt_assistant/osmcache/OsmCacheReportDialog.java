@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
 import java.awt.Dimension;
@@ -110,7 +111,7 @@ public final class OsmCacheReportDialog extends JDialog {
                         t.rows().stream().map(List::toArray).toArray(Object[][]::new),
                         t.columns().toArray());
                     descriptionLabel.setText(OsmCacheDb.REPORT_VIEWS.get(view) + " — "
-                        + tr("{0} row(s)", t.rows().size()));
+                        + trn("{0} row", "{0} rows", t.rows().size(), t.rows().size()));
                 } catch (Exception e) {
                     Logging.warn(e);
                     descriptionLabel.setText(tr("Query failed: {0}", e.getMessage()));

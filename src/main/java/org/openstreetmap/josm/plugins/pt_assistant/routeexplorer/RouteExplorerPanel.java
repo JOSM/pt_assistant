@@ -192,7 +192,7 @@ public class RouteExplorerPanel extends JPanel {
         double metres = leg.spans().stream().mapToDouble(PtLengths::spanMetres).sum();
         previousWayConnectionLabel.setIcon(leg.gap() ? ConnectionType.NOT_CONNECTED.icon : ConnectionType.CONNECTED.icon);
         previousWayConnectionLabel.setText(leg.ways().isEmpty() ? I18n.tr("the stops are on the same way")
-            : leg.gap() ? I18n.tr("{0} ways, not all connected", leg.ways().size())
+            : leg.gap() ? I18n.trn("{0} way, not connected", "{0} ways, not all connected", leg.ways().size(), leg.ways().size())
             : I18n.tr("{0} ways, {1} m, {2} bundle segment(s)", leg.ways().size(),
                 String.format(Locale.ROOT, "%.0f", metres), leg.spans().size()));
         nextWayConnectionLabel.setIcon(null);

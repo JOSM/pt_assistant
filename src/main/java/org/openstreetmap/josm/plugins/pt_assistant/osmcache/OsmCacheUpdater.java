@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -412,8 +413,9 @@ public final class OsmCacheUpdater {
         }
         boolean allStops = stops.size() + unlinked.size() > MAX_LISTED_STOPS;
         OsmCacheStatus.set(allStops
-            ? tr("OSM cache: fetching all stops of the feed''s area and {0} route(s) from Overpass ({1})…",
-                routes.size(), OverpassServer.name())
+            ? trn("OSM cache: fetching all stops of the feed''s area and {0} route from Overpass ({1})…",
+                "OSM cache: fetching all stops of the feed''s area and {0} routes from Overpass ({1})…",
+                routes.size(), routes.size(), OverpassServer.name())
             : tr("OSM cache: fetching {0} stop(s) and {1} route(s) from Overpass ({2})…", stops.size(), routes.size(),
                 OverpassServer.name()));
         // the routes are found through their stops, so then all stops of the variants are asked for
@@ -431,7 +433,9 @@ public final class OsmCacheUpdater {
         OsmCacheDb.IngestResult stored = null;
         try {
             OverpassResult result = runOverpass(query);
-            OsmCacheStatus.set(tr("OSM cache: picking the stops and routes out of {0} downloaded objects…",
+            OsmCacheStatus.set(trn("OSM cache: picking the stops and routes out of {0} downloaded object…",
+                "OSM cache: picking the stops and routes out of {0} downloaded objects…",
+                result.dataSet().allPrimitives().size(),
                 result.dataSet().allPrimitives().size()));
             // keep whatever came, even from an incomplete answer
             stored = OsmCacheDb.ingest(result.dataSet().allPrimitives());
@@ -461,8 +465,9 @@ public final class OsmCacheUpdater {
             aroundStops.addAll(gtfsStopIds);
         }
         List<double[]> coords = OsmCacheDb.gtfsStopCoords(feedId, aroundStops);
-        OsmCacheStatus.set(tr("OSM cache: Overpass failed ({0}); downloading the areas around {1} stop(s) from the "
-            + "OSM API instead…", overpassProblem, coords.size()));
+        OsmCacheStatus.set(trn("OSM cache: Overpass failed ({0}); downloading the areas around {1} stop from the "
+            + "OSM API instead…", "OSM cache: Overpass failed ({0}); downloading the areas around {1} stops from the "
+            + "OSM API instead…", coords.size(), overpassProblem, coords.size()));
         OsmApiFallback.AreaDownload d = OsmApiFallback.downloadAround(coords, routes, lineRefs, OsmCacheStatus::set,
             OsmCacheUpdater::keepDownloaded);
         if (d.boxes() > 0 && d.failedBoxes() == d.boxes()) {
@@ -470,7 +475,9 @@ public final class OsmCacheUpdater {
             OsmCacheStatus.set(tr("OSM cache: {0}", msg));
             throw new IOException(msg);
         }
-        OsmCacheStatus.set(tr("OSM cache: picking the stops and routes out of {0} downloaded objects…",
+        OsmCacheStatus.set(trn("OSM cache: picking the stops and routes out of {0} downloaded object…",
+            "OSM cache: picking the stops and routes out of {0} downloaded objects…",
+            d.dataSet().allPrimitives().size(),
             d.dataSet().allPrimitives().size()));
         OsmCacheDb.IngestResult api = OsmCacheDb.ingest(d.dataSet().allPrimitives());
         if (d.complete()) {
@@ -570,8 +577,9 @@ public final class OsmCacheUpdater {
             Logging.warn(e);
             overpassProblem = e.getMessage();
         }
-        OsmCacheStatus.set(tr("OSM cache: Overpass failed ({0}); asking the OSM API for {1} object(s) instead…",
-            overpassProblem, refs.size()));
+        OsmCacheStatus.set(trn("OSM cache: Overpass failed ({0}); asking the OSM API for {1} object instead…",
+            "OSM cache: Overpass failed ({0}); asking the OSM API for {1} objects instead…",
+            refs.size(), overpassProblem, refs.size()));
         try {
             return OsmApiFallback.fetchByIds(refs, withRouteWays);
         } catch (org.openstreetmap.josm.io.OsmTransferException e) {
@@ -601,8 +609,9 @@ public final class OsmCacheUpdater {
         if (stale.isEmpty()) {
             return 0;
         }
-        OsmCacheStatus.set(tr("OSM cache: checking {0} cached object(s) older than {1} days against the server…",
-            stale.size(), REFRESH_AFTER.toDays()));
+        OsmCacheStatus.set(trn("OSM cache: checking {0} cached object older than {1} days against the server…",
+            "OSM cache: checking {0} cached objects older than {1} days against the server…",
+            stale.size(), stale.size(), REFRESH_AFTER.toDays()));
         DataSet answer;
         try {
             answer = fetchByIds(stale, false);
@@ -612,8 +621,9 @@ public final class OsmCacheUpdater {
         }
         // for the cache only: these are objects of the whole area, not of what is being worked on
         int removed = applyRefresh(stale, answer);
-        OsmCacheStatus.set(tr("OSM cache: checked {0} old object(s); {1} were deleted or retagged on the server "
-            + "and were removed.", stale.size(), removed));
+        OsmCacheStatus.set(trn("OSM cache: checked {0} old object; {1}", "OSM cache: checked {0} old objects; {1}", stale.size(), stale.size(),
+            trn("{0} was deleted or retagged on the server and was removed.",
+            "{0} were deleted or retagged on the server and were removed.", removed, removed)));
         return removed;
     }
 
@@ -632,8 +642,9 @@ public final class OsmCacheUpdater {
         if (stale.isEmpty()) {
             return 0;
         }
-        OsmCacheStatus.set(tr("OSM cache: checking {0} cached object(s) of these lines older than {1} days against "
-            + "the server…", stale.size(), REFRESH_AFTER.toDays()));
+        OsmCacheStatus.set(trn("OSM cache: checking {0} cached objectof these lines older than {1} days against "
+            + "the server…", "OSM cache: checking {0} cached objects of these lines older than {1} days against "
+            + "the server…", stale.size(), stale.size(), REFRESH_AFTER.toDays()));
         DataSet answer;
         try {
             answer = fetchByIds(stale, false);
@@ -643,8 +654,9 @@ public final class OsmCacheUpdater {
         }
         keepDownloaded(answer);
         int removed = applyRefresh(stale, answer);
-        OsmCacheStatus.set(tr("OSM cache: checked {0} old object(s); {1} were deleted or retagged on the server "
-            + "and were removed.", stale.size(), removed));
+        OsmCacheStatus.set(trn("OSM cache: checked {0} old object(s); {1}", "OSM cache: checked {0} old object(s); {1}",
+        stale.size(), stale.size(), trn("{0} was deleted or retagged on the server and was removed.",
+        "{0} were deleted or retagged on the server and were removed.", removed, removed)));
         return removed;
     }
 
@@ -683,7 +695,8 @@ public final class OsmCacheUpdater {
         if (old.isEmpty()) {
             return 0;
         }
-        OsmCacheStatus.set(tr("OSM cache: getting the current state of {0} cached object(s)…", old.size()));
+        OsmCacheStatus.set(trn("OSM cache: getting the current state of {0} cached object…",
+            "OSM cache: getting the current state of {0} cached objects…", old.size(), old.size()));
         DataSet answer;
         try {
             // with the routes' ways, so that their shapes are stored too
@@ -694,8 +707,9 @@ public final class OsmCacheUpdater {
         }
         List<OsmCacheDb.ObjRef> behind = behind(cached, answer);
         if (!behind.isEmpty()) {
-            OsmCacheStatus.set(tr("OSM cache: asking the OSM API about {0} object(s) the first answer lacks or has "
-                + "an older version of…", behind.size()));
+            OsmCacheStatus.set(trn("OSM cache: asking the OSM API about {0} object the first answer lacks or has "
+                + "an older version of…", "OSM cache: asking the OSM API about {0} objects the first answer lacks or has "
+                + "an older version of…", behind.size(), behind.size()));
             try {
                 new DataSetMerger(answer, OsmApiFallback.fetchByIds(behind, true)).merge();
             } catch (org.openstreetmap.josm.io.OsmTransferException | RuntimeException e) {
@@ -706,8 +720,10 @@ public final class OsmCacheUpdater {
         }
         keepDownloaded(answer);
         int removed = applyRefresh(old, answer);
-        OsmCacheStatus.set(tr("OSM cache: {0} object(s) brought up to date; {1} no longer exist(s) on the server.",
-            old.size() - removed, removed));
+        OsmCacheStatus.set(trn("OSM cache: {0} object brought up to date; {1}",
+        "OSM cache: {0} objects brought up to date; {1}",
+        old.size() - removed, old.size() - removed,
+        trn("{0} no longer exists on the server.", "{0} no longer exist on the server.", removed, removed)));
         return old.size();
     }
 
