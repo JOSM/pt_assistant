@@ -150,7 +150,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     boolean setEnable = true;
     boolean firstCall = true;
     boolean halt = false;
-    boolean abort = false;
+    volatile boolean abort = false;
     boolean showOption0 = false;
     /**
      * Option 0 / W chose turn by turn: the ways of other routes are not proposed as longer stretches. Stays so until

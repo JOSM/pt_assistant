@@ -66,10 +66,7 @@ public class PTAssistantLayerManager
     public void propertyChange(PropertyChangeEvent evt) {
 
         if ("focusedWindow".equals(evt.getPropertyName())
-                && evt.getNewValue() != null
-                && GenericRelationEditor.class.equals(evt.getNewValue().getClass())) {
-
-            GenericRelationEditor editor = (GenericRelationEditor) evt.getNewValue();
+                && evt.getNewValue() instanceof GenericRelationEditor editor) {
             Relation relation = editor.getRelation();
 
             if (isHighlightableRoute(relation)) {

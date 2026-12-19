@@ -26,6 +26,7 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
+import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Leg;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
@@ -120,22 +121,29 @@ public class RouteExplorer implements DataSelectionListener {
                         .collect(Collectors.toSet()),
                     MainApplication.getLayerManager().getActiveDataLayer()
                 ));
-                new Thread(() -> {
+                MainApplication.worker.submit(() -> {
                     try {
                         f.get();
 
                         // try again, now the missingMembersCount should be 0, so we should go to the else-branch this time
-                        goToFirstWay();
-                    } catch (CancellationException | InterruptedException | ExecutionException e) {
-                        JOptionPane.showMessageDialog(
+                        GuiHelper.runInEDT(this::goToFirstWay);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        GuiHelper.runInEDT(() -> JOptionPane.showMessageDialog(
                             routingHelperPanel,
                             I18n.tr("The download of missing members has failed!"),
                             I18n.tr("Download failed"),
                             JOptionPane.ERROR_MESSAGE
-                        );
+                        ));
+                    } catch (CancellationException | ExecutionException e) {
+                        GuiHelper.runInEDT(() -> JOptionPane.showMessageDialog(
+                            routingHelperPanel,
+                            I18n.tr("The download of missing members has failed!"),
+                            I18n.tr("Download failed"),
+                            JOptionPane.ERROR_MESSAGE
+                        ));
                     }
-
-                }).start();
+                });
             }
         } else {
             final List<RelationMember> wayMembers = currentRelation.map(RouteExplorer::collectWayMembers).orElse(Collections.emptyList());
@@ -143,7 +151,12 @@ public class RouteExplorer implements DataSelectionListener {
             this.currentWayIndex = wayMembers.isEmpty() ? -1 : 0;
             this.currentSegmentIndex = -1;
             if (wayMembers.isEmpty()) {
-                JOptionPane.showMessageDialog(routingHelperPanel, "No way found to traverse", "Could not find a way to traverse", JOptionPane.ERROR_MESSAGE);
+                JOptionPane.showMessageDialog(
+                    routingHelperPanel,
+                    I18n.tr("No way found to traverse"),
+                    I18n.tr("Could not find a way to traverse"),
+                    JOptionPane.ERROR_MESSAGE
+                );
             } else {
                 showWayAt(currentRelation.get(), wayMembers, 0);
             }

@@ -98,16 +98,20 @@ public final class OsmCacheUpdater {
     }
 
     /** Keeps what was downloaded, to be put in the data layer ({@link #takeDownloaded}). */
-    static synchronized void keepDownloaded(DataSet answer) {
+    static void keepDownloaded(DataSet answer) {
         if (answer == null || answer.allPrimitives().isEmpty()) {
             return;
         }
         DataSet shown = forLayer(answer);
-        if (liveSink != null) {
-            liveSink.accept(shown);
-        } else {
-            new DataSetMerger(downloaded, shown).merge();
+        java.util.function.Consumer<DataSet> sink;
+        synchronized (OsmCacheUpdater.class) {
+            sink = liveSink;
+            if (sink == null) {
+                new DataSetMerger(downloaded, shown).merge();
+                return;
+            }
         }
+        sink.accept(shown);
     }
 
     /**
