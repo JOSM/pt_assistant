@@ -78,6 +78,7 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_GTFS_MISSING_STOPS = 37_073;
     public static final int ERROR_CODE_GTFS_EXTRA_STOPS = 37_074;
     public static final int ERROR_CODE_GTFS_STOP_ORDER = 37_075;
+    public static final int ERROR_CODE_STUB_GAP = 37_076;
 
     private List<org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry> loadedGpxTracks =
         List.of();
@@ -450,6 +451,7 @@ public class PTAssistantValidatorTest extends Test {
                 || testError.getCode() == ERROR_CODE_SORTING
                 || testError.getCode() == ERROR_CODE_PARTIAL_SORTING
                 || testError.getCode() == ERROR_CODE_TRIVIAL_FIX
+                || testError.getCode() == ERROR_CODE_STUB_GAP
                 || testError.getCode() == ERROR_CODE_END_STOP
                 || testError.getCode() == ERROR_CODE_END_STOP_WAY
                 || testError.getCode() == ERROR_CODE_PLATFORM_PART_OF_HIGHWAY
@@ -489,6 +491,13 @@ public class PTAssistantValidatorTest extends Test {
             Command addWay = EndStopWayChecker.fix(testError);
             if (addWay != null) {
                 commands.add(addWay);
+            }
+        }
+
+        if (testError.getCode() == ERROR_CODE_STUB_GAP) {
+            Command remove = RouteChecker.fixStubError(testError);
+            if (remove != null) {
+                commands.add(remove);
             }
         }
 
