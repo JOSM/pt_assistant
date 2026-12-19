@@ -79,9 +79,10 @@ public class ExtractRelationMembersToNewRelationAction extends AbstractRelationE
         List<Command> commands = new ArrayList<>();
 
         String title = I18n.tr("Extract part from relation?");
-        String question = I18n.tr(
+        String question = I18n.trn(
+                "Do you want to create a new relation with the selected member?",
                 "Do you want to create a new relation with the {0} selected members?",
-                selectedMembers.size());
+                selectedMembers.size(), selectedMembers.size());
         List<Relation> parentRelations = new ArrayList<>(
                 Utils.filteredCollection(originalRelation.getReferrers(), Relation.class));
         parentRelations.removeIf(parentRelation -> !Objects.equals(parentRelation.get("type"), "superroute"));

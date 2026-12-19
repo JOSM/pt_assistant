@@ -890,9 +890,11 @@ public final class PtRouteEditorDialog extends JDialog {
         strip = new RouteStrip(trip, leftHand.isSelected());
         LineInfo info = trip.line().info();
         lineBadges.add(LineBadges.badge(info));
-        lineBadges.add(new JLabel(tr("Stops: {0}, ways: {1}, legs: {2}", trip.visits().size(), trip.ways().size(),
-            trip.legs().size()) + (info.routeMaster() == null ? "" : " · " + trn("line has {0} route", "line has {0} routes",
-                trip.line().trips().size(), trip.line().trips().size()))));
+        lineBadges.add(new JLabel(info.routeMaster() == null
+            ? tr("Stops: {0}, ways: {1}, legs: {2}", trip.visits().size(), trip.ways().size(), trip.legs().size())
+            : trn("Stops: {0}, ways: {1}, legs: {2} · line has {3} route",
+                "Stops: {0}, ways: {1}, legs: {2} · line has {3} routes", trip.line().trips().size(),
+                trip.visits().size(), trip.ways().size(), trip.legs().size(), trip.line().trips().size())));
         lineBadges.revalidate();
         if (!strip.editable()) {
             notice.setText(tr("This route consists of sub-relations; edit it in the relation editor."));

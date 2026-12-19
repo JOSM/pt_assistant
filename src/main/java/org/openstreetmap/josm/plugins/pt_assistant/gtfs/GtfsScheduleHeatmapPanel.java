@@ -94,8 +94,8 @@ public class GtfsScheduleHeatmapPanel extends JPanel {
         titleRow.setOpaque(false);
         JLabel titleLbl = new JLabel(String.format("#%02d · %s", item.variantNumber, item.title));
         titleLbl.setFont(titleLbl.getFont().deriveFont(Font.BOLD, 13f));
-        StringBuilder metaText = new StringBuilder(trn("{0} trip", "{0} trips", sched.getTripCount(), sched.getTripCount())
-            + " · " + trn("{0} active date", "{0} active dates", sched.getActiveDates(), sched.getActiveDates()));
+        StringBuilder metaText = new StringBuilder(trn("{0} trip · {1}", "{0} trips · {1}", sched.getTripCount(), sched.getTripCount(),
+            trn("{0} active date", "{0} active dates", sched.getActiveDates(), sched.getActiveDates())));
         if (!sched.getInterval().isEmpty()) {
             metaText.append(" · interval=").append(sched.getInterval());
         }

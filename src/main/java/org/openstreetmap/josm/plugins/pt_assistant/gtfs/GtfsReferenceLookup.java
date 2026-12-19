@@ -259,8 +259,8 @@ public final class GtfsReferenceLookup {
             String shape = variant.getShapeId().isEmpty() ? tr("no shape") : variant.getShapeId();
             String destination = variant.getHeadsign().isEmpty() ? entry.route().getDisplayLabel()
                 : variant.getHeadsign();
-            return tr("{0} — {1} — shape {2}", snapshot.feedSource(), destination, shape)
-                + " — " + trn("{0} stop", "{0} stops", variant.getStopIds().size(), variant.getStopIds().size());
+            return tr("{0} — {1} — shape {2} — {3}", snapshot.feedSource(), destination, shape,
+                trn("{0} stop", "{0} stops", variant.getStopIds().size(), variant.getStopIds().size()));
         }
     }
 
@@ -492,10 +492,10 @@ public final class GtfsReferenceLookup {
 
         private static String variantLabel(Variant variant) {
             String description = variant.destination().isEmpty() ? variant.route().getDisplayLabel() : variant.destination();
-            return tr("{0} — route {1}, shape {2}", description,
-                variant.pattern().getRouteId(), variant.pattern().getShapeId())
-                + ", " + trn("{0} stop", "{0} stops", variant.pattern().getStopIds().size(),
-                    variant.pattern().getStopIds().size());
+            return tr("{0} — route {1}, shape {2}, {3}", description,
+                variant.pattern().getRouteId(), variant.pattern().getShapeId(),
+                trn("{0} stop", "{0} stops", variant.pattern().getStopIds().size(),
+                    variant.pattern().getStopIds().size()));
         }
 
         private static String matchStatus(List<LineMatch> result, Query query) {
