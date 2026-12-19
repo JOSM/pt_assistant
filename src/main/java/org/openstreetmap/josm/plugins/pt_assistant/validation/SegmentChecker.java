@@ -78,6 +78,11 @@ public class SegmentChecker extends Checker {
     /* PTRouteSegments that have been validated and are correct */
     private static List<PTRouteSegment> correctSegments = new ArrayList<>();
     private static final Map<String, List<PTRouteSegment>> correctSegmentsByEndpoints = new HashMap<>();
+    /**
+     * The correct segments whose first or last way is new: that way gets a server id when it is uploaded, so the key it
+     * was filed under in {@code correctSegmentsByEndpoints} no longer says where an equal segment is looked for.
+     */
+    private static final List<PTRouteSegment> correctSegmentsOnNewWays = new ArrayList<>();
     private static KeyListener fixVariantListener;
     private static final Map<DataSet, EligibilityLookup> ELIGIBILITY_LOOKUPS = new WeakHashMap<>();
 
@@ -131,8 +136,21 @@ public class SegmentChecker extends Checker {
                 return;
             }
         }
+        // equal by the ways' current ids, also where an end way got its server id after the segment was filed
+        for (PTRouteSegment correctSegment : correctSegmentsOnNewWays) {
+            if (correctSegment.equalsRouteSegment(segment)) {
+                return;
+            }
+        }
         bucket.add(segment);
         correctSegments.add(segment);
+        if (isOnNewWay(segment.getFirstWay()) || isOnNewWay(segment.getLastWay())) {
+            correctSegmentsOnNewWays.add(segment);
+        }
+    }
+
+    private static boolean isOnNewWay(Way way) {
+        return way != null && way.isNew();
     }
 
     /**
@@ -1385,9 +1403,10 @@ public class SegmentChecker extends Checker {
     /**
      * Resets the static list variables (used for unit tests and in Test.startTest() method)
      */
-    protected static void reset() {
+    protected static synchronized void reset() {
         correctSegments.clear();
         correctSegmentsByEndpoints.clear();
+        correctSegmentsOnNewWays.clear();
         wrongSegments.clear();
         wrongSegmentBuilders.clear();
     }
