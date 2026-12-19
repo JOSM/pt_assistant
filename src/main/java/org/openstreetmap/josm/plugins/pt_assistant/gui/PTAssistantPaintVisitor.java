@@ -81,8 +81,18 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
      * @param primitives primitives to render
      */
     public void visitPrimitives(Collection<OsmPrimitive> primitives) {
-        // a new pass: the layer reuses a visitor to repaint at once, and the stop labels are due again
-        drewAllStopRefLabels = false;
+        // a pass of a reused visitor (the layer repaints at once with the last one) draws the labels again
+        inPass = true;
+        try {
+            visitPass(primitives);
+        } finally {
+            inPass = false;
+        }
+        // the labels of all stops go over the geometry of every route of the pass
+        drawAllStopRefLabelsIfDue();
+    }
+
+    private void visitPass(Collection<OsmPrimitive> primitives) {
         if (primitives == null || primitives.isEmpty()) {
             return;
         }
@@ -107,6 +117,13 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
 
     @Override
     public void visit(Relation r) {
+        visitRelation(r);
+        if (!inPass) {
+            drawAllStopRefLabelsIfDue();
+        }
+    }
+
+    private void visitRelation(Relation r) {
         if (PTProperties.INCLUDE_NON_PT_ROUTES.get()
                 && (RouteUtils.isBicycleRoute(r) || RouteUtils.isFootRoute(r) || RouteUtils.isHorseRoute(r))) {
             drawCycleRoute(r);
@@ -140,13 +157,21 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     private static final Color COLOR_VISIT_BADGE = new Color(0x0D47A1);
     private static final Color COLOR_UNPLACED_STOP = new Color(120, 120, 120, 220);
 
-    private boolean drewAllStopRefLabels;
+    /** Whether the labels of all the routes' stops are still to be drawn, after the geometry of this pass. */
+    private boolean allStopRefLabelsDue;
+    /** Whether {@link #visitPrimitives} is running: the labels wait for its end. */
+    private boolean inPass;
 
-    /** @return whether the labels of all the routes' stops are still to be drawn in this pass; true once per pass */
-    boolean claimAllStopRefLabels() {
-        boolean first = !drewAllStopRefLabels;
-        drewAllStopRefLabels = true;
-        return first;
+    /** The labels of all the routes' stops are to be drawn once, when the pass has drawn all the routes. */
+    void requestAllStopRefLabels() {
+        allStopRefLabelsDue = true;
+    }
+
+    /** @return whether the labels of all stops were requested and not drawn yet; they are then no longer due */
+    boolean takeAllStopRefLabelsDue() {
+        boolean due = allStopRefLabelsDue;
+        allStopRefLabelsDue = false;
+        return due;
     }
 
     private static Color withOpacity(Color base, int opacityPercent) {
@@ -707,11 +732,14 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             }
         }
 
-        // show the magenta ref value of all the routes once per paint pass (and once per stop)
-        if (!claimAllStopRefLabels()) {
+        // the magenta ref value of all the routes, once per paint pass, over the geometry of all of them
+        requestAllStopRefLabels();
+    }
+
+    private void drawAllStopRefLabelsIfDue() {
+        if (!takeAllStopRefLabelsDue()) {
             return;
         }
-
         Collection<Relation> allRelations = null;
         if (MainApplication.getLayerManager().getEditLayer() != null
                 && MainApplication.getLayerManager().getEditLayer().getDataSet() != null)

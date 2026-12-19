@@ -288,6 +288,29 @@ class GtfsEngineTest {
     }
 
     @Test
+    void aLineWithNoShorterVariantsLosesTheTagsOfThoseItHadBefore() {
+        GtfsRoute bus = new GtfsRoute("r1", "7", "Bus 7", 3, "", "");
+        GtfsModels.GtfsLine line = GtfsModels.GtfsLine.groupRoutes(List.of(bus), GtfsOperatorProfile.GENERIC).get(0);
+        GtfsVariant full = new GtfsVariant("r1", List.of("s1", "s2"), 20, "full", "Two");
+        DataSet ds = new DataSet();
+        Relation existing = new Relation(500, 1);
+        existing.put("type", "route");
+        existing.put("route", "bus");
+        existing.put("gtfs:shape_id:1", "left from before");
+        ds.addPrimitive(existing);
+        Map<String, GtfsStop> stops = Map.of(
+            "s1", new GtfsStop("s1", "101", "Markt", 51.21, 4.40),
+            "s2", new GtfsStop("s2", "102", "Kerk", 51.22, 4.41));
+
+        GtfsOsmIntegrator.LineApplyResult res = GtfsOsmIntegrator.buildApplyLine(ds, line,
+            List.of(new GtfsOsmIntegrator.VariantApplySpec(bus, full, null, existing, List.of())),
+            stops, false, GtfsOperatorProfile.GENERIC);
+        assertTrue(res.getCommand().executeCommand());
+
+        assertNull(existing.get("gtfs:shape_id:1"));
+    }
+
+    @Test
     void routeNotesItsShorterVariantsInNumberedTags() {
         GtfsRoute bus = new GtfsRoute("r1", "7", "Bus 7", 3, "", "");
         GtfsModels.GtfsLine line = GtfsModels.GtfsLine.groupRoutes(List.of(bus), GtfsOperatorProfile.GENERIC).get(0);
