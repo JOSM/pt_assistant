@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.editor;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trc;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BasicStroke;
@@ -87,7 +88,7 @@ public final class LineDiagramDialog extends JDialog {
     private final DataSet dataSet;
     private final String lineKey;
     private final JComboBox<Style> style = new JComboBox<>(Style.values());
-    private final JCheckBox portrait = new JCheckBox(tr("Portrait"));
+    private final JCheckBox portrait = new JCheckBox(trc("page orientation, as opposed to landscape", "Portrait"));
     private final JCheckBox showGtfs = new JCheckBox(tr("GTFS variants without a route"), true);
     private final JLabel status = new JLabel();
     private final DiagramPanel diagram = new DiagramPanel();

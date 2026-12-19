@@ -41,7 +41,7 @@ public class ExtractPlatformNodeAction extends JosmAction {
         putValue("help", ht("/Action/ExtractPlatformNode"));
         MainApplication.registerActionShortcut(
             this,
-            Shortcut.registerShortcut("tools:extplatformnode", tr("ExtractPlatformNodeAction"), KeyEvent.VK_G, Shortcut.ALT_CTRL)
+            Shortcut.registerShortcut("tools:extplatformnode", tr("Extract platform node"), KeyEvent.VK_G, Shortcut.ALT_CTRL)
         );
         // CHECKSTYLE.ON: LineLength
     }

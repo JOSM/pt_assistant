@@ -385,7 +385,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         turnByTurn = false;
         if (relation.hasIncompleteMembers()) {
             downloadIncompleteRelations();
-            new Notification(tr("Downloading incomplete relation members. Kindly wait till download gets over."))
+            new Notification(tr("Downloading incomplete relation members. Please wait until the download has finished."))
                     .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(3600).show();
         } else {
             initialise();
@@ -5191,7 +5191,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         List<Node> pieceNodes = piece.getNodes();
         if (Collections.indexOfSubList(source.getNodes(), pieceNodes) < 0) {
-            new Notification(tr("The selected road changed. Run Routing Assistant again.")).show();
+            new Notification(tr("The selected road changed. Run the routing helper again.")).show();
             finishJournal(tr("the selected road was changed in the meantime"));
             stop();
             return null;
@@ -5458,7 +5458,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private void stopOutOfStepWithEditor() {
         Logging.warn("Routing helper: the editor lists " + memberTableModel.getRowCount() + " members, the helper "
             + members.size() + "; at member " + currentIndex);
-        new Notification(tr("The member list in the relation editor changed. Run Routing Assistant again.")).show();
+        new Notification(tr("The member list in the relation editor changed. Run the routing helper again.")).show();
         because(null);
         finishJournal(tr("the member list in the relation editor was changed in the meantime"));
         stop();
@@ -5493,7 +5493,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 Way source = previewSources.get(preview);
                 if (source != null && (!source.isUsable()
                         || Collections.indexOfSubList(source.getNodes(), preview.getNodes()) < 0)) {
-                    new Notification(tr("The selected road changed. Run Routing Assistant again.")).show();
+                    new Notification(tr("The selected road changed. Run the routing helper again.")).show();
                     finishJournal(tr("the selected road was changed in the meantime"));
                     stop();
                     return;

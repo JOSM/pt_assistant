@@ -481,7 +481,7 @@ public final class GtfsReferenceLookup {
                     T option = options.get(i);
                     String detail = option instanceof Variant variant ? String.join(" \u2192 ", variant.pattern().getStopIds())
                         : Integer.toString(i + 1);
-                    numbered.add(tr("{0} ({1})", labels.get(i), detail));
+                    numbered.add(labels.get(i) + " (" + detail + ")");
                 }
                 labels = numbered;
             }
@@ -581,7 +581,7 @@ public final class GtfsReferenceLookup {
             }
             List<String> labels = new ArrayList<>();
             for (int i = 0; i < candidates.size(); i++) {
-                labels.add(tr("{0}. {1}", i + 1, candidates.get(i).label()));
+                labels.add((i + 1) + ". " + candidates.get(i).label());
             }
             Object chosen = JOptionPane.showInputDialog(
                 editorAccess.getMemberTable(),

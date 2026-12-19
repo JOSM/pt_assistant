@@ -205,8 +205,8 @@ final class GpxRerouteSupport {
                     "put in {0} ways along the track: {1}", p.path().size(), p.path().size(),
                     streets(p.path().stream().map(Step::way).toList())));
             if (splits > 0) {
-                text.append("\n   ").append(trn("{0} are split where the track enters or leaves",
-                "{0} are split where the track enters or leaves", splits, splits));
+                text.append("\n   ").append(trn("{0} way is split where the track enters or leaves",
+                "{0} ways are split where the track enters or leaves", splits, splits));
             }
         }
         if (skipped > 0) {

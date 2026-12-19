@@ -483,7 +483,8 @@ public class GtfsBrowserDialog extends JFrame {
                         "Put {0} OSM objects downloaded now into layer ''{1}'', and {2} more from the cache.",
                         downloadedNow, downloadedNow, layerName, r.added());
                     if (r.stale() > 0) {
-                        msg += " " + tr("{0} could not be confirmed today and carry fid=<date>.", r.stale());
+                        msg += " " + trn("{0} object could not be confirmed today and carries fid=<date>.",
+                            "{0} objects could not be confirmed today and carry fid=<date>.", r.stale(), r.stale());
                     }
                     if (r.added() > 0) {
                         msg += " " + tr("Ctrl+Z takes the ones from the cache out again.");
@@ -1166,7 +1167,7 @@ public class GtfsBrowserDialog extends JFrame {
                         // adding a layer activates it; the next steps work on the OSM data
                         MainApplication.getLayerManager().setActiveLayer(editLayer);
                     }
-                    statusLabel.setText(trn("Added {0} GPX layers to JOSM.",
+                    statusLabel.setText(trn("Added {0} GPX layer to JOSM.",
                         "Added {0} GPX layers to JOSM.",
                         layers.size(), layers.size()));
                     proceed(k);
@@ -1238,9 +1239,10 @@ public class GtfsBrowserDialog extends JFrame {
                 try {
                     if (applyVariantsToOsm(rows)) {
                         int count = selectMatchedRelations(rows, false);
-                        statusLabel.setText(trn("Done: OSM data, GPX, references and OSM routes for {0} variant; {1}.",
-                            "Done: OSM data, GPX, references and OSM routes for {0} variants; {1}.",
-                            rows.size(), rows.size(), trn("{1} relation selected", "{1} relations selected", count, count)));
+                        statusLabel.setText(trn("Done: OSM data, GPX, references and OSM routes for {0} variant.",
+                            "Done: OSM data, GPX, references and OSM routes for {0} variants.",
+                            rows.size(), rows.size())
+                            + " " + trn("{0} relation selected.", "{0} relations selected.", count, count));
                     }
                 } finally {
                     finished.run();

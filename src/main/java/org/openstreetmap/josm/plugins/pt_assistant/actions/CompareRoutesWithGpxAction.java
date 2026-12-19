@@ -316,7 +316,7 @@ public class CompareRoutesWithGpxAction extends JosmAction {
                 "Remove {0} ways from {1}? More than half of the part the route takes lies over {2} m "
                 + "from the GPX track ''{3}''.", off.size(), off.size(), route.getDisplayName(DefaultNameFormatter.getInstance()),
                 (int) GpxRouteComparison.DEFAULT_WAY_THRESHOLD_METRES, result.track().name()) + names
-                + (kept > 0 ? "\n\n" + trn("{0} other diverging way mostly follow the track and are kept.",
+                + (kept > 0 ? "\n\n" + trn("{0} other diverging way mostly follows the track and is kept.",
                 "{0} other diverging ways mostly follow the track and are kept.", kept, kept) : "")
                 + "\n\n" + tr("The ways are selected on the map. This can be undone.");
         if (JOptionPane.showConfirmDialog(parent, message, tr("Remove ways off the GPX track"),

@@ -246,7 +246,7 @@ public final class GtfsReferenceLayer extends Layer {
         if (!showStopOrder || order.isEmpty()) {
             return name;
         }
-        return name.isBlank() ? order : tr("{0} · {1}", order, name);
+        return name.isBlank() ? order : order + " · " + name;
     }
 
     private static void paintStopLabel(Graphics2D g, Rectangle viewport, List<Rectangle> occupied, Point point,
@@ -381,7 +381,7 @@ public final class GtfsReferenceLayer extends Layer {
         text.append("\n\n").append(tr("Stops in travel order"));
         for (String id : entry.variant().getStopIds()) {
             GtfsStop stop = data.stops().get(id);
-            text.append('\n').append(stop == null ? id : tr("{0} ({1})", stop.getStopName(), id));
+            text.append('\n').append(stop == null ? id : stop.getStopName() + " (" + id + ")");
         }
         if (!entry.tripIds().isEmpty()) {
             text.append("\n\n").append(tr("Trip IDs")).append('\n').append(String.join(", ", entry.tripIds()));

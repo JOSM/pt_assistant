@@ -126,7 +126,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         mainPanel.add(modeOfTransportToStop);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
-        mainPanel.add(new JLabel("<html><b>"+tr("Routing Assistant:")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+        mainPanel.add(new JLabel("<html><b>"+tr("Routing Helper:")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(optionsForMendAction);
         JPanel explainPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         explainPanel.setAlignmentX(Component.LEFT_ALIGNMENT);

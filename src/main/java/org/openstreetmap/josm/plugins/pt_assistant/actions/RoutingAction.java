@@ -71,7 +71,7 @@ public class RoutingAction extends AbstractRelationEditorAction {
     public void actionPerformed(ActionEvent e) {
         if (relation.hasIncompleteMembers()) {
             downloadIncompleteRelations();
-            new Notification(tr("Downloading incomplete relation members. Kindly wait till download gets over."))
+            new Notification(tr("Downloading incomplete relation members. Please wait until the download has finished."))
                 .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(3600).show();
         } else {
             callAction(relation);

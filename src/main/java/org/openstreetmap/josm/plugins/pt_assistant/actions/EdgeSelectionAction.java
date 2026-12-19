@@ -211,7 +211,7 @@ public class EdgeSelectionAction extends MapMode {
                 Set<Way> edgeSet = new HashSet<>(edgeList);
                 edgeList = sortEdgeWays(new ArrayList<>(edgeSet));
                 new Notification(
-                        tr("Mode of Travel -> {0} \n total ways selected -> {1}", modeOfTravel, edgeList.size()))
+                        tr("Mode of travel: {0}\nTotal ways selected: {1}", modeOfTravel, edgeList.size()))
                                 .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(4800).show();
                 ds.setSelected(edgeList);
             }
@@ -244,7 +244,7 @@ public class EdgeSelectionAction extends MapMode {
             ds.clearSelection();
             Set<Way> edgeSet = new HashSet<>(edgeList);
             edgeList = sortEdgeWays(new ArrayList<>(edgeSet));
-            new Notification(tr("Mode of Travel -> {0} \n total ways selected -> {1}", modeOfTravel, edgeList.size()))
+            new Notification(tr("Mode of travel: {0}\nTotal ways selected: {1}", modeOfTravel, edgeList.size()))
                     .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(900).show();
             ds.setSelected(edgeList);
 
@@ -274,7 +274,7 @@ public class EdgeSelectionAction extends MapMode {
             Set<Way> edgeSet = new HashSet<>(edgeList);
             edgeList = sortEdgeWays(new ArrayList<>(edgeSet));
             new Notification(
-                    tr("Mode of Travel: {0} \n total ways selected: {1}", modeOfTravel, edgeList.size()))
+                    tr("Mode of travel: {0}\nTotal ways selected: {1}", modeOfTravel, edgeList.size()))
                             .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(900).show();
             ds.setSelected(edgeList);
         }

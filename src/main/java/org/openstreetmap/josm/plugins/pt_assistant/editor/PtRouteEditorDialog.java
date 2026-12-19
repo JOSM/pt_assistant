@@ -250,9 +250,9 @@ public final class PtRouteEditorDialog extends JDialog {
         JToolBar bar = new JToolBar();
         bar.setFloatable(false);
         editActions.add(action(trc("verb: take the way or stop out of the route", "Remove"), tr("Remove the selected way or stop from the route (Delete)"), this::removeSelected));
-        editActions.add(action(tr("Stop earlier"), tr("Move the selected stop before the previous stop in the member list"),
+        editActions.add(action(tr("Move stop earlier"), tr("Move the selected stop before the previous stop in the member list"),
             () -> moveStop(-1)));
-        editActions.add(action(tr("Stop later"), tr("Move the selected stop after the next stop in the member list"),
+        editActions.add(action(tr("Move stop later"), tr("Move the selected stop after the next stop in the member list"),
             () -> moveStop(1)));
         editActions.add(action(tr("Sort stops"), tr("Order the stop members by where the stops lie along the ways"),
             this::sortStops));
@@ -575,10 +575,11 @@ public final class PtRouteEditorDialog extends JDialog {
             case BEFORE, AFTER -> {
                 TripWay next = strip.trip().ways().get(pl.pathWay());
                 int position = pl.pathWay() + (pl.kind() == UnplacedStopWays.Kind.AFTER ? 2 : 1);
-                yield why + " " + tr("It lies on {0}, which is not in the route. Added, it becomes way {1} of {2}, "
-                    + "{3} {4}.", way, position, total + 1,
-                    pl.kind() == UnplacedStopWays.Kind.AFTER ? tr("right after") : tr("right before"),
-                    RouteStripPanel.wayName(next.way().way()));
+                yield why + " " + (pl.kind() == UnplacedStopWays.Kind.AFTER
+                    ? tr("It lies on {0}, which is not in the route. Added, it becomes way {1} of {2}, right after {3}.",
+                        way, position, total + 1, RouteStripPanel.wayName(next.way().way()))
+                    : tr("It lies on {0}, which is not in the route. Added, it becomes way {1} of {2}, right before {3}.",
+                        way, position, total + 1, RouteStripPanel.wayName(next.way().way())));
             }
             case IN_ORDER -> {
                 if (pl.pathWay() < 0) {

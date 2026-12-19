@@ -203,7 +203,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
 
                         There will still be some extra work needed,
 
-                        but PT_Assistant can help prepare the\s
+                        but PT_Assistant can help prepare the
                         ''route'' and ''route_master'' relations.""")
                 )
             ) {

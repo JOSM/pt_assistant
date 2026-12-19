@@ -103,7 +103,7 @@ public final class HelperJournal {
     public record Entry(Kind kind, String what, String why) {
         /** Returns the line as the mapper reads it. */
         public String text() {
-            return why == null || why.isBlank() ? what : tr("{0} — {1}", what, why);
+            return why == null || why.isBlank() ? what : what + " — " + why;
         }
     }
 
@@ -293,7 +293,7 @@ public final class HelperJournal {
             return;
         }
         boolean bubble = batchCounts.keySet().stream().anyMatch(Kind::raisesBubble);
-        Entry entry = new Entry(Kind.DECISION, tr("{0}: {1}", batchLabel, describe(batchCounts)), null);
+        Entry entry = new Entry(Kind.DECISION, batchLabel + ": " + describe(batchCounts), null);
         batchCounts.clear();
         add(entry);
         if (bubble) {

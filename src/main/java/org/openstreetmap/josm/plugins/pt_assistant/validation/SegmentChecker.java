@@ -1034,7 +1034,7 @@ public class SegmentChecker extends Checker {
                         .collect(Collectors.joining(", "));
                 labels.add(tr("{0} from {1}", i + 1, routes));
             }
-            message = tr("{0} ({1})", message, String.join("; ", labels));
+            message = message + " (" + String.join("; ", labels) + ")";
         }
         if (nextPage != null) {
             message = tr("{0}. Press N for more paths", message);
