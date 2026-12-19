@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trc;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
@@ -771,7 +772,7 @@ public class GtfsBrowserDialog extends JFrame {
                 continue;
             }
             String netCode = line.getNetwork();
-            String folderLabel = netCode.isEmpty() ? tr("Other") : profile.resolveNetworkDisplayName(netCode);
+            String folderLabel = netCode.isEmpty() ? trc("group of networks that are not listed separately", "Other") : profile.resolveNetworkDisplayName(netCode);
             DefaultMutableTreeNode folder = folderNodes.computeIfAbsent(folderLabel, label -> new DefaultMutableTreeNode(label));
             folder.add(new DefaultMutableTreeNode(line));
         }
@@ -1417,8 +1418,11 @@ public class GtfsBrowserDialog extends JFrame {
 
     private static final class VariantTableModel extends AbstractTableModel {
         private static final String[] COLS = {
-            "#", tr("From -> To"), tr("Stops"), tr("Trips"), tr("Dates"), tr("Interval"), tr("Duration"), tr("Dist (km)"),
-            tr("Opening hours"), tr("Notes"), tr("Matched OSM"), tr("Runs")
+            "#", tr("From -> To"), trc("table column, noun (plural)", "Stops"), trc("table column, noun (plural)", "Trips"),
+            tr("Dates"), tr("Interval"), tr("Duration"), trc("table column, distance in kilometres", "Dist (km)"),
+            tr("Opening hours"), trc("table column, noun (plural): remarks about the variant", "Notes"),
+            trc("table column: the OSM route this variant matches", "Matched OSM"),
+            trc("table column: the dates from and to which the variant is in service", "Runs")
         };
         private List<VariantRow> rows = Collections.emptyList();
         private Map<String, GtfsStop> stops = Collections.emptyMap();
@@ -1496,7 +1500,7 @@ public class GtfsBrowserDialog extends JFrame {
 
         private String formatMatch(Relation rel) {
             if (rel == null) {
-                return tr("new");
+                return trc("adjective: there is no OSM route for this variant yet, one will be created", "new");
             }
             String name = rel.get("name");
             return rel.getUniqueId() + (name != null ? " (" + name + ")" : "");

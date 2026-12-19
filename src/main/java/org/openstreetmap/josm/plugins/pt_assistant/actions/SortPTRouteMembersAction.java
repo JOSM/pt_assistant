@@ -196,12 +196,15 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                 DialogUtils.showYesNoQuestion(
                     MainApplication.getMainFrame(),
                     tr("This is not a PT v2 relation"),
-                    tr("This relation is not PT version 2. Sorting its stops wouldn''t make sense.\n\n"
-                            + "Would you like to set ''public_transport:version=2''?\n\n"
-                            + "There will still be some extra work needed,\n\n"
-                            + "but PT_Assistant can help prepare the \n" +
-                              "''route'' and ''route_master'' relations."
-                    )
+                    tr("""
+                        This relation is not PT version 2. Sorting its stops wouldn''t make sense.
+
+                        Would you like to set ''public_transport:version=2''?
+
+                        There will still be some extra work needed,
+
+                        but PT_Assistant can help prepare the\s
+                        ''route'' and ''route_master'' relations.""")
                 )
             ) {
                 RouteUtils.setPTRouteVersion(newRel, "2");
@@ -210,14 +213,17 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                     DialogUtils.showYesNoQuestion(
                         MainApplication.getMainFrame(),
                         tr("Remove oneway and split roundabout ways?"),
-                        tr("To prepare for conversion to PT v2\n\n" +
-                            "it may help to remove oneway and split roundabout ways?\n\n" +
-                            "Would you like to do this automatically?\n\n" +
-                            "When asked to remove stops that cannot be served,\n" +
-                            "answer ''no'' and use the button to sort the stops\n" +
-                            "once more after adding the ways once again\n" +
-                            "by using the routing helper"
-                        )
+                        tr("""
+                            To prepare for conversion to PT v2
+
+                            it may help to remove oneway and split roundabout ways?
+
+                            Would you like to do this automatically?
+
+                            When asked to remove stops that cannot be served,
+                            answer ''no'' and use the button to sort the stops
+                            once more after adding the ways once again
+                            by using the routing helper""")
                     )
                 ) {
                     RouteUtils.removeOnewayAndSplitRoundaboutWays(newRel);
@@ -721,7 +727,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                 stopOrderMap.computeIfPresent(rm.getUniqueId(),
                         (x, y) -> sb.append(y).append(";").append(innerCount).toString());
                 stopOrderMap.computeIfAbsent(rm.getUniqueId(), y -> sb
-                        .append(r.hasKey("ref") ? r.get("ref") : (r.hasKey("name") ? r.get("name") : I18n.tr("NA")))
+                        .append(r.hasKey("ref") ? r.get("ref") : (r.hasKey("name") ? r.get("name") : I18n.trc("abbreviation of 'not available': the route has no ref and no name", "NA")))
                         .append("-").append(innerCount).toString());
 
                 stopCount++;

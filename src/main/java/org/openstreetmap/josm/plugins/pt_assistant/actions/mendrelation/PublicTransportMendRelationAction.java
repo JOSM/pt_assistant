@@ -1,6 +1,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trc;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
@@ -850,7 +851,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 Way onTrack = pick.way();
                 journal().reasoned(HelperJournal.Kind.DECISION, () -> tr("Stop {0}: took {1}, the road the GPX track "
                     + "runs on, and not {2}, the road {3}", stopName(member), names(Collections.singletonList(onTrack)),
-                    plain.way() == null ? tr("none") : names(Collections.singletonList(plain.way())),
+                    plain.way() == null ? trc("there is no way", "none") : names(Collections.singletonList(plain.way())),
                     plain.way() == null ? tr("nearest") : tr("that the stop would otherwise be put on")));
             }
             if (pick.doubt() == null && pick.way() != null) {
@@ -1833,7 +1834,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 count - number, count - number)
                 + "\n" + tr("The routing helper''s log then lists each leg it added.")
                 + "\n" + tr("\"Stop asking\" adds neither this leg nor the ones after it."));
-        Object[] options = {tr("Add"), tr("Skip"), tr("Add all"), tr("Stop asking")};
+        Object[] options = {tr("Add"), trc("verb: leave this one out", "Skip"), tr("Add all"), tr("Stop asking")};
         int choice = JOptionPane.showOptionDialog(MainApplication.getMainFrame(), message, tr("Connect the stops"),
             JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
         return switch (choice) {
@@ -4728,7 +4729,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
 
         List<ChoiceOption> actionOptions = new ArrayList<>();
-        actionOptions.add(new ChoiceOption(numeric ? '7' : 'S', tr("Skip"), null, () -> {
+        actionOptions.add(new ChoiceOption(numeric ? '7' : 'S', trc("verb: leave this one out", "Skip"), null, () -> {
             downloadCounter = 0;
             nextIndex = true;
             removeKeyListenerAndTemporaryLayer(keyListener);
@@ -4742,7 +4743,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             shorterRoutes = false;
             onBacktrack.run();
         }));
-        actionOptions.add(new ChoiceOption(numeric ? '9' : 'Q', tr("Remove"), null, () -> {
+        actionOptions.add(new ChoiceOption(numeric ? '9' : 'Q', trc("verb: take the way out of the route", "Remove"), null, () -> {
             downloadCounter = 0;
             nextIndex = true;
             removeKeyListenerAndTemporaryLayer(keyListener);
@@ -4750,7 +4751,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             removeCurrentEdge();
         }));
         if (showOption0) {
-            actionOptions.add(new ChoiceOption(numeric ? '0' : 'W', turnByTurn ? tr("Longer") : tr("Shorter"), null, () -> {
+            actionOptions.add(new ChoiceOption(numeric ? '0' : 'W', turnByTurn ? trc("adjective, comparative: a longer way round", "Longer")
+                : trc("adjective, comparative: a shorter way round", "Shorter"), null, () -> {
                 downloadCounter = 0;
                 nextIndex = true;
                 toggleTurnByTurn();
@@ -5080,7 +5082,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 .forEach(entry -> tagValues.computeIfAbsent(entry.getKey(), k -> new LinkedHashSet<>()).add(entry.getValue()));
         }
         if (tagValues.isEmpty()) {
-            return tr("none");
+            return trc("there is no way", "none");
         }
         return tagValues.entrySet().stream()
             .map(e -> e.getKey() + "=" + String.join("/", e.getValue()))

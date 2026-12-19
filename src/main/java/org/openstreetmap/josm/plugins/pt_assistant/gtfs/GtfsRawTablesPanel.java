@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trc;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
@@ -95,7 +96,7 @@ public class GtfsRawTablesPanel extends JPanel {
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         controls.add(new JLabel(tr("Search:")));
         controls.add(searchField);
-        JButton loadBtn = new JButton(tr("Query"));
+        JButton loadBtn = new JButton(trc("verb: run the query, button", "Query"));
         loadBtn.addActionListener(e -> runQueryAsync());
         searchField.addActionListener(e -> runQueryAsync());
         controls.add(loadBtn);

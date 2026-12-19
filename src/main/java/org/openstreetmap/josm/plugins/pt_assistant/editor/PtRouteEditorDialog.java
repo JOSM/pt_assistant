@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.editor;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trc;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
@@ -248,7 +249,7 @@ public final class PtRouteEditorDialog extends JDialog {
     private JToolBar toolbar() {
         JToolBar bar = new JToolBar();
         bar.setFloatable(false);
-        editActions.add(action(tr("Remove"), tr("Remove the selected way or stop from the route (Delete)"), this::removeSelected));
+        editActions.add(action(trc("verb: take the way or stop out of the route", "Remove"), tr("Remove the selected way or stop from the route (Delete)"), this::removeSelected));
         editActions.add(action(tr("Stop earlier"), tr("Move the selected stop before the previous stop in the member list"),
             () -> moveStop(-1)));
         editActions.add(action(tr("Stop later"), tr("Move the selected stop after the next stop in the member list"),
