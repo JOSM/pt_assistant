@@ -135,7 +135,11 @@ public final class LineDiagramDialog extends JDialog {
         } catch (IllegalArgumentException e) {
             style.setSelectedItem(Style.FOLDED);
         }
-        style.setRenderer((list, value, index, selected, focus) -> new JLabel(styleName(value)));
+        JLabel styleRenderer = new JLabel();
+        style.setRenderer((list, value, index, selected, focus) -> {
+            styleRenderer.setText(styleName(value));
+            return styleRenderer;
+        });
         portrait.setSelected(PORTRAIT.get());
         style.addActionListener(e -> {
             STYLE.put(((Style) style.getSelectedItem()).name());
@@ -155,16 +159,17 @@ public final class LineDiagramDialog extends JDialog {
         options.add(showGtfs);
         options.add(status);
 
+        JLabel legendRenderer = new JLabel();
+        legendRenderer.setOpaque(true);
+        legendRenderer.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
+        Font legendPlainFont = legendRenderer.getFont();
+        Font legendItalicFont = legendPlainFont.deriveFont(Font.ITALIC);
         legend.setCellRenderer((list, value, index, selected, focus) -> {
-            JLabel label = new JLabel(value.label());
-            label.setOpaque(true);
-            label.setBackground(selected ? list.getSelectionBackground() : list.getBackground());
-            label.setForeground(value.colour());
-            if (value.kind() != Kind.ROUTE) {
-                label.setFont(label.getFont().deriveFont(Font.ITALIC));
-            }
-            label.setBorder(BorderFactory.createEmptyBorder(2, 4, 2, 4));
-            return label;
+            legendRenderer.setText(value.label());
+            legendRenderer.setBackground(selected ? list.getSelectionBackground() : list.getBackground());
+            legendRenderer.setForeground(value.colour());
+            legendRenderer.setFont(value.kind() != Kind.ROUTE ? legendItalicFont : legendPlainFont);
+            return legendRenderer;
         });
         legend.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {

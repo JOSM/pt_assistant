@@ -158,13 +158,14 @@ public final class PtRouteEditorDialog extends JDialog {
         header.add(notice);
 
         unplacedList.setVisibleRowCount(3);
+        JLabel unplacedRenderer = new JLabel();
         unplacedList.setCellRenderer((list, value, index, isSelected, focus) -> {
             String outcome = stopOutcomes.get(value.memberIndex());
-            JLabel label = new JLabel(RouteStripPanel.stopLabel(value.stop()) + "  – "
+            unplacedRenderer.setText(RouteStripPanel.stopLabel(value.stop()) + "  – "
                 + tr("member {0}", value.memberIndex() + 1) + (outcome == null ? "" : "  – " + outcome));
-            label.setOpaque(isSelected);
-            label.setBackground(list.getSelectionBackground());
-            return label;
+            unplacedRenderer.setOpaque(isSelected);
+            unplacedRenderer.setBackground(list.getSelectionBackground());
+            return unplacedRenderer;
         });
         unplacedList.addListSelectionListener(e -> {
             if (!e.getValueIsAdjusting()) {

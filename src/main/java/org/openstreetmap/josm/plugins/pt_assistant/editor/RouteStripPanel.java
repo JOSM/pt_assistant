@@ -281,19 +281,32 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         return null;
     }
 
+    private static final BasicStroke STROKE_GAP = new BasicStroke(
+        2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[] {4f, 3f}, 0f);
+    private static final BasicStroke STROKE_THIN = new BasicStroke(1f);
+    private static final Color SELECTION_FILL = new Color(SELECTION.getRed(), SELECTION.getGreen(), SELECTION.getBlue(), 40);
+
+    private static String escapeHtml(String text) {
+        if (text == null) {
+            return "";
+        }
+        return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
     private String tooltip(Object hit) {
         if (hit instanceof RouteStrip.Row row) {
             List<LineInfo> lines = row.way().segment().lines();
-            return "<html>" + wayLabel(row) + "<br>"
-                + I18n.tr("bundle segment of {0} ways, {1} m, {2} route(s)", row.way().segment().ways().size(),
+            return "<html>" + escapeHtml(wayLabel(row)) + "<br>"
+                + escapeHtml(I18n.tr("bundle segment of {0} ways, {1} m, {2} route(s)", row.way().segment().ways().size(),
                     String.format(Locale.ROOT, "%.0f", row.way().segment().lengthMetres()),
-                    row.way().segment().routes().size())
-                + (lines.isEmpty() ? "" : "<br>" + I18n.tr("lines: {0}",
-                    String.join(", ", lines.stream().map(l -> l.ref() == null ? "?" : l.ref()).toList())))
+                    row.way().segment().routes().size()))
+                + (lines.isEmpty() ? "" : "<br>" + escapeHtml(I18n.tr("lines: {0}",
+                    String.join(", ", lines.stream().map(l -> l.ref() == null ? "?" : l.ref()).toList()))))
                 + "</html>";
         }
         if (hit instanceof RouteStrip.StopMark mark) {
-            return "<html>" + stopLabel(mark.visit().stop()) + "<br>" + stopDetail(mark.visit()) + "</html>";
+            return "<html>" + escapeHtml(stopLabel(mark.visit().stop())) + "<br>"
+                + escapeHtml(stopDetail(mark.visit())) + "</html>";
         }
         return null;
     }
@@ -336,7 +349,7 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         Rectangle r = rowBounds.get(row.index());
         int bar = barX();
         if (row == selected) {
-            g.setColor(new Color(SELECTION.getRed(), SELECTION.getGreen(), SELECTION.getBlue(), 40));
+            g.setColor(SELECTION_FILL);
             g.fillRect(r.x, r.y, r.width, r.height);
         }
         int barTop = r.y + (row.segmentStart() ? BADGE_HEIGHT + 4 : 0) + 2;
@@ -354,9 +367,9 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         g.drawRect(barLeft - 1, barTop, stripes * stripe + 1, barBottom - barTop);
         if (row.gapBefore()) {
             g.setColor(GAP);
-            g.setStroke(new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_MITER, 10f, new float[] {4f, 3f}, 0f));
+            g.setStroke(STROKE_GAP);
             g.drawLine(bar - 40, r.y + r.height, bar + 40, r.y + r.height);
-            g.setStroke(new BasicStroke(1f));
+            g.setStroke(STROKE_THIN);
             g.setFont(getFont().deriveFont(Font.BOLD, 11f));
             drawAligned(g, I18n.tr("gap"), strip.leftHand() ? bar - 46 : bar + 46, r.y + r.height + 4,
                 strip.leftHand());
