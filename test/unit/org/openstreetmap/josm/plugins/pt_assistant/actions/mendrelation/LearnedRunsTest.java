@@ -38,7 +38,7 @@ class LearnedRunsTest {
 
     @AfterEach
     void forget() {
-        LearnedHops.learn(Map.of(100L, List.of(), 101L, List.of()));
+        LearnedHops.clear();
     }
 
     private Node node(double lon, double lat) {

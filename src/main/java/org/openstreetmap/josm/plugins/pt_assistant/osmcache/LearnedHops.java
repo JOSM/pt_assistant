@@ -182,7 +182,7 @@ public final class LearnedHops {
     }
 
     /** Forgets everything; for tests. */
-    static void clear() {
+    public static void clear() {
         BY_RELATION.clear();
         rebuild();
     }

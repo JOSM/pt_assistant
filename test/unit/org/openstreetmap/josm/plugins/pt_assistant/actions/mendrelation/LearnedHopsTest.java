@@ -52,7 +52,7 @@ class LearnedHopsTest {
     void network() {
         ds = new DataSet();
         nextId = 1;
-        LearnedHops.learn(Map.of(1000L, List.of(), 1001L, List.of(), 1002L, List.of()));
+        LearnedHops.clear();
         Node a = node(51.0000, 4.0000);
         Node b = node(51.0000, 4.0020);
         Node x = node(51.0015, 4.0030);
