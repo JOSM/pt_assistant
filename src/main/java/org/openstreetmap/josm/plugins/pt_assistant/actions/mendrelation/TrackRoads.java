@@ -182,7 +182,7 @@ final class TrackRoads {
         return false;
     }
 
-    /** @return small areas along a way, for the roads that start at its nodes (and so are its parents) */
+    /** Returns small areas along a way, for the roads that start at its nodes (and so are its parents). */
     static List<Bounds> boxesAlong(Way way, double metres) {
         List<Bounds> boxes = new ArrayList<>();
         for (Node n : way.getNodes()) {
@@ -199,7 +199,7 @@ final class TrackRoads {
         return new Bounds(p.lat() - dLat, p.lon() - dLon, p.lat() + dLat, p.lon() + dLon);
     }
 
-    /** @return the point of the way nearest to {@code p}, or null for a way without known nodes */
+    /** Returns the point of the way nearest to {@code p}, or null for a way without known nodes. */
     static LatLon nearestPoint(LatLon p, Way way) {
         LatLon best = null;
         double bestD = Double.MAX_VALUE;

@@ -38,7 +38,7 @@ public final class UnplacedStopWays {
      */
     public record Result(List<RelationMember> members, List<Way> inPlace, List<Way> inOrder, List<Way> atEnd,
             List<Way> alreadyInRoute) {
-        /** @return the number of ways added */
+        /** Returns the number of ways added. */
         public int added() {
             return inPlace.size() + inOrder.size() + atEnd.size();
         }
@@ -77,7 +77,7 @@ public final class UnplacedStopWays {
     private UnplacedStopWays() {
     }
 
-    /** @return where {@code way}, found for the unplaced {@code visit} of {@code trip}, would go */
+    /** Returns where {@code way}, found for the unplaced {@code visit} of {@code trip}, would go. */
     public static Placement preview(Trip trip, StopVisit visit, Way way) {
         List<StopVisit> visits = trip.visits();
         int p = visits.indexOf(visit);

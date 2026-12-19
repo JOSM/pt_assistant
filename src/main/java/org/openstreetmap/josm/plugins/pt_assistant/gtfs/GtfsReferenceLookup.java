@@ -83,14 +83,14 @@ public final class GtfsReferenceLookup {
         }
     }
 
-    /** @return the feeds loaded in the GTFS browser (call on the event dispatch thread) */
+    /** Returns the feeds loaded in the GTFS browser (call on the event dispatch thread). */
     static List<GtfsRelationMatcher.Feed> loadedFeeds() {
         return new ArrayList<>(FEEDS.values());
     }
 
     /** A GTFS shape that a loaded GTFS reference layer has, whose GPX track is not loaded as a layer. */
     public record UnloadedShape(GtfsReferenceLayer layer, GtfsReferenceSnapshot.Entry entry) {
-        /** @return the shape id, and what the reference layer calls its line */
+        /** Returns the shape id, and what the reference layer calls its line. */
         public String label() {
             return entry.variant().getShapeId();
         }

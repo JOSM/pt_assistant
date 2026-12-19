@@ -270,7 +270,7 @@ public final class OsmCacheDb {
         STOP, ROUTE, ROUTE_MASTER, STOP_AREA
     }
 
-    /** @return the kind of PT object, or null if the cache does not store this primitive */
+    /** Returns the kind of PT object, or null if the cache does not store this primitive. */
     public static Kind kindOf(OsmPrimitive p) {
         if (p instanceof Relation) {
             String type = p.get("type");
@@ -285,7 +285,7 @@ public final class OsmCacheDb {
         return isStop(p) ? Kind.STOP : null;
     }
 
-    /** @return whether this primitive is a public-transport stop that the cache stores */
+    /** Returns whether this primitive is a public-transport stop that the cache stores. */
     public static boolean isStop(OsmPrimitive p) {
         if (p instanceof Relation) {
             return false;
@@ -300,7 +300,7 @@ public final class OsmCacheDb {
             || "tram_stop".equals(rw) || "halt".equals(rw) || "stop".equals(rw) || "platform".equals(rw);
     }
 
-    /** @return whether this primitive is something the cache stores. */
+    /** Returns whether this primitive is something the cache stores. */
     public static boolean isRelevant(OsmPrimitive p) {
         return kindOf(p) != null;
     }
@@ -314,12 +314,12 @@ public final class OsmCacheDb {
             && !isCacheDateMarker(p.get(MARKER_KEY));
     }
 
-    /** @return whether this primitive is server state the cache should store */
+    /** Returns whether this primitive is server state the cache should store. */
     public static boolean isServerState(OsmPrimitive p) {
         return isServerCopy(p) && p.isVisible();
     }
 
-    /** @return whether a {@link #MARKER_KEY} value is a date put there by the cache */
+    /** Returns whether a {@link #MARKER_KEY} value is a date put there by the cache. */
     public static boolean isCacheDateMarker(String value) {
         return value != null && DATE_MARKER.matcher(value.trim()).matches();
     }
@@ -411,7 +411,7 @@ public final class OsmCacheDb {
     public record RouteShape(String encoded, double lengthMetres, boolean hasGaps) {
     }
 
-    /** @return a snapshot of a relevant primitive, or null if the cache does not store it. Call under a read lock. */
+    /** Returns a snapshot of a relevant primitive, or null if the cache does not store it. Call under a read lock. */
     public static Snapshot snapshot(OsmPrimitive p) {
         Kind kind = kindOf(p);
         if (kind == null) {
@@ -494,7 +494,7 @@ public final class OsmCacheDb {
         return v & 0x3FFF_FFFF_FFFF_FFFFL;
     }
 
-    /** @return the key under which the cache knows this primitive, for {@link #cachedKeysCopy} */
+    /** Returns the key under which the cache knows this primitive, for {@link #cachedKeysCopy}. */
     public static long key(OsmPrimitive p) {
         return key(typeCode(p), p.getUniqueId());
     }
@@ -919,12 +919,12 @@ public final class OsmCacheDb {
         boolean chosen, String shape, Boolean arrive, Boolean depart) {
     }
 
-    /** @return a row for a way near a stop, with the way's simplified geometry */
+    /** Returns a row for a way near a stop, with the way's simplified geometry. */
     public static StopWayRow stopWayRow(OsmPrimitive stop, Way way, int rank, double distanceMetres, boolean chosen) {
         return stopWayRow(stop, way, rank, distanceMetres, chosen, null, null);
     }
 
-    /** @return a row for a way near a stop, saying whether vehicles stopping there arrive or depart on it */
+    /** Returns a row for a way near a stop, saying whether vehicles stopping there arrive or depart on it. */
     public static StopWayRow stopWayRow(OsmPrimitive stop, Way way, int rank, double distanceMetres, boolean chosen,
         Boolean arrive, Boolean depart) {
         List<LatLon> points = new ArrayList<>();
@@ -1238,7 +1238,7 @@ public final class OsmCacheDb {
 
     /** Bounding box of a feed's stops, without margin. */
     public record BBox(double minLat, double minLon, double maxLat, double maxLon) {
-        /** @return this box grown by {@code deg} degrees on every side, clamped to valid coordinates */
+        /** Returns this box grown by {@code deg} degrees on every side, clamped to valid coordinates. */
         public BBox grow(double deg) {
             return new BBox(Math.max(-90, minLat - deg), Math.max(-180, minLon - deg),
                 Math.min(90, maxLat + deg), Math.min(180, maxLon + deg));
@@ -1299,7 +1299,7 @@ public final class OsmCacheDb {
         }
     }
 
-    /** @return the bounding box of the feed's stops (without margin), or null if unknown */
+    /** Returns the bounding box of the feed's stops (without margin), or null if unknown. */
     public static BBox feedBBox(String feedId) throws SQLException {
         synchronized (LOCK) {
             try (Connection conn = open()) {
@@ -1362,7 +1362,7 @@ public final class OsmCacheDb {
         });
     }
 
-    /** @return everything stored by {@link #storeLearnedHops}, by route */
+    /** Returns everything stored by {@link #storeLearnedHops}, by route. */
     public static Map<Long, List<LearnedHops.Hop>> loadLearnedHops() throws SQLException {
         Map<Long, List<LearnedHops.Hop>> out = new LinkedHashMap<>();
         synchronized (LOCK) {
@@ -1385,7 +1385,7 @@ public final class OsmCacheDb {
         return out;
     }
 
-    /** @return the stored approximate line of a route relation, or null if it is not known */
+    /** Returns the stored approximate line of a route relation, or null if it is not known. */
     public static GpxRouteComparison.OsmShape routeShape(long relationId) throws SQLException {
         synchronized (LOCK) {
             try (Connection conn = open();
@@ -1456,7 +1456,7 @@ public final class OsmCacheDb {
         String stopRef, double distanceMetres, List<RefHolder> holders) {
     }
 
-    /** @return the GTFS stops of the cache within {@code radiusMetres} of the place, nearest first */
+    /** Returns the GTFS stops of the cache within {@code radiusMetres} of the place, nearest first. */
     public static List<GtfsStopNear> gtfsStopsNear(double lat, double lon, double radiusMetres, int limit)
         throws SQLException {
         List<GtfsStopNear> out = new ArrayList<>();
@@ -1514,7 +1514,7 @@ public final class OsmCacheDb {
         return out;
     }
 
-    /** @return {lat, lon} of these GTFS stops of the feed, for those with valid coordinates */
+    /** Returns {lat, lon} of these GTFS stops of the feed, for those with valid coordinates. */
     public static List<double[]> gtfsStopCoords(String feedId, Collection<String> stopIds) throws SQLException {
         List<double[]> out = new ArrayList<>();
         if (stopIds.isEmpty()) {
@@ -1580,13 +1580,13 @@ public final class OsmCacheDb {
 
     // ---------------------------------------------------------------- what is missing?
 
-    /** @return the subset of the feed's stop ids with no matching cached OSM stop and no recent search */
+    /** Returns the subset of the feed's stop ids with no matching cached OSM stop and no recent search. */
     public static Set<String> missingStopIds(String feedId, Collection<String> gtfsStopIds) throws SQLException {
         return missing(feedId, gtfsStopIds,
             "SELECT DISTINCT ref_value FROM v_feed_stop_ref WHERE feed_id = ?", "stop");
     }
 
-    /** @return the subset of the feed's route ids with no cached OSM route relation in its area and no recent search */
+    /** Returns the subset of the feed's route ids with no cached OSM route relation in its area and no recent search. */
     public static Set<String> missingRouteIds(String feedId, Collection<String> gtfsRouteIds) throws SQLException {
         return missing(feedId, gtfsRouteIds, "SELECT DISTINCT rt.gtfs_route_id FROM osm_route rt "
             + "JOIN v_route_in_feed rf ON rf.relation_id = rt.osm_id WHERE rf.feed_id = ?", "route");
@@ -1708,7 +1708,7 @@ public final class OsmCacheDb {
         return t == null ? LocalDate.EPOCH : t.toInstant().atZone(ZoneId.systemDefault()).toLocalDate();
     }
 
-    /** @return the column as double, NaN for SQL NULL (getDouble alone would return 0) */
+    /** Returns the column as double, NaN for SQL NULL (getDouble alone would return 0). */
     private static double dbl(ResultSet rs, int col) throws SQLException {
         double v = rs.getDouble(col);
         return rs.wasNull() ? Double.NaN : v;
@@ -1902,7 +1902,7 @@ public final class OsmCacheDb {
         }
     }
 
-    /** @return the result set as text; NULL becomes an empty string */
+    /** Returns the result set as text; NULL becomes an empty string. */
     private static Table table(ResultSet rs) throws SQLException {
         ResultSetMetaData md = rs.getMetaData();
         List<String> cols = new ArrayList<>();

@@ -81,7 +81,7 @@ final class MendRelationDownloader {
         return out;
     }
 
-    /** @return a square of about {@code 2 * metres} around each node, for a download from the OSM API */
+    /** Returns a square of about {@code 2 * metres} around each node, for a download from the OSM API. */
     static List<Bounds> boxesAround(List<Node> nodes, double metres) {
         List<Bounds> boxes = new ArrayList<>();
         double dLat = GeometryUtils.latDeltaDegrees(metres);

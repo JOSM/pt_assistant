@@ -125,7 +125,7 @@ public final class LineDiagramLayout {
         }
     }
 
-    /** @return for each variant, its stops as place ids (consecutive repeats removed) */
+    /** Returns for each variant, its stops as place ids (consecutive repeats removed). */
     static List<List<Integer>> places(List<Variant> variants, Map<Integer, Place> placesOut) {
         List<DiagramStop> unique = new ArrayList<>();
         Map<Object, Integer> byIdentity = new HashMap<>();

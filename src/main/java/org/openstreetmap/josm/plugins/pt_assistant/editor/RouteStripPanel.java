@@ -223,7 +223,7 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         }
     }
 
-    /** @return the index of the last row of the bundle segment that starts at row {@code start} */
+    /** Returns the index of the last row of the bundle segment that starts at row {@code start}. */
     private int segmentEnd(int start) {
         List<RouteStrip.Row> rows = strip.rows();
         int end = start;
@@ -297,9 +297,11 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
         if (hit instanceof RouteStrip.Row row) {
             List<LineInfo> lines = row.way().segment().lines();
             return "<html>" + escapeHtml(wayLabel(row)) + "<br>"
-                + escapeHtml(I18n.tr("bundle segment of {0} ways, {1} m, {2} route(s)", row.way().segment().ways().size(),
-                    String.format(Locale.ROOT, "%.0f", row.way().segment().lengthMetres()),
-                    row.way().segment().routes().size()))
+                + escapeHtml(I18n.trn("bundle segment of {0} way, {1} m", "bundle segment of {0} ways, {1} m",
+                    row.way().segment().ways().size(), row.way().segment().ways().size(),
+                    String.format(Locale.ROOT, "%.0f", row.way().segment().lengthMetres())))
+                + "<br>" + escapeHtml(I18n.trn("shared by {0} route", "shared by {0} routes",
+                    row.way().segment().routes().size(), row.way().segment().routes().size()))
                 + (lines.isEmpty() ? "" : "<br>" + escapeHtml(I18n.tr("lines: {0}",
                     String.join(", ", lines.stream().map(l -> l.ref() == null ? "?" : l.ref()).toList()))))
                 + "</html>";

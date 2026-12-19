@@ -51,7 +51,7 @@ public class RoutingHelperChoicePanel extends JPanel {
     private final Runnable journalListener = () -> GuiHelper.runInEDT(this::refreshLog);
     private JLabel progress;
 
-    /** @return the progress of the route as the panel shows it; empty when it shows none */
+    /** Returns the progress of the route as the panel shows it; empty when it shows none. */
     public String progressText() {
         return progress == null ? "" : progress.getText().trim();
     }
@@ -159,17 +159,17 @@ public class RoutingHelperChoicePanel extends JPanel {
         super.removeNotify();
     }
 
-    /** @return the text of the journal as the panel shows it, or null when the panel has none */
+    /** Returns the text of the journal as the panel shows it, or null when the panel has none. */
     public String logText() {
         return log == null ? null : log.getText();
     }
 
-    /** @return whether the lines of the journal are visible */
+    /** Returns whether the lines of the journal are visible. */
     public boolean isLogVisible() {
         return logScroll != null && logScroll.isVisible();
     }
 
-    /** @return whether a component of the journal part could take the keyboard focus from the map */
+    /** Returns whether a component of the journal part could take the keyboard focus from the map. */
     public boolean logTakesFocus() {
         return log != null && log.isFocusable();
     }

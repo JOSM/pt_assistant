@@ -64,7 +64,7 @@ public final class CachedLegs {
         return ENTRIES.get(relationId).legs();
     }
 
-    /** @return the legs of a route as stored in the cache, in the order of the route */
+    /** Returns the legs of a route as stored in the cache, in the order of the route. */
     static List<Leg> read(long relationId) throws java.sql.SQLException {
         OsmCacheDb.Table rows = OsmCacheDb.select(
             "SELECT l.from_pos, l.to_pos, t.seq, t.forward, "

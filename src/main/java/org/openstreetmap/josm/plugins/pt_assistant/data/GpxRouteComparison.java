@@ -100,12 +100,12 @@ public final class GpxRouteComparison {
             return bbox;
         }
 
-        /** @return the distance in metres from {@code point} to the nearest part of this track */
+        /** Returns the distance in metres from {@code point} to the nearest part of this track. */
         public double distanceMetres(LatLon point) {
             return indexed.project(point).distance;
         }
 
-        /** @return how far along this track, in metres from its start, the point nearest to {@code point} lies */
+        /** Returns how far along this track, in metres from its start, the point nearest to {@code point} lies. */
         public double progressMetres(LatLon point) {
             return indexed.project(point).progress;
         }
@@ -668,12 +668,12 @@ public final class GpxRouteComparison {
         return result;
     }
 
-    /** @return the share of the line's length that lies within {@code thresholdMetres} of the track */
+    /** Returns the share of the line's length that lies within {@code thresholdMetres} of the track. */
     public static double followShare(List<LatLon> line, TrackEntry track, double thresholdMetres) {
         return matchedShare(line, track.indexed(), thresholdMetres);
     }
 
-    /** @return the share of the line's length that lies within {@code threshold} metres of the track */
+    /** Returns the share of the line's length that lies within {@code threshold} metres of the track. */
     private static double matchedShare(List<LatLon> line, IndexedPolyline track, double threshold) {
         double total = 0;
         double matched = 0;

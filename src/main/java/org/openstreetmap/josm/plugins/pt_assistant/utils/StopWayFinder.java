@@ -39,7 +39,7 @@ public final class StopWayFinder {
     /** Two roads whose distances to a stop differ by less than this are about as near. */
     public static final double CLOSE_CALL_METRES = 8.0;
 
-    /** @return the way {@code route} most likely serves the stop on, or null */
+    /** Returns the way {@code route} most likely serves the stop on, or null. */
     public static Way find(Relation route, RelationMember stopMember) {
         return find(route, stopMember, true);
     }
@@ -93,7 +93,7 @@ public final class StopWayFinder {
     public record Pick(Way way, Doubt doubt) {
     }
 
-    /** @return whether another route of the same mode as {@code route} has the way among its members */
+    /** Returns whether another route of the same mode as {@code route} has the way among its members. */
     public static boolean isUsedByOtherRoute(Relation route, Way way) {
         String mode = route.get("route");
         return way.getReferrers().stream().anyMatch(r -> r instanceof Relation other && other != route
@@ -260,7 +260,7 @@ public final class StopWayFinder {
         return out;
     }
 
-    /** @return the stop_position node(s) of a stop member: itself, or those of the platform's stop_area */
+    /** Returns the stop_position node(s) of a stop member: itself, or those of the platform's stop_area. */
     static Set<Node> stopNodes(RelationMember stopMember) {
         Set<Node> stopNodes = new LinkedHashSet<>();
         OsmPrimitive stopPrimitive = stopMember.getMember();
@@ -312,7 +312,7 @@ public final class StopWayFinder {
         return best;
     }
 
-    /** @return the distance from {@code point} to the nearest segment of {@code way}, in metres */
+    /** Returns the distance from {@code point} to the nearest segment of {@code way}, in metres. */
     public static double distanceMetres(LatLon point, Way way) {
         double best = Double.POSITIVE_INFINITY;
         List<Node> nodes = way.getNodes();
@@ -335,12 +335,12 @@ public final class StopWayFinder {
         return best;
     }
 
-    /** @return whether {@code way} can carry the mode of {@code relation} (bus, tram, train, …) */
+    /** Returns whether {@code way} can carry the mode of {@code relation} (bus, tram, train, …). */
     public static boolean isWaySuitableForMode(Relation relation, Way way) {
         return isWaySuitableForMode(relation.get("route"), way);
     }
 
-    /** @return whether {@code way} can carry {@code mode}, a value of {@code route=*} (bus, tram, train, …) */
+    /** Returns whether {@code way} can carry {@code mode}, a value of {@code route=*} (bus, tram, train, …). */
     public static boolean isWaySuitableForMode(String mode, Way way) {
         if (is(mode, "bus", "coach", "share_taxi")) {
             return WayUtils.isSuitableForBuses(way);
@@ -375,7 +375,7 @@ public final class StopWayFinder {
         return mode != null && java.util.Arrays.asList(values).contains(mode);
     }
 
-    /** @return the Overpass filters selecting the ways that can carry {@code mode} (roughly; refined locally) */
+    /** Returns the Overpass filters selecting the ways that can carry {@code mode} (roughly; refined locally). */
     public static List<String> overpassWayFilters(String mode) {
         if (mode == null) {
             return List.of("[highway]", "[railway]");

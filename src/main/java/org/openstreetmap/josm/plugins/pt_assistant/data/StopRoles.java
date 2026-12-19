@@ -49,7 +49,7 @@ public final class StopRoles {
         return PTStop.isPTPlatform(member) ? Kind.PLATFORM : null;
     }
 
-    /** @return whether the member counts as a stop when the stops of a route are numbered */
+    /** Returns whether the member counts as a stop when the stops of a route are numbered. */
     public static boolean isStopLike(RelationMember member) {
         if (kindOf(member) != null) {
             return true;

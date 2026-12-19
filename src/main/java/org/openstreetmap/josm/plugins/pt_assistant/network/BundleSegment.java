@@ -42,7 +42,7 @@ public final class BundleSegment {
         this.lengthMetres = length;
     }
 
-    /** @return an id that stays the same as long as the segment's ways and directions do */
+    /** Returns an id that stays the same as long as the segment's ways and directions do. */
     public String id() {
         return id;
     }
@@ -51,17 +51,17 @@ public final class BundleSegment {
         return ways;
     }
 
-    /** @return the route relations travelling the whole segment */
+    /** Returns the route relations travelling the whole segment. */
     public List<Relation> routes() {
         return routes;
     }
 
-    /** @return the distinct lines of those routes, ordered by public number */
+    /** Returns the distinct lines of those routes, ordered by public number. */
     public List<LineInfo> lines() {
         return Collections.unmodifiableList(lines);
     }
 
-    /** @return the segment's line in the direction of travel */
+    /** Returns the segment's line in the direction of travel. */
     public List<LatLon> shape() {
         return shape;
     }
@@ -70,12 +70,12 @@ public final class BundleSegment {
         return lengthMetres;
     }
 
-    /** @return the first node of the segment in the direction of travel, or null if unknown */
+    /** Returns the first node of the segment in the direction of travel, or null if unknown. */
     public Node entry() {
         return ways.get(0).entry();
     }
 
-    /** @return the last node, or null if unknown */
+    /** Returns the last node, or null if unknown. */
     public Node exit() {
         return ways.get(ways.size() - 1).exit();
     }

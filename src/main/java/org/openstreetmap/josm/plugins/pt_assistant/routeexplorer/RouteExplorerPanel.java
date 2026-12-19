@@ -193,8 +193,9 @@ public class RouteExplorerPanel extends JPanel {
         previousWayConnectionLabel.setIcon(leg.gap() ? ConnectionType.NOT_CONNECTED.icon : ConnectionType.CONNECTED.icon);
         previousWayConnectionLabel.setText(leg.ways().isEmpty() ? I18n.tr("the stops are on the same way")
             : leg.gap() ? I18n.trn("{0} way, not connected", "{0} ways, not all connected", leg.ways().size(), leg.ways().size())
-            : I18n.tr("{0} ways, {1} m, {2} bundle segment(s)", leg.ways().size(),
-                String.format(Locale.ROOT, "%.0f", metres), leg.spans().size()));
+            : I18n.trn("{0} way, {1} m", "{0} ways, {1} m", leg.ways().size(), leg.ways().size(),
+                String.format(Locale.ROOT, "%.0f", metres))
+                + "; " + I18n.trn("{0} bundle segment", "{0} bundle segments", leg.spans().size(), leg.spans().size()));
         nextWayConnectionLabel.setIcon(null);
         nextWayConnectionLabel.setText(I18n.tr("arrives on #{0}, departs on #{1}",
             wayId(leg.to().arrivalWay()), wayId(leg.to().departureWay())));
@@ -219,9 +220,12 @@ public class RouteExplorerPanel extends JPanel {
         highlighter.highlight(run.ways());
         AutoScaleAction.zoomTo(run.ways());
         int lines = run.segment().lines().size();
-        activeWayLabel.setText(I18n.tr("Segment {0}/{1}: {2} ways, {3} m, shared by {4} route(s)", index + 1, total,
-            run.ways().size(), String.format(Locale.ROOT, "%.0f", run.segment().lengthMetres()),
-            run.segment().routes().size()) + (lines > 1 ? I18n.tr(" of {0} lines", lines) : ""));
+        activeWayLabel.setText(I18n.trn("Segment {0}/{1}: {2} way, {3} m", "Segment {0}/{1}: {2} ways, {3} m",
+            run.ways().size(), index + 1, total, run.ways().size(),
+            String.format(Locale.ROOT, "%.0f", run.segment().lengthMetres()))
+            + "; " + I18n.trn("shared by {0} route", "shared by {0} routes", run.segment().routes().size(),
+                run.segment().routes().size())
+            + (lines > 1 ? "; " + I18n.tr("{0} lines", lines) : ""));
         previousWayConnectionLabel.setIcon(previousConnection.icon);
         previousWayConnectionLabel.setText(previousConnection.previousWayText);
         nextWayConnectionLabel.setIcon(nextConnection.icon);

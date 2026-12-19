@@ -332,7 +332,7 @@ public final class GtfsModels {
             return subVariants;
         }
 
-        /** @return this variant, with the shorter variants that it stands for */
+        /** Returns this variant, with the shorter variants that it stands for. */
         public GtfsVariant withSubVariants(List<GtfsVariant> shorter) {
             return new GtfsVariant(routeId, stopIds, tripCount, shapeId, headsign, tripIds, shorter);
         }
@@ -564,17 +564,17 @@ public final class GtfsModels {
             return departureMinutes;
         }
 
-        /** @return the first date the variant runs on, null if the feed gives no dates */
+        /** Returns the first date the variant runs on, null if the feed gives no dates. */
         public LocalDate getFirstDate() {
             return firstDate;
         }
 
-        /** @return the last date the variant runs on, null if the feed gives no dates */
+        /** Returns the last date the variant runs on, null if the feed gives no dates. */
         public LocalDate getLastDate() {
             return lastDate;
         }
 
-        /** @return the days from the first to the last date the variant runs on, both counted; 0 without dates */
+        /** Returns the days from the first to the last date the variant runs on, both counted; 0 without dates. */
         public int getLifespanDays() {
             return firstDate == null || lastDate == null ? 0
                 : (int) java.time.temporal.ChronoUnit.DAYS.between(firstDate, lastDate) + 1;

@@ -94,12 +94,12 @@ final class StopLegConnector {
             this(from, to, ways, existing, found, followsGpx, replaced, learnedFrom, 0, 0);
         }
 
-        /** @return whether this leg is one of several that another route takes over stops in a row */
+        /** Returns whether this leg is one of several that another route takes over stops in a row. */
         boolean inRun() {
             return runLegs > 1;
         }
 
-        /** @return whether taking this leg changes the route */
+        /** Returns whether taking this leg changes the route. */
         boolean isNew() {
             return found && !existing && !ways.equals(replaced);
         }
@@ -128,7 +128,7 @@ final class StopLegConnector {
             return !added.isEmpty() || !removed.isEmpty() || !newLegs().isEmpty();
         }
 
-        /** @return the legs that change the route, in the order of the stops */
+        /** Returns the legs that change the route, in the order of the stops. */
         List<LegPlan> newLegs() {
             return legs.stream().filter(LegPlan::isNew).toList();
         }
@@ -165,7 +165,7 @@ final class StopLegConnector {
         return guide == null || guide.followShare(List.of(way)) >= FOLLOW_SHARE;
     }
 
-    /** @return the stops of the route, in order, each with the way it lies on; stops without one are left out */
+    /** Returns the stops of the route, in order, each with the way it lies on; stops without one are left out. */
     static List<Anchor> anchors(Relation route, GpxGuide guide) {
         return anchors(route, route.getMembers(), guide);
     }
@@ -185,7 +185,7 @@ final class StopLegConnector {
     record StopDoubt(RelationMember member, List<StopWayFinder.Candidate> candidates, StopWayFinder.Doubt doubt) {
     }
 
-    /** @return the roads near a stop that has no way of the route next to it, nearest first */
+    /** Returns the roads near a stop that has no way of the route next to it, nearest first. */
     private static List<StopWayFinder.Candidate> roadsAt(Relation route, RelationMember stop, GpxGuide guide) {
         List<StopWayFinder.Candidate> out = new ArrayList<>();
         for (StopWayFinder.Candidate c : StopWayFinder.candidates(route, stop, STOP_WAY_METRES)) {
@@ -294,7 +294,7 @@ final class StopLegConnector {
             stop.getMember(), ms.get(best).getWay(), best);
     }
 
-    /** @return the route's own ways between the two anchors if they join them up (and follow the track), or null */
+    /** Returns the route's own ways between the two anchors if they join them up (and follow the track), or null. */
     private static List<Way> existingBetween(List<RelationMember> ms, Anchor a, Anchor b, GpxGuide guide) {
         if (a.routeIndex() < 0 || b.routeIndex() <= a.routeIndex()) {
             return null;
@@ -387,7 +387,7 @@ final class StopLegConnector {
         return out;
     }
 
-    /** @return how the route would run when connected stop by stop */
+    /** Returns how the route would run when connected stop by stop. */
     static Plan plan(Relation route, GpxGuide guide) {
         return plan(route, route.getMembers(), guide);
     }
@@ -522,7 +522,7 @@ final class StopLegConnector {
         return out;
     }
 
-    /** @return the route's ways in order when {@code accepted} of the plan's new legs are taken */
+    /** Returns the route's ways in order when {@code accepted} of the plan's new legs are taken. */
     static List<Way> chain(Plan plan, Collection<LegPlan> accepted) {
         List<Way> chain = new ArrayList<>(plan.before());
         chain.add(plan.anchors().get(0).way());
@@ -562,7 +562,7 @@ final class StopLegConnector {
             replaced, first.learnedFrom(), first.runStart(), group.size());
     }
 
-    /** @return the route's ways that {@code chain} leaves out */
+    /** Returns the route's ways that {@code chain} leaves out. */
     static List<Way> removals(Relation route, List<Way> chain) {
         return removals(route.getMembers(), chain);
     }
@@ -633,7 +633,7 @@ final class StopLegConnector {
     private record RunMatch(List<RunLeg> legs, Node entry, long relationId) {
     }
 
-    /** @return the route's own ways between the ways of two stops, in route order, whether they join up or not */
+    /** Returns the route's own ways between the ways of two stops, in route order, whether they join up or not. */
     private static List<Way> routeWaysBetween(List<RelationMember> ms, List<Integer> routeWays, Anchor a, Anchor b) {
         List<Way> out = new ArrayList<>();
         if (a.routeIndex() >= 0 && b.routeIndex() > a.routeIndex()) {
@@ -946,7 +946,7 @@ final class StopLegConnector {
         return out;
     }
 
-    /** @return whether every two consecutive ways share a node */
+    /** Returns whether every two consecutive ways share a node. */
     static boolean continuous(List<Way> ways) {
         for (int i = 1; i < ways.size(); i++) {
             if (!touch(ways.get(i - 1), ways.get(i))) {

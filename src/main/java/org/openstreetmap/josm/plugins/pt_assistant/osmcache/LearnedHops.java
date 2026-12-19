@@ -49,12 +49,12 @@ public final class LearnedHops {
             wayIds = List.copyOf(wayIds);
         }
 
-        /** @return whether the route it comes from follows a GPX track */
+        /** Returns whether the route it comes from follows a GPX track. */
         public boolean trusted() {
             return gpxShare >= TRUSTED_SHARE;
         }
 
-        /** @return whether its route, stops and ways all exist on the server, so that it means something later */
+        /** Returns whether its route, stops and ways all exist on the server, so that it means something later. */
         public boolean persistent() {
             return relationId > 0 && wayIds.stream().allMatch(id -> id > 0)
                 && List.of(fromKeys(), toKeys()).stream().allMatch(keys -> !keys.isEmpty());
@@ -86,7 +86,7 @@ public final class LearnedHops {
     private LearnedHops() {
     }
 
-    /** @return the key of a stop: its type and id */
+    /** Returns the key of a stop: its type and id. */
     public static String key(OsmPrimitive stop) {
         return stop == null ? null : OsmCacheDb.typeCode(stop) + stop.getUniqueId();
     }
@@ -276,7 +276,7 @@ public final class LearnedHops {
         return a.stream().anyMatch(b::contains);
     }
 
-    /** @return how many routes hops are known from */
+    /** Returns how many routes hops are known from. */
     public static int routeCount() {
         return BY_RELATION.size();
     }

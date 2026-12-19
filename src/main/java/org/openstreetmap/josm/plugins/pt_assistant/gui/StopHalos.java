@@ -37,7 +37,7 @@ final class StopHalos {
     private StopHalos() {
     }
 
-    /** @return how the platform and the stop_position of the stop are linked, or null if it lacks one of them */
+    /** Returns how the platform and the stop_position of the stop are linked, or null if it lacks one of them. */
     static Link linkOf(PtStop stop) {
         if (stop.platform() == null || stop.stopPosition() == null) {
             return null;
@@ -129,7 +129,7 @@ final class StopHalos {
         return area.isEmpty() ? null : area;
     }
 
-    /** @return the point of the outline of the platform nearest {@code at}: on a segment, not only at a node */
+    /** Returns the point of the outline of the platform nearest {@code at}: on a segment, not only at a node. */
     private static Point2D nearestOnOutline(List<Point2D> outline, Point2D at, OsmPrimitive platform) {
         Point2D best = outline.get(0);
         for (int i = 0; i + 1 < outline.size(); i++) {
@@ -156,7 +156,7 @@ final class StopHalos {
         return new BasicStroke((float) width, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND).createStrokedShape(s);
     }
 
-    /** @return the screen points of the platform: its nodes (a way), its position (a node), else the centre */
+    /** Returns the screen points of the platform: its nodes (a way), its position (a node), else the centre. */
     private static List<Point2D> platformPoints(OsmPrimitive platform, Function<Node, Point2D> toScreen) {
         List<Point2D> points = new ArrayList<>();
         if (platform instanceof Way way) {

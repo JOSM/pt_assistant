@@ -41,7 +41,7 @@ public final class HelperJournal {
         /** Those changes, and the decisions behind them. */
         DETAILED;
 
-        /** @return the name of this level, for the mapper */
+        /** Returns the name of this level, for the mapper. */
         public String label() {
             switch (this) {
             case OFF:
@@ -90,7 +90,7 @@ public final class HelperJournal {
             this.bubble = bubble;
         }
 
-        /** @return whether the mapper also gets a notification bubble for this kind of entry */
+        /** Returns whether the mapper also gets a notification bubble for this kind of entry. */
         public boolean raisesBubble() {
             return bubble;
         }
@@ -104,7 +104,7 @@ public final class HelperJournal {
      * @param why the reason, or {@code null} when none was recorded
      */
     public record Entry(Kind kind, String what, String why) {
-        /** @return the line as the mapper reads it */
+        /** Returns the line as the mapper reads it. */
         public String text() {
             return why == null || why.isBlank() ? what : tr("{0} — {1}", what, why);
         }
@@ -133,7 +133,7 @@ public final class HelperJournal {
     private final Map<Kind, Integer> batchCounts = new EnumMap<>(Kind.class);
     private boolean finished;
 
-    /** @return the level in use right now */
+    /** Returns the level in use right now. */
     public Verbosity verbosity() {
         Verbosity v = level.get();
         return v == null ? Verbosity.OFF : v;
@@ -324,12 +324,12 @@ public final class HelperJournal {
         bubbles.accept(entry.text());
     }
 
-    /** @return whether {@link #finish(String)} was called */
+    /** Returns whether {@link #finish(String)} was called. */
     public boolean isFinished() {
         return finished;
     }
 
-    /** @return the lines recorded so far, oldest first */
+    /** Returns the lines recorded so far, oldest first. */
     public List<Entry> entries() {
         return Collections.unmodifiableList(entries);
     }
@@ -342,7 +342,7 @@ public final class HelperJournal {
         return totals.getOrDefault(kind, 0);
     }
 
-    /** @return all lines as text, one on each line */
+    /** Returns all lines as text, one on each line. */
     public String text() {
         StringBuilder sb = new StringBuilder();
         for (Entry entry : entries) {
@@ -380,7 +380,7 @@ public final class HelperJournal {
         }
     }
 
-    /** @return how far the route is, as last told; null when unknown */
+    /** Returns how far the route is, as last told; null when unknown. */
     public String progress() {
         return progress;
     }

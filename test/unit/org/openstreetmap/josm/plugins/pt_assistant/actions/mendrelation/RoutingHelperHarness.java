@@ -304,7 +304,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     /** How many of {@link #apiDownloads} were made before the walk started (-1: it has not). */
     int downloadsAtStart = -1;
 
-    /** @return the downloads of the start, before the stops were connected and the walk began */
+    /** Returns the downloads of the start, before the stops were connected and the walk began. */
     List<org.openstreetmap.josm.data.Bounds> startDownloads() {
         return apiDownloads.subList(0, downloadsAtStart < 0 ? apiDownloads.size() : downloadsAtStart);
     }

@@ -68,7 +68,7 @@ final class OsmApiFallback {
         }
     }
 
-    /** @return the areas to download around the stops: {@link #PAD_M} around each, joined where they overlap */
+    /** Returns the areas to download around the stops: {@link #PAD_M} around each, joined where they overlap. */
     static List<OsmCacheDb.BBox> boxesAround(Collection<double[]> coords) {
         return clusterBoxes(coords, PAD_M, MAX_SPAN_DEG);
     }

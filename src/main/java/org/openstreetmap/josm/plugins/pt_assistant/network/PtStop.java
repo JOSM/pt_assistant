@@ -29,32 +29,32 @@ public final class PtStop {
         this.name = name;
     }
 
-    /** @return the platform, or null if the routes only list a stop_position */
+    /** Returns the platform, or null if the routes only list a stop_position. */
     public OsmPrimitive platform() {
         return platform;
     }
 
-    /** @return the stop_position node on the route's path, or null if none is known */
+    /** Returns the stop_position node on the route's path, or null if none is known. */
     public Node stopPosition() {
         return stopPosition;
     }
 
-    /** @return the stop_area relation of the platform or stop_position, or null */
+    /** Returns the stop_area relation of the platform or stop_position, or null. */
     public Relation stopArea() {
         return stopArea;
     }
 
-    /** @return the name of the platform, stop_position or stop_area; may be empty */
+    /** Returns the name of the platform, stop_position or stop_area; may be empty. */
     public String name() {
         return name == null ? "" : name;
     }
 
-    /** @return the ways at this stop that routes use (usually one or two) */
+    /** Returns the ways at this stop that routes use (usually one or two). */
     public Set<Way> ways() {
         return Collections.unmodifiableSet(ways);
     }
 
-    /** @return the primitive best representing the stop: the platform, else the stop_position */
+    /** Returns the primitive best representing the stop: the platform, else the stop_position. */
     public OsmPrimitive primitive() {
         return platform != null ? platform : stopPosition;
     }

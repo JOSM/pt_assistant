@@ -27,7 +27,7 @@ public final class RouteMemberWriter {
      */
     public record Stops(List<RelationMember> members, List<List<Integer>> groups) {
 
-        /** @return the index of the group holding member {@code memberIndex}, or -1 */
+        /** Returns the index of the group holding member {@code memberIndex}, or -1. */
         public int groupOf(int memberIndex) {
             for (int g = 0; g < groups.size(); g++) {
                 if (groups.get(g).contains(memberIndex)) {
@@ -68,7 +68,7 @@ public final class RouteMemberWriter {
         return new Stops(members, groups);
     }
 
-    /** @return the members in PTv2 order with the stop groups in the given order */
+    /** Returns the members in PTv2 order with the stop groups in the given order. */
     public static List<RelationMember> write(Stops stops, List<Integer> groupOrder) {
         List<RelationMember> out = new ArrayList<>();
         java.util.Set<Integer> stopMembers = new java.util.HashSet<>();
@@ -103,7 +103,7 @@ public final class RouteMemberWriter {
         return order;
     }
 
-    /** @return the members without the given ones */
+    /** Returns the members without the given ones. */
     public static List<RelationMember> remove(List<RelationMember> members, Collection<Integer> indices) {
         List<RelationMember> out = new ArrayList<>();
         for (int i = 0; i < members.size(); i++) {
@@ -114,7 +114,7 @@ public final class RouteMemberWriter {
         return out;
     }
 
-    /** @return the members with stop group {@code group} swapped with its neighbour ({@code delta} -1 or +1) */
+    /** Returns the members with stop group {@code group} swapped with its neighbour ({@code delta} -1 or +1). */
     public static List<RelationMember> moveStop(Stops stops, int group, int delta) {
         List<Integer> order = identity(stops.groups().size());
         int other = group + delta;
@@ -217,7 +217,7 @@ public final class RouteMemberWriter {
         return out;
     }
 
-    /** @return the members for the opposite direction: stops and ways in reverse order, each stop's members kept together */
+    /** Returns the members for the opposite direction: stops and ways in reverse order, each stop's members kept together. */
     public static List<RelationMember> reverse(Stops stops) {
         List<Integer> order = identity(stops.groups().size());
         Collections.reverse(order);

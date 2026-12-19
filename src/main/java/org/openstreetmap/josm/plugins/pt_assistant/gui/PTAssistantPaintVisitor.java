@@ -167,7 +167,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         allStopRefLabelsDue = true;
     }
 
-    /** @return whether the labels of all stops were requested and not drawn yet; they are then no longer due */
+    /** Returns whether the labels of all stops were requested and not drawn yet; they are then no longer due. */
     boolean takeAllStopRefLabelsDue() {
         boolean due = allStopRefLabelsDue;
         allStopRefLabelsDue = false;

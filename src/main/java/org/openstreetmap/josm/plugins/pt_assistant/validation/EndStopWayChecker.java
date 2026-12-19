@@ -85,7 +85,7 @@ final class EndStopWayChecker {
         return stop.getPlatform() != null ? stop.getPlatform() : stop.getStopPosition();
     }
 
-    /** @return the way to add for the stop, or null if the stop has none known or one of its ways is in the route */
+    /** Returns the way to add for the stop, or null if the stop has none known or one of its ways is in the route. */
     static Way missingWay(Relation relation, PTStop stop, boolean atStart) {
         if (stop == null || stopOf(stop) == null || stopOf(stop).getDataSet() != relation.getDataSet()) {
             return null;
@@ -111,7 +111,7 @@ final class EndStopWayChecker {
         return way.isUsable() && !way.isIncomplete() ? way : null;
     }
 
-    /** @return the command that adds the way of the stop to the route, or null if the error is not one of these */
+    /** Returns the command that adds the way of the stop to the route, or null if the error is not one of these. */
     static Command fix(TestError error) {
         Plan plan = PLANS.get(error);
         if (plan == null || !(error.getPrimitives().iterator().next() instanceof Relation relation)) {

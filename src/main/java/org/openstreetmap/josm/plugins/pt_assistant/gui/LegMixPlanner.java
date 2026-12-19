@@ -32,21 +32,21 @@ public final class LegMixPlanner {
     private LegMixPlanner() {
     }
 
-    /** @return the colour of the leg with this number; neighbours differ strongly, and the colours repeat late */
+    /** Returns the colour of the leg with this number; neighbours differ strongly, and the colours repeat late. */
     public static Color legColour(int number) {
         float hue = (float) ((number * 0.381966011) % 1.0);
         float brightness = number % 2 == 0 ? 0.85f : 0.95f;
         return Color.getHSBColor(hue, 0.8f, brightness);
     }
 
-    /** @return the same hue, a little lighter: for the cache's version of a leg */
+    /** Returns the same hue, a little lighter: for the cache's version of a leg. */
     public static Color lighter(Color colour) {
         return new Color(colour.getRed() + (255 - colour.getRed()) * 55 / 100,
             colour.getGreen() + (255 - colour.getGreen()) * 55 / 100,
             colour.getBlue() + (255 - colour.getBlue()) * 55 / 100);
     }
 
-    /** @return the average of the colours: the legs together on one stretch */
+    /** Returns the average of the colours: the legs together on one stretch. */
     public static Color mix(List<Color> colours) {
         int r = 0;
         int g = 0;

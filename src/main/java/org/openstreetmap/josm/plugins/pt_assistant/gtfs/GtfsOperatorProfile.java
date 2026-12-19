@@ -359,12 +359,12 @@ public final class GtfsOperatorProfile {
                 .toList());
     }
 
-    /** @return whether vehicles drive on the left in this operator's area */
+    /** Returns whether vehicles drive on the left in this operator's area. */
     public boolean isLeftHandTraffic() {
         return leftHandTraffic;
     }
 
-    /** @return a copy of this profile with the given driving side */
+    /** Returns a copy of this profile with the given driving side. */
     public GtfsOperatorProfile withLeftHandTraffic(boolean left) {
         if (left == leftHandTraffic) {
             return this;
@@ -375,12 +375,12 @@ public final class GtfsOperatorProfile {
             scheduleOptions);
     }
 
-    /** @return what the feed's schedules are used for */
+    /** Returns what the feed's schedules are used for. */
     public ScheduleOptions getScheduleOptions() {
         return scheduleOptions;
     }
 
-    /** @return a copy of this profile that uses the feed's schedules like this */
+    /** Returns a copy of this profile that uses the feed's schedules like this. */
     public GtfsOperatorProfile withScheduleOptions(ScheduleOptions options) {
         if (options == null || options.equals(scheduleOptions)) {
             return this;
@@ -391,12 +391,12 @@ public final class GtfsOperatorProfile {
             stopMembers, options);
     }
 
-    /** @return which stops a route relation created from GTFS lists; the platforms unless the profile says else */
+    /** Returns which stops a route relation created from GTFS lists; the platforms unless the profile says else. */
     public StopMembers getStopMembers() {
         return stopMembers;
     }
 
-    /** @return a copy of this profile that creates routes with these stops as members */
+    /** Returns a copy of this profile that creates routes with these stops as members. */
     public GtfsOperatorProfile withStopMembers(StopMembers members) {
         if (members == stopMembers) {
             return this;

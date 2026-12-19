@@ -200,7 +200,7 @@ public final class CachedNetworkLayer extends Layer {
         return new Loaded(box, CachedNetwork.ways(rows, CachedNetwork.lines(lineRows)), false);
     }
 
-    /** @return the area to load for a view: the view and half of it again on every side */
+    /** Returns the area to load for a view: the view and half of it again on every side. */
     private static Bounds around(Bounds view) {
         double dLat = view.getHeight() / 2;
         double dLon = view.getWidth() / 2;
@@ -327,7 +327,7 @@ public final class CachedNetworkLayer extends Layer {
         super.destroy();
     }
 
-    /** @return the way drawn nearest to the mouse, within a few pixels, or null */
+    /** Returns the way drawn nearest to the mouse, within a few pixels, or null. */
     private CachedWay wayAt(MouseEvent e) {
         if (!isVisible()) {
             return null;

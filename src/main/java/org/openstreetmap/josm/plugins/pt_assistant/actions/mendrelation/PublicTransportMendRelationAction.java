@@ -202,7 +202,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** Whether the choice being applied is the helper's own: the path along the GPX track where it removed ways. */
     private boolean autoFilling;
 
-    /** @return the record of what this run did to the data, and why */
+    /** Returns the record of what this run did to the data, and why. */
     public final HelperJournal journal() {
         if (journal == null) {
             journal = new HelperJournal();
@@ -210,7 +210,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return journal;
     }
 
-    /** @return the names of the ways for the journal: the first three, then how many more there are */
+    /** Returns the names of the ways for the journal: the first three, then how many more there are. */
     static String names(Collection<Way> ways) {
         List<String> shown = ways.stream().filter(Objects::nonNull).limit(3)
             .map(way -> RoutingHelperChoicePanel.describeWays(Collections.singletonList(way)))
@@ -228,7 +228,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 areas, areas, label), why);
     }
 
-    /** @return the name of the route whose ways between the same two stops the leg takes */
+    /** Returns the name of the route whose ways between the same two stops the leg takes. */
     private String learnedRouteName(StopLegConnector.LegPlan leg) {
         OsmPrimitive other = relation.getDataSet() == null ? null
             : relation.getDataSet().getPrimitiveById(leg.learnedFrom(), OsmPrimitiveType.RELATION);
@@ -329,7 +329,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** How far around each point the Overpass query looks for roads. */
     static final int OVERPASS_AROUND_METRES = 50;
 
-    /** @return the points around which the Overpass query looks for roads: the gaps and/or the stops */
+    /** Returns the points around which the Overpass query looks for roads: the gaps and/or the stops. */
     final List<Node> overpassNodes() {
         return Stream.concat(
             aroundGaps ? getBrokenNodes().stream() : Stream.empty(),
@@ -534,7 +534,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** How far a platform may be from a way of the route and still count as served by it. */
     static final double STOP_WAY_METRES = 30;
 
-    /** @return whether the route has a stop or platform node that no way of the route passes */
+    /** Returns whether the route has a stop or platform node that no way of the route passes. */
     static boolean hasStopsWithoutWays(Relation route) {
         return !stopsWithoutWays(route).isEmpty();
     }
@@ -624,7 +624,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** Whether the mapper said to stop asking about the roads at stops and to take the nearest. */
     private boolean nearestRoadAtStops;
 
-    /** @return the ways the mapper chose for stops, by stop; made on first use, as the tests skip the constructor */
+    /** Returns the ways the mapper chose for stops, by stop; made on first use, as the tests skip the constructor. */
     final Map<OsmPrimitive, Way> stopWays() {
         if (stopWays == null) {
             stopWays = new HashMap<>();
@@ -641,7 +641,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     record StopWayAnswer(Way way, boolean stopAsking) {
     }
 
-    /** @return how the road is described where the mapper chooses between the roads at a stop */
+    /** Returns how the road is described where the mapper chooses between the roads at a stop. */
     private String roadAtStopLabel(StopWayFinder.Candidate candidate) {
         Way way = candidate.way();
         String label = tr("{0} — highway={1}, {2} m from the stop", names(Collections.singletonList(way)),
@@ -770,7 +770,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
-    /** @return the road as the mapper sees it where they choose: with what speaks for it */
+    /** Returns the road as the mapper sees it where they choose: with what speaks for it. */
     private String usedBadge(Way way) {
         return StopWayFinder.isUsedByOtherRoute(relation, way) ? " · " + tr("other routes use it") : "";
     }
@@ -820,7 +820,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** The roads of stops that needed no question; filled when a route without ways gets its first ones. */
     private Set<Way> settledStopWays;
 
-    /** @return the roads the route is known to use: its own ways, and those settled or chosen for its stops */
+    /** Returns the roads the route is known to use: its own ways, and those settled or chosen for its stops. */
     private Set<Way> servedWays() {
         Set<Way> served = new HashSet<>(StopLegConnector.routeWays(members));
         stopWays().values().stream().filter(Objects::nonNull).forEach(served::add);
@@ -830,7 +830,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return served;
     }
 
-    /** @return the stops of a route without ways whose road would be a guess, with the roads near each */
+    /** Returns the stops of a route without ways whose road would be a guess, with the roads near each. */
     List<StopLegConnector.StopDoubt> seedDoubts() {
         GpxGuide guide = gpxGuide != null ? gpxGuide : findGuide();
         List<StopLegConnector.StopDoubt> out = new ArrayList<>();
@@ -1045,7 +1045,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
-    /** @return the GPX track of the route: a loaded GPX layer, or else its GTFS shape; null if there is none */
+    /** Returns the GPX track of the route: a loaded GPX layer, or else its GTFS shape; null if there is none. */
     GpxGuide findGuide() {
         return guideFor(relation);
     }
@@ -1128,7 +1128,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return MendRelationDownloader.joinAreas(pieces, JOIN_GAP_METRES, MAX_AREA_METRES);
     }
 
-    /** @return a square of about {@code 2 * metres} around each node, for a download from the OSM API */
+    /** Returns a square of about {@code 2 * metres} around each node, for a download from the OSM API. */
     static List<Bounds> boxesAround(List<Node> nodes, double metres) {
         return MendRelationDownloader.boxesAround(nodes, metres);
     }
@@ -1299,7 +1299,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     record SelectedGap(int from, int to, StopLegConnector.Anchor stopBefore, StopLegConnector.Anchor nextStop) {
     }
 
-    /** @return the ways that are selected in the relation editor's member table, else those selected on the map */
+    /** Returns the ways that are selected in the relation editor's member table, else those selected on the map. */
     private List<Way> selectedWays() {
         List<Way> ways = new ArrayList<>();
         if (memberTableModel != null) {
@@ -1483,7 +1483,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return partTo != null;
     }
 
-    /** @return the legs between the stop before the selected gap and the next stop: all of them for a whole route */
+    /** Returns the legs between the stop before the selected gap and the next stop: all of them for a whole route. */
     private List<StopLegConnector.LegPlan> legsOfPart(List<StopLegConnector.LegPlan> legs) {
         if (partTo == null) {
             return legs;
@@ -1495,7 +1495,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return legs.stream().filter(leg -> leg.from().stop() == gap.stopBefore().stop()).toList();
     }
 
-    /** @return whether the walk, at member {@code index}, is past the part that was to be fixed */
+    /** Returns whether the walk, at member {@code index}, is past the part that was to be fixed. */
     private boolean pastPart(int index) {
         if (partTo == null || index >= members.size()) {
             return false;
@@ -2421,7 +2421,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return new PullUp(found, last, ways, evidence);
     }
 
-    /** @return what shows that moving members {@code first} to {@code last} up to after {@code index} is right, or null */
+    /** Returns what shows that moving members {@code first} to {@code last} up to after {@code index} is right, or null. */
     private String pullUpEvidence(int index, int first, int last, Way white, Way grey, List<Way> ways) {
         if (gpxGuide != null) {
             double start = progressOf(ways.get(0));
@@ -2997,7 +2997,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** The public numbers of the other routes each donor path was taken from, for the choice labels. */
     private Map<List<Way>, Set<String>> donorLines = new HashMap<>();
 
-    /** @return e.g. " · line 538, 539" for a path that other routes take, else "" */
+    /** Returns e.g. " · line 538, 539" for a path that other routes take, else "". */
     private String donorBadge(List<Way> candidate) {
         return DonorRouteExtractor.donorBadge(donorLines, candidate);
     }
@@ -3439,7 +3439,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return out;
     }
 
-    /** @return the index of the last node all paths share from their start (the bifurcation), 0 if only the start */
+    /** Returns the index of the last node all paths share from their start (the bifurcation), 0 if only the start. */
     /**
      * @param prefix what {@link #sharedPrefix} gave for the paths
      * @return how many nodes can be left off the end of every path, because the paths run together there: the
@@ -3574,7 +3574,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return out;
     }
 
-    /** @return the Overpass query for all the ways that have one of {@code nodes}, with their nodes */
+    /** Returns the Overpass query for all the ways that have one of {@code nodes}, with their nodes. */
     static String parentWaysQuery(List<Node> nodes) {
         return "[out:xml][timeout:60];node(id:" + nodes.stream().map(n -> Long.toString(n.getUniqueId()))
             .collect(Collectors.joining(",")) + ");way(bn);(._;>;);out meta;";
@@ -4376,7 +4376,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         );
     }
 
-    /** @return the part of {@code target} that is entered at {@code node} (none when it is entered as a whole), or null */
+    /** Returns the part of {@code target} that is entered at {@code node} (none when it is entered as a whole), or null. */
     private List<Way> enterTargetAt(Way target, Node node) {
         if (target.isFirstLastNode(node)) {
             return checkOneWaySatisfiability(target, node) ? new ArrayList<>() : null;
@@ -4390,7 +4390,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return null;
     }
 
-    /** @return the distance in metres from {@code point} to the stretch {@code a}-{@code b} */
+    /** Returns the distance in metres from {@code point} to the stretch {@code a}-{@code b}. */
     static double distanceToSegment(LatLon point, LatLon a, LatLon b) {
         return GpxPathFinder.distanceToSegment(point, a, b);
     }
@@ -4835,8 +4835,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         journal().progress(progressText());
     }
 
-    /** @return a marker for a candidate whose start follows the GPX track, otherwise an empty string */
-    /** @return for the choice that moves members up: that these ways are in the route already, and from where */
+    /** Returns a marker for a candidate whose start follows the GPX track, otherwise an empty string. */
+    /** Returns for the choice that moves members up: that these ways are in the route already, and from where. */
     private String pullUpBadge(List<Way> candidate) {
         PullUp move = pullUpOffer;
         return move == null || !candidate.equals(move.ways()) ? ""
@@ -5333,7 +5333,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return MendRelationWayOps.splitAt(way, node);
     }
 
-    /** @return the one part joined end to end to the route way before member {@code index}, or null */
+    /** Returns the one part joined end to end to the route way before member {@code index}, or null. */
     private Way partConnectedToPreviousWay(List<Way> parts, int index) {
         int prevIndex = getPreviousWayIndex(index);
         if (prevIndex < 0) {
@@ -5346,7 +5346,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return connected.size() == 1 ? connected.get(0) : null;
     }
 
-    /** @return the first (or last) stop of the route, or null */
+    /** Returns the first (or last) stop of the route, or null. */
     private OsmPrimitive firstOrLastStop(boolean first) {
         OsmPrimitive found = null;
         for (RelationMember m : members) {

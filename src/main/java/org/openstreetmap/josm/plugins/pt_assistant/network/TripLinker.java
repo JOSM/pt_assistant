@@ -7,6 +7,6 @@ import java.util.List;
 @FunctionalInterface
 public interface TripLinker {
 
-    /** @return the variants whose stops are a consecutive part of the trip's stops, longest first */
+    /** Returns the variants whose stops are a consecutive part of the trip's stops, longest first. */
     List<GtfsVariantRef> link(Trip trip);
 }

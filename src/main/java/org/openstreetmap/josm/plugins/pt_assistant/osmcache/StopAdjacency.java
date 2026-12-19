@@ -67,7 +67,7 @@ public final class StopAdjacency {
     private StopAdjacency() {
     }
 
-    /** @return the results for every stop in {@code stops} that has a position; call under the read lock */
+    /** Returns the results for every stop in {@code stops} that has a position; call under the read lock. */
     public static List<Result> of(Collection<? extends OsmPrimitive> stops) {
         List<Result> out = new ArrayList<>();
         for (OsmPrimitive s : stops) {
@@ -79,7 +79,7 @@ public final class StopAdjacency {
         return out;
     }
 
-    /** @return what lies next to the stop, or null if it has no known position or is a relation */
+    /** Returns what lies next to the stop, or null if it has no known position or is a relation. */
     public static Result of(OsmPrimitive stop) {
         DataSet ds = stop.getDataSet();
         List<LatLon> points = points(stop);
@@ -226,7 +226,7 @@ public final class StopAdjacency {
 
     /** One side of a way leaving the joint: toward its last node or toward its first. */
     private record Arm(Way way, boolean towardLast, LatLon neighbour) {
-        /** @return whether a vehicle may travel along the arm away from the joint (out) or toward it (in) */
+        /** Returns whether a vehicle may travel along the arm away from the joint (out) or toward it (in). */
         boolean allowed(boolean out) {
             int oneway = way.isOneway();
             return oneway == 0 || (oneway == 1) == (out == towardLast);
@@ -304,12 +304,12 @@ public final class StopAdjacency {
         }
     }
 
-    /** @return an east/north vector in metres from {@code a} to {@code b} */
+    /** Returns an east/north vector in metres from {@code a} to {@code b}. */
     private static double[] vector(LatLon a, LatLon b) {
         return org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.eastNorthMetres(a, b);
     }
 
-    /** @return whether the platform is on the traffic side (right or left) of a vehicle heading {@code h} at the joint */
+    /** Returns whether the platform is on the traffic side (right or left) of a vehicle heading {@code h} at the joint. */
     private static boolean onTrafficSide(double[] h, LatLon at, LatLon platform, boolean rightHand) {
         double[] p = vector(at, platform);
         double cross = h[0] * p[1] - h[1] * p[0];
@@ -321,7 +321,7 @@ public final class StopAdjacency {
         return rightHand ? cross < 0 : cross > 0;
     }
 
-    /** @return the change of heading between two vectors, in degrees (0 = straight on), or +Infinity if either is zero-length */
+    /** Returns the change of heading between two vectors, in degrees (0 = straight on), or +Infinity if either is zero-length. */
     static double turn(double[] a, double[] b) {
         double denom = Math.hypot(a[0], a[1]) * Math.hypot(b[0], b[1]);
         if (denom == 0.0) {
@@ -401,7 +401,7 @@ public final class StopAdjacency {
         return best;
     }
 
-    /** @return the {@code route=*} mode a stop is for, judged by its tags; bus when nothing says otherwise */
+    /** Returns the {@code route=*} mode a stop is for, judged by its tags; bus when nothing says otherwise. */
     static String modeOf(OsmPrimitive stop) {
         if (stop.hasTag("railway", "tram_stop") || stop.hasTag("tram", "yes")) {
             return "tram";
@@ -417,7 +417,7 @@ public final class StopAdjacency {
         return "bus";
     }
 
-    /** @return whether the stop_position can serve {@code mode}: it says so, or names no mode at all */
+    /** Returns whether the stop_position can serve {@code mode}: it says so, or names no mode at all. */
     private static boolean modeFits(Node position, String mode) {
         boolean anyMode = false;
         for (String m : List.of("bus", "tram", "train", "subway", "light_rail", "monorail", "trolleybus", "coach",
@@ -440,7 +440,7 @@ public final class StopAdjacency {
         return !w.isDeleted() && !w.isIncomplete() && w.getNodesCount() >= 2;
     }
 
-    /** @return the points a distance is measured from: the node, or every node of a way */
+    /** Returns the points a distance is measured from: the node, or every node of a way. */
     private static List<LatLon> points(OsmPrimitive stop) {
         List<LatLon> out = new ArrayList<>();
         if (stop instanceof Node n) {

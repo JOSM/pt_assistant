@@ -9,12 +9,12 @@ import java.util.List;
  */
 public record SegmentSpan(BundleSegment segment, int from, int to) {
 
-    /** @return the ways of the span */
+    /** Returns the ways of the span. */
     public List<DirectedWay> ways() {
         return segment.ways().subList(from, to + 1);
     }
 
-    /** @return whether the span covers the whole segment */
+    /** Returns whether the span covers the whole segment. */
     public boolean whole() {
         return from == 0 && to == segment.ways().size() - 1;
     }

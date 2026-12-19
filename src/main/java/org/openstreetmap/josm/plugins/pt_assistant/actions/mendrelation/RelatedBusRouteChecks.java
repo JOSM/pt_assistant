@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -145,9 +146,12 @@ final class RelatedBusRouteChecks {
                 String editOption = tr("Open relation editor");
                 String cancelOption = tr("Cancel");
                 int action = JOptionPane.showOptionDialog(MainApplication.getMainFrame(),
-                        tr("Replace {0} way(s) with {1} repaired way(s) in {2}, or open its relation editor?",
-                                issue.ways.size(), issue.replacementWays.size(),
-                                issue.route.getDisplayName(DefaultNameFormatter.getInstance())),
+                        trn("Replace {0} way in {1} with the repaired segment?",
+                                "Replace {0} ways in {1} with the repaired segment?", issue.ways.size(),
+                                issue.ways.size(), issue.route.getDisplayName(DefaultNameFormatter.getInstance()))
+                            + "\n" + trn("The repaired segment has {0} way.", "The repaired segment has {0} ways.",
+                                issue.replacementWays.size(), issue.replacementWays.size())
+                            + "\n" + tr("Or open its relation editor instead."),
                         tr("Apply repaired segment"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
                         new Object[] { applyOption, editOption, cancelOption }, applyOption);
                 if (action == 0) {

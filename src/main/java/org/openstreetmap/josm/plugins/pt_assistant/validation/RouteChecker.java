@@ -218,7 +218,7 @@ public class RouteChecker extends Checker {
         return getGaps(rest).stream().noneMatch(g -> g.a == from - 1) && countGaps(rest) < countGaps(ways);
     }
 
-    /** @return the command that removes the stub ways from the route */
+    /** Returns the command that removes the stub ways from the route. */
     protected static Command fixStubError(TestError testError) {
         StubPlan plan = STUBS.get(testError);
         if (plan == null || !(testError.getPrimitives().iterator().next() instanceof Relation original)) {

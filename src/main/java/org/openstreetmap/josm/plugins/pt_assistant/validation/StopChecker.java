@@ -124,7 +124,7 @@ public class StopChecker extends Checker {
         primitives.add(relation);
         TestError.Builder builder = TestError.builder(this.test, Severity.WARNING,
                 PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_COMPARE_RELATIONS);
-        builder.message(tr("PT: Route relations of stop position(s) and platform(s) of stop area members diverge"));
+        builder.message(tr("PT: Route relations of stop positions and platforms of stop area members diverge"));
         builder.primitives(primitives);
         TestError e = builder.build();
         errors.add(e);

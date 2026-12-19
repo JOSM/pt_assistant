@@ -25,7 +25,7 @@ public final class GtfsLineVariants {
     public record Found(String feedId, GtfsLine line, List<GtfsVariant> variants, Map<String, GtfsStop> stops,
             String operatorRefKey) {
 
-        /** @return a linker for these variants */
+        /** Returns a linker for these variants. */
         public GtfsTripLinker linker() {
             return new GtfsTripLinker(variants, stops, operatorRefKey);
         }

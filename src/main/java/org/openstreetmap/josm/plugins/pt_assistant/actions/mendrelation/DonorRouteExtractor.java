@@ -203,7 +203,7 @@ final class DonorRouteExtractor {
         }
     }
 
-    /** @return the stops this route lists, with their stop areas; empty if it lists none */
+    /** Returns the stops this route lists, with their stop areas; empty if it lists none. */
     private static Set<OsmPrimitive> servedStops(List<RelationMember> members, Predicate<RelationMember> isRouteWayMember) {
         Set<OsmPrimitive> served = new HashSet<>();
         for (RelationMember member : members) {
@@ -231,7 +231,7 @@ final class DonorRouteExtractor {
         return ways;
     }
 
-    /** @return the ways of the path on which the trip serves a stop that this route does not list */
+    /** Returns the ways of the path on which the trip serves a stop that this route does not list. */
     private static Map<Way, PtStop> stopsNotServedHere(Trip trip, List<Way> path, Set<OsmPrimitive> served) {
         Map<Way, PtStop> foreign = new HashMap<>();
         for (StopVisit visit : trip.visits()) {

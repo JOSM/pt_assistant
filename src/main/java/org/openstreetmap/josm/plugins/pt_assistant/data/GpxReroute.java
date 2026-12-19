@@ -68,7 +68,7 @@ public final class GpxReroute {
             return way.getNode(toIndex);
         }
 
-        /** @return the nodes of the step in the direction of travel (around a closed way past its first node too) */
+        /** Returns the nodes of the step in the direction of travel (around a closed way past its first node too). */
         public List<Node> nodes() {
             List<Node> out = new ArrayList<>();
             int n = way.getNodesCount();
@@ -89,7 +89,7 @@ public final class GpxReroute {
             return out;
         }
 
-        /** @return the nodes to split the way at, so that one piece is exactly this step; none for closed ways */
+        /** Returns the nodes to split the way at, so that one piece is exactly this step; none for closed ways. */
         public List<Node> splitNodes() {
             if (way.isClosed()) {
                 return List.of();
@@ -190,7 +190,7 @@ public final class GpxReroute {
         return sections;
     }
 
-    /** @return whether the run of non-following ways from {@code k} in direction {@code step} has a way off the track */
+    /** Returns whether the run of non-following ways from {@code k} in direction {@code step} has a way off the track. */
     private static boolean runHasOff(int[] state, int k, int step) {
         for (int x = k; x >= 0 && x < state.length && state[x] != 0; x += step) {
             if (state[x] == 2) {
@@ -200,7 +200,7 @@ public final class GpxReroute {
         return false;
     }
 
-    /** @return whether the route takes the way against the direction of the track */
+    /** Returns whether the route takes the way against the direction of the track. */
     static boolean backwards(TripWay tw, TrackEntry track) {
         Node entry = tw.way().entry();
         Node exit = tw.way().exit();
@@ -211,7 +211,7 @@ public final class GpxReroute {
         return track.progressMetres(exit.getCoor()) < track.progressMetres(entry.getCoor()) - BACKWARDS_METRES;
     }
 
-    /** @return the node of a road the route may use nearest to {@code point}, within {@link #TRACK_END_METRES} */
+    /** Returns the node of a road the route may use nearest to {@code point}, within {@link #TRACK_END_METRES}. */
     static Node nearestRoadNode(DataSet ds, Relation route, LatLon point) {
         double d = TRACK_END_METRES / 111_320.0;
         double dLon = d / Math.max(0.1, Math.cos(Math.toRadians(point.lat())));
@@ -231,7 +231,7 @@ public final class GpxReroute {
         return best;
     }
 
-    /** @return the part of the track between the points nearest to {@code from} and {@code to}, with a margin */
+    /** Returns the part of the track between the points nearest to {@code from} and {@code to}, with a margin. */
     static TrackEntry trackPart(TrackEntry track, LatLon from, LatLon to) {
         double a = track.progressMetres(from);
         double b = track.progressMetres(to);
@@ -356,13 +356,13 @@ public final class GpxReroute {
         return graph;
     }
 
-    /** @return whether the way is closed to traffic (access=no or private) without an exception for buses */
+    /** Returns whether the way is closed to traffic (access=no or private) without an exception for buses. */
     static boolean closedToRoute(Way w) {
         return w.hasTag("access", "no", "private") && !w.hasTag("bus", "yes", "designated", "permissive")
             && !w.hasTag("psv", "yes", "designated", "permissive");
     }
 
-    /** @return the largest distance from the track of points along the segment */
+    /** Returns the largest distance from the track of points along the segment. */
     private static double deviation(TrackEntry track, LatLon a, LatLon b) {
         double length = a.greatCircleDistance(b);
         int steps = Math.max(2, (int) Math.ceil(length / 10));
@@ -375,7 +375,7 @@ public final class GpxReroute {
         return max;
     }
 
-    /** @return the largest distance between the path and its section's track, in metres */
+    /** Returns the largest distance between the path and its section's track, in metres. */
     public static double maxDeviation(List<Step> path, TrackEntry track) {
         double max = 0;
         for (Step s : path) {

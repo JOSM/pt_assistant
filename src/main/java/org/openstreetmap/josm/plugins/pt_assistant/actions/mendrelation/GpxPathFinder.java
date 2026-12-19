@@ -93,7 +93,7 @@ final class GpxPathFinder {
             : path;
     }
 
-    /** @return the distance in metres from {@code point} to the stretch {@code a}-{@code b} */
+    /** Returns the distance in metres from {@code point} to the stretch {@code a}-{@code b}. */
     static double distanceToSegment(LatLon point, LatLon a, LatLon b) {
         double metresPerDegree = GeometryUtils.METRES_PER_DEGREE_LAT;
         double lonScale = Math.cos(Math.toRadians(point.lat())) * metresPerDegree;

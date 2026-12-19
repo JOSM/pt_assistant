@@ -20,12 +20,12 @@ public final class OverpassServer {
     private OverpassServer() {
     }
 
-    /** @return whether the queries go to the NextGIS server */
+    /** Returns whether the queries go to the NextGIS server. */
     public static boolean isNextGis() {
         return !nextGisKey().isEmpty();
     }
 
-    /** @return the server's API URL, ending in a slash; it holds the API key when it is the NextGIS server */
+    /** Returns the server's API URL, ending in a slash; it holds the API key when it is the NextGIS server. */
     public static String url() {
         String key = nextGisKey();
         if (!key.isEmpty()) {
@@ -35,7 +35,7 @@ public final class OverpassServer {
         return server.endsWith("/") ? server : server + "/";
     }
 
-    /** @return the server's name, without the API key: for messages and logs */
+    /** Returns the server's name, without the API key: for messages and logs. */
     public static String name() {
         if (isNextGis()) {
             return "overpass.nextgis.com";

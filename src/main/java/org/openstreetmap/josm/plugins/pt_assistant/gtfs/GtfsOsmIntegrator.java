@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -259,7 +260,7 @@ public final class GtfsOsmIntegrator {
         return null;
     }
 
-    /** @return whether the platform has a stop reference, and none of them is the one of {@code stop} */
+    /** Returns whether the platform has a stop reference, and none of them is the one of {@code stop}. */
     private static boolean refersToOtherStop(OsmPrimitive platform, GtfsStop stop, GtfsOperatorProfile profile) {
         List<String> keys = profile != null ? profile.getStopRefKeys() : List.of(STOP_REF_KEYS);
         boolean any = false;
@@ -382,7 +383,7 @@ public final class GtfsOsmIntegrator {
         return value;
     }
 
-    /** @return the lines among {@code specs} that call at the stop, for its route_ref */
+    /** Returns the lines among {@code specs} that call at the stop, for its route_ref. */
     private static String appliedRouteRefs(List<VariantApplySpec> specs, String stopId, GtfsOperatorProfile profile) {
         Set<String> refs = new LinkedHashSet<>();
         for (VariantApplySpec spec : specs) {
@@ -887,8 +888,12 @@ public final class GtfsOsmIntegrator {
         }
 
         String desc = existingMaster != null
-            ? tr("Update line {0} (route_master + {1} route(s)) from GTFS", line.getShortName(), specs.size())
-            : tr("Create line {0} (route_master + {1} route(s)) from GTFS", line.getShortName(), specs.size());
+            ? trn("Update line {0} (route_master + {1} route) from GTFS",
+                "Update line {0} (route_master + {1} routes) from GTFS",
+                specs.size(), line.getShortName(), specs.size())
+            : trn("Create line {0} (route_master + {1} route) from GTFS",
+                "Create line {0} (route_master + {1} routes) from GTFS",
+                specs.size(), line.getShortName(), specs.size());
         return new LineApplyResult(new SequenceCommand(desc, commands), colorChangeNotes);
     }
 
@@ -945,7 +950,7 @@ public final class GtfsOsmIntegrator {
         return out;
     }
 
-    /** @return whether the stop is at least as near to {@code way} as to {@code other} */
+    /** Returns whether the stop is at least as near to {@code way} as to {@code other}. */
     private static boolean nearer(OsmPrimitive stop, Way way, Way other) {
         LatLon at = primitiveCenter(stop);
         return at != null && StopWayFinder.distanceMetres(at, way) <= StopWayFinder.distanceMetres(at, other);
@@ -1070,7 +1075,7 @@ public final class GtfsOsmIntegrator {
         return best;
     }
 
-    /** @return the position of a node, or the middle of a way; null for a relation, which is never a match by place */
+    /** Returns the position of a node, or the middle of a way; null for a relation, which is never a match by place. */
     private static LatLon primitiveCenter(OsmPrimitive p) {
         if (p instanceof Node n) {
             return n.getCoor();

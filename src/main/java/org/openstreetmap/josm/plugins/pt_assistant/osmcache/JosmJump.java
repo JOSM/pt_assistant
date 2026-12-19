@@ -120,7 +120,7 @@ public final class JosmJump {
             new Bounds(point.lat() - dLat, point.lon() - dLon, point.lat() + dLat, point.lon() + dLon));
     }
 
-    /** @return the active data layer, or a new empty one (which also opens the map) */
+    /** Returns the active data layer, or a new empty one (which also opens the map). */
     static OsmDataLayer dataLayer() {
         OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
         if (layer == null) {

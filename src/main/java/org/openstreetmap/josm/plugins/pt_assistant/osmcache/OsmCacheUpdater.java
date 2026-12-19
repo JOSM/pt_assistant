@@ -420,8 +420,9 @@ public final class OsmCacheUpdater {
             ? trn("OSM cache: fetching all stops of the feed''s area and {0} route from Overpass ({1})…",
                 "OSM cache: fetching all stops of the feed''s area and {0} routes from Overpass ({1})…",
                 routes.size(), routes.size(), OverpassServer.name())
-            : tr("OSM cache: fetching {0} stop(s) and {1} route(s) from Overpass ({2})…", stops.size(), routes.size(),
-                OverpassServer.name()));
+            : trn("OSM cache: fetching {0} stop and its routes from Overpass ({1})…",
+                "OSM cache: fetching {0} stops and their routes from Overpass ({1})…",
+                stops.size(), stops.size(), OverpassServer.name()));
         // the routes are found through their stops, so then all stops of the variants are asked for
         Set<String> queryStops = new LinkedHashSet<>(stops);
         queryStops.addAll(unlinked);
@@ -546,7 +547,7 @@ public final class OsmCacheUpdater {
         return result.dataSet();
     }
 
-    /** @return the box around these {lat, lon} points, or null if there are none */
+    /** Returns the box around these {lat, lon} points, or null if there are none. */
     static OsmCacheDb.BBox boxAround(Collection<double[]> coords) {
         if (coords.isEmpty()) {
             return null;
@@ -963,7 +964,7 @@ public final class OsmCacheUpdater {
         return q.toString();
     }
 
-    /** @return the escaped, sorted values joined with "|", in chunks of {@link #IDS_PER_REGEX} */
+    /** Returns the escaped, sorted values joined with "|", in chunks of {@link #IDS_PER_REGEX}. */
     static List<String> regexChunks(Collection<String> values) {
         List<String> sorted = new ArrayList<>(new TreeSet<>(values));
         List<String> chunks = new ArrayList<>();

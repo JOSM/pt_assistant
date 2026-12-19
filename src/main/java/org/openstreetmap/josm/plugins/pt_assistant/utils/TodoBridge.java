@@ -31,7 +31,7 @@ public final class TodoBridge {
         // utility class
     }
 
-    /** @return whether the TODO list is there to add to */
+    /** Returns whether the TODO list is there to add to. */
     public static boolean isAvailable() {
         return dialog() != null && addAction(dialog()) != null;
     }
@@ -51,7 +51,7 @@ public final class TodoBridge {
         }
     }
 
-    /** @return the dialog's action that adds the selection to the list */
+    /** Returns the dialog's action that adds the selection to the list. */
     private static Action addAction(ToggleDialog dialog) {
         for (Field f : dialog.getClass().getDeclaredFields()) {
             if (Action.class.isAssignableFrom(f.getType()) && f.getType().getSimpleName().equals("AddAction")) {

@@ -128,7 +128,7 @@ public final class PtRouteEditorDialog extends JDialog {
         dialog.toFront();
     }
 
-    /** @return whether the window can show this relation */
+    /** Returns whether the window can show this relation. */
     public static boolean canOpen(Relation relation) {
         return relation != null && relation.getDataSet() != null && RouteUtils.isPTRoute(relation);
     }
@@ -431,7 +431,7 @@ public final class PtRouteEditorDialog extends JDialog {
         return box != null && box.isValid() ? box.getCenter() : null;
     }
 
-    /** @return the position along the path (row + fraction) of the path node nearest to the primitive */
+    /** Returns the position along the path (row + fraction) of the path node nearest to the primitive. */
     private double pathPosition(OsmPrimitive p) {
         LatLon at = center(p);
         double best = Double.MAX_VALUE;
@@ -490,7 +490,7 @@ public final class PtRouteEditorDialog extends JDialog {
         return out;
     }
 
-    /** @return the members of a stop visit, the stop_position first */
+    /** Returns the members of a stop visit, the stop_position first. */
     private List<RelationMember> membersOf(StopVisit v) {
         List<RelationMember> ms = new ArrayList<>();
         for (RelationMember m : relation.getMembers()) {
@@ -503,7 +503,7 @@ public final class PtRouteEditorDialog extends JDialog {
         return ms;
     }
 
-    /** @return the way the stop lies on in the loaded data (as the routing helper finds it), or null */
+    /** Returns the way the stop lies on in the loaded data (as the routing helper finds it), or null. */
     private Way wayOf(StopVisit v) {
         for (RelationMember m : membersOf(v)) {
             Way way = StopWayFinder.find(relation, m);
@@ -604,7 +604,7 @@ public final class PtRouteEditorDialog extends JDialog {
         }
     }
 
-    /** @return the nearest placed visit before (step -1) or after (step 1) {@code v} */
+    /** Returns the nearest placed visit before (step -1) or after (step 1) {@code v}. */
     private StopVisit previousPlaced(StopVisit v, int step) {
         List<StopVisit> visits = strip.trip().visits();
         for (int q = visits.indexOf(v) + step; q >= 0 && q < visits.size(); q += step) {
@@ -814,7 +814,7 @@ public final class PtRouteEditorDialog extends JDialog {
         unplacedList.repaint();
     }
 
-    /** @return what a search found for one stop, for the list */
+    /** Returns what a search found for one stop, for the list. */
     private String outcome(Trip trip, StopVisit v, Way way, boolean added) {
         if (way == null) {
             return tr("no suitable way found near it");
@@ -939,14 +939,14 @@ public final class PtRouteEditorDialog extends JDialog {
         }
     }
 
-    /** @return the first unplaced visit listed after the stop at {@code memberIndex}, else the first one, or null */
+    /** Returns the first unplaced visit listed after the stop at {@code memberIndex}, else the first one, or null. */
     private StopVisit nextUnplacedAfter(int memberIndex) {
         List<StopVisit> unplaced = strip.unplaced();
         return unplaced.stream().filter(x -> x.memberIndex() > memberIndex).findFirst()
             .orElse(unplaced.stream().filter(x -> x.memberIndex() != memberIndex).findFirst().orElse(null));
     }
 
-    /** @return the unplaced visit of the current strip for a member index, or null */
+    /** Returns the unplaced visit of the current strip for a member index, or null. */
     private StopVisit visitAt(int memberIndex) {
         if (strip == null) {
             return null;

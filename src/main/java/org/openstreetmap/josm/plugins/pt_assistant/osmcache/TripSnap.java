@@ -152,7 +152,7 @@ public record TripSnap(List<WayRow> ways, List<StopRow> stops, List<LegRow> legs
             minLat, minLon, maxLat, maxLon);
     }
 
-    /** @return the length along the path from the leg's first stop to the next one, cut at the stop nodes */
+    /** Returns the length along the path from the leg's first stop to the next one, cut at the stop nodes. */
     static double legLength(Trip trip, Leg leg) {
         if (leg.fromWay() < 0 || leg.toWay() < leg.fromWay()) {
             return 0;

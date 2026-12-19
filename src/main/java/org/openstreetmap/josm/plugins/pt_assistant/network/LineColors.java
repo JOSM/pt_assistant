@@ -29,12 +29,12 @@ public final class LineColors {
     private LineColors() {
     }
 
-    /** @return the {@code colour} of the route, else of a route_master containing it; null if neither has one */
+    /** Returns the {@code colour} of the route, else of a route_master containing it; null if neither has one. */
     public static Color explicitColor(Relation route) {
         return explicit(route, "colour");
     }
 
-    /** @return the {@code colour:text} of the route, else of a route_master containing it; or null */
+    /** Returns the {@code colour:text} of the route, else of a route_master containing it; or null. */
     public static Color explicitTextColor(Relation route) {
         return explicit(route, "colour:text");
     }
@@ -58,7 +58,7 @@ public final class LineColors {
         return null;
     }
 
-    /** @return a route_master containing this route, or null */
+    /** Returns a route_master containing this route, or null. */
     public static Relation routeMaster(Relation route) {
         if (route == null) {
             return null;
@@ -71,7 +71,7 @@ public final class LineColors {
         return null;
     }
 
-    /** @return a colour from a CSS name or #rgb / #rrggbb, or null */
+    /** Returns a colour from a CSS name or #rgb / #rrggbb, or null. */
     public static Color parseColor(String raw) {
         if (raw == null || raw.isBlank()) {
             return null;
@@ -132,12 +132,12 @@ public final class LineColors {
     /** Background of a line badge without a tagged colour. */
     public static final Color UNTAGGED = new Color(0x757575);
 
-    /** @return the badge background of a line: its colour, else {@link #UNTAGGED} */
+    /** Returns the badge background of a line: its colour, else {@link #UNTAGGED}. */
     public static Color badgeBackground(LineInfo line) {
         return line.colour() != null ? line.colour() : UNTAGGED;
     }
 
-    /** @return the badge text colour: {@code colour:text} if tagged, else black or white, whichever reads better */
+    /** Returns the badge text colour: {@code colour:text} if tagged, else black or white, whichever reads better. */
     public static Color badgeForeground(LineInfo line) {
         if (line.textColour() != null) {
             return line.textColour();

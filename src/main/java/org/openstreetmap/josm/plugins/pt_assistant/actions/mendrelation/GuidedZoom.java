@@ -25,7 +25,7 @@ final class GuidedZoom {
     private GuidedZoom() {
     }
 
-    /** @return whether the helper zooms in on the green choice, as the settings say */
+    /** Returns whether the helper zooms in on the green choice, as the settings say. */
     static boolean enabled() {
         return PTAssistantPluginPreferences.ZOOM_ON_GREEN.get() && MainApplication.isDisplayingMapView()
             && MainApplication.getMap() != null;
@@ -82,7 +82,7 @@ final class GuidedZoom {
         }
     }
 
-    /** @return whether the map is where the zoom left it, give or take a pixel or two: the mapper has not moved it */
+    /** Returns whether the map is where the zoom left it, give or take a pixel or two: the mapper has not moved it. */
     static boolean unchanged(double scaleBefore, EastNorth centreBefore, double scaleNow, EastNorth centreNow) {
         return Math.abs(scaleNow - scaleBefore) <= scaleBefore * 1e-6
             && centreBefore.distance(centreNow) <= 2 * scaleBefore;

@@ -31,7 +31,7 @@ public final class PluginInstaller {
         // utility class
     }
 
-    /** @return whether the plugin is loaded */
+    /** Returns whether the plugin is loaded. */
     public static boolean isLoaded(String name) {
         return PluginHandler.getPlugin(name) != null;
     }

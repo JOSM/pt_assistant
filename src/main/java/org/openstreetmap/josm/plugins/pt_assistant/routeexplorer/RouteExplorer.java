@@ -185,7 +185,7 @@ public class RouteExplorer implements DataSelectionListener {
         goNLegsForward(1);
     }
 
-    /** @return the trip of the current relation in the network of its data set, if it is a PT route */
+    /** Returns the trip of the current relation in the network of its data set, if it is a PT route. */
     private Optional<TripNavigator> navigator(Relation relation) {
         if (relation.getDataSet() == null) {
             return Optional.empty();
@@ -194,7 +194,7 @@ public class RouteExplorer implements DataSelectionListener {
         return Optional.ofNullable(trip).filter(t -> !t.ways().isEmpty()).map(TripNavigator::new);
     }
 
-    /** @return the trip way index of the active way, or -1 */
+    /** Returns the trip way index of the active way, or -1. */
     private int currentTripWay(TripNavigator nav, List<RelationMember> wayMembers) {
         if (currentWayIndex < 0 || currentWayIndex >= wayMembers.size()) {
             return -1;
@@ -308,7 +308,7 @@ public class RouteExplorer implements DataSelectionListener {
             .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(Notification.TIME_SHORT).show();
     }
 
-    /** @return the relation members of trip ways {@code from} to {@code to} */
+    /** Returns the relation members of trip ways {@code from} to {@code to}. */
     private static List<RelationMember> membersOf(List<RelationMember> wayMembers, TripNavigator nav, int from, int to) {
         List<RelationMember> out = new ArrayList<>();
         if (from < 0) {
