@@ -175,6 +175,34 @@ class StopAdjacencyTest {
         assertEquals(StopAdjacency.SOURCE_ROUTES, r.waysFrom());
     }
 
+    /** Routes that end at the stop arrive on a way; they must not make it the way a route departs on. */
+    @Test
+    void routesEndingAndStartingAtTheStopEachTellOnlyTheirOwnWay() {
+        Way[] s = junction();
+        Node p = platform(50.99994, 4.00003);
+        Way before = way("highway", "residential", node(51.0, 3.998), s[0].firstNode());
+        Way after = way("highway", "residential", s[1].lastNode(), node(51.0, 4.002));
+        for (int k = 0; k < 2; k++) { // two routes end at the stop, arriving on s[0]
+            Relation ending = new Relation(nextId++, 1);
+            ending.put("type", "route");
+            ending.put("route", "bus");
+            ending.addMember(new RelationMember("platform", p));
+            ending.addMember(new RelationMember("", before));
+            ending.addMember(new RelationMember("", s[0]));
+            ds.addPrimitive(ending);
+        }
+        Relation starting = new Relation(nextId++, 1);
+        starting.put("type", "route");
+        starting.put("route", "bus");
+        starting.addMember(new RelationMember("platform", p));
+        starting.addMember(new RelationMember("", s[1]));
+        starting.addMember(new RelationMember("", after));
+        ds.addPrimitive(starting);
+        StopAdjacency.Result r = StopAdjacency.of(p);
+        assertSame(s[0], r.arrive());
+        assertSame(s[1], r.depart(), "a route that begins here departs on the way it begins on");
+    }
+
     @Test
     void atAJunctionWithoutRoutesStraightOnAlongTheTrafficSide() {
         Way[] s = junction();

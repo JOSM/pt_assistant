@@ -101,6 +101,29 @@ class EndStopWayCheckerTest {
         assertTrue(check(r).isEmpty());
     }
 
+    /** A platform mapped as a way is a stop, not itinerary: the way of the stop goes after all the stops. */
+    @Test
+    void a_platform_mapped_as_a_way_is_no_part_of_the_itinerary() {
+        Node p0 = node(4.0005, 51.0001);
+        Node p1 = node(4.0015, 51.0001);
+        Way platformWay = new Way(id++, 1);
+        platformWay.setNodes(List.of(p0, p1));
+        platformWay.put("highway", "platform");
+        platformWay.put("public_transport", "platform");
+        ds.addPrimitive(platformWay);
+        Relation r = route(new RelationMember("platform", first), new RelationMember("platform", platformWay),
+            new RelationMember("platform", last), new RelationMember("", b), new RelationMember("", c),
+            new RelationMember("", d));
+        List<TestError> errors = check(r);
+        assertEquals(1, errors.size());
+        EndStopWayChecker.fix(errors.get(0)).executeCommand();
+
+        List<RelationMember> members = r.getMembers();
+        assertEquals(List.of(first, platformWay, last, a, b, c, d),
+            members.stream().map(RelationMember::getMember).toList(),
+            "the way comes after the platform that is a way, before the other ways");
+    }
+
     @Test
     void ends_with_their_way_in_the_route_are_fine() {
         Relation r = route(new RelationMember("platform", first), new RelationMember("platform", last),

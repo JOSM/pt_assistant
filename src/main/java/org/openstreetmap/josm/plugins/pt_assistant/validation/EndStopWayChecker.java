@@ -22,6 +22,7 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.HelperJournal;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteMembers;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopAdjacency;
@@ -117,20 +118,11 @@ final class EndStopWayChecker {
             return null;
         }
         List<RelationMember> members = new ArrayList<>(relation.getMembers());
-        int first = -1;
-        int last = -1;
-        for (int i = 0; i < members.size(); i++) {
-            if (members.get(i).isWay()) {
-                first = first < 0 ? i : first;
-                last = i;
-            }
-        }
-        int at;
-        if (first < 0) {
-            at = members.size();
-        } else {
-            at = plan.atStart() ? first : last + 1;
-        }
+        int first = RouteMembers.firstItineraryWay(members);
+        int last = RouteMembers.lastItineraryWay(members);
+        // the first or last way of the itinerary, never a platform mapped as a way; and after all the stops
+        int at = first < 0 ? members.size() : plan.atStart() ? first : last + 1;
+        at = RouteMembers.itineraryInsertionIndex(members, at);
         members.add(at, new RelationMember("", plan.way()));
         return new AddWayCommand(relation, members, plan);
     }

@@ -15,6 +15,7 @@ import java.util.Set;
 import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.BBox;
+import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -77,12 +78,24 @@ final class StopLegConnector {
      * @param replaced the route's own ways between the two stops' ways, which stay if the leg is not taken
      * @param learnedFrom the id of the route whose ways between the same two stops these are ({@link LearnedHops});
      *        0 if they were searched for
+     * @param runStart the number (1 based) of the first leg of the run of stops in a row that this leg belongs to
+     * @param runLegs how many legs that run has: they are taken or left together
      */
     record LegPlan(Anchor from, Anchor to, List<Way> ways, boolean existing, boolean found, boolean followsGpx,
-            List<Way> replaced, long learnedFrom) {
+            List<Way> replaced, long learnedFrom, int runStart, int runLegs) {
         LegPlan(Anchor from, Anchor to, List<Way> ways, boolean existing, boolean found, boolean followsGpx,
                 List<Way> replaced) {
-            this(from, to, ways, existing, found, followsGpx, replaced, 0);
+            this(from, to, ways, existing, found, followsGpx, replaced, 0, 0, 0);
+        }
+
+        LegPlan(Anchor from, Anchor to, List<Way> ways, boolean existing, boolean found, boolean followsGpx,
+                List<Way> replaced, long learnedFrom) {
+            this(from, to, ways, existing, found, followsGpx, replaced, learnedFrom, 0, 0);
+        }
+
+        /** @return whether this leg is one of several that another route takes over stops in a row */
+        boolean inRun() {
+            return runLegs > 1;
         }
 
         /** @return whether taking this leg changes the route */
@@ -313,7 +326,7 @@ final class StopLegConnector {
     }
 
     private static boolean touch(Way a, Way b) {
-        return a.getNodes().stream().anyMatch(b::containsNode);
+        return org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils.shareNode(a, b);
     }
 
     /**
@@ -378,6 +391,27 @@ final class StopLegConnector {
         for (int k = 1; k < anchors.size(); k++) {
             Anchor a = anchors.get(k - 1);
             Anchor b = anchors.get(k);
+            // stops in a row that another route goes over: its ways between all of them, as one piece. Where the
+            // route's own ways between two stops already follow the GPX track, they stay.
+            List<Way> own = existingBetween(ms, a, b, guide);
+            if (own == null || guide == null || !followsAll(guide, own)) {
+                RunMatch run = learnedRun(route, anchors, k - 1, entry, guide);
+                if (run != null) {
+                    int first = legs.size() + 1;
+                    for (int m = 0; m < run.legs().size(); m++) {
+                        RunLeg rl = run.legs().get(m);
+                        List<Way> was = routeWaysBetween(ms, routeWays, rl.from(), rl.to());
+                        List<Way> kept = existingBetween(ms, rl.from(), rl.to(), guide);
+                        boolean same = kept != null && kept.equals(rl.ways());
+                        legs.add(new LegPlan(rl.from(), rl.to(), same ? kept : rl.ways(), same, true,
+                            guide != null && followsAll(guide, rl.ways()), was, run.relationId(), first,
+                            run.legs().size()));
+                    }
+                    k += run.legs().size() - 1;
+                    entry = run.entry();
+                    continue;
+                }
+            }
             List<Way> replaced = new ArrayList<>();
             if (a.routeIndex() >= 0 && b.routeIndex() > a.routeIndex()) {
                 for (int idx : routeWays) {
@@ -485,6 +519,28 @@ final class StopLegConnector {
         return out;
     }
 
+    /**
+     * @param group legs of one run, in order
+     * @return one leg that stands for them all, for showing: from the first stop to the last, with the ways of every
+     *         leg and of the stops between them
+     */
+    static LegPlan merged(List<LegPlan> group) {
+        LegPlan first = group.get(0);
+        LegPlan last = group.get(group.size() - 1);
+        List<Way> ways = new ArrayList<>();
+        List<Way> replaced = new ArrayList<>();
+        for (int i = 0; i < group.size(); i++) {
+            LegPlan leg = group.get(i);
+            if (i > 0) {
+                ways.add(leg.from().way());
+            }
+            ways.addAll(leg.ways());
+            replaced.addAll(leg.replaced());
+        }
+        return new LegPlan(first.from(), last.to(), ways, false, true, group.stream().allMatch(LegPlan::followsGpx),
+            replaced, first.learnedFrom(), first.runStart(), group.size());
+    }
+
     /** @return the route's ways that {@code chain} leaves out */
     static List<Way> removals(Relation route, List<Way> chain) {
         return removals(route.getMembers(), chain);
@@ -546,6 +602,99 @@ final class StopLegConnector {
             return w.getNodes();
         }
         return List.of(w.firstNode(), w.lastNode());
+    }
+
+    /** One leg of a run: the ways between the two stops' own ways. */
+    private record RunLeg(Anchor from, Anchor to, List<Way> ways) {
+    }
+
+    /** The legs another route takes over stops in a row, with where the last one reaches its stop's way. */
+    private record RunMatch(List<RunLeg> legs, Node entry, long relationId) {
+    }
+
+    /** @return the route's own ways between the ways of two stops, in route order, whether they join up or not */
+    private static List<Way> routeWaysBetween(List<RelationMember> ms, List<Integer> routeWays, Anchor a, Anchor b) {
+        List<Way> out = new ArrayList<>();
+        if (a.routeIndex() >= 0 && b.routeIndex() > a.routeIndex()) {
+            for (int idx : routeWays) {
+                if (idx > a.routeIndex() && idx < b.routeIndex()) {
+                    out.add(ms.get(idx).getWay());
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * @return the longest run of stops in a row, from stop {@code from} on, that another route that follows a GPX
+     * track goes over ({@link LearnedHops#runs}): its ways between the stops' ways, all loaded, joined up, fit for the
+     * route's mode and along the GPX track if there is one; else null. A run whose ways are loaded only in part is
+     * taken as far as they go.
+     */
+    private static RunMatch learnedRun(Relation route, List<Anchor> anchors, int from, Node entry, GpxGuide guide) {
+        DataSet data = route.getDataSet();
+        if (data == null || from + 1 >= anchors.size()) {
+            return null;
+        }
+        List<String> keys = anchors.stream().map(a -> LearnedHops.key(a.stop())).toList();
+        RunMatch best = null;
+        for (LearnedHops.Run run : LearnedHops.runs(keys, from, route)) {
+            if (best != null && run.stops() - 1 <= best.legs().size()) {
+                break; // the runs are longest first: nothing longer is left
+            }
+            RunMatch match = resolveRun(route, data, run, anchors, from, entry, guide);
+            if (match != null && (best == null || match.legs().size() > best.legs().size())) {
+                best = match;
+            }
+        }
+        return best;
+    }
+
+    private static RunMatch resolveRun(Relation route, DataSet data, LearnedHops.Run run, List<Anchor> anchors,
+            int from, Node entry, GpxGuide guide) {
+        List<Way> ways = new ArrayList<>();
+        for (long id : run.wayIds()) {
+            OsmPrimitive p = data.getPrimitiveById(id, org.openstreetmap.josm.data.osm.OsmPrimitiveType.WAY);
+            if (!(p instanceof Way w) || !w.isUsable() || w.getNodesCount() < 2
+                    || !StopWayFinder.isWaySuitableForMode(route, w)
+                    || !ways.isEmpty() && !touch(ways.get(ways.size() - 1), w) || !follows(guide, w)) {
+                break; // from here on the run cannot be taken
+            }
+            ways.add(w);
+        }
+        List<RunLeg> legs = new ArrayList<>();
+        int at = ways.indexOf(anchors.get(from).way());
+        if (at < 0) {
+            return null;
+        }
+        Node reached = entry;
+        for (int m = from + 1; m < anchors.size() && legs.size() < run.stops() - 1; m++) {
+            Anchor a = anchors.get(m - 1);
+            Anchor b = anchors.get(m);
+            int to = -1;
+            for (int i = at + 1; i < ways.size() && to < 0; i++) {
+                if (ways.get(i) == b.way()) {
+                    to = i;
+                }
+            }
+            if (to < 0) {
+                break;
+            }
+            List<Way> between = ways.subList(at + 1, to);
+            Way first = between.isEmpty() ? b.way() : between.get(0);
+            if (exits(a, reached).stream().noneMatch(first::containsNode)) {
+                break;
+            }
+            Way last = between.isEmpty() ? a.way() : between.get(between.size() - 1);
+            Node onto = b.way().getNodes().stream().filter(last::containsNode).findFirst().orElse(null);
+            if (onto == null) {
+                break;
+            }
+            legs.add(new RunLeg(a, b, List.copyOf(between)));
+            reached = onto;
+            at = to;
+        }
+        return legs.isEmpty() ? null : new RunMatch(legs, reached, run.relationId());
     }
 
     /** @param entry where the path reaches the target way */
