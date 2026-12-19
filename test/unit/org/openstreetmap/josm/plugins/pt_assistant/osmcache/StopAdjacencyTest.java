@@ -322,4 +322,12 @@ class StopAdjacencyTest {
         OsmCacheDb.removeRefs(List.of(new OsmCacheDb.ObjRef("n", p.getUniqueId())));
         assertTrue(OsmCacheDb.query("v_stop_adjacent").rows().isEmpty());
     }
+
+    @Test
+    void zeroLengthVectorTurnIsInfiniteNotNaN() {
+        double angle = StopAdjacency.turn(new double[] {0.0, 0.0}, new double[] {10.0, 0.0});
+        assertFalse(Double.isNaN(angle));
+        assertEquals(Double.POSITIVE_INFINITY, angle);
+        assertEquals(0.0, StopAdjacency.turn(new double[] {10.0, 0.0}, new double[] {5.0, 0.0}), 1e-6);
+    }
 }

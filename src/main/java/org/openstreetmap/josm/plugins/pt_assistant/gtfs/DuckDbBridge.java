@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import java.lang.reflect.Method;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Driver;
 import java.sql.SQLException;
@@ -43,16 +44,27 @@ public final class DuckDbBridge {
      * Opens a new in-memory DuckDB JDBC connection.
      */
     public static Connection openConnection() throws SQLException {
-        ClassLoader pluginCl = findPluginClassLoader();
-        if (pluginCl != null) {
-            return openViaService(pluginCl);
-        }
+        return open(null);
+    }
+
+    /**
+     * Opens a connection to a persistent DuckDB database file (created if missing).
+     */
+    public static Connection openFileConnection(Path file) throws SQLException {
+        return open(file);
+    }
+
+    private static Connection open(Path file) throws SQLException {
+        ClassLoader serviceCl = findPluginClassLoader();
         ClassLoader localCl = DuckDbBridge.class.getClassLoader();
-        if (canLoad(SERVICE_CLASS, localCl)) {
-            return openViaService(localCl);
+        if (serviceCl == null && canLoad(SERVICE_CLASS, localCl)) {
+            serviceCl = localCl;
+        }
+        if (serviceCl != null) {
+            return openViaService(serviceCl, file);
         }
         if (canLoad(DRIVER_CLASS, localCl)) {
-            return openViaDriver(localCl);
+            return openViaDriver(localCl, file);
         }
         throw new SQLException(
             "DuckDB is not available. Please install and enable the 'duckdb-geoparquet' JOSM plugin.");
@@ -79,29 +91,33 @@ public final class DuckDbBridge {
         }
     }
 
-    private static Connection openViaService(ClassLoader cl) throws SQLException {
+    private static Connection openViaService(ClassLoader cl, Path file) throws SQLException {
         try {
             Class<?> serviceClass = Class.forName(SERVICE_CLASS, true, cl);
             Method getInstance = serviceClass.getMethod("getInstance");
             Object service = getInstance.invoke(null);
-            Method openInMemory = serviceClass.getMethod("openInMemory");
-            return (Connection) openInMemory.invoke(service);
+            if (file == null) {
+                return (Connection) serviceClass.getMethod("openInMemory").invoke(service);
+            }
+            return (Connection) serviceClass.getMethod("openFile", Path.class).invoke(service, file);
         } catch (Exception e) {
             Throwable cause = e.getCause() != null ? e.getCause() : e;
             if (cause instanceof SQLException sqlEx) {
                 throw sqlEx;
             }
-            throw new SQLException("Failed to open DuckDB connection via duckdb-geoparquet plugin", cause);
+            String target = file == null ? "DuckDB connection via duckdb-geoparquet plugin" : "DuckDB file " + file;
+            throw new SQLException("Failed to open " + target, cause);
         }
     }
 
-    private static Connection openViaDriver(ClassLoader cl) throws SQLException {
+    private static Connection openViaDriver(ClassLoader cl, Path file) throws SQLException {
+        String url = file == null ? "jdbc:duckdb:" : "jdbc:duckdb:" + file.toAbsolutePath();
         try {
             Class<?> driverClass = Class.forName(DRIVER_CLASS, true, cl);
             Driver driver = (Driver) driverClass.getDeclaredConstructor().newInstance();
-            Connection conn = driver.connect("jdbc:duckdb:", new Properties());
+            Connection conn = driver.connect(url, new Properties());
             if (conn == null) {
-                throw new SQLException("DuckDBDriver returned null for jdbc:duckdb:");
+                throw new SQLException("DuckDBDriver returned null for " + url);
             }
             return conn;
         } catch (Exception e) {
@@ -109,50 +125,20 @@ public final class DuckDbBridge {
             if (cause instanceof SQLException sqlEx) {
                 throw sqlEx;
             }
-            throw new SQLException("Failed to open DuckDB connection via DuckDBDriver", cause);
+            String target = file == null ? "DuckDB connection via DuckDBDriver" : "DuckDB file " + file;
+            throw new SQLException("Failed to open " + target, cause);
         }
-    }
-
-    /**
-     * Opens a connection to a persistent DuckDB database file (created if missing).
-     */
-    public static Connection openFileConnection(java.nio.file.Path file) throws SQLException {
-        ClassLoader cl = findPluginClassLoader();
-        if (cl == null && canLoad(SERVICE_CLASS, DuckDbBridge.class.getClassLoader())) {
-            cl = DuckDbBridge.class.getClassLoader();
-        }
-        if (cl != null) {
-            try {
-                Class<?> serviceClass = Class.forName(SERVICE_CLASS, true, cl);
-                Object service = serviceClass.getMethod("getInstance").invoke(null);
-                return (Connection) serviceClass.getMethod("openFile", java.nio.file.Path.class)
-                    .invoke(service, file);
-            } catch (Exception e) {
-                Throwable cause = e.getCause() != null ? e.getCause() : e;
-                if (cause instanceof SQLException sqlEx) {
-                    throw sqlEx;
-                }
-                throw new SQLException("Failed to open DuckDB file " + file, cause);
-            }
-        }
-        ClassLoader localCl = DuckDbBridge.class.getClassLoader();
-        if (canLoad(DRIVER_CLASS, localCl)) {
-            try {
-                Class<?> driverClass = Class.forName(DRIVER_CLASS, true, localCl);
-                Driver driver = (Driver) driverClass.getDeclaredConstructor().newInstance();
-                Connection conn = driver.connect("jdbc:duckdb:" + file.toAbsolutePath(), new Properties());
-                if (conn != null) {
-                    return conn;
-                }
-            } catch (Exception e) {
-                throw new SQLException("Failed to open DuckDB file " + file, e);
-            }
-        }
-        throw new SQLException(
-            "DuckDB is not available. Please install and enable the 'duckdb-geoparquet' JOSM plugin.");
     }
 
     public static String escapeSqlString(String value) {
-        return value.replace("'", "''");
+        return value == null ? "" : value.replace("'", "''");
+    }
+
+    /** Escapes {@code \}, {@code %}, and {@code _} for use inside a SQL {@code LIKE ... ESCAPE '\'} pattern. */
+    public static String escapeLikePattern(String value) {
+        if (value == null) {
+            return "";
+        }
+        return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 }
