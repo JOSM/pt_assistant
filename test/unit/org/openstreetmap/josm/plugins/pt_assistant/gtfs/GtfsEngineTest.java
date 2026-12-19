@@ -288,6 +288,29 @@ class GtfsEngineTest {
     }
 
     @Test
+    void aLineWithNoShorterVariantsLosesTheTagsOfThoseItHadBefore() {
+        GtfsRoute bus = new GtfsRoute("r1", "7", "Bus 7", 3, "", "");
+        GtfsModels.GtfsLine line = GtfsModels.GtfsLine.groupRoutes(List.of(bus), GtfsOperatorProfile.GENERIC).get(0);
+        GtfsVariant full = new GtfsVariant("r1", List.of("s1", "s2"), 20, "full", "Two");
+        DataSet ds = new DataSet();
+        Relation existing = new Relation(500, 1);
+        existing.put("type", "route");
+        existing.put("route", "bus");
+        existing.put("gtfs:shape_id:1", "left from before");
+        ds.addPrimitive(existing);
+        Map<String, GtfsStop> stops = Map.of(
+            "s1", new GtfsStop("s1", "101", "Markt", 51.21, 4.40),
+            "s2", new GtfsStop("s2", "102", "Kerk", 51.22, 4.41));
+
+        GtfsOsmIntegrator.LineApplyResult res = GtfsOsmIntegrator.buildApplyLine(ds, line,
+            List.of(new GtfsOsmIntegrator.VariantApplySpec(bus, full, null, existing, List.of())),
+            stops, false, GtfsOperatorProfile.GENERIC);
+        assertTrue(res.getCommand().executeCommand());
+
+        assertNull(existing.get("gtfs:shape_id:1"));
+    }
+
+    @Test
     void routeNotesItsShorterVariantsInNumberedTags() {
         GtfsRoute bus = new GtfsRoute("r1", "7", "Bus 7", 3, "", "");
         GtfsModels.GtfsLine line = GtfsModels.GtfsLine.groupRoutes(List.of(bus), GtfsOperatorProfile.GENERIC).get(0);
@@ -769,6 +792,53 @@ class GtfsEngineTest {
         assertEquals(4, tripsRes.getRows().size());
         DuckDbGtfsFeed.RawTableResult searchRes = feed.queryRawTable("trips", null, null, "t_near", 100);
         assertEquals(1, searchRes.getRows().size());
+    }
+
+    private static void parquet(Path dir, String table, String select) throws Exception {
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement()) {
+            stmt.execute("COPY (" + select + ") TO '" + DuckDbBridge.escapeSqlString(dir.resolve(table + ".parquet")
+                .toString()) + "' (FORMAT PARQUET)");
+        }
+    }
+
+    @Test
+    void aStopKeepsItsRouteReferencesWhateverOtherStopsAreAskedForWithIt() throws Exception {
+        parquet(tempDir, "routes", "SELECT 'r1' AS route_id, '3' AS route_short_name "
+            + "UNION ALL SELECT 'r2', '5'");
+        parquet(tempDir, "trips", "SELECT 't1' AS trip_id, 'r1' AS route_id, 'never' AS service_id "
+            + "UNION ALL SELECT 't2', 'r2', 'daily'");
+        parquet(tempDir, "stop_times", "SELECT 't1' AS trip_id, 'A' AS stop_id, 1 AS stop_sequence "
+            + "UNION ALL SELECT 't2', 'B', 1");
+        // the first service has no day of the week, the second runs on ten dates
+        parquet(tempDir, "calendar", "SELECT 'never' AS service_id, 0 AS monday, 0 AS tuesday, 0 AS wednesday, "
+            + "0 AS thursday, 0 AS friday, 0 AS saturday, 0 AS sunday, '20261207' AS start_date, '20261218' AS end_date "
+            + "UNION ALL SELECT 'daily', 1, 1, 1, 1, 1, 0, 0, '20261207', '20261218'");
+        DuckDbGtfsFeed feed = new DuckDbGtfsFeed(tempDir);
+
+        assertEquals(Map.of(), feed.loadStopRouteRefs(List.of("A")), "a service that never runs gives no reference");
+        assertEquals(Map.of("B", "5"), feed.loadStopRouteRefs(List.of("A", "B")),
+            "and asking for another stop with it changes nothing");
+    }
+
+    @Test
+    void aRouteWhoseServicesHaveOneDateEachKeepsItsReferenceWhenTheDatesAddUp() throws Exception {
+        parquet(tempDir, "routes", "SELECT 'r1' AS route_id, '3' AS route_short_name "
+            + "UNION ALL SELECT 'r2', '5'");
+        parquet(tempDir, "trips", "SELECT 't1' AS trip_id, 'r1' AS route_id, 's1' AS service_id "
+            + "UNION ALL SELECT 't2', 'r1', 's2' UNION ALL SELECT 't3', 'r1', 's3' "
+            + "UNION ALL SELECT 't4', 'r1', 's4' UNION ALL SELECT 't5', 'r1', 's5' "
+            + "UNION ALL SELECT 't6', 'r2', 's1' UNION ALL SELECT 't7', 'r2', 's2'");
+        parquet(tempDir, "stop_times", "SELECT 't1' AS trip_id, 'A' AS stop_id, 1 AS stop_sequence "
+            + "UNION ALL SELECT 't2', 'A', 1 UNION ALL SELECT 't3', 'A', 1 UNION ALL SELECT 't4', 'A', 1 "
+            + "UNION ALL SELECT 't5', 'A', 1 UNION ALL SELECT 't6', 'A', 1 UNION ALL SELECT 't7', 'A', 1");
+        // no calendar.txt: every service is a single date in calendar_dates
+        parquet(tempDir, "calendar_dates", "SELECT 's1' AS service_id, '20261207' AS date, 1 AS exception_type "
+            + "UNION ALL SELECT 's2', '20261208', 1 UNION ALL SELECT 's3', '20261209', 1 "
+            + "UNION ALL SELECT 's4', '20261210', 1 UNION ALL SELECT 's5', '20261211', 1");
+        DuckDbGtfsFeed feed = new DuckDbGtfsFeed(tempDir);
+
+        // route 3 runs on five dates together; route 5 on two, which is too few
+        assertEquals(Map.of("A", "3"), feed.loadStopRouteRefs(List.of("A")));
     }
 
     private static void writeZipEntry(ZipOutputStream zos, String name, String content) throws Exception {

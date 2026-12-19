@@ -139,27 +139,25 @@ public final class WayUtils {
                 return true;
             }
         }
-        return hasBuswayTrackOrLane(way);
+        return hasBuswayTrackOrLane(way) && !forbidsBusAndPsv(way);
     }
 
+    /** @return whether the road has a bus lane or a bus track, on either side; a busway mapped as a way of its own does not count */
     private static boolean hasBuswayTrackOrLane(Way way) {
-        for (String key : new String[] {"busway", "busway:left", "busway:right", "busway:both"}) {
-            String value = way.get(key);
-            if (value != null && !value.isBlank()) {
-                String v = value.trim();
-                if (!"no".equalsIgnoreCase(v) && !"none".equalsIgnoreCase(v)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return way.hasKey("highway") && (way.hasTag("busway", "lane", "opposite_lane", "track", "opposite_track")
+            || way.hasTag("busway:left", "lane", "track") || way.hasTag("busway:right", "lane", "track")
+            || way.hasTag("busway:both", "lane", "track"));
+    }
+
+    private static boolean forbidsBusAndPsv(Way way) {
+        return way.hasTag("bus", "no") || way.hasTag("psv", "no");
     }
 
     public static boolean isSuitableForBuses(Way way) {
         if (way == null) {
             return false;
         }
-        if (hasBuswayTrackOrLane(way)) {
+        if (hasBuswayTrackOrLane(way) && !forbidsBusAndPsv(way)) {
             return true;
         }
         boolean hasBusOrPsvOverride = hasPositiveBusOrPsvAccess(way);

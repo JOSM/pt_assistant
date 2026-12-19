@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.editor;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BasicStroke;
 import java.awt.BorderLayout;
@@ -281,7 +282,8 @@ public final class LineDiagramDialog extends JDialog {
                     gtfsVariants = gtfsOnly(found);
                     status.setText(found.isEmpty() ? tr("no GTFS feed with this line is loaded in the GTFS browser")
                         : gtfsVariants.isEmpty() ? tr("every GTFS variant has a route")
-                        : tr("{0} GTFS variant(s) without a route of their own", gtfsVariants.size()));
+                        : trn("{0} GTFS variant without a route of their own", "{0} GTFS variants without a route of their own",
+                        gtfsVariants.size(), gtfsVariants.size()));
                 } catch (Exception e) {
                     Logging.warn(e);
                     status.setText(tr("could not read the GTFS feed: {0}", e.getMessage()));

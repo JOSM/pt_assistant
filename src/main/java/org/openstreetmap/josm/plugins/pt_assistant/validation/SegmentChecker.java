@@ -1326,7 +1326,9 @@ public class SegmentChecker extends Checker {
     public static void carryOutRepeatLastFix(PTRouteSegment segment) {
 
         List<TestError> wrongSegmentsToRemove = new ArrayList<>();
-        List<Command> commands = new ArrayList<>();
+        // the repaired copy of each relation: later repairs in the same relation are matched against it, so that
+        // two ranges of one relation do not overwrite each other
+        Map<Relation, Relation> repaired = new LinkedHashMap<>();
 
         // find all wrong ways that have the same segment:
         for (Map.Entry<TestError, PTRouteSegment> entry : wrongSegments.entrySet()) {
@@ -1336,17 +1338,22 @@ public class SegmentChecker extends Checker {
                     && wrongSegment.getLastWay() == segment.getLastWay()) {
                 // modify the route:
                 Relation originalRelation = wrongSegment.getRelation();
-                Optional<List<RelationMember>> members = getModifiedRelationMembers(originalRelation,
+                Relation modifiedRelation = repaired.computeIfAbsent(originalRelation, Relation::new);
+                Optional<List<RelationMember>> members = getModifiedRelationMembers(modifiedRelation,
                         wrongSegment.getPTWays(), segment.getPTWays());
                 if (members.isEmpty()) {
                     continue;
                 }
-                Relation modifiedRelation = new Relation(originalRelation);
                 modifiedRelation.setMembers(members.get());
-                commands.add(new ChangeCommand(originalRelation, modifiedRelation));
                 wrongSegmentsToRemove.add(testError);
             }
         }
+        List<Command> commands = new ArrayList<>();
+        repaired.forEach((original, modified) -> {
+            if (!modified.getMembers().equals(original.getMembers())) {
+                commands.add(new ChangeCommand(original, modified));
+            }
+        });
         if (!commands.isEmpty()) {
             UndoRedoHandler.getInstance().add(new SequenceCommand(tr("Repeat last fix"), commands));
         }

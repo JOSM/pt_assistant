@@ -471,8 +471,9 @@ public class GtfsBrowserDialog extends JFrame {
                     msg = tr("OSM has no stops or routes yet for the selected variant(s) (the download worked). "
                         + "They will be created from the GTFS data.");
                 } else {
-                    msg = tr("Put {0} OSM object(s) downloaded now into layer ''{1}'', and {2} more from the cache.",
-                        downloadedNow, layerName, r.added());
+                    msg = trn("Put {0} OSM object downloaded now into layer ''{1}'', and {2} more from the cache.",
+                        "Put {0} OSM objects downloaded now into layer ''{1}'', and {2} more from the cache.",
+                        downloadedNow, downloadedNow, layerName, r.added());
                     if (r.stale() > 0) {
                         msg += " " + tr("{0} could not be confirmed today and carry fid=<date>.", r.stale());
                     }
@@ -893,7 +894,8 @@ public class GtfsBrowserDialog extends JFrame {
                         variantTable.selectAll();
                         int count = selectMatchedRelations(tableModel.rows, false);
                         if (count > 0) {
-                            statusLabel.setText(statusLabel.getText() + " " + tr("Selected {0} OSM route relation(s).", count));
+                            statusLabel.setText(statusLabel.getText() + " "
+                            + trn("Selected {0} OSM route relation.", "Selected {0} OSM route relations.", count, count));
                         }
                     }
                 } catch (Exception e) {
@@ -1224,8 +1226,9 @@ public class GtfsBrowserDialog extends JFrame {
                 try {
                     if (applyVariantsToOsm(rows)) {
                         int count = selectMatchedRelations(rows, false);
-                        statusLabel.setText(tr("Done: OSM data, GPX, references and OSM routes for {0} variant(s); "
-                            + "{1} relation(s) selected.", rows.size(), count));
+                        statusLabel.setText(trn("Done: OSM data, GPX, references and OSM routes for {0} variant; {1}.",
+                            "Done: OSM data, GPX, references and OSM routes for {0} variants; {1}.",
+                            rows.size(), rows.size(), trn("{1} relation selected", "{1} relations selected", count, count)));
                     }
                 } finally {
                     finished.run();

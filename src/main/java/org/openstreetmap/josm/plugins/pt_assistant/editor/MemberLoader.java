@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.editor;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
@@ -117,7 +118,8 @@ public final class MemberLoader {
             opened++;
         }
         if (skipped > 0) {
-            new Notification(tr("Opened {0} PT editors; {1} more relation(s) were not opened.", opened, skipped))
+            new Notification(trn("Opened {0} PT editor; {1}", "Opened {0} PT editors; {1}", opened, opened,
+                trn("{0} more relation was not opened.", "{0} more relations were not opened.", skipped, skipped)))
                 .show();
         } else if (opened == 0 && !relations.isEmpty()) {
             new Notification(tr("No public transport route or route_master among the selected relations.")).show();

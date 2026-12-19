@@ -897,8 +897,8 @@ public final class PtRouteEditorDialog extends JDialog {
         LineInfo info = trip.line().info();
         lineBadges.add(LineBadges.badge(info));
         lineBadges.add(new JLabel(tr("{0} stops, {1} ways, {2} legs{3}", trip.visits().size(), trip.ways().size(),
-            trip.legs().size(), info.routeMaster() == null ? "" : " · " + tr("line has {0} route(s)",
-                trip.line().trips().size()))));
+            trip.legs().size(), info.routeMaster() == null ? "" : " · " + trn("line has {0} route", "line has {0} routes",
+                trip.line().trips().size(), trip.line().trips().size()))));
         lineBadges.revalidate();
         if (!strip.editable()) {
             notice.setText(tr("This route consists of sub-relations; edit it in the relation editor."));

@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
 import java.awt.Component;
@@ -330,8 +331,9 @@ public class GtfsRawTablesPanel extends JPanel {
                     matchStopBtn.setVisible(isStops);
                     nameRulesBtn.setVisible(isStops);
                     applyColumnFilters();
-                    statusLabel.setText(tr("{0}: {1} row(s) shown (limit 500). Double-click routes/trips/stop_times to drill down, or stops to match in OSM.",
-                        tbl, res.getRows().size()));
+                    statusLabel.setText(trn("{0}: {1} row shown (limit {2}). Double-click routes/trips/stop_times to drill down, or stops to match in OSM.",
+                        "{0}: {1} rows shown (limit {2}). Double-click routes/trips/stop_times to drill down, or stops to match in OSM.", res.getRows().size(),
+                        tbl, res.getRows().size(), 500));
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Query failed: {0}", e.getMessage()));
