@@ -77,6 +77,12 @@ public class SegmentChecker extends Checker {
 
     /* PTRouteSegments that have been validated and are correct */
     private static List<PTRouteSegment> correctSegments = new ArrayList<>();
+    private static final Map<String, List<PTRouteSegment>> correctSegmentsByEndpoints = new HashMap<>();
+    /**
+     * The correct segments whose first or last way is new: that way gets a server id when it is uploaded, so the key it
+     * was filed under in {@code correctSegmentsByEndpoints} no longer says where an equal segment is looked for.
+     */
+    private static final List<PTRouteSegment> correctSegmentsOnNewWays = new ArrayList<>();
     private static KeyListener fixVariantListener;
     private static final Map<DataSet, EligibilityLookup> ELIGIBILITY_LOOKUPS = new WeakHashMap<>();
 
@@ -106,18 +112,45 @@ public class SegmentChecker extends Checker {
     }
 
     /**
+     * @param segment a route segment
+     * @return the key of the bucket in {@code correctSegmentsByEndpoints} that holds the segments with the same first
+     *         and last way: segments that are equal ({@link PTRouteSegment#equalsRouteSegment}) have the same key
+     */
+    private static String segmentEndpointKey(PTRouteSegment segment) {
+        long firstId = segment.getFirstWay() != null ? segment.getFirstWay().getUniqueId() : 0L;
+        long lastId = segment.getLastWay() != null ? segment.getLastWay().getUniqueId() : 0L;
+        return firstId + ":" + lastId;
+    }
+
+    /**
      * Adds the given correct segment to the list of correct segments without
-     * checking its correctness
+     * checking its correctness. A segment that is equal to one in the list is not added again.
      *
      * @param segment to add to the list of correct segments
      */
     public static synchronized void addCorrectSegment(PTRouteSegment segment) {
-        for (PTRouteSegment correctSegment : correctSegments) {
+        String key = segmentEndpointKey(segment);
+        List<PTRouteSegment> bucket = correctSegmentsByEndpoints.computeIfAbsent(key, k -> new ArrayList<>());
+        for (PTRouteSegment correctSegment : bucket) {
             if (correctSegment.equalsRouteSegment(segment)) {
                 return;
             }
         }
+        // equal by the ways' current ids, also where an end way got its server id after the segment was filed
+        for (PTRouteSegment correctSegment : correctSegmentsOnNewWays) {
+            if (correctSegment.equalsRouteSegment(segment)) {
+                return;
+            }
+        }
+        bucket.add(segment);
         correctSegments.add(segment);
+        if (isOnNewWay(segment.getFirstWay()) || isOnNewWay(segment.getLastWay())) {
+            correctSegmentsOnNewWays.add(segment);
+        }
+    }
+
+    private static boolean isOnNewWay(Way way) {
+        return way != null && way.isNew();
     }
 
     /**
@@ -1370,8 +1403,10 @@ public class SegmentChecker extends Checker {
     /**
      * Resets the static list variables (used for unit tests and in Test.startTest() method)
      */
-    protected static void reset() {
+    protected static synchronized void reset() {
         correctSegments.clear();
+        correctSegmentsByEndpoints.clear();
+        correctSegmentsOnNewWays.clear();
         wrongSegments.clear();
         wrongSegmentBuilders.clear();
     }
