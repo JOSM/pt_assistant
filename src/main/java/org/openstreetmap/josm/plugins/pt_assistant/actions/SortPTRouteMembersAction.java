@@ -679,8 +679,8 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                                     final JPanel panel = new JPanel(new GridBagLayout());
                                     panel.setBorder(BorderFactory.createEmptyBorder(0, 10, 10, 10));
                                     panel.add(
-                                            new JLabel(tr(" " + stopOrderMap.get(stop.getUniqueId())
-                                                    + " can not be served in this route relation want to remove it?")),
+                                            new JLabel(tr("{0} can not be served in this route relation, do you want to remove it?",
+                                                    stopOrderMap.get(stop.getUniqueId()))),
                                             GBC.eol().fill(GBC.HORIZONTAL));
                                     panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
                                     int n = JOptionPane.showConfirmDialog(null, panel);

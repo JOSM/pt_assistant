@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -93,8 +94,8 @@ public class GtfsScheduleHeatmapPanel extends JPanel {
         titleRow.setOpaque(false);
         JLabel titleLbl = new JLabel(String.format("#%02d · %s", item.variantNumber, item.title));
         titleLbl.setFont(titleLbl.getFont().deriveFont(Font.BOLD, 13f));
-        StringBuilder metaText = new StringBuilder(tr("{0} trips · {1} active dates",
-            sched.getTripCount(), sched.getActiveDates()));
+        StringBuilder metaText = new StringBuilder(trn("{0} trip", "{0} trips", sched.getTripCount(), sched.getTripCount())
+            + " · " + trn("{0} active date", "{0} active dates", sched.getActiveDates(), sched.getActiveDates()));
         if (!sched.getInterval().isEmpty()) {
             metaText.append(" · interval=").append(sched.getInterval());
         }

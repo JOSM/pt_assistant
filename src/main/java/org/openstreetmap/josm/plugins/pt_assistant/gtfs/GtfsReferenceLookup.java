@@ -259,8 +259,8 @@ public final class GtfsReferenceLookup {
             String shape = variant.getShapeId().isEmpty() ? tr("no shape") : variant.getShapeId();
             String destination = variant.getHeadsign().isEmpty() ? entry.route().getDisplayLabel()
                 : variant.getHeadsign();
-            return tr("{0} — {1} — shape {2} — {3} stops",
-                snapshot.feedSource(), destination, shape, variant.getStopIds().size());
+            return tr("{0} — {1} — shape {2}", snapshot.feedSource(), destination, shape)
+                + " — " + trn("{0} stop", "{0} stops", variant.getStopIds().size(), variant.getStopIds().size());
         }
     }
 
@@ -492,8 +492,10 @@ public final class GtfsReferenceLookup {
 
         private static String variantLabel(Variant variant) {
             String description = variant.destination().isEmpty() ? variant.route().getDisplayLabel() : variant.destination();
-            return tr("{0} — route {1}, shape {2}, {3} stops", description,
-                variant.pattern().getRouteId(), variant.pattern().getShapeId(), variant.pattern().getStopIds().size());
+            return tr("{0} — route {1}, shape {2}", description,
+                variant.pattern().getRouteId(), variant.pattern().getShapeId())
+                + ", " + trn("{0} stop", "{0} stops", variant.pattern().getStopIds().size(),
+                    variant.pattern().getStopIds().size());
         }
 
         private static String matchStatus(List<LineMatch> result, Query query) {
@@ -508,8 +510,8 @@ public final class GtfsReferenceLookup {
                 return tr("GTFS match: {0}. Choose the variants to capture.", match.label());
             }
             if (query.line() != null) {
-                return tr("GTFS match: {0} ({1} of {2} member routes)",
-                    match.label(), match.choices().size(), query.routes().size());
+                return trn("GTFS match: {0} ({1} of {2} member route)", "GTFS match: {0} ({1} of {2} member routes)",
+                    query.routes().size(), match.label(), match.choices().size(), query.routes().size());
             }
             if (match.choices().size() == 1) {
                 Variant variant = match.choices().get(0).variants().get(0);

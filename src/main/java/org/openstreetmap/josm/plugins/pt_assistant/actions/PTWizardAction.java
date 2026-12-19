@@ -163,7 +163,7 @@ public final class PTWizardAction extends JosmAction {
 
     private void addLabel(JPanel panel, int questionNumber, boolean withQuestion) {
         String title = Config.getPref().get("pt_assistant.wizard."+ questionNumber +".title");
-        JTextArea j = new JTextArea(tr(title));
+        JTextArea j = new JTextArea(title);
         j.setLineWrap(true);
         j.setWrapStyleWord(true);
         j.setEditable(false);
@@ -173,7 +173,7 @@ public final class PTWizardAction extends JosmAction {
 
         if (withQuestion) {
             String question = Config.getPref().get("pt_assistant.wizard."+ questionNumber +".question");
-            j = new JTextArea(tr(question));
+            j = new JTextArea(question);
             j.setLineWrap(true);
             j.setWrapStyleWord(true);
             j.setEditable(false);
@@ -187,7 +187,7 @@ public final class PTWizardAction extends JosmAction {
         addLabel(panel, 0, false);
 
         String information = PTProperties.WIZARD_INFORMATION.get();
-        JTextArea j = new JTextArea(tr(information));
+        JTextArea j = new JTextArea(information);
         j.setLineWrap(true);
         j.setWrapStyleWord(true);
         j.setEditable(false);

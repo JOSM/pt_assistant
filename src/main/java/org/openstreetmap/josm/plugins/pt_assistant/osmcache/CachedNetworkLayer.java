@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -385,7 +386,8 @@ public final class CachedNetworkLayer extends Layer {
             return tr("PT network from the OSM cache");
         }
         return data.tooMany() ? tr("Zoom in to see the cached PT network")
-            : tr("{0} ways of cached routes around the view", data.ways().size());
+            : trn("{0} way of cached routes around the view",
+                "{0} ways of cached routes around the view", data.ways().size(), data.ways().size());
     }
 
     @Override

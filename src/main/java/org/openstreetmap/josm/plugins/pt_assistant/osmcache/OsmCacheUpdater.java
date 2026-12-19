@@ -382,8 +382,8 @@ public final class OsmCacheUpdater {
             removed += OsmCacheDb.remove(gone);
         }
         if (any) {
-            OsmCacheStatus.set(tr("OSM cache up to date: stored {0} stops, {1} routes, {2} route masters, "
-                + "{3} stop areas from the data layers; removed {4}.", stops, routes, masters, areas, removed));
+            OsmCacheStatus.set(tr("OSM cache up to date, stored from the data layers. Stops: {0}, routes: {1}, route masters: {2}, "
+                + "stop areas: {3}. Removed: {4}.", stops, routes, masters, areas, removed));
         }
     }
 
@@ -457,8 +457,8 @@ public final class OsmCacheUpdater {
         if (overpassProblem == null) {
             OsmCacheDb.recordFetchAttempt(feedId, "stop", stops);
             OsmCacheDb.recordFetchAttempt(feedId, "route", routes);
-            OsmCacheStatus.set(tr("OSM cache up to date: fetched {0} stops, {1} routes, {2} route masters, "
-                + "{3} stop areas from Overpass.", stored.stops(), stored.routes(), stored.routeMasters(),
+            OsmCacheStatus.set(tr("OSM cache up to date, fetched from Overpass. Stops: {0}, routes: {1}, route masters: {2}, "
+                + "stop areas: {3}.", stored.stops(), stored.routes(), stored.routeMasters(),
                 stored.stopAreas()));
             return stored;
         }
@@ -492,13 +492,16 @@ public final class OsmCacheUpdater {
         if (d.complete()) {
             OsmCacheDb.recordFetchAttempt(feedId, "stop", stops);
             OsmCacheDb.recordFetchAttempt(feedId, "route", routes);
-            OsmCacheStatus.set(tr("OSM cache up to date: fetched {0} stops, {1} routes, {2} route masters, "
-                + "{3} stop areas from the OSM API ({4} areas).", api.stops(), api.routes(), api.routeMasters(),
-                api.stopAreas(), d.boxes()));
+            OsmCacheStatus.set(tr("OSM cache up to date, fetched from the OSM API. Stops: {0}, routes: {1}, route masters: {2}, "
+                + "stop areas: {3}.", api.stops(), api.routes(), api.routeMasters(), api.stopAreas())
+                + " " + trn("The OSM API was asked for {0} area.", "The OSM API was asked for {0} areas.",
+                    d.boxes(), d.boxes()));
         } else {
-            OsmCacheStatus.set(tr("OSM cache: fetched {0} stops and {1} routes from the OSM API, but {2} of {3} "
-                + "areas could not be downloaded ({4}); they will be asked for again later.", api.stops(),
-                api.routes(), d.failedBoxes() + d.skippedBoxes(), d.boxes() + d.skippedBoxes(), d.lastError()));
+            OsmCacheStatus.set(tr("OSM cache: fetched from the OSM API. Stops: {0}, routes: {1}.", api.stops(), api.routes())
+                + " " + trn("{0} of {1} area could not be downloaded ({2}).",
+                    "{0} of {1} areas could not be downloaded ({2}).", d.boxes() + d.skippedBoxes(),
+                    d.failedBoxes() + d.skippedBoxes(), d.boxes() + d.skippedBoxes(), d.lastError())
+                + " " + tr("The download will be tried again later."));
         }
         return api;
     }

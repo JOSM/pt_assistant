@@ -1998,8 +1998,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (reversed > 0 || removed > 0 || added > 0) {
             save();
             if (journal().verbosity() == HelperJournal.Verbosity.OFF) {
-                new Notification(tr("GPX track: put {0} ways in the order they are driven, removed {1} ways that "
-                        + "leave the track, added {2} ways next to stops.", reversed, removed, added))
+                new Notification(trn("GPX track: put {0} way in the order it is driven.",
+                        "GPX track: put {0} ways in the order they are driven.", reversed, reversed)
+                        + " " + trn("Removed {0} way that leaves the track.", "Removed {0} ways that leave the track.",
+                            removed, removed)
+                        + " " + trn("Added {0} way next to stops.", "Added {0} ways next to stops.", added, added))
                         .setIcon(JOptionPane.INFORMATION_MESSAGE).show();
             }
         }
@@ -4842,7 +4845,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 Math.round(share * 100));
         }
         int[] legs = StopLegConnector.connectedLegs(relation, members, stopWays());
-        return legs[1] == 0 ? null : tr("{0} of {1} stretches between stops connected ({2}%)", legs[0], legs[1],
+        return legs[1] == 0 ? null : trn("{0} of {1} stretch between stops connected ({2}%)",
+            "{0} of {1} stretches between stops connected ({2}%)", legs[1], legs[0], legs[1],
             Math.round(100.0 * legs[0] / legs[1]));
     }
 

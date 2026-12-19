@@ -87,7 +87,7 @@ public class GtfsStopDiffPanel extends JPanel {
         legend.add(swatch(NEW_STOP_BG, tr("New stop (not in OSM)")));
         legend.add(swatch(ADDED_BORDER, tr("In GTFS, missing in matched OSM")));
         legend.add(swatch(REMOVED_BORDER, tr("In OSM, missing in matched GTFS")));
-        JLabel hint = new JLabel(tr("  (Double-click an OSM stop cell to select & zoom)"));
+        JLabel hint = new JLabel("  " + tr("(Double-click an OSM stop cell to select & zoom)"));
         hint.setForeground(Color.GRAY);
         legend.add(hint);
         return legend;

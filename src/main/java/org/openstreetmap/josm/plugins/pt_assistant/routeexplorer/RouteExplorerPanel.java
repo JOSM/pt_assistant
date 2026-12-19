@@ -225,7 +225,7 @@ public class RouteExplorerPanel extends JPanel {
             String.format(Locale.ROOT, "%.0f", run.segment().lengthMetres()))
             + "; " + I18n.trn("shared by {0} route", "shared by {0} routes", run.segment().routes().size(),
                 run.segment().routes().size())
-            + (lines > 1 ? "; " + I18n.tr("{0} lines", lines) : ""));
+            + (lines > 1 ? "; " + I18n.trn("{0} line", "{0} lines", lines, lines) : ""));
         previousWayConnectionLabel.setIcon(previousConnection.icon);
         previousWayConnectionLabel.setText(previousConnection.previousWayText);
         nextWayConnectionLabel.setIcon(nextConnection.icon);

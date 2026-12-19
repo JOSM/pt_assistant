@@ -108,7 +108,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
 
         markCheckBoxes();
 
-        mainPanel.add(new JLabel("<html><b>"+tr("Validator :")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+        mainPanel.add(new JLabel("<html><b>"+tr("Validator:")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(downloadIncompleteMembers);
         mainPanel.add(includeNonPTRoutes);
         mainPanel.add(stopArea);
@@ -117,7 +117,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         mainPanel.add(checkStartEndIsStopPosition);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
-        mainPanel.add(new JLabel("<html><b>"+tr("Move details to nodes next to highway/railway :")+"</b></html>"),
+        mainPanel.add(new JLabel("<html><b>"+tr("Move details to nodes next to highway/railway:")+"</b></html>"),
                 GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(substitutePlatformRelation);
         mainPanel.add(transferDetails);
@@ -126,7 +126,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         mainPanel.add(modeOfTransportToStop);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
-        mainPanel.add(new JLabel("<html><b>"+tr("Routing Assistant :")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+        mainPanel.add(new JLabel("<html><b>"+tr("Routing Assistant:")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(optionsForMendAction);
         JPanel explainPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         explainPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -138,19 +138,21 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         zoomPanel.add(zoomOnGreen);
         zoomPanel.add(new JLabel(" "));
         zoomPanel.add(zoomOutSteps);
+        // I18N: the sentence continues in the two controls: "Zoom out [n] steps, one every [n] seconds"
         zoomPanel.add(new JLabel(" " + tr("steps, one every") + " "));
         zoomPanel.add(zoomOutSeconds);
+        // I18N: unit after the number of seconds between two zoom-out steps
         zoomPanel.add(new JLabel(" " + tr("seconds")));
         mainPanel.add(zoomPanel);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
-        mainPanel.add(new JLabel("<html><b>"+tr("Split way at start/end of route relations mapping mode :")+"</b></html>"),
+        mainPanel.add(new JLabel("<html><b>"+tr("Split way at start/end of route relations mapping mode:")+"</b></html>"),
                 GBC.eol().fill(GBC.HORIZONTAL));
         mainPanel.add(splitWay1);
         mainPanel.add(splitWay2);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
-        mainPanel.add(new JLabel("<html><b>"+tr("Visualization :")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+        mainPanel.add(new JLabel("<html><b>"+tr("Visualization:")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
         JPanel labelScalePanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         labelScalePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         labelScalePanel.add(hideLabelsAboveScale);
