@@ -43,6 +43,18 @@ class PTAssistantPaintVisitorTest {
     }
 
     @Test
+    void theLabelsOfAllStopsAreDrawnOncePerPassAndAgainWhenTheVisitorIsReused() {
+        java.awt.image.BufferedImage image = new java.awt.image.BufferedImage(10, 10,
+            java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        PTAssistantPaintVisitor visitor = new PTAssistantPaintVisitor(image.createGraphics(), null);
+        assertTrue(visitor.claimAllStopRefLabels(), "the first route of a pass draws them");
+        assertFalse(visitor.claimAllStopRefLabels(), "the others of that pass do not");
+        // the layer repaints at once with the visitor of the last paint
+        visitor.visitPrimitives(java.util.Set.of());
+        assertTrue(visitor.claimAllStopRefLabels(), "a new pass draws them again");
+    }
+
+    @Test
     void testShouldShowLabelsRespectsConfiguredZoomScale() {
         assertFalse(PTProperties.HIDE_LABELS_ABOVE_SCALE.getDefaultValue());
         assertEquals(0.7, PTProperties.LABEL_MAX_SCALE.getDefaultValue(), 1e-6);
