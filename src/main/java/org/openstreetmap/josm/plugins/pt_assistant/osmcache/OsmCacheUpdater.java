@@ -659,9 +659,10 @@ public final class OsmCacheUpdater {
         }
         keepDownloaded(answer);
         int removed = applyRefresh(stale, answer);
-        OsmCacheStatus.set(trn("OSM cache: checked {0} old object(s); {1}", "OSM cache: checked {0} old object(s); {1}",
-        stale.size(), stale.size(), trn("{0} was deleted or retagged on the server and was removed.",
-        "{0} were deleted or retagged on the server and were removed.", removed, removed)));
+        OsmCacheStatus.set(trn("OSM cache: checked {0} old object.", "OSM cache: checked {0} old objects.",
+            stale.size(), stale.size())
+            + " " + trn("{0} was deleted or retagged on the server and was removed.",
+                "{0} were deleted or retagged on the server and were removed.", removed, removed));
         return removed;
     }
 
