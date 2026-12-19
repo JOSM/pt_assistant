@@ -77,6 +77,7 @@ public class SegmentChecker extends Checker {
 
     /* PTRouteSegments that have been validated and are correct */
     private static List<PTRouteSegment> correctSegments = new ArrayList<>();
+    private static final Map<String, List<PTRouteSegment>> correctSegmentsByEndpoints = new HashMap<>();
     private static KeyListener fixVariantListener;
     private static final Map<DataSet, EligibilityLookup> ELIGIBILITY_LOOKUPS = new WeakHashMap<>();
 
@@ -111,12 +112,21 @@ public class SegmentChecker extends Checker {
      *
      * @param segment to add to the list of correct segments
      */
+    private static String segmentEndpointKey(PTRouteSegment segment) {
+        long firstId = segment.getFirstWay() != null ? segment.getFirstWay().getUniqueId() : 0L;
+        long lastId = segment.getLastWay() != null ? segment.getLastWay().getUniqueId() : 0L;
+        return firstId + ":" + lastId;
+    }
+
     public static synchronized void addCorrectSegment(PTRouteSegment segment) {
-        for (PTRouteSegment correctSegment : correctSegments) {
+        String key = segmentEndpointKey(segment);
+        List<PTRouteSegment> bucket = correctSegmentsByEndpoints.computeIfAbsent(key, k -> new ArrayList<>());
+        for (PTRouteSegment correctSegment : bucket) {
             if (correctSegment.equalsRouteSegment(segment)) {
                 return;
             }
         }
+        bucket.add(segment);
         correctSegments.add(segment);
     }
 
@@ -1365,6 +1375,7 @@ public class SegmentChecker extends Checker {
      */
     protected static void reset() {
         correctSegments.clear();
+        correctSegmentsByEndpoints.clear();
         wrongSegments.clear();
         wrongSegmentBuilders.clear();
     }

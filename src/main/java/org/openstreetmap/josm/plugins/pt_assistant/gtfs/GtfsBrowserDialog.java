@@ -215,19 +215,24 @@ public class GtfsBrowserDialog extends JFrame {
             e -> Config.getPref().put(PREF_LAST_FILTER, filterField.getText().trim()));
         saveFilter.setRepeats(false);
         filterField.getDocument().addDocumentListener(new DocumentListener() {
+            private void onFilterChanged() {
+                saveFilter.restart();
+                refreshRouteList();
+            }
+
             @Override
             public void insertUpdate(DocumentEvent e) {
-                saveFilter.restart();
+                onFilterChanged();
             }
 
             @Override
             public void removeUpdate(DocumentEvent e) {
-                saveFilter.restart();
+                onFilterChanged();
             }
 
             @Override
             public void changedUpdate(DocumentEvent e) {
-                saveFilter.restart();
+                onFilterChanged();
             }
         });
         addWindowListener(new java.awt.event.WindowAdapter() {
@@ -235,22 +240,6 @@ public class GtfsBrowserDialog extends JFrame {
             public void windowClosed(java.awt.event.WindowEvent e) {
                 saveFilter.stop();
                 Config.getPref().put(PREF_LAST_FILTER, filterField.getText().trim());
-            }
-        });
-        filterField.getDocument().addDocumentListener(new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent e) {
-                refreshRouteList();
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                refreshRouteList();
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                refreshRouteList();
             }
         });
         left.add(filterPanel, BorderLayout.NORTH);
