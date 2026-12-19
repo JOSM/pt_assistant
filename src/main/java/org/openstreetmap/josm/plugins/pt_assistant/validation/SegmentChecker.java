@@ -1361,7 +1361,7 @@ public class SegmentChecker extends Checker {
                     && wrongSegment.getLastWay() == segment.getLastWay()) {
                 // modify the route:
                 Relation originalRelation = wrongSegment.getRelation();
-                Relation modifiedRelation = repaired.computeIfAbsent(originalRelation, Relation::new);
+                Relation modifiedRelation = repaired.computeIfAbsent(originalRelation, rel -> new Relation(rel));
                 Optional<List<RelationMember>> members = getModifiedRelationMembers(modifiedRelation,
                         wrongSegment.getPTWays(), segment.getPTWays());
                 if (members.isEmpty()) {

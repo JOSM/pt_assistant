@@ -63,7 +63,9 @@ final class MendRelationWayOps {
             .distinct().count();
         String message = trn("The route leaves or joins the roundabout in the middle of one of its ways.",
             "The route leaves or joins the roundabout in the middle of {0} of its ways.", shown.size(), shown.size())
-            + "\n" + tr("Split {0} at {1} places, so the route can follow the roundabout up to there?",
+            + "\n" + trn("Split {0} at {1} place, so the route can follow the roundabout up to there?",
+                "Split {0} at {1} places, so the route can follow the roundabout up to there?",
+                cuts.size(),
                 describeWays.apply(shown), cuts.size())
             + (routes == 0 ? "" : "\n" + trn("{0} relation has this part of the roundabout: it gets the new parts next to it.",
                 "{0} relations have this part of the roundabout: they get the new parts next to it.", routes, routes));
