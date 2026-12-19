@@ -25,6 +25,7 @@ import java.util.stream.Collectors;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JDialog;
 import javax.swing.JFileChooser;
@@ -32,6 +33,8 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import javax.swing.JSpinner;
+import javax.swing.SpinnerNumberModel;
 import javax.swing.JTabbedPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
@@ -79,6 +82,9 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JTextField operatorRefKeyField;
     private final JComboBox<String> drivingSideField;
     private final JComboBox<String> stopMembersField;
+    private final JSpinner temporaryMaxDaysField;
+    private final JCheckBox openingHoursBox;
+    private final JCheckBox shorterOpeningHoursBox;
     private final JTextField stopRefKeysField;
     private final JTextField lineIdRegexField;
     private final JTextField networkMapField;
@@ -126,6 +132,19 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.stopMembersField.setToolTipText(tr("Which stops a route relation that is created from GTFS lists. Routes "
             + "that exist already keep the members they have. A platform and a stop_position listed next to each "
             + "other count as one stop."));
+        GtfsOperatorProfile.ScheduleOptions schedule = profile.getScheduleOptions();
+        this.temporaryMaxDaysField = new JSpinner(new SpinnerNumberModel(schedule.temporaryMaxDays(), 0, 3650, 1));
+        this.temporaryMaxDaysField.setToolTipText(tr("A trip pattern that runs for no more than this many days, from "
+            + "its first to its last date, counts as temporary, as a deviation for roadworks or an event does. One "
+            + "that runs on the first or on the last date of the feed does not: the feed cuts its time short. "
+            + "0: none counts as temporary."));
+        this.openingHoursBox = new JCheckBox(tr("opening_hours on the routes"), schedule.openingHours());
+        this.openingHoursBox.setToolTipText(tr("Put the opening_hours that the schedule gives on a route that is "
+            + "created or updated"));
+        this.shorterOpeningHoursBox = new JCheckBox(tr("when each shorter trip pattern runs"),
+            schedule.shorterVariantOpeningHours());
+        this.shorterOpeningHoursBox.setToolTipText(tr("Say when each of the shorter trip patterns that a route stands "
+            + "for runs, in the tags that note them"));
         this.stopRefKeysField = new JTextField(String.join(", ", profile.getStopRefKeys()), 40);
         this.lineIdRegexField = new JTextField(profile.getLineIdRegex(), 35);
         this.networkMapField = new JTextField(
@@ -332,6 +351,15 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("Stops in a new route:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopMembersField, GBC.eol().insets(0, 4, 4, 4));
 
+        panel.add(new JLabel(tr("Temporary after at most (days):")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(temporaryMaxDaysField, GBC.eol().insets(0, 4, 4, 4));
+
+        panel.add(new JLabel(tr("Opening hours:")), GBC.std().insets(4, 4, 8, 4));
+        JPanel hoursRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        hoursRow.add(openingHoursBox);
+        hoursRow.add(shorterOpeningHoursBox);
+        panel.add(hoursRow, GBC.eol().insets(0, 4, 4, 4));
+
         panel.add(new JLabel(tr("Stop ref keys (comma-separated):")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopRefKeysField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
 
@@ -444,7 +472,10 @@ public class GtfsProfileEditorDialog extends JDialog {
             initialProfile.getNetworkDisplayNames(),
             splitCsv(stopTagsToRemoveField.getText())
         ).withLeftHandTraffic(drivingSideField.getSelectedIndex() == 1)
-            .withStopMembers(GtfsOperatorProfile.StopMembers.values()[stopMembersField.getSelectedIndex()]);
+            .withStopMembers(GtfsOperatorProfile.StopMembers.values()[stopMembersField.getSelectedIndex()])
+            .withScheduleOptions(new GtfsOperatorProfile.ScheduleOptions(
+                ((Number) temporaryMaxDaysField.getValue()).intValue(),
+                openingHoursBox.isSelected(), shorterOpeningHoursBox.isSelected()));
     }
 
     private void saveProfile() {

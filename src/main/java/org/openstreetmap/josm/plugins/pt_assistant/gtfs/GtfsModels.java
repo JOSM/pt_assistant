@@ -407,6 +407,10 @@ public final class GtfsModels {
         private final double[][] gridAvg;
         private final int[][] gridDays;
         private final List<Integer> departureMinutes;
+        private final LocalDate firstDate;
+        private final LocalDate lastDate;
+        private final LocalDate feedFirstDate;
+        private final LocalDate feedLastDate;
 
         public GtfsVariantSchedule(
             int variantIndex,
@@ -456,6 +460,39 @@ public final class GtfsModels {
             int[][] gridDays,
             List<Integer> departureMinutes
         ) {
+            this(variantIndex, tripCount, activeDates, category, exactDates, openingHours, interval, duration,
+                distanceKm, notes, gridAvg, gridDays, departureMinutes, null, null, null, null);
+        }
+
+        /**
+         * @param firstDate the first date the variant runs on; null if the feed gives no dates
+         * @param lastDate the last date it runs on
+         * @param feedFirstDate the first date the whole feed covers
+         * @param feedLastDate the last date the whole feed covers
+         */
+        public GtfsVariantSchedule(
+            int variantIndex,
+            int tripCount,
+            int activeDates,
+            ScheduleCategory category,
+            List<LocalDate> exactDates,
+            String openingHours,
+            String interval,
+            String duration,
+            double distanceKm,
+            List<String> notes,
+            double[][] gridAvg,
+            int[][] gridDays,
+            List<Integer> departureMinutes,
+            LocalDate firstDate,
+            LocalDate lastDate,
+            LocalDate feedFirstDate,
+            LocalDate feedLastDate
+        ) {
+            this.firstDate = firstDate;
+            this.lastDate = lastDate;
+            this.feedFirstDate = feedFirstDate;
+            this.feedLastDate = feedLastDate;
             this.variantIndex = variantIndex;
             this.tripCount = tripCount;
             this.activeDates = activeDates;
@@ -525,6 +562,30 @@ public final class GtfsModels {
 
         public List<Integer> getDepartureMinutes() {
             return departureMinutes;
+        }
+
+        /** @return the first date the variant runs on, null if the feed gives no dates */
+        public LocalDate getFirstDate() {
+            return firstDate;
+        }
+
+        /** @return the last date the variant runs on, null if the feed gives no dates */
+        public LocalDate getLastDate() {
+            return lastDate;
+        }
+
+        /** @return the days from the first to the last date the variant runs on, both counted; 0 without dates */
+        public int getLifespanDays() {
+            return firstDate == null || lastDate == null ? 0
+                : (int) java.time.temporal.ChronoUnit.DAYS.between(firstDate, lastDate) + 1;
+        }
+
+        /**
+         * @param maxDays the longest lifespan in days that counts as short; 0 or less: none does
+         * @return whether the variant runs for a short time only, see {@link GtfsScheduleAnalyzer#isShortLived}
+         */
+        public boolean isShortLived(int maxDays) {
+            return GtfsScheduleAnalyzer.isShortLived(firstDate, lastDate, feedFirstDate, feedLastDate, maxDays);
         }
     }
 

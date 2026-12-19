@@ -79,6 +79,26 @@ public final class GtfsOperatorProfile {
     private final List<String> stopTagsToRemove;
     private final boolean leftHandTraffic;
     private final StopMembers stopMembers;
+    private final ScheduleOptions scheduleOptions;
+
+    /**
+     * What a feed's schedules are used for.
+     *
+     * @param temporaryMaxDays a variant that runs for no more than this many days, from its first to its last date,
+     *        and not up to the first or the last date of the feed counts as temporary, as a deviation for roadworks
+     *        or an event; 0: none counts as temporary
+     * @param openingHours whether a route created or updated from GTFS gets an opening_hours tag
+     * @param shorterVariantOpeningHours whether the tags that note the shorter variants of a route say when each
+     *        runs
+     */
+    public record ScheduleOptions(int temporaryMaxDays, boolean openingHours, boolean shorterVariantOpeningHours) {
+        /** what a profile has that does not say: temporary after 31 days, and all opening hours as before */
+        public static final ScheduleOptions DEFAULT = new ScheduleOptions(31, true, true);
+
+        public ScheduleOptions {
+            temporaryMaxDays = Math.max(0, temporaryMaxDays);
+        }
+    }
 
     /** Which stops a route relation created from GTFS lists: the platforms, the stop_positions, or both. */
     public enum StopMembers {
@@ -267,6 +287,34 @@ public final class GtfsOperatorProfile {
         boolean leftHandTraffic,
         StopMembers stopMembers
     ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys, lineIdPattern,
+            networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey, stopDefaultTags,
+            excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, stopMembers,
+            ScheduleOptions.DEFAULT);
+    }
+
+    /** @param scheduleOptions what the feed's schedules are used for */
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters,
+        String stopRouteRefKey,
+        Map<String, String> stopDefaultTags,
+        String excludeRouteRefRegexes,
+        Map<String, String> networkDisplayNames,
+        List<String> stopTagsToRemove,
+        boolean leftHandTraffic,
+        StopMembers stopMembers,
+        ScheduleOptions scheduleOptions
+    ) {
+        this.scheduleOptions = scheduleOptions == null ? ScheduleOptions.DEFAULT : scheduleOptions;
         this.leftHandTraffic = leftHandTraffic;
         this.stopMembers = stopMembers == null ? StopMembers.PLATFORMS : stopMembers;
         this.id = id == null || id.isBlank() ? "custom" : id.trim();
@@ -323,7 +371,24 @@ public final class GtfsOperatorProfile {
         }
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
-            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left, stopMembers);
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left, stopMembers,
+            scheduleOptions);
+    }
+
+    /** @return what the feed's schedules are used for */
+    public ScheduleOptions getScheduleOptions() {
+        return scheduleOptions;
+    }
+
+    /** @return a copy of this profile that uses the feed's schedules like this */
+    public GtfsOperatorProfile withScheduleOptions(ScheduleOptions options) {
+        if (options == null || options.equals(scheduleOptions)) {
+            return this;
+        }
+        return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
+            stopMembers, options);
     }
 
     /** @return which stops a route relation created from GTFS lists; the platforms unless the profile says else */
@@ -338,7 +403,8 @@ public final class GtfsOperatorProfile {
         }
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
-            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, members);
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, members,
+            scheduleOptions);
     }
 
     /**
@@ -349,7 +415,7 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, keys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers);
+            stopMembers, scheduleOptions);
     }
 
     /**
@@ -362,7 +428,7 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(newId, newName, routeIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers);
+            stopMembers, scheduleOptions);
     }
 
     /**
@@ -591,6 +657,9 @@ public final class GtfsOperatorProfile {
             .add("stopMatchDistanceMeters", stopMatchDistanceMeters)
             .add("drivingSide", leftHandTraffic ? "left" : "right")
             .add("stopMembers", stopMembers.key())
+            .add("temporaryMaxDays", scheduleOptions.temporaryMaxDays())
+            .add("openingHours", scheduleOptions.openingHours())
+            .add("shorterVariantOpeningHours", scheduleOptions.shorterVariantOpeningHours())
             .add("stopDefaultTags", stopTagsObj)
             .add("stopTagsToRemove", stopTagsToRemoveArr)
             .add("stopRefKeys", stopRefs)
@@ -743,7 +812,12 @@ public final class GtfsOperatorProfile {
                 stopMatchDist, stopRouteRefKey, stopDefaultTags, excludeRouteRefRegexes,
                 networkDisplayNames, stopTagsToRemove,
                 "left".equalsIgnoreCase(obj.getString("drivingSide", "right").trim()),
-                StopMembers.fromKey(obj.getString("stopMembers", "platforms"))
+                StopMembers.fromKey(obj.getString("stopMembers", "platforms")),
+                new ScheduleOptions(
+                    obj.getInt("temporaryMaxDays", ScheduleOptions.DEFAULT.temporaryMaxDays()),
+                    obj.getBoolean("openingHours", ScheduleOptions.DEFAULT.openingHours()),
+                    obj.getBoolean("shorterVariantOpeningHours",
+                        ScheduleOptions.DEFAULT.shorterVariantOpeningHours()))
             );
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);

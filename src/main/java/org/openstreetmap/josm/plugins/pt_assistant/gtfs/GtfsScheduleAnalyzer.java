@@ -284,6 +284,30 @@ public final class GtfsScheduleAnalyzer {
             .collect(Collectors.joining("; "));
     }
 
+    /**
+     * Tells whether a variant has a short lifespan: it runs on dates that lie within {@code maxDays} days, from its
+     * first to its last date, as a deviation for roadworks or an event does. A variant that runs on the first or on
+     * the last date of the feed is not short-lived as far as the feed shows: the feed cuts its lifespan short, so
+     * it may well have begun before or go on after.
+     *
+     * @param first the first date the variant runs on
+     * @param last the last date the variant runs on
+     * @param feedFirst the first date the feed covers
+     * @param feedLast the last date the feed covers
+     * @param maxDays the longest lifespan in days that counts as short; 0 or less: none does
+     * @return whether the variant is short-lived
+     */
+    public static boolean isShortLived(LocalDate first, LocalDate last, LocalDate feedFirst, LocalDate feedLast,
+        int maxDays) {
+        if (maxDays <= 0 || first == null || last == null || feedFirst == null || feedLast == null) {
+            return false;
+        }
+        if (!first.isAfter(feedFirst) || !last.isBefore(feedLast)) {
+            return false;
+        }
+        return java.time.temporal.ChronoUnit.DAYS.between(first, last) + 1 <= maxDays;
+    }
+
     public static final class Classification {
         private final ScheduleCategory category;
         private final String coverageLabel;

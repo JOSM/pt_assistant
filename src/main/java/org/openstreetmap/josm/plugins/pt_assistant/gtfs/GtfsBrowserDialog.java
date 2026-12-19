@@ -105,6 +105,7 @@ public class GtfsBrowserDialog extends JFrame {
     private final JTree lineTree = new JTree(lineTreeModel);
     private final JCheckBox dropShorterBox = new JCheckBox(tr("Drop shorter sub-variants"), true);
     private final JCheckBox excludeUncommonBox = new JCheckBox(tr("Exclude uncommon / event routes"), true);
+    private final JCheckBox hideTemporaryBox = new JCheckBox(tr("Hide temporary variants"), false);
     private final JCheckBox createMissingStopsBox = new JCheckBox(tr("Create placeholder nodes for missing stops"), true);
     private List<GtfsOperatorProfile> availableProfiles = GtfsOperatorProfile.loadAllProfiles();
     private final JComboBox<GtfsOperatorProfile> profileCombo =
@@ -185,6 +186,7 @@ public class GtfsBrowserDialog extends JFrame {
         optsRow.add(editProfileBtn);
         optsRow.add(dropShorterBox);
         optsRow.add(excludeUncommonBox);
+        optsRow.add(hideTemporaryBox);
         optsRow.add(createMissingStopsBox);
         profileCombo.addActionListener(e -> {
             if (suppressProfileEvent) {
@@ -196,6 +198,9 @@ public class GtfsBrowserDialog extends JFrame {
         });
         dropShorterBox.addActionListener(e -> loadSelectedRoutesAsync());
         excludeUncommonBox.addActionListener(e -> applyTableFilter());
+        hideTemporaryBox.addActionListener(e -> applyTableFilter());
+        hideTemporaryBox.setToolTipText(tr("Hide variants that run for a short time only, as a deviation for roadworks "
+            + "or an event does. How short is set in the GTFS operator profile."));
 
         top.add(dirRow, BorderLayout.NORTH);
         top.add(optsRow, BorderLayout.SOUTH);
@@ -924,13 +929,16 @@ public class GtfsBrowserDialog extends JFrame {
 
     private void applyTableFilter() {
         boolean excludeUncommon = excludeUncommonBox.isSelected();
+        boolean hideTemporary = hideTemporaryBox.isSelected();
         GtfsOperatorProfile profile = selectedProfile();
+        int temporaryMaxDays = profile.getScheduleOptions().temporaryMaxDays();
         // filling the table again clears its selection: the trips that were selected stay selected
         List<VariantRow> wereSelected = getSelectedVariantRows();
         boolean allWereSelected = !wereSelected.isEmpty() && wereSelected.size() == tableModel.getRowCount();
         Set<String> selectedKeys = wereSelected.stream().map(GtfsBrowserDialog::variantKey).collect(Collectors.toSet());
         List<VariantRow> visible = currentRows.stream()
             .filter(r -> !excludeUncommon || r.schedule == null || r.schedule.getCategory() != ScheduleCategory.UNCOMMON)
+            .filter(r -> !hideTemporary || r.schedule == null || !r.schedule.isShortLived(temporaryMaxDays))
             .collect(Collectors.toList());
         tableModel.setRows(visible, currentStops, profile);
         for (int i = 0; i < visible.size(); i++) {
@@ -1302,6 +1310,8 @@ public class GtfsBrowserDialog extends JFrame {
             }
         }
         Map<GtfsLine, List<GtfsOsmIntegrator.VariantApplySpec>> specsByLine = new LinkedHashMap<>();
+        // the profile may leave out when the shorter variants run
+        boolean shorterHours = profile.getScheduleOptions().shorterVariantOpeningHours();
         for (VariantRow row : selected) {
             GtfsLine line = lineByRouteId.get(row.route.getRouteId());
             if (line == null) {
@@ -1313,7 +1323,8 @@ public class GtfsBrowserDialog extends JFrame {
             specsByLine.computeIfAbsent(line, k -> new ArrayList<>())
                 .add(new GtfsOsmIntegrator.VariantApplySpec(row.route, row.variant, row.schedule, validMatch,
                     row.variant.getSubVariants().stream()
-                        .map(v -> new GtfsOsmIntegrator.SubVariant(v, currentShorterHours.getOrDefault(v, "")))
+                        .map(v -> new GtfsOsmIntegrator.SubVariant(v,
+                            shorterHours ? currentShorterHours.getOrDefault(v, "") : ""))
                         .collect(Collectors.toList())));
         }
 
@@ -1414,7 +1425,7 @@ public class GtfsBrowserDialog extends JFrame {
     private static final class VariantTableModel extends AbstractTableModel {
         private static final String[] COLS = {
             "#", tr("From -> To"), tr("Stops"), tr("Trips"), tr("Dates"), tr("Interval"), tr("Duration"), tr("Dist (km)"),
-            tr("Opening hours"), tr("Notes"), tr("Matched OSM")
+            tr("Opening hours"), tr("Notes"), tr("Matched OSM"), tr("Runs")
         };
         private List<VariantRow> rows = Collections.emptyList();
         private Map<String, GtfsStop> stops = Collections.emptyMap();
@@ -1461,6 +1472,7 @@ public class GtfsBrowserDialog extends JFrame {
                 case 8 -> r.schedule != null ? r.schedule.getOpeningHours() : "";
                 case 9 -> r.schedule != null ? String.join("; ", r.schedule.getNotes()) : "";
                 case 10 -> formatMatch(r.matchedRelation);
+                case 11 -> formatLifespan(r.schedule);
                 default -> "";
             };
         }
@@ -1475,6 +1487,18 @@ public class GtfsBrowserDialog extends JFrame {
             String from = first != null ? profile.normalizeStopName(first) : ids.get(0);
             String to = last != null ? profile.normalizeStopName(last) : ids.get(ids.size() - 1);
             return from + " -> " + to;
+        }
+
+        /** @return the dates a variant runs from and to, and "temporary" if that is a short time for this feed */
+        private String formatLifespan(GtfsVariantSchedule s) {
+            if (s == null || s.getFirstDate() == null) {
+                return "";
+            }
+            String range = s.getFirstDate().equals(s.getLastDate()) ? s.getFirstDate().toString()
+                : s.getFirstDate() + " - " + s.getLastDate();
+            String days = trn("{0} day", "{0} days", s.getLifespanDays(), s.getLifespanDays());
+            boolean temporary = s.isShortLived(profile.getScheduleOptions().temporaryMaxDays());
+            return (temporary ? tr("temporary") + ": " : "") + range + " (" + days + ")";
         }
 
         private String formatMatch(Relation rel) {
