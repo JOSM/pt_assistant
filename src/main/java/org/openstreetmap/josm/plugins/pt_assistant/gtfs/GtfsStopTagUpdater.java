@@ -29,7 +29,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.ObjRef;
  * <p>
  * The edits were worked out from the cached copy of each stop. A stop whose affected tags differ in the data set
  * (edited by the mapper, or newer on the server than in the cache) is left alone, and so is a stop for which the
- * selected rows propose different values for the same tag.
+ * selected rows propose different values for the same tag. On every stop it changes, it also removes the tags that
+ * the profile lists under "Stop tags to remove" ({@link GtfsOperatorProfile#stopTagsToRemoveAmong}).
  */
 public final class GtfsStopTagUpdater {
 
@@ -109,6 +110,12 @@ public final class GtfsStopTagUpdater {
                 String finalOpName = target.containsKey(opNameKey) ? target.get(opNameKey) : existing.get(opNameKey);
                 if (finalName != null && finalOpName != null && finalName.trim().equals(finalOpName.trim())) {
                     target.put(opNameKey, null);
+                }
+            }
+            if (!target.isEmpty() && profile != null) {
+                // the tags that the profile takes off every stop it changes (network, *:wikidata, ...)
+                for (String k : profile.stopTagsToRemoveAmong(existing.keySet())) {
+                    target.putIfAbsent(k, null);
                 }
             }
             if (!target.isEmpty()) {

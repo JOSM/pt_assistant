@@ -215,8 +215,9 @@ public final class LearnedHops {
      *
      * @param stops how many stops it covers (the hops plus one)
      * @param wayIds the ways in order of travel, a way that two hops share (at a stop on a junction) once
+     * @param trusted whether the route it comes from follows a GPX track
      */
-    public record Run(long relationId, int stops, List<Long> wayIds, long learnedAt) {
+    public record Run(long relationId, int stops, List<Long> wayIds, long learnedAt, boolean trusted) {
     }
 
     /**
@@ -255,11 +256,12 @@ public final class LearnedHops {
                 stops++;
                 previous = next;
             }
-            out.add(new Run(first.relationId(), stops, ways, first.learnedAt()));
+            out.add(new Run(first.relationId(), stops, ways, first.learnedAt(), first.trusted()));
         }
-        // the longest first, then the one learned last
-        out.sort(Comparator.comparingInt(Run::stops).reversed().thenComparing(Comparator.comparingLong(Run::learnedAt)
-            .reversed()));
+        // the longest first, then, as in the index, one that follows a GPX track, then the one learned last
+        out.sort(Comparator.comparing(Run::stops, Comparator.reverseOrder())
+            .thenComparing(Run::trusted, Comparator.reverseOrder())
+            .thenComparing(Run::learnedAt, Comparator.reverseOrder()));
         return out;
     }
 

@@ -424,6 +424,104 @@ class GtfsStopChangeAnalyzerTest {
         assertEquals("Centraal", n.get("name:De_Lijn"));
     }
 
+    @Test
+    void refChangeAlsoCarriesTheNameAndRouteRefOfTheNewStop() {
+        GtfsOperatorProfile dl = deLijnProfile();
+        // the new stop is matched on its name, ignoring case and spaces: the GTFS spelling is taken over
+        CachedStopRow oldStop = osmPlatform(801, 50.88000, 4.70000, Map.of(
+            "ref:De_Lijn", "399999", "name", "kerk dorp", "route_ref:De_Lijn", "1"));
+        GtfsStopRow renamed = gtfsStop("dl:301950", "301950", "Kerk Dorp", 50.88010, 4.70010, "1;2", 92.0);
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(
+            List.of(oldStop), List.of(renamed), Map.of(new ObjRef("n", 801), 90.0), Map.of(), dl, 100.0);
+        StopChangeRow row = res.rows().stream()
+            .filter(r -> r.kind() == ChangeKind.LIKELY_REF_CHANGE || r.kind() == ChangeKind.POSSIBLE_REF_CHANGE)
+            .findFirst().orElseThrow(() -> new AssertionError(res.rows().toString()));
+        assertEquals("301950", row.tagsToSet().get("ref:De_Lijn"));
+        assertEquals("1;2", row.tagsToSet().get("route_ref:De_Lijn"));
+        assertEquals("Kerk Dorp", row.tagsToSet().get("name"));
+        assertEquals("Kerk Dorp", row.proposedName());
+        assertTrue(row.nameChanged());
+    }
+
+    @Test
+    void tagUpdaterRemovesTheProfilesStopTagsOnlyFromStopsItChanges() {
+        GtfsOperatorProfile dl = new GtfsOperatorProfile(
+            "be-delijn", "De Lijn", "gr:delijn:", "De Lijn", "ref:De_Lijn",
+            List.of("ref:De_Lijn", "gtfs:stop_id", "ref"),
+            null, Map.of(), GtfsNameConverter.IDENTITY,
+            50.0, "route_ref:De_Lijn", Map.of("highway", "bus_stop"), "", Map.of(), List.of("network", "*:wikidata"));
+        assertEquals(Set.of("network", "operator:wikidata", "network:wikidata"), dl.stopTagsToRemoveAmong(
+            List.of("network", "operator:wikidata", "network:wikidata", "wikidata", "name", "network:short")));
+
+        DataSet ds = new DataSet();
+        Map<String, String> tags = Map.of("highway", "bus_stop", "ref:De_Lijn", "399999", "name", "Kerk",
+            "network", "DLVB", "operator:wikidata", "Q614993", "network:wikidata", "Q1", "wikidata", "Q42");
+        Node changed = busStop(ds, 811, tags);
+        Node untouched = busStop(ds, 812, Map.of("highway", "bus_stop", "name", "Plein", "network", "DLVB"));
+        CachedStopRow cached = osmPlatform(811, 50.8800, 4.7000, tags);
+
+        GtfsStopTagUpdater.UpdatePlan plan = GtfsStopTagUpdater.buildUpdate(ds,
+            List.of(row(cached, Map.of("ref:De_Lijn", "301950"), Set.of())), dl);
+        assertTrue(plan.command().executeCommand());
+        assertEquals("301950", changed.get("ref:De_Lijn"));
+        assertNull(changed.get("network"));
+        assertNull(changed.get("operator:wikidata"));
+        assertNull(changed.get("network:wikidata"));
+        assertEquals("Q42", changed.get("wikidata"));
+        assertEquals("DLVB", untouched.get("network"));
+        plan.command().undoCommand();
+        assertEquals("DLVB", changed.get("network"));
+
+        // nothing to change from GTFS: the stop is left as it is, network included
+        GtfsStopTagUpdater.UpdatePlan none = GtfsStopTagUpdater.buildUpdate(ds,
+            List.of(row(cached, Map.of("ref:De_Lijn", "399999"), Set.of())), dl);
+        assertNull(none.command());
+        assertEquals("DLVB", changed.get("network"));
+    }
+
+    @Test
+    void followUpDownloadsOneBoxForStopsCloseTogetherAndSeparateBoxesAlongAStreet() {
+        org.openstreetmap.josm.data.osm.BBox stop = new org.openstreetmap.josm.data.osm.BBox(4.7, 50.88);
+        java.awt.geom.Rectangle2D box = GtfsStopFollowUp.boxAround(stop, 100.0);
+        assertEquals(200.0 / 111_320.0, box.getHeight(), 1e-9);
+        assertTrue(box.getWidth() > box.getHeight(), "a degree of longitude is shorter than one of latitude");
+
+        java.awt.geom.Rectangle2D near = GtfsStopFollowUp.boxAround(
+            new org.openstreetmap.josm.data.osm.BBox(4.7002, 50.8801), 100.0);
+        assertEquals(1, GtfsStopFollowUp.mergeOverlapping(List.of(box, near)).size());
+
+        // stops 150 m apart in a row: the boxes overlap a little, but one box around all would be mostly empty
+        java.util.List<java.awt.geom.Rectangle2D> row = new java.util.ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            row.add(GtfsStopFollowUp.boxAround(new org.openstreetmap.josm.data.osm.BBox(
+                4.7 + i * 0.0015, 50.88 + i * 0.0010), 100.0));
+        }
+        assertEquals(5, GtfsStopFollowUp.mergeOverlapping(row).size());
+        assertEquals(1, GtfsStopFollowUp.mergeOverlapping(List.of(box)).size());
+    }
+
+    @Test
+    void stopPositionLayerHasOneLabelledMarkerPerGtfsStopAtTheGtfsPosition() {
+        GtfsOperatorProfile dl = deLijnProfile();
+        CachedStopRow oldStop = osmPlatform(821, 50.88000, 4.70000, Map.of(
+            "ref:De_Lijn", "399999", "name", "Kerk", "route_ref:De_Lijn", "1"));
+        GtfsStopRow newStop = gtfsStop("dl:301960", "301960", "Kerk", 50.88010, 4.70010, "1;2", 92.0);
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(
+            List.of(oldStop), List.of(newStop), Map.of(new ObjRef("n", 821), 90.0), Map.of(), dl, 100.0);
+        List<StopChangeRow> rows = new java.util.ArrayList<>(res.rows());
+        rows.addAll(res.rows()); // the same stop twice gives one marker
+
+        List<org.openstreetmap.josm.data.gpx.WayPoint> points = GtfsStopPositionLayer.waypoints(rows);
+        assertEquals(1, points.size(), points.toString());
+        org.openstreetmap.josm.data.gpx.WayPoint p = points.get(0);
+        assertEquals(50.88010, p.lat(), 1e-9);
+        assertEquals(4.70010, p.lon(), 1e-9);
+        assertEquals("301960 Kerk", p.getString(org.openstreetmap.josm.data.gpx.GpxConstants.GPX_NAME));
+        String desc = p.getString(org.openstreetmap.josm.data.gpx.GpxConstants.GPX_DESC);
+        assertTrue(desc.contains("dl:301960") && desc.contains("1;2") && desc.contains("n821"), desc);
+    }
+
     private static StopChangeRow row(CachedStopRow osm, Map<String, String> toSet, Set<String> toRemove) {
         return new StopChangeRow(ChangeKind.TAG_CHANGE, osm, null, false, false, false, false,
             "", "", "", "", "", "", "", "", 0, Double.NaN, Double.NaN, 0, toSet, toRemove, "");

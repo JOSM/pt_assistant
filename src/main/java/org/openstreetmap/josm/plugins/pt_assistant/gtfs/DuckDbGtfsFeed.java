@@ -1,6 +1,8 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
+import static org.openstreetmap.josm.tools.I18n.tr;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -1049,6 +1051,22 @@ public class DuckDbGtfsFeed {
     public List<OsmCacheDb.GtfsStopMetaRow> loadStopEnrichment(
         Collection<String> stopIds, GtfsOperatorProfile profile
     ) throws SQLException {
+        return loadStopEnrichment(stopIds, profile, StepProgress.NONE);
+    }
+
+    /**
+     * As {@link #loadStopEnrichment(Collection, GtfsOperatorProfile)}, reporting its progress to {@code progress}
+     * with {@link StepProgress#detail}.
+     *
+     * @param stopIds the GTFS stop_ids
+     * @param profile the operator profile, or null for the generic one
+     * @param progress where to report the progress
+     * @return the metadata of the stops that are in the feed
+     * @throws SQLException if the feed cannot be read
+     */
+    public List<OsmCacheDb.GtfsStopMetaRow> loadStopEnrichment(
+        Collection<String> stopIds, GtfsOperatorProfile profile, StepProgress progress
+    ) throws SQLException {
         if (stopIds == null || stopIds.isEmpty() || !hasTable("stops")) {
             return List.of();
         }
@@ -1068,7 +1086,9 @@ public class DuckDbGtfsFeed {
         try (Connection conn = DuckDbBridge.openConnection()) {
             List<String> allIds = new ArrayList<>(stops.keySet());
             int chunkSize = 2000;
+            int chunks = (allIds.size() + chunkSize - 1) / chunkSize;
             for (int i = 0; i < allIds.size(); i += chunkSize) {
+                progress.detail(tr("Lines serving each stop"), i / chunkSize, chunks);
                 List<String> chunk = allIds.subList(i, Math.min(allIds.size(), i + chunkSize));
                 routeRefs.putAll(loadStopRouteRefs(conn, chunk, activeProfile));
             }
@@ -1085,6 +1105,8 @@ public class DuckDbGtfsFeed {
             }
 
             if (tripsKnown) {
+                // one query over all stop_times: how long it takes is not known in advance
+                progress.detail(tr("Trips, directions and neighbouring stops"), 0, 0);
                 boolean hasCode = tableColumns(conn, "stops").contains("stop_code");
                 String digits = "NULLIF(regexp_extract(CAST(stop_id AS VARCHAR), '([0-9]+)$', 1), '')";
                 String refExpr = hasCode
