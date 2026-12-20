@@ -367,8 +367,8 @@ public final class GtfsStopChangeAnalyzer {
         }
 
         // A new ref goes to one OSM stop only: the stops that compete for the same GTFS stops share them out
-        Map<ObjRef, RefCandidate> assigned = assignNewRefs(candidatesByOsm.values().stream()
-            .flatMap(List::stream).filter(RefCandidate::proposesEdits).toList());
+        Map<ObjRef, RefCandidate> assigned = assignNewRefs(active.isLeftHandTraffic(), candidatesByOsm.values()
+            .stream().flatMap(List::stream).filter(RefCandidate::proposesEdits).toList());
         Set<ObjRef> explainedDisappeared = new HashSet<>();
         for (Map.Entry<ObjRef, List<RefCandidate>> e : candidatesByOsm.entrySet()) {
             RefCandidate chosen = assigned.get(e.getKey());
@@ -747,10 +747,15 @@ public final class GtfsStopChangeAnalyzer {
     /**
      * Gives each GTFS stop in {@code pool} to one OSM stop at most, and each OSM stop one GTFS stop at most. The OSM
      * stops that compete for the same GTFS stops (the two platforms of a stop whose refs both changed, say) are
-     * paired together: as many as can be, then those whose layout matches that of the GTFS stops best, so that the
-     * platform on each side of the street gets the ref of that side.
+     * paired together: as many as can be, then so that each platform is on the side of the street where traffic
+     * drives in the direction of its GTFS stop ({@link #wrongSideMetres}), then those whose layout matches that of
+     * the GTFS stops best.
+     *
+     * @param leftHandTraffic whether traffic drives on the left, as the profile says
+     * @param pool the candidates that would give an OSM stop a new ref
+     * @return the candidate chosen for each OSM stop that gets a new ref
      */
-    static Map<ObjRef, RefCandidate> assignNewRefs(List<RefCandidate> pool) {
+    static Map<ObjRef, RefCandidate> assignNewRefs(boolean leftHandTraffic, List<RefCandidate> pool) {
         Map<ObjRef, List<RefCandidate>> byOsm = new LinkedHashMap<>();
         Map<String, List<RefCandidate>> byGtfs = new HashMap<>();
         for (RefCandidate c : pool) {
@@ -779,7 +784,7 @@ public final class GtfsStopChangeAnalyzer {
             }
             List<List<RefCandidate>> options = osmGroup.stream().map(byOsm::get).toList();
             List<RefCandidate> chosen = osmGroup.size() <= MAX_EXHAUSTIVE_GROUP && gtfsGroup.size() <= MAX_EXHAUSTIVE_GROUP
-                ? new Assignment(options).best()
+                ? new Assignment(options, leftHandTraffic).best()
                 : greedy(options);
             for (RefCandidate c : chosen) {
                 out.put(c.osm().objRef(), c);
@@ -812,13 +817,16 @@ public final class GtfsStopChangeAnalyzer {
     /** Tries every way to pair a small group of OSM stops with GTFS stops. */
     private static final class Assignment {
         private final List<List<RefCandidate>> options;
+        private final boolean leftHandTraffic;
         private final RefCandidate[] current;
         private final Set<String> gtfsUsed = new HashSet<>();
         private List<RefCandidate> best = List.of();
+        private double bestWrongSide = Double.POSITIVE_INFINITY;
         private double bestCost = Double.POSITIVE_INFINITY;
 
-        Assignment(List<List<RefCandidate>> options) {
+        Assignment(List<List<RefCandidate>> options, boolean leftHandTraffic) {
             this.options = options;
+            this.leftHandTraffic = leftHandTraffic;
             this.current = new RefCandidate[options.size()];
         }
 
@@ -838,9 +846,14 @@ public final class GtfsStopChangeAnalyzer {
                         pairs.add(c);
                     }
                 }
+                double wrongSide = wrongSideMetres(pairs, leftHandTraffic);
                 double cost = layoutCost(pairs);
-                if (pairs.size() > best.size() || (pairs.size() == best.size() && cost < bestCost)) {
+                boolean better = pairs.size() != best.size() ? pairs.size() > best.size()
+                    : wrongSide != bestWrongSide ? wrongSide < bestWrongSide
+                    : cost < bestCost;
+                if (better) {
                     best = pairs;
+                    bestWrongSide = wrongSide;
                     bestCost = cost;
                 }
                 return;
@@ -855,6 +868,39 @@ public final class GtfsStopChangeAnalyzer {
             current[i] = null;
             search(i + 1, paired);
         }
+    }
+
+    /** Sideways distance (metres) below which two platforms count as on the same side: staggered, not facing. */
+    static final double SAME_SIDE_TOLERANCE_METERS = 1.0;
+
+    /**
+     * Returns how far platforms in {@code pairs} are on the wrong side of the street, summed over every two of them
+     * whose GTFS stops serve opposite directions: with traffic on the right, the platform for one direction lies to
+     * the right of the other platform, seen in that direction (on the left with left-hand traffic). Platforms less
+     * than {@link #SAME_SIDE_TOLERANCE_METERS} apart sideways tell nothing.
+     */
+    static double wrongSideMetres(List<RefCandidate> pairs, boolean leftHandTraffic) {
+        double wrong = 0;
+        for (int i = 0; i < pairs.size(); i++) {
+            for (int j = i + 1; j < pairs.size(); j++) {
+                RefCandidate a = pairs.get(i);
+                RefCandidate b = pairs.get(j);
+                double ba = a.gtfs().bearingDeg();
+                double bb = b.gtfs().bearingDeg();
+                if (!Double.isFinite(ba) || !Double.isFinite(bb) || angularDiffDeg(ba, bb) < OPPOSITE_DIRECTION_DEG) {
+                    continue;
+                }
+                // how far a lies to the right of b, seen in a's direction of travel
+                double east = (a.osm().lon() - b.osm().lon()) * 111_320.0 * Math.cos(Math.toRadians(a.osm().lat()));
+                double north = (a.osm().lat() - b.osm().lat()) * 111_320.0;
+                double right = east * Math.sin(Math.toRadians(ba + 90)) + north * Math.cos(Math.toRadians(ba + 90));
+                double onTrafficSide = leftHandTraffic ? -right : right;
+                if (onTrafficSide < -SAME_SIDE_TOLERANCE_METERS) {
+                    wrong -= onTrafficSide;
+                }
+            }
+        }
+        return wrong;
     }
 
     /**
