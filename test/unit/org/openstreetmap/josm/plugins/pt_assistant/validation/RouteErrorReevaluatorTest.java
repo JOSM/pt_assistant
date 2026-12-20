@@ -297,6 +297,41 @@ class RouteErrorReevaluatorTest {
         assertEquals(Set.of(route, area), RouteErrorReevaluator.relationsOf(stop));
     }
 
+    @Test
+    void aSolitaryStopPositionErrorGoesWhenItIsPartOfAWay() {
+        DataSet data = new DataSet();
+        Node a = new Node(new LatLon(50.0, 4.0));
+        Node stopPosition = new Node(new LatLon(50.0, 4.001));
+        stopPosition.put("public_transport", "stop_position");
+        stopPosition.put("bus", "yes");
+        data.addPrimitive(a);
+        data.addPrimitive(stopPosition);
+
+        List<TestError> errors = new ArrayList<>(RouteErrorReevaluator.nodeErrors(stopPosition));
+        assertEquals(1, errors.size(), "no way has the stop position");
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION, errors.get(0).getCode());
+        assertFalse(RouteErrorReevaluator.clearResolvedNodeErrors(errors, RouteErrorReevaluator::nodeErrors));
+
+        Way way = new Way();
+        way.put("highway", "residential");
+        way.setNodes(List.of(a, stopPosition));
+        data.addPrimitive(way);
+        assertTrue(RouteErrorReevaluator.clearResolvedNodeErrors(errors, RouteErrorReevaluator::nodeErrors));
+        assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void theNodeErrorsOfANodeThatCannotBeCheckedStay() {
+        Node node = new Node(new LatLon(50.0, 4.0));
+        PTAssistantValidatorTest test = new PTAssistantValidatorTest();
+        TestError error = TestError.builder(test, Severity.WARNING,
+            PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION).message("x").primitives(node).build();
+        List<TestError> errors = new ArrayList<>(List.of(error));
+
+        assertFalse(RouteErrorReevaluator.clearResolvedNodeErrors(errors, n -> null));
+        assertEquals(1, errors.size());
+    }
+
     private static boolean clearGaps(List<TestError> errors, Relation route) {
         return RouteErrorReevaluator.clearResolvedErrors(errors, List.of(route), List.of(
             new RouteErrorReevaluator.Rule(
