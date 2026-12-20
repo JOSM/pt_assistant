@@ -61,6 +61,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheProvisioner;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheUpdater;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmStopBboxFetcher;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.ReportJump;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.LastColumnFill;
 import org.openstreetmap.josm.tools.Logging;
 
 /**
@@ -72,6 +73,8 @@ public final class GtfsStopChangesDialog extends JDialog {
 
     private static final DateTimeFormatter DATE_FMT =
         DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault());
+    /** The narrowest the Notes column gets when it fills the rest of the table's width. */
+    private static final int NOTES_MIN_WIDTH = 260;
 
     private static final Color BG_TAG = new Color(220, 252, 231);
     private static final Color BG_DISAPPEARED = new Color(254, 226, 226);
@@ -152,10 +155,10 @@ public final class GtfsStopChangesDialog extends JDialog {
         add(northPanel, BorderLayout.NORTH);
 
         table.setAutoCreateRowSorter(true);
-        table.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
         table.setRowHeight(22);
         table.setDefaultRenderer(Object.class, new ChangeCellRenderer());
-        int[] widths = {145, 95, 90, 140, 210, 180, 160, 65, 65, 80, 260};
+        // the widths a mapper settled on in the dialog; Notes, the last column, fills the rest (LastColumnFill)
+        int[] widths = {127, 88, 75, 117, 136, 75, 75, 28, 29, 75, NOTES_MIN_WIDTH};
         for (int i = 0; i < widths.length && i < table.getColumnCount(); i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
         }
@@ -169,7 +172,9 @@ public final class GtfsStopChangesDialog extends JDialog {
             }
         });
         table.getSelectionModel().addListSelectionListener(e -> updateButtonStates());
-        add(new JScrollPane(table), BorderLayout.CENTER);
+        JScrollPane tableScroll = new JScrollPane(table);
+        LastColumnFill.install(table, tableScroll, NOTES_MIN_WIDTH);
+        add(tableScroll, BorderLayout.CENTER);
 
         JPanel bottomBar = new JPanel(new BorderLayout(8, 4));
         bottomBar.setBorder(BorderFactory.createEmptyBorder(4, 8, 6, 8));
