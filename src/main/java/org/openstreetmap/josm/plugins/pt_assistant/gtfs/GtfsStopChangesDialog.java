@@ -41,6 +41,7 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.TableColumn;
 
 import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.data.UndoRedoHandler;
@@ -498,6 +499,7 @@ public final class GtfsStopChangesDialog extends JDialog {
             filtered.add(r);
         }
         tableModel.setRows(filtered, profile.getStopOperatorNameKey(), profile.getStopRouteRefKey());
+        renameHeaders();
         updateButtonStates();
         if (!allRows.isEmpty()) {
             statusLabel.setText(trn("Showing {0} of {1} flagged stop", "Showing {0} of {1} flagged stops",
@@ -637,23 +639,30 @@ public final class GtfsStopChangesDialog extends JDialog {
         super.dispose();
     }
 
+    /** Gives the columns the headers of the model, which name the profile's keys, keeping their widths. */
+    private void renameHeaders() {
+        for (int i = 0; i < table.getColumnCount(); i++) {
+            TableColumn column = table.getColumnModel().getColumn(i);
+            column.setHeaderValue(tableModel.getColumnName(column.getModelIndex()));
+        }
+        table.getTableHeader().repaint();
+    }
+
     private static final class StopChangesTableModel extends AbstractTableModel {
         private List<StopChangeRow> rows = List.of();
         private String opNameCol = "name:<Op>";
         private String routeRefCol = "route_ref";
 
+        /**
+         * Shows {@code rows}. The headers of the profile's keys are renamed by the dialog
+         * ({@link GtfsStopChangesDialog#renameHeaders}), not by a structure change, which would rebuild the columns
+         * and lose their widths.
+         */
         void setRows(List<StopChangeRow> rows, String opNameKey, String routeRefKey) {
             this.rows = rows;
-            String newOp = (opNameKey == null || opNameKey.isEmpty()) ? "name:<Op>" : opNameKey;
-            String newRr = (routeRefKey == null || routeRefKey.isEmpty()) ? "route_ref" : routeRefKey;
-            boolean headerChanged = !newOp.equals(this.opNameCol) || !newRr.equals(this.routeRefCol);
-            this.opNameCol = newOp;
-            this.routeRefCol = newRr;
-            if (headerChanged) {
-                fireTableStructureChanged();
-            } else {
-                fireTableDataChanged();
-            }
+            this.opNameCol = (opNameKey == null || opNameKey.isEmpty()) ? "name:<Op>" : opNameKey;
+            this.routeRefCol = (routeRefKey == null || routeRefKey.isEmpty()) ? "route_ref" : routeRefKey;
+            fireTableDataChanged();
         }
 
         @Override
