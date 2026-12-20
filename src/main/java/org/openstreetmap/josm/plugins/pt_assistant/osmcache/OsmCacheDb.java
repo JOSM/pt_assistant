@@ -2001,6 +2001,219 @@ public final class OsmCacheDb {
         }
     }
 
+    // ---------------------------------------------------------------- GTFS trip variants
+
+    /**
+     * A stop pattern of a GTFS route with the schedule facts that the trip-change check uses, stored in
+     * {@code gtfs_trip_variant}. It does not depend on the operator profile, and the feed id changes with the
+     * feed's content, so the row stays valid for as long as the feed id is in use.
+     *
+     * @param routeId the GTFS route id
+     * @param idx the position among the variants of its route
+     * @param stopIds the stop ids in the order the trips call at them
+     * @param tripCount the number of trips that follow this pattern
+     * @param shapeId the representative shape id, "" if none
+     * @param headsign the representative headsign, "" if none
+     * @param firstTripId the first of the variant's trip ids in sort order, "" if none
+     * @param openingHours the opening_hours value of the variant's schedule, "" if unknown
+     * @param firstDate the first date the variant runs on, null if unknown
+     * @param lastDate the last date the variant runs on, null if unknown
+     * @param feedFirstDate the first date the feed covers, null if unknown
+     * @param feedLastDate the last date the feed covers, null if unknown
+     */
+    public record GtfsTripVariantRow(String routeId, int idx, List<String> stopIds, int tripCount, String shapeId,
+        String headsign, String firstTripId, String openingHours, LocalDate firstDate, LocalDate lastDate,
+        LocalDate feedFirstDate, LocalDate feedLastDate) {
+    }
+
+    /** Separates the stop ids in {@code gtfs_trip_variant.stop_ids}, as DuckDbGtfsFeed does in its queries. */
+    private static final String STOP_ID_SEPARATOR = "\u001f";
+
+    /** Tells whether the (route, stop) pairs of the feed's trips are stored in {@code gtfs_route_stop}. */
+    public static boolean hasGtfsRouteStops(String feedId) throws SQLException {
+        synchronized (LOCK) {
+            try (Connection conn = open();
+                 PreparedStatement ps = conn.prepareStatement(
+                     "SELECT 1 FROM gtfs_route_stop_feed WHERE feed_id = ?")) {
+                ps.setString(1, feedId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next();
+                }
+            }
+        }
+    }
+
+    /** Stores the distinct (route, stop) pairs of the feed's trips, replacing those stored earlier for it. */
+    public static void syncGtfsRouteStops(String feedId, DuckDbGtfsFeed feed) throws SQLException {
+        String select = null;
+        if (feed.hasTable("trips") && feed.hasTable("stop_times")) {
+            select = "SELECT DISTINCT CAST(t.route_id AS VARCHAR), CAST(st.stop_id AS VARCHAR) FROM " // compliance-ignore: SEC-SQLI internal table expression, path escaped by DuckDbGtfsFeed
+                + feed.sqlTableExpr("stop_times") + " st JOIN " + feed.sqlTableExpr("trips")
+                + " t ON CAST(t.trip_id AS VARCHAR) = CAST(st.trip_id AS VARCHAR)";
+        }
+        syncGtfsRouteStops(feedId, select);
+    }
+
+    /**
+     * Replaces the (route, stop) pairs of a feed with those that the query returns.
+     *
+     * @param routeStopsSelect a query returning (route_id, stop_id), or null for a feed without trips
+     */
+    static void syncGtfsRouteStops(String feedId, String routeStopsSelect) throws SQLException {
+        withTransaction(conn -> {
+            execute(conn, "DELETE FROM gtfs_route_stop WHERE feed_id = ?", feedId);
+            if (routeStopsSelect != null) {
+                // routeStopsSelect is built by this plugin from the feed's own file paths (DuckDbGtfsFeed)
+                execute(conn, "INSERT INTO gtfs_route_stop SELECT DISTINCT ?, r, s FROM (" + routeStopsSelect // compliance-ignore: SEC-SQLI internal table expression, path escaped by DuckDbGtfsFeed
+                    + ") x(r, s) WHERE r IS NOT NULL AND r <> '' AND s IS NOT NULL", feedId);
+            }
+            execute(conn, "DELETE FROM gtfs_route_stop_feed WHERE feed_id = ?", feedId);
+            execute(conn, "INSERT INTO gtfs_route_stop_feed VALUES (?, now())", feedId);
+        });
+    }
+
+    /**
+     * Returns the ids of the feed's routes that have a trip calling at a stop inside {@code bbox}. Needs the
+     * feed's stops ({@link #syncGtfsStops}) and route stops ({@link #syncGtfsRouteStops}) in the cache.
+     */
+    public static Set<String> gtfsRouteIdsInBbox(String feedId, BBox bbox) throws SQLException {
+        String sql = "SELECT DISTINCT rs.route_id FROM gtfs_route_stop rs JOIN gtfs_stop g "
+            + "ON g.feed_id = rs.feed_id AND g.stop_id = rs.stop_id "
+            + "WHERE rs.feed_id = ? AND g.lat BETWEEN ? AND ? AND g.lon BETWEEN ? AND ? ORDER BY 1";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, feedId);
+                ps.setDouble(2, bbox.minLat());
+                ps.setDouble(3, bbox.maxLat());
+                ps.setDouble(4, bbox.minLon());
+                ps.setDouble(5, bbox.maxLon());
+                Set<String> out = new LinkedHashSet<>();
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(rs.getString(1));
+                    }
+                }
+                return out;
+            }
+        }
+    }
+
+    /** Returns those of {@code routeIds} whose variants are not stored yet for the feed. */
+    public static Set<String> gtfsRoutesWithoutTripVariants(String feedId, Collection<String> routeIds)
+        throws SQLException {
+        Set<String> out = new LinkedHashSet<>();
+        if (routeIds.isEmpty()) {
+            return out;
+        }
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                tempStrings(conn, "want_route", new LinkedHashSet<>(routeIds));
+                try (PreparedStatement ps = conn.prepareStatement("SELECT w.v FROM want_route w "
+                    + "WHERE NOT EXISTS (SELECT 1 FROM gtfs_trip_variant_route r "
+                    + "WHERE r.feed_id = ? AND r.route_id = w.v) ORDER BY 1")) {
+                    ps.setString(1, feedId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            out.add(rs.getString(1));
+                        }
+                    }
+                }
+                try (Statement st = conn.createStatement()) {
+                    st.execute("DROP TABLE want_route");
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Stores the variants of {@code routeIds}, replacing those stored earlier for these routes. A route of
+     * {@code routeIds} without a row counts as stored too: it has no variants.
+     */
+    public static void replaceGtfsTripVariants(String feedId, Collection<String> routeIds,
+        Collection<GtfsTripVariantRow> rows) throws SQLException {
+        if (routeIds.isEmpty()) {
+            return;
+        }
+        withTransaction(conn -> {
+            tempStrings(conn, "done_route", new LinkedHashSet<>(routeIds));
+            execute(conn, "DELETE FROM gtfs_trip_variant WHERE feed_id = ? "
+                + "AND route_id IN (SELECT v FROM done_route)", feedId);
+            execute(conn, "DELETE FROM gtfs_trip_variant_route WHERE feed_id = ? "
+                + "AND route_id IN (SELECT v FROM done_route)", feedId);
+            try (PreparedStatement ins = conn.prepareStatement(
+                    "INSERT INTO gtfs_trip_variant VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                for (GtfsTripVariantRow r : rows) {
+                    ins.setString(1, feedId);
+                    ins.setString(2, r.routeId());
+                    ins.setInt(3, r.idx());
+                    ins.setString(4, String.join(STOP_ID_SEPARATOR, r.stopIds()));
+                    ins.setInt(5, r.tripCount());
+                    ins.setString(6, r.shapeId());
+                    ins.setString(7, r.headsign());
+                    ins.setString(8, r.firstTripId());
+                    ins.setString(9, r.openingHours());
+                    ins.setString(10, isoDate(r.firstDate()));
+                    ins.setString(11, isoDate(r.lastDate()));
+                    ins.setString(12, isoDate(r.feedFirstDate()));
+                    ins.setString(13, isoDate(r.feedLastDate()));
+                    ins.addBatch();
+                }
+                ins.executeBatch();
+            }
+            execute(conn, "INSERT INTO gtfs_trip_variant_route SELECT ?, v, now() FROM done_route", feedId);
+            execute(conn, "DROP TABLE done_route");
+        });
+    }
+
+    /** Returns the stored variants of {@code routeIds}, by route id and then by their position in the route. */
+    public static List<GtfsTripVariantRow> loadGtfsTripVariants(String feedId, Collection<String> routeIds)
+        throws SQLException {
+        List<GtfsTripVariantRow> out = new ArrayList<>();
+        if (routeIds.isEmpty()) {
+            return out;
+        }
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                tempStrings(conn, "want_route", new LinkedHashSet<>(routeIds));
+                try (PreparedStatement ps = conn.prepareStatement("SELECT v.route_id, v.idx, v.stop_ids, "
+                    + "v.trip_count, v.shape_id, v.headsign, v.first_trip_id, v.opening_hours, v.first_date, "
+                    + "v.last_date, v.feed_first_date, v.feed_last_date FROM gtfs_trip_variant v "
+                    + "JOIN want_route w ON w.v = v.route_id WHERE v.feed_id = ? ORDER BY v.route_id, v.idx")) {
+                    ps.setString(1, feedId);
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            String stops = rs.getString(3);
+                            out.add(new GtfsTripVariantRow(rs.getString(1), rs.getInt(2),
+                                stops == null || stops.isEmpty() ? List.of()
+                                    : List.of(stops.split(STOP_ID_SEPARATOR, -1)),
+                                rs.getInt(4), nullToEmpty(rs.getString(5)), nullToEmpty(rs.getString(6)),
+                                nullToEmpty(rs.getString(7)), nullToEmpty(rs.getString(8)),
+                                parseIsoDate(rs.getString(9)), parseIsoDate(rs.getString(10)),
+                                parseIsoDate(rs.getString(11)), parseIsoDate(rs.getString(12))));
+                        }
+                    }
+                }
+                try (Statement st = conn.createStatement()) {
+                    st.execute("DROP TABLE want_route");
+                }
+            }
+        }
+        return out;
+    }
+
+    private static String isoDate(LocalDate date) {
+        return date == null ? null : date.toString();
+    }
+
+    private static LocalDate parseIsoDate(String text) {
+        return text == null || text.isEmpty() ? null : LocalDate.parse(text);
+    }
+
+    private static String nullToEmpty(String s) {
+        return s == null ? "" : s;
+    }
+
     /** Upserts profile-dependent GTFS stop metadata rows for {@code (feedId, profileId)}. */
     public static void upsertGtfsStopMeta(String feedId, String profileId, Collection<GtfsStopMetaRow> rows)
         throws SQLException {

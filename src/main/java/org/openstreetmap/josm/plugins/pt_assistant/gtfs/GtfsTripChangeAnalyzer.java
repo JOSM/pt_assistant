@@ -20,7 +20,6 @@ import java.util.Set;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
-import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSchedule;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.BBox;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.CachedRouteRow;
@@ -130,14 +129,16 @@ public final class GtfsTripChangeAnalyzer {
     }
 
     /**
-     * Loads cached OSM routes and GTFS variants touching {@code bbox}, then analyzes all trip/route changes.
+     * Loads cached OSM routes and GTFS variants touching {@code bbox}, then analyzes all trip/route changes. The
+     * GTFS variants and their schedules come from the cache ({@link GtfsTripVariantCache}); routes not in it yet
+     * are read from the feed and stored. Needs the feed's stops in the cache ({@link OsmCacheDb#syncGtfsStops}).
      */
     public static AnalysisResult analyzeFromCache(
         String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile, BBox bbox
     ) throws SQLException {
         GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
         List<CachedRouteRow> osmRoutes = OsmCacheDb.loadCachedRoutesInBbox(bbox);
-        Set<String> bboxRouteIds = feed.loadRouteIdsInBbox(bbox);
+        Set<String> bboxRouteIds = GtfsTripVariantCache.routeIdsInBbox(feedId, feed, bbox);
         if (bboxRouteIds.isEmpty()) {
             return analyze(osmRoutes, List.of(), active);
         }
@@ -150,23 +151,19 @@ public final class GtfsTripChangeAnalyzer {
                 routesById.put(r.getRouteId(), r);
             }
         }
-        List<GtfsVariant> variants = feed.loadStopPatterns(routesById.keySet(), false, 1);
+        List<GtfsTripVariantCache.CachedVariant> variants =
+            GtfsTripVariantCache.variants(feedId, feed, routesById.keySet());
         Set<String> stopIds = new LinkedHashSet<>();
-        for (GtfsVariant v : variants) {
-            stopIds.addAll(v.getStopIds());
+        for (GtfsTripVariantCache.CachedVariant cv : variants) {
+            stopIds.addAll(cv.variant().getStopIds());
         }
         Map<String, GtfsStop> stopsById = feed.loadStops(stopIds);
-        List<GtfsVariantSchedule> schedules = feed.loadSchedules(routesById.keySet(), variants);
-        Map<Integer, GtfsVariantSchedule> schedByIndex = new HashMap<>();
-        for (GtfsVariantSchedule s : schedules) {
-            schedByIndex.put(s.getVariantIndex(), s);
-        }
         int tempMaxDays = active.getScheduleOptions().temporaryMaxDays();
 
         List<GtfsVariantInput> inputs = new ArrayList<>(variants.size());
         Set<GtfsVariantInput> outsideBox = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-        for (int i = 0; i < variants.size(); i++) {
-            GtfsVariant v = variants.get(i);
+        for (GtfsTripVariantCache.CachedVariant cv : variants) {
+            GtfsVariant v = cv.variant();
             GtfsRoute route = routesById.get(v.getRouteId());
             if (route == null) {
                 continue;
@@ -178,9 +175,8 @@ public final class GtfsTripChangeAnalyzer {
                 String name = st != null ? active.normalizeStopName(st) : "";
                 stopKeys.add(new GtfsStopKey(sid, ref, name));
             }
-            GtfsVariantSchedule sched = schedByIndex.get(i);
-            boolean temp = sched != null && sched.isShortLived(tempMaxDays);
-            String hours = sched != null ? safe(sched.getOpeningHours()) : "";
+            boolean temp = cv.isShortLived(tempMaxDays);
+            String hours = safe(cv.openingHours());
             GtfsVariantInput input = new GtfsVariantInput(route, v, List.copyOf(stopKeys), temp, hours);
             inputs.add(input);
             // a variant of a line that passes through the box may itself stay outside it. It still takes part in
