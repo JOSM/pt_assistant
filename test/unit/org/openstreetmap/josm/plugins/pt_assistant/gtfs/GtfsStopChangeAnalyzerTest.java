@@ -302,7 +302,8 @@ class GtfsStopChangeAnalyzerTest {
         AnalysisResult res = GtfsStopChangeAnalyzer.analyze(
             List.of(stale, replacement), List.of(newStop), Map.of(new ObjRef("n", 621), 90.0), Map.of(), dl, 100.0);
         List<StopChangeRow> forStale = res.rows().stream().filter(r -> r.osmStop().osmId() == 621).toList();
-        assertTrue(forStale.stream().noneMatch(StopChangeRow::hasTagEdits), forStale.toString());
+        // no new ref; only the fixme of a stop the feed dropped
+        assertTrue(forStale.stream().noneMatch(r -> r.tagsToSet().containsKey("ref:De_Lijn")), forStale.toString());
         assertTrue(forStale.stream().anyMatch(r -> r.kind() == ChangeKind.DISAPPEARED));
     }
 
@@ -495,7 +496,7 @@ class GtfsStopChangeAnalyzerTest {
         AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(osm), gtfs, Map.of(), Map.of(),
             deLijnProfile(), GtfsStopChangeAnalyzer.DEFAULT_REF_CHANGE_MAX_METERS);
 
-        assertTrue(res.rows().stream().noneMatch(StopChangeRow::hasTagEdits));
+        assertTrue(res.rows().stream().noneMatch(r -> r.tagsToSet().containsKey("ref:De_Lijn")));
         assertTrue(res.rows().stream().anyMatch(r -> r.kind() == ChangeKind.AMBIGUOUS_TWO_STOPS));
     }
 
@@ -521,6 +522,84 @@ class GtfsStopChangeAnalyzerTest {
         expected.put("network", null);
         expected.put("operator:wikidata", null);
         assertEquals(expected, edits);
+    }
+
+    @Test
+    void aStopTheFeedDroppedGetsAFixmeLosesItsRouteRefAndTheUninterestingTags() {
+        GtfsOperatorProfile dl = new GtfsOperatorProfile(
+            "be-delijn", "De Lijn", "gr:delijn:", "De Lijn", "ref:De_Lijn",
+            List.of("ref:De_Lijn", "gtfs:stop_id", "ref"),
+            null, Map.of(), GtfsNameConverter.IDENTITY,
+            50.0, "route_ref:De_Lijn", Map.of("highway", "bus_stop"), "", Map.of(), List.of("network", "*:wikidata"));
+        String fixme = GtfsStopChangeAnalyzer.disappearedFixme(dl);
+        assertEquals("Not served by De Lijn according to its GTFS feed: remove the stop, or keep it and explain why"
+            + " in note", fixme);
+        CachedStopRow gone = osmPlatform(1, 50.88, 4.70, Map.of("name", "Kerk", "ref:De_Lijn", "399999",
+            "route_ref:De_Lijn", "1;2", "route_ref", "71", "network", "DLVB", "operator:wikidata", "Q614819",
+            "fixme", "check the shelter"));
+        CachedStopRow kept = osmPlatform(2, 50.89, 4.70, Map.of("name", "Plein", "ref:De_Lijn", "399998",
+            "route_ref:De_Lijn", "3", "network", "DLVB", "note", "kept for the school buses"));
+        // in stops.txt, but no trip serves it; the feed still lists a line there, which is strange
+        CachedStopRow odd = osmPlatform(3, 50.90, 4.70, Map.of("name", "Markt", "ref:De_Lijn", "300003",
+            "route_ref:De_Lijn", "4"));
+        GtfsStopRow oddGtfs = new GtfsStopRow("dl:300003", "Markt", "Markt", 50.90, 4.70, "300003", "5", 0, 90.0,
+            "", "", true);
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(gone, kept, odd), List.of(oddGtfs), Map.of(),
+            Map.of(), Map.of(new ObjRef("n", 1), Set.of("1", "2")), dl, 100.0);
+
+        StopChangeRow r1 = disappeared(res, 1);
+        assertEquals(Map.of("fixme", "check the shelter;" + fixme), r1.tagsToSet());
+        // route_ref belongs to another operator and stays
+        assertEquals(Set.of("route_ref:De_Lijn", "network", "operator:wikidata"), r1.tagsToRemove());
+        assertTrue(r1.routeRefChanged());
+        assertEquals("", r1.proposedRouteRef());
+        assertTrue(r1.note().contains("1, 2"), r1.note());
+
+        StopChangeRow r2 = disappeared(res, 2);
+        assertFalse(r2.hasTagEdits(), "a mapper kept it and said why");
+
+        StopChangeRow r3 = disappeared(res, 3);
+        assertEquals("5", r3.tagsToSet().get("route_ref:De_Lijn"));
+        assertEquals(fixme, r3.tagsToSet().get("fixme"));
+        assertTrue(r3.note().contains("5"), r3.note());
+
+        assertEquals("a;b", GtfsStopChangeAnalyzer.withFixme("a;b", "b"));
+        assertEquals("b", GtfsStopChangeAnalyzer.withFixme(" ", "b"));
+    }
+
+    @Test
+    void linesTheFeedLeavesOutStayInRouteRefAndKeepAStopInUse() {
+        GtfsOperatorProfile dl = new GtfsOperatorProfile(
+            "be-delijn", "De Lijn", "gr:delijn:", "De Lijn", "ref:De_Lijn",
+            List.of("ref:De_Lijn", "gtfs:stop_id", "ref"),
+            null, Map.of(), GtfsNameConverter.IDENTITY,
+            50.0, "route_ref:De_Lijn", Map.of("highway", "bus_stop"), "F\\d+;Flex");
+        // only the on-demand line serves it: not gone, so not listed
+        CachedStopRow flexOnly = osmPlatform(1, 50.88, 4.70, Map.of("name", "Veld", "ref:De_Lijn", "399990",
+            "route_ref:De_Lijn", "Flex"));
+        // its regular line left; the on-demand line stays, and so does the stop
+        CachedStopRow flexAndLine = osmPlatform(2, 50.89, 4.70, Map.of("name", "Dorp", "ref:De_Lijn", "399991",
+            "route_ref:De_Lijn", "12;Flex"));
+        // a served stop keeps Flex when its lines change
+        CachedStopRow served = osmPlatform(3, 50.90, 4.70, Map.of("name", "Markt", "ref:De_Lijn", "300003",
+            "route_ref:De_Lijn", "4;Flex"));
+        GtfsStopRow servedGtfs = gtfsStop("dl:300003", "300003", "Markt", 50.90, 4.70, "4;5", 90.0);
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(flexOnly, flexAndLine, served),
+            List.of(servedGtfs), Map.of(), Map.of(), dl, 100.0);
+
+        assertTrue(res.rows().stream().noneMatch(r -> r.osmStop().osmId() == 1), res.rows().toString());
+        StopChangeRow r2 = disappeared(res, 2);
+        assertEquals(Map.of("route_ref:De_Lijn", "Flex"), r2.tagsToSet());
+        assertTrue(r2.note().contains("Flex"), r2.note());
+        StopChangeRow r3 = res.rows().stream().filter(r -> r.osmStop().osmId() == 3).findFirst().orElseThrow();
+        assertEquals("4;5;Flex", r3.tagsToSet().get("route_ref:De_Lijn"));
+    }
+
+    private static StopChangeRow disappeared(AnalysisResult res, long osmId) {
+        return res.rows().stream().filter(r -> r.osmStop().osmId() == osmId && r.kind() == ChangeKind.DISAPPEARED)
+            .findFirst().orElseThrow();
     }
 
     private static String refProposedFor(AnalysisResult res, long osmId) {
