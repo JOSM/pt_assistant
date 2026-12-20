@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.FileInputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -21,7 +23,10 @@ import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.projection.ProjectionRegistry;
+import org.openstreetmap.josm.data.projection.Projections;
 import org.openstreetmap.josm.data.validation.Severity;
+import org.openstreetmap.josm.io.OsmReader;
 import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
@@ -330,6 +335,50 @@ class RouteErrorReevaluatorTest {
 
         assertFalse(RouteErrorReevaluator.clearResolvedNodeErrors(errors, n -> null));
         assertEquals(1, errors.size());
+    }
+
+    @Test
+    void theStopByStopCheckFindsWhatTheValidatorFinds() throws Exception {
+        ProjectionRegistry.setProjection(Projections.getProjectionByCode("EPSG:3857"));
+        DataSet data;
+        try (InputStream in = new FileInputStream("test/data/duesseldorf_roundabout.osm")) {
+            data = OsmReader.parseDataSet(in, null);
+        }
+        PTAssistantValidatorTest validator = new PTAssistantValidatorTest();
+        validator.startTest(null);
+        data.getRelations().forEach(validator::visit);
+        validator.endTest();
+        List<TestError> real = new ArrayList<>();
+        for (TestError error : validator.getErrors()) {
+            if (error.getCode() == PTAssistantValidatorTest.ERROR_CODE_STOP_BY_STOP) {
+                real.add(error);
+            }
+        }
+        assertFalse(real.isEmpty(), "the data has a wrong stretch between two stops");
+
+        Set<Set<?>> mine = new HashSet<>();
+        for (Relation route : data.getRelations()) {
+            Collection<TestError> found = RouteErrorReevaluator.stopByStopErrors(route);
+            if (found != null) {
+                found.forEach(error -> mine.add(new HashSet<Object>(error.getHighlighted())));
+            }
+        }
+        Set<Set<?>> theirs = new HashSet<>();
+        real.forEach(error -> theirs.add(new HashSet<Object>(error.getHighlighted())));
+        assertEquals(theirs, mine);
+
+        // nothing goes while the stretch is still wrong, everything when the check finds none
+        List<TestError> errors = new ArrayList<>(real);
+        Function<TestError, Object> key = error -> new HashSet<Object>(error.getHighlighted());
+        Set<Integer> codes = Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_BY_STOP);
+        for (Relation route : data.getRelations()) {
+            clearWith(errors, route, codes, key, RouteErrorReevaluator::stopByStopErrors);
+        }
+        assertEquals(real.size(), errors.size());
+        for (Relation route : data.getRelations()) {
+            clearWith(errors, route, codes, key, r -> List.of());
+        }
+        assertTrue(errors.isEmpty());
     }
 
     private static boolean clearGaps(List<TestError> errors, Relation route) {

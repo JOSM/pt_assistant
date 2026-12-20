@@ -314,6 +314,16 @@ public class SegmentChecker extends Checker {
      * consecutive stops and checking if the ways between them are correct
      */
     public void performStopByStopTest() {
+        performStopByStopTest(wrongSegmentBuilders);
+    }
+
+    /**
+     * Checks each segment between two stops.
+     *
+     * @param sink where the errors are put, with the segment each one is about; the validator uses the static
+     *     collection that its end of the test builds the errors from, and a check that only looks must not touch it
+     */
+    void performStopByStopTest(Map<TestError.Builder, PTRouteSegment> sink) {
 
         if (getManager().getPTStopCount() < 2) {
             return;
@@ -339,7 +349,7 @@ public class SegmentChecker extends Checker {
 
             if (firstNode == null) {
                 // check if this error has just been reported:
-                if (wrongSegmentBuilders.isEmpty() && lastCreatedBuilderHighlighted != null && lastCreatedBuilderHighlighted.size() == 1
+                if (sink.isEmpty() && lastCreatedBuilderHighlighted != null && lastCreatedBuilderHighlighted.size() == 1
                         && lastCreatedBuilderHighlighted.get(0) == startWay) {
                     // do nothing, this error has already been reported in
                     // the previous route segment
@@ -351,7 +361,7 @@ public class SegmentChecker extends Checker {
                     builder.primitives(primitives);
                     builder.highlight(Collections.singletonList(startWay));
                     PTRouteSegment routeSegment = new PTRouteSegment(startStop, endStop, segmentWays, relation);
-                    wrongSegmentBuilders.put(builder, routeSegment);
+                    sink.put(builder, routeSegment);
                 }
                 continue;
             }
@@ -370,7 +380,7 @@ public class SegmentChecker extends Checker {
                 builder.primitives(primitives);
                 builder.highlight(highlighted);
                 lastCreatedBuilderHighlighted = highlighted;
-                wrongSegmentBuilders.put(builder, routeSegment);
+                sink.put(builder, routeSegment);
             }
         }
     }
