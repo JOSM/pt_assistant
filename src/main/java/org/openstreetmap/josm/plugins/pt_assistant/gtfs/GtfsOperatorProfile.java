@@ -656,6 +656,35 @@ public final class GtfsOperatorProfile {
         return out;
     }
 
+    /**
+     * Completes {@code edits} (see {@link TagEdits}) for a stop with {@code tags}, the one place that decides which
+     * tags come off a stop: it drops the edits that change nothing, removes {@link #getStopOperatorNameKey()} where it
+     * would equal {@code name}, and, if the stop changes at all, removes the tags of
+     * {@link #stopTagsToRemoveAmong}.
+     *
+     * @param tags the stop's current tags
+     * @param edits the edits so far, completed in place
+     * @return whether the operator name key is removed because it equals {@code name}
+     */
+    public boolean completeStopEdit(Map<String, String> tags, Map<String, String> edits) {
+        TagEdits.dropNoOps(tags, edits);
+        boolean redundantOpName = false;
+        String opNameKey = getStopOperatorNameKey();
+        if (!opNameKey.isEmpty()) {
+            String opName = TagEdits.after(tags, edits, opNameKey);
+            if (!opName.isEmpty() && opName.equals(TagEdits.after(tags, edits, "name"))) {
+                edits.put(opNameKey, null);
+                redundantOpName = true;
+            }
+        }
+        if (!edits.isEmpty()) {
+            for (String k : stopTagsToRemoveAmong(tags.keySet())) {
+                edits.putIfAbsent(k, null);
+            }
+        }
+        return redundantOpName;
+    }
+
     public String getId() {
         return id;
     }

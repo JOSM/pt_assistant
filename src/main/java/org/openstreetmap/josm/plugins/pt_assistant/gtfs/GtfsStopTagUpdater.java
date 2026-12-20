@@ -4,12 +4,10 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 
 import org.openstreetmap.josm.command.ChangePropertyCommand;
@@ -25,12 +23,12 @@ import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.ObjRef;
 
 /**
  * Builds undoable JOSM {@link Command}s to apply tag updates from {@link GtfsStopChangeAnalyzer} to OSM stops
- * in a {@link DataSet}, enforcing removal of {@code name:<Op>} whenever {@code name} and {@code name:<Op>} match.
+ * in a {@link DataSet}.
  * <p>
  * The edits were worked out from the cached copy of each stop. A stop whose affected tags differ in the data set
  * (edited by the mapper, or newer on the server than in the cache) is left alone, and so is a stop for which the
- * selected rows propose different values for the same tag. On every stop it changes, it also removes the tags that
- * the profile lists under "Stop tags to remove" ({@link GtfsOperatorProfile#stopTagsToRemoveAmong}).
+ * selected rows propose different values for the same tag. The tags that come off a stop are decided by
+ * {@link GtfsOperatorProfile#completeStopEdit}, as in the analyzer, once the rows of a stop are merged.
  */
 public final class GtfsStopTagUpdater {
 
@@ -53,7 +51,8 @@ public final class GtfsStopTagUpdater {
         if (dataSet == null || rows == null || rows.isEmpty()) {
             return new UpdatePlan(null, 0, 0, 0);
         }
-        String opNameKey = profile != null ? profile.getStopOperatorNameKey() : "";
+        GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
+        String opNameKey = active.getStopOperatorNameKey();
 
         Map<ObjRef, List<StopChangeRow>> byStop = new LinkedHashMap<>();
         for (StopChangeRow row : rows) {
@@ -73,53 +72,28 @@ public final class GtfsStopTagUpdater {
                 continue;
             }
 
-            Map<String, String> toSet = new LinkedHashMap<>();
-            Set<String> toRemove = new LinkedHashSet<>();
-            if (!merge(stopRows, toSet, toRemove)) {
+            Map<String, String> edits = TagEdits.merge(stopRows, StopChangeRow::tagsToSet, StopChangeRow::tagsToRemove);
+            if (edits == null) {
                 conflicting++;
                 continue;
             }
 
-            Set<String> affected = new LinkedHashSet<>(toSet.keySet());
-            affected.addAll(toRemove);
+            Set<String> affected = new LinkedHashSet<>(edits.keySet());
             if (!opNameKey.isEmpty() && (affected.contains("name") || affected.contains(opNameKey))) {
                 // whether name:<Op> is redundant depends on both
                 affected.add("name");
                 affected.add(opNameKey);
             }
-            if (!unchangedSinceAnalysis(existing, cached, affected)) {
+            Map<String, String> liveTags = existing.getKeys();
+            if (!TagEdits.unchanged(liveTags, cached.tags(), affected)) {
                 outdated++;
                 continue;
             }
 
-            // null removes the tag (ChangePropertyCommand)
-            Map<String, String> target = new HashMap<>();
-            toSet.forEach((k, v) -> {
-                if (!v.equals(existing.get(k))) {
-                    target.put(k, v);
-                }
-            });
-            for (String k : toRemove) {
-                if (existing.hasKey(k)) {
-                    target.put(k, null);
-                }
-            }
-            // Invariant: whenever name and name:<Op> are equal on the resulting stop, remove name:<Op>
-            if (!opNameKey.isEmpty()) {
-                String finalName = target.containsKey("name") ? target.get("name") : existing.get("name");
-                String finalOpName = target.containsKey(opNameKey) ? target.get(opNameKey) : existing.get(opNameKey);
-                if (finalName != null && finalOpName != null && finalName.trim().equals(finalOpName.trim())) {
-                    target.put(opNameKey, null);
-                }
-            }
-            if (!target.isEmpty() && profile != null) {
-                // the tags that the profile takes off every stop it changes (network, *:wikidata, ...)
-                for (String k : profile.stopTagsToRemoveAmong(existing.keySet())) {
-                    target.putIfAbsent(k, null);
-                }
-            }
-            if (!target.isEmpty()) {
-                commands.add(new ChangePropertyCommand(dataSet, List.of(existing), target));
+            active.completeStopEdit(liveTags, edits);
+            if (!edits.isEmpty()) {
+                // a null value removes the tag
+                commands.add(new ChangePropertyCommand(dataSet, List.of(existing), edits));
             }
         }
 
@@ -129,54 +103,5 @@ public final class GtfsStopTagUpdater {
         String desc = trn("Update tags on {0} stop from GTFS", "Update tags on {0} stops from GTFS",
             commands.size(), commands.size());
         return new UpdatePlan(new SequenceCommand(desc, commands), commands.size(), outdated, conflicting);
-    }
-
-    /**
-     * Collects the edits of all rows of one stop into {@code toSet} and {@code toRemove}. Returns false if two rows
-     * disagree: different values for one key, or one sets a key that another removes.
-     */
-    private static boolean merge(List<StopChangeRow> rows, Map<String, String> toSet, Set<String> toRemove) {
-        for (StopChangeRow row : rows) {
-            for (Map.Entry<String, String> e : row.tagsToSet().entrySet()) {
-                String k = e.getKey();
-                String v = e.getValue();
-                if (k == null || k.isBlank() || v == null || v.isBlank()) {
-                    continue;
-                }
-                String previous = toSet.putIfAbsent(k, v);
-                if (previous != null && !previous.equals(v)) {
-                    return false;
-                }
-            }
-            for (String k : row.tagsToRemove()) {
-                if (k != null && !k.isBlank()) {
-                    toRemove.add(k);
-                }
-            }
-        }
-        for (String k : toRemove) {
-            if (toSet.containsKey(k)) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    /** Returns whether every key in {@code keys} has the same value on {@code live} as in the cached copy. */
-    private static boolean unchangedSinceAnalysis(OsmPrimitive live, CachedStopRow cached, Set<String> keys) {
-        for (String k : keys) {
-            if (!Objects.equals(trimToNull(live.get(k)), trimToNull(cached.tags().get(k)))) {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static String trimToNull(String s) {
-        if (s == null) {
-            return null;
-        }
-        String t = s.trim();
-        return t.isEmpty() ? null : t;
     }
 }
