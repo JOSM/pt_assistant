@@ -105,6 +105,19 @@ final class OsmCacheSchema {
         "CREATE TABLE IF NOT EXISTS gtfs_stop_meta (feed_id VARCHAR, profile_id VARCHAR, stop_id VARCHAR, "
             + "normalized_name VARCHAR, route_ref VARCHAR, trip_count INTEGER, bearing_deg DOUBLE, "
             + "prev_refs VARCHAR, next_refs VARCHAR)",
+        // the distinct (route, stop) pairs of a feed's trips: which GTFS routes call at a stop inside a box
+        "CREATE TABLE IF NOT EXISTS gtfs_route_stop (feed_id VARCHAR, route_id VARCHAR, stop_id VARCHAR)",
+        // feeds whose gtfs_route_stop rows are stored (a feed without trips has none)
+        "CREATE TABLE IF NOT EXISTS gtfs_route_stop_feed (feed_id VARCHAR, synced_at TIMESTAMP)",
+        // the stop patterns of a GTFS route with the schedule facts the trip-change check uses; they do not depend
+        // on the operator profile. stop_ids is joined with chr(31), dates are ISO text, null when the feed has none
+        "CREATE TABLE IF NOT EXISTS gtfs_trip_variant (feed_id VARCHAR, route_id VARCHAR, idx INTEGER, "
+            + "stop_ids VARCHAR, trip_count INTEGER, shape_id VARCHAR, headsign VARCHAR, first_trip_id VARCHAR, "
+            + "opening_hours VARCHAR, first_date VARCHAR, last_date VARCHAR, feed_first_date VARCHAR, "
+            + "feed_last_date VARCHAR)",
+        // routes whose variants are stored in gtfs_trip_variant (a route without trips has none)
+        "CREATE TABLE IF NOT EXISTS gtfs_trip_variant_route (feed_id VARCHAR, route_id VARCHAR, "
+            + "computed_at TIMESTAMP)",
 
         "CREATE OR REPLACE MACRO haversine_m(lat1, lon1, lat2, lon2) AS " + HAVERSINE,
 

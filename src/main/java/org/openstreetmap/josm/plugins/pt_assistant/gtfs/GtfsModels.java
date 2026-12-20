@@ -576,6 +576,16 @@ public final class GtfsModels {
             return lastDate;
         }
 
+        /** Returns the first date the whole feed covers, null if the feed gives no dates. */
+        public LocalDate getFeedFirstDate() {
+            return feedFirstDate;
+        }
+
+        /** Returns the last date the whole feed covers, null if the feed gives no dates. */
+        public LocalDate getFeedLastDate() {
+            return feedLastDate;
+        }
+
         /** Returns the days from the first to the last date the variant runs on, both counted; 0 without dates. */
         public int getLifespanDays() {
             return firstDate == null || lastDate == null ? 0

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -436,5 +437,52 @@ class OsmCacheDbTest {
             OsmCacheDb.stopKeyValues(FEED, KEYS, List.of("gs:delijn:304181")));
         // 999999 is not a stop of the feed
         assertEquals(Set.of("3"), col(rows("v_osm_stop_not_current"), "osm_id"));
+    }
+
+    @Test
+    void routeIdsInBboxComeFromTheStoredRouteStops() throws Exception {
+        syncFeed();
+        assertFalse(OsmCacheDb.hasGtfsRouteStops(FEED));
+        OsmCacheDb.syncGtfsRouteStops(FEED, "SELECT * FROM (VALUES ('r1', 's1'), ('r1', 's2'), ('r2', 'bad'), "
+            + "('r3', 's3'), ('', 's1'), (NULL, 's2'), ('r1', 's1')) t(route_id, stop_id)");
+        assertTrue(OsmCacheDb.hasGtfsRouteStops(FEED));
+        assertFalse(OsmCacheDb.hasGtfsRouteStops("another-feed"));
+        // r2 only calls at the broken stop at (0,0); empty and missing route ids are left out
+        assertEquals(Set.of("r1", "r3"),
+            OsmCacheDb.gtfsRouteIdsInBbox(FEED, new OsmCacheDb.BBox(50.9, 3.9, 51.1, 4.1)));
+        assertEquals(Set.of("r1"),
+            OsmCacheDb.gtfsRouteIdsInBbox(FEED, new OsmCacheDb.BBox(50.9, 3.9, 51.0015, 4.0015)));
+
+        // syncing again replaces the pairs; a feed without trips is stored as having none
+        OsmCacheDb.syncGtfsRouteStops(FEED, (String) null);
+        assertTrue(OsmCacheDb.hasGtfsRouteStops(FEED));
+        assertEquals(Set.of(), OsmCacheDb.gtfsRouteIdsInBbox(FEED, new OsmCacheDb.BBox(50.9, 3.9, 51.1, 4.1)));
+    }
+
+    @Test
+    void tripVariantsRoundTripAndAreReplacedPerRoute() throws Exception {
+        LocalDate d1 = LocalDate.of(2026, 12, 1);
+        LocalDate d2 = LocalDate.of(2026, 12, 31);
+        OsmCacheDb.GtfsTripVariantRow a0 = new OsmCacheDb.GtfsTripVariantRow("r1", 0, List.of("s1", "s2", "s3"),
+            12, "shape-a", "Centrum", "t1", "Mo-Fr 06:00-20:00", d1, d2, d1, d2);
+        OsmCacheDb.GtfsTripVariantRow a1 = new OsmCacheDb.GtfsTripVariantRow("r1", 1, List.of("s2", "s3"),
+            2, "", "", "t9", "", null, null, null, null);
+        assertEquals(Set.of("r1", "r2"), OsmCacheDb.gtfsRoutesWithoutTripVariants(FEED, List.of("r1", "r2")));
+
+        // r2 has no variants, and is stored as such
+        OsmCacheDb.replaceGtfsTripVariants(FEED, List.of("r1", "r2"), List.of(a1, a0));
+        assertEquals(Set.of(), OsmCacheDb.gtfsRoutesWithoutTripVariants(FEED, List.of("r1", "r2")));
+        assertEquals(Set.of("r1"), OsmCacheDb.gtfsRoutesWithoutTripVariants("another-feed", List.of("r1")));
+        assertEquals(List.of(a0, a1), OsmCacheDb.loadGtfsTripVariants(FEED, List.of("r1", "r2", "r3")));
+        assertEquals(List.of(), OsmCacheDb.loadGtfsTripVariants(FEED, List.of("r2")));
+
+        // storing r1 again replaces its variants and leaves the other routes alone
+        OsmCacheDb.GtfsTripVariantRow b0 = new OsmCacheDb.GtfsTripVariantRow("r1", 0, List.of("s1"),
+            1, "shape-b", "", "t2", "", d1, d1, d1, d2);
+        OsmCacheDb.GtfsTripVariantRow c0 = new OsmCacheDb.GtfsTripVariantRow("r3", 0, List.of("s3", "s1"),
+            4, "", "", "", "", null, null, d1, d2);
+        OsmCacheDb.replaceGtfsTripVariants(FEED, List.of("r3"), List.of(c0));
+        OsmCacheDb.replaceGtfsTripVariants(FEED, List.of("r1"), List.of(b0));
+        assertEquals(List.of(b0, c0), OsmCacheDb.loadGtfsTripVariants(FEED, List.of("r1", "r2", "r3")));
     }
 }
