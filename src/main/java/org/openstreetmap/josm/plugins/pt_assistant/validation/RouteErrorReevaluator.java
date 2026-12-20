@@ -34,7 +34,9 @@ import org.openstreetmap.josm.gui.layer.LayerManager.LayerOrderChangeEvent;
 import org.openstreetmap.josm.gui.layer.LayerManager.LayerRemoveEvent;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
 
 /**
@@ -82,7 +84,19 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_END_STOP, PTAssistantValidatorTest.ERROR_CODE_SPLIT_WAY,
                 PTAssistantValidatorTest.ERROR_CODE_END_STOP_WAY),
             error -> List.of(error.getCode(), new HashSet<Object>(error.getHighlighted())),
-            RouteErrorReevaluator::endStopErrors));
+            RouteErrorReevaluator::endStopErrors),
+        // a member whose role does not match its tags, told by the member
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_RELATION_MEMBER_ROLES),
+            error -> new HashSet<Object>(error.getHighlighted()), RouteErrorReevaluator::roleErrors),
+        // the from and to tags and the first and last stop and way, told by their code and primitives
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_FROM_TO_ROUTE_TAG,
+                PTAssistantValidatorTest.ERROR_CODE_FIRST_LAST_STOP_WAY_TAG),
+            error -> List.of(error.getCode(), new HashSet<Object>(error.getPrimitives()), error.getMessage()),
+            RouteErrorReevaluator::fromToErrors),
+        // a stop area without a stop position or a platform, told by their code
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_STOPS,
+                PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_PLATFORM),
+            TestError::getCode, RouteErrorReevaluator::stopAreaErrors));
 
     /** The relations that changed, by data set. Only used on the event dispatch thread. */
     private final Map<DataSet, Set<Relation>> pending = new LinkedHashMap<>();
@@ -245,6 +259,58 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
     }
 
     /**
+     * Finds the members of a route whose role does not match their tags now.
+     *
+     * @param route the route relation
+     * @return the member role errors; null if the route cannot be checked now
+     */
+    static Collection<TestError> roleErrors(Relation route) {
+        if (!canCheck(route)) {
+            return null;
+        }
+        return PTAssistantValidatorTest.memberRoleErrors(new PTAssistantValidatorTest(), route,
+            new PTRouteDataManager(route));
+    }
+
+    /**
+     * Finds the errors of the from and to tags, and of the first and last stop and way, as the validator reports
+     * them: the stops and ways are only compared when the tags match.
+     *
+     * @param route the route relation
+     * @return the from/to and first/last stop way errors; null if the route cannot be checked now
+     */
+    static Collection<TestError> fromToErrors(Relation route) {
+        if (!canCheck(route)) {
+            return null;
+        }
+        PTRouteDataManager manager = new PTRouteDataManager(route);
+        RouteChecker checker = new RouteChecker(route, new PTAssistantValidatorTest());
+        checker.setManager(manager);
+        checker.setAssigner(new StopToWayAssigner(manager.getPTWays()));
+        if (!checker.performFromToTagsTest()) {
+            checker.performFirstLastWayStopTest();
+        }
+        return checker.getErrors();
+    }
+
+    /**
+     * Finds what a stop area lacks now.
+     *
+     * @param stopArea the stop area relation
+     * @return the errors for no stop position and no platform; null if the relation cannot be checked now
+     */
+    static Collection<TestError> stopAreaErrors(Relation stopArea) {
+        if (stopArea.isDeleted() || stopArea.hasIncompleteMembers() || !StopUtils.isStopArea(stopArea)
+                || !PTProperties.STOP_AREA_TESTS.get()) {
+            return null;
+        }
+        StopChecker checker = new StopChecker(stopArea, new PTAssistantValidatorTest());
+        checker.performStopAreaStopPositionTest();
+        checker.performStopAreaPlatformTest();
+        return checker.getErrors();
+    }
+
+    /**
      * Removes the errors of the given relations that the rules do not find any more. The errors of a relation that
      * cannot be checked now stay.
      *
@@ -309,7 +375,7 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
 
     /** The tags of a route that change which errors it has. */
     private static final Set<String> ROUTE_KEYS = Set.of("type", "route", "public_transport:version",
-        "fixme:relation");
+        "fixme:relation", "from", "to", "public_transport");
 
     private static boolean changesKeys(Map<String, String> oldKeys, Map<String, String> newKeys, Set<String> keys) {
         for (String key : keys) {

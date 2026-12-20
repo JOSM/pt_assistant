@@ -208,6 +208,31 @@ public class PTAssistantValidatorTest extends Test {
     }
 
     /**
+     * Finds the members of a route whose role does not match their tags.
+     *
+     * @param test the test that reports the errors
+     * @param r the route
+     * @param manager the route's model
+     * @return an error for each such member
+     */
+    static List<TestError> memberRoleErrors(Test test, Relation r, PTRouteDataManager manager) {
+        List<TestError> found = new ArrayList<>();
+        for (RelationMember rm : manager.getFailedMembers()) {
+            List<Relation> primitives = new ArrayList<>(1);
+            primitives.add(r);
+            List<OsmPrimitive> highlighted = new ArrayList<>(1);
+            highlighted.add(rm.getMember());
+            TestError.Builder builder = TestError.builder(test, Severity.WARNING,
+                    ERROR_CODE_RELATION_MEMBER_ROLES);
+            builder.message(tr("PT: Relation member roles do not match tags"));
+            builder.primitives(primitives);
+            builder.highlight(highlighted);
+            found.add(builder.build());
+        }
+        return found;
+    }
+
+    /**
      * Carries out the second stage of the testing: sorting and segments
      *
      * @param r
@@ -218,19 +243,7 @@ public class PTAssistantValidatorTest extends Test {
         PTRouteDataManager manager = new PTRouteDataManager(r);
         StopToWayAssigner assigner = new StopToWayAssigner(manager.getPTWays());
 
-        for (RelationMember rm : manager.getFailedMembers()) {
-            List<Relation> primitives = new ArrayList<>(1);
-            primitives.add(r);
-            List<OsmPrimitive> highlighted = new ArrayList<>(1);
-            highlighted.add(rm.getMember());
-            TestError.Builder builder = TestError.builder(this, Severity.WARNING,
-                    ERROR_CODE_RELATION_MEMBER_ROLES);
-            builder.message(tr("PT: Relation member roles do not match tags"));
-            builder.primitives(primitives);
-            builder.highlight(highlighted);
-            TestError e = builder.build();
-            errors.add(e);
-        }
+        errors.addAll(memberRoleErrors(this, r, manager));
 
         // Check if the relation is correct, or only has a wrong sorting order:
         RouteChecker routeChecker = new RouteChecker(r, this);

@@ -24,6 +24,7 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
 
 class RouteErrorReevaluatorTest {
@@ -171,6 +172,78 @@ class RouteErrorReevaluatorTest {
         way.setNodes(List.of(a, stopPosition));
         assertTrue(clearWith(errors, route, codes, key, RouteErrorReevaluator::endStopErrors));
         assertTrue(errors.stream().noneMatch(e -> e.getCode() == PTAssistantValidatorTest.ERROR_CODE_SPLIT_WAY));
+    }
+
+    @Test
+    void aFromErrorGoesWhenTheTagMatchesTheStop() {
+        DataSet data = new DataSet();
+        Node a = new Node(new LatLon(50.0, 4.0));
+        Node stopPosition = new Node(new LatLon(50.0, 4.01));
+        stopPosition.put("public_transport", "stop_position");
+        stopPosition.put("bus", "yes");
+        stopPosition.put("name", "Central");
+        Way way = new Way();
+        way.put("highway", "residential");
+        way.setNodes(List.of(a, stopPosition));
+        data.addPrimitive(a);
+        data.addPrimitive(stopPosition);
+        data.addPrimitive(way);
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.put("public_transport:version", "2");
+        route.put("from", "Elsewhere");
+        route.addMember(new RelationMember("stop", stopPosition));
+        route.addMember(new RelationMember("", way));
+        data.addPrimitive(route);
+
+        List<TestError> errors = new ArrayList<>(RouteErrorReevaluator.fromToErrors(route));
+        assertTrue(errors.stream().anyMatch(e -> e.getCode() == PTAssistantValidatorTest.ERROR_CODE_FROM_TO_ROUTE_TAG),
+            "the first stop is not called Elsewhere");
+
+        route.put("from", "Central");
+        assertTrue(RouteErrorReevaluator.clearResolvedErrors(errors, List.of(route), List.of(
+            new RouteErrorReevaluator.Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_FROM_TO_ROUTE_TAG),
+                error -> List.of(error.getCode(), new HashSet<Object>(error.getPrimitives()), error.getMessage()),
+                RouteErrorReevaluator::fromToErrors))));
+        assertTrue(errors.stream().noneMatch(e -> e.getCode() == PTAssistantValidatorTest.ERROR_CODE_FROM_TO_ROUTE_TAG));
+    }
+
+    @Test
+    void aStopAreaErrorGoesWhenItHasAStopPosition() {
+        PTProperties.STOP_AREA_TESTS.put(true);
+        try {
+            stopAreaTest();
+        } finally {
+            PTProperties.STOP_AREA_TESTS.put(false);
+        }
+    }
+
+    private static void stopAreaTest() {
+        DataSet data = new DataSet();
+        Node platform = new Node(new LatLon(50.0, 4.0));
+        platform.put("public_transport", "platform");
+        Node stopPosition = new Node(new LatLon(50.0, 4.001));
+        stopPosition.put("public_transport", "stop_position");
+        stopPosition.put("bus", "yes");
+        data.addPrimitive(platform);
+        data.addPrimitive(stopPosition);
+        Relation area = new Relation();
+        area.put("type", "public_transport");
+        area.put("public_transport", "stop_area");
+        area.addMember(new RelationMember("platform", platform));
+        data.addPrimitive(area);
+
+        List<TestError> errors = new ArrayList<>(RouteErrorReevaluator.stopAreaErrors(area));
+        assertEquals(1, errors.size(), "no stop position");
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_STOPS, errors.get(0).getCode());
+
+        area.addMember(new RelationMember("stop", stopPosition));
+        assertTrue(RouteErrorReevaluator.clearResolvedErrors(errors, List.of(area), List.of(
+            new RouteErrorReevaluator.Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_STOPS,
+                    PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_PLATFORM),
+                TestError::getCode, RouteErrorReevaluator::stopAreaErrors))));
+        assertTrue(errors.isEmpty());
     }
 
     private static boolean clearGaps(List<TestError> errors, Relation route) {
