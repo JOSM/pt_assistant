@@ -753,7 +753,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         mapView.addKeyListener(holder[0]);
         RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(
             tr("Which road does the route use at the stop {0}? {1}", stopName(stop), doubtText(doubt)),
-            variants, actions, journal()));
+            variants, actions, journal(), ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND));
     }
 
     /** Remembers the answer about a stop for the rest of the run, and writes it in the journal. */
