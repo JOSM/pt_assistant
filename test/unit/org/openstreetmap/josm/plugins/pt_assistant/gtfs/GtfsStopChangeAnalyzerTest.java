@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -442,6 +444,90 @@ class GtfsStopChangeAnalyzerTest {
         assertEquals("Kerk Dorp", row.tagsToSet().get("name"));
         assertEquals("Kerk Dorp", row.proposedName());
         assertTrue(row.nameChanged());
+    }
+
+    @Test
+    void twoPlatformsWhoseRefsLeftTheFeedEachGetTheRefOfTheirOwnSide() {
+        // Averbode De Haak: both GTFS stops are some 60 m from both platforms; the western platform takes the
+        // western GTFS stop, as their layouts match, not both the nearest one
+        CachedStopRow west = osmPlatform(1, 51.0215518, 4.9882837, Map.of(
+            "name", "Averbode De Haak", "ref:De_Lijn", "307097", "route_ref:De_Lijn", "31"));
+        CachedStopRow east = osmPlatform(2, 51.0216076, 4.9884172, Map.of(
+            "name", "Averbode De Haak", "ref:De_Lijn", "304365", "route_ref:De_Lijn", "31"));
+        List<GtfsStopRow> gtfs = List.of(
+            gtfsStop("dl:310883", "310883", "Averbode De Haak", 51.02204895, 4.98792982, "31", 151.0),
+            gtfsStop("dl:310884", "310884", "Averbode De Haak", 51.02212143, 4.98808002, "31", 330.0));
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(west, east), gtfs, Map.of(), Map.of(),
+            deLijnProfile(), GtfsStopChangeAnalyzer.DEFAULT_REF_CHANGE_MAX_METERS);
+
+        assertEquals("310883", refProposedFor(res, 1));
+        assertEquals("310884", refProposedFor(res, 2));
+    }
+
+    @Test
+    void aNewRefIsProposedForOneStopOnlyAndTheOtherIsShownWithoutEdits() {
+        CachedStopRow near = osmPlatform(1, 50.8800, 4.7000, Map.of(
+            "name", "Kerk", "ref:De_Lijn", "300001", "route_ref:De_Lijn", "2"));
+        CachedStopRow far = osmPlatform(2, 50.8802, 4.7000, Map.of(
+            "name", "Kerk", "ref:De_Lijn", "300002", "route_ref:De_Lijn", "2"));
+        List<GtfsStopRow> gtfs = List.of(gtfsStop("dl:310001", "310001", "Kerk", 50.88005, 4.7000, "2", 90.0));
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(near, far), gtfs, Map.of(), Map.of(),
+            deLijnProfile(), GtfsStopChangeAnalyzer.DEFAULT_REF_CHANGE_MAX_METERS);
+
+        assertEquals("310001", refProposedFor(res, 1));
+        StopChangeRow other = res.rows().stream()
+            .filter(r -> r.osmStop().osmId() == 2 && r.gtfsStop() != null).findFirst().orElseThrow();
+        assertEquals(ChangeKind.AMBIGUOUS_TWO_STOPS, other.kind());
+        assertFalse(other.hasTagEdits());
+        assertTrue(other.note().contains("310001"));
+    }
+
+    @Test
+    void aSameNameStopServingMostlyOtherLinesIsNotProposedAsTheNewRef() {
+        // a large station: a platform of the same name, but for one line out of eight
+        CachedStopRow osm = osmPlatform(1, 51.2017, 4.435397, Map.of(
+            "name", "Berchem Station", "ref:De_Lijn", "170057", "route_ref:De_Lijn", "20;21;30;38;298;420;421;422"));
+        List<GtfsStopRow> gtfs = List.of(
+            gtfsStop("dl:152060", "152060", "Berchem Station", 51.20232391, 4.43563699, "30", 182.0));
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(osm), gtfs, Map.of(), Map.of(),
+            deLijnProfile(), GtfsStopChangeAnalyzer.DEFAULT_REF_CHANGE_MAX_METERS);
+
+        assertTrue(res.rows().stream().noneMatch(StopChangeRow::hasTagEdits));
+        assertTrue(res.rows().stream().anyMatch(r -> r.kind() == ChangeKind.AMBIGUOUS_TWO_STOPS));
+    }
+
+    @Test
+    void completingAStopEditRemovesTheRedundantOperatorNameAndTheProfilesTagsInOnePlace() {
+        GtfsOperatorProfile dl = new GtfsOperatorProfile(
+            "be-delijn", "De Lijn", "gr:delijn:", "De Lijn", "ref:De_Lijn",
+            List.of("ref:De_Lijn", "gtfs:stop_id", "ref"),
+            null, Map.of(), GtfsNameConverter.IDENTITY,
+            50.0, "route_ref:De_Lijn", Map.of("highway", "bus_stop"), "", Map.of(), List.of("network", "*:wikidata"));
+        Map<String, String> tags = Map.of("name", "Kerk", "name:De_Lijn", "Kerk", "network", "DLVB",
+            "operator:wikidata", "Q614819", "ref:De_Lijn", "1");
+
+        Map<String, String> edits = new LinkedHashMap<>(Map.of("ref:De_Lijn", "1"));
+        assertFalse(dl.completeStopEdit(Map.of("ref:De_Lijn", "1", "network", "DLVB"), edits));
+        assertTrue(edits.isEmpty(), "an edit that changes nothing takes no tag off");
+
+        edits = new LinkedHashMap<>(Map.of("ref:De_Lijn", "2"));
+        assertTrue(dl.completeStopEdit(tags, edits));
+        Map<String, String> expected = new HashMap<>();
+        expected.put("ref:De_Lijn", "2");
+        expected.put("name:De_Lijn", null);
+        expected.put("network", null);
+        expected.put("operator:wikidata", null);
+        assertEquals(expected, edits);
+    }
+
+    private static String refProposedFor(AnalysisResult res, long osmId) {
+        List<StopChangeRow> rows = res.rows().stream()
+            .filter(r -> r.osmStop().osmId() == osmId && r.hasTagEdits()).toList();
+        assertEquals(1, rows.size(), "rows with edits for stop " + osmId);
+        return rows.get(0).tagsToSet().get("ref:De_Lijn");
     }
 
     @Test

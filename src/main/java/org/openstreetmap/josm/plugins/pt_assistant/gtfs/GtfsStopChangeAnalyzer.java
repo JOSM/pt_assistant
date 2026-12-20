@@ -55,6 +55,8 @@ public final class GtfsStopChangeAnalyzer {
     static final double OPPOSITE_DIRECTION_DEG = 135.0;
     /** Direction difference (degrees) up to which two stops serve the same direction. */
     static final double SAME_DIRECTION_DEG = 45.0;
+    /** Route_ref overlap below which a same-name stop without shared neighbours is not proposed as the new ref. */
+    static final double MIN_ROUTE_REF_OVERLAP = 0.5;
 
     /** High-level classification of a stop change row. */
     public enum ChangeKind {
@@ -272,7 +274,7 @@ public final class GtfsStopChangeAnalyzer {
                 ));
                 continue;
             }
-            StopChangeRow diff = buildTagChangeRow(o, g, opRefKey, opNameKey, routeRefKey, primaryKey, allGtfsRefs);
+            StopChangeRow diff = buildTagChangeRow(o, g, active, primaryKey, allGtfsRefs);
             if (diff != null) {
                 rows.add(diff);
             }
@@ -294,7 +296,7 @@ public final class GtfsStopChangeAnalyzer {
             }
         }
 
-        Set<ObjRef> explainedDisappeared = new HashSet<>();
+        Map<ObjRef, List<RefCandidate>> candidatesByOsm = new LinkedHashMap<>();
         for (CachedStopRow o : eligibleOsm) {
             if (o.lifecycle() != null && !o.lifecycle().isBlank()) {
                 continue;
@@ -316,21 +318,12 @@ public final class GtfsStopChangeAnalyzer {
                     osmNames.add(n2);
                 }
             }
-            if (osmNames.isEmpty()) {
-                continue;
-            }
-
-            Set<GtfsStopRow> candidates = new LinkedHashSet<>();
+            Set<GtfsStopRow> sameName = new LinkedHashSet<>();
             for (String nm : osmNames) {
-                candidates.addAll(gtfsByNormName.getOrDefault(nm, List.of()));
-            }
-            if (candidates.isEmpty()) {
-                continue;
+                sameName.addAll(gtfsByNormName.getOrDefault(nm, List.of()));
             }
 
-            StopChangeRow bestCandidate = null;
-            double bestScore = -1.0;
-            for (GtfsStopRow g : candidates) {
+            for (GtfsStopRow g : sameName) {
                 if (matched != null && matched.stopId().equals(g.stopId())) {
                     continue;
                 }
@@ -367,21 +360,28 @@ public final class GtfsStopChangeAnalyzer {
 
                 ChangeKind ck = classifyRefChange(
                     oldRefDisappeared, newRefUnmapped, dist, bDiff, overlap, sharedNb);
-                double score = scoreCandidate(ck, dist, overlap, sharedNb);
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestCandidate = buildRefChangeRow(
-                        ck, o, g, opRefKey, opNameKey, routeRefKey,
-                        oRef, oRouteRef, dist, bDiff, overlap, sharedNb,
-                        oldRefDisappeared, newRefUnmapped, allGtfsRefs);
-                }
+                candidatesByOsm.computeIfAbsent(o.objRef(), k -> new ArrayList<>()).add(new RefCandidate(
+                    ck, o, g, oRef, oRouteRef, dist, bDiff, overlap, sharedNb, oldRefDisappeared, newRefUnmapped,
+                    scoreCandidate(ck, dist, overlap, sharedNb)));
             }
-            if (bestCandidate != null) {
-                rows.add(bestCandidate);
-                if (oldRefDisappeared && bestCandidate.kind() != ChangeKind.AMBIGUOUS_TWO_STOPS) {
-                    explainedDisappeared.add(o.objRef());
-                }
+        }
+
+        // A new ref goes to one OSM stop only: the stops that compete for the same GTFS stops share them out
+        Map<ObjRef, RefCandidate> assigned = assignNewRefs(candidatesByOsm.values().stream()
+            .flatMap(List::stream).filter(RefCandidate::proposesEdits).toList());
+        Set<ObjRef> explainedDisappeared = new HashSet<>();
+        for (Map.Entry<ObjRef, List<RefCandidate>> e : candidatesByOsm.entrySet()) {
+            RefCandidate chosen = assigned.get(e.getKey());
+            if (chosen != null) {
+                rows.add(buildRefChangeRow(chosen, active, allGtfsRefs, null));
+                explainedDisappeared.add(e.getKey());
+                continue;
             }
+            RefCandidate best = e.getValue().stream()
+                .max(Comparator.comparingDouble(RefCandidate::score)).orElseThrow();
+            String extraNote = best.proposesEdits()
+                ? tr("GTFS stop {0} fits another OSM stop better", safe(best.gtfs().stopRef())) : null;
+            rows.add(buildRefChangeRow(best.asAmbiguous(), active, allGtfsRefs, extraNote));
         }
 
         // 4. Disappeared stops (that were not already paired with a High/Medium ref-change candidate)
@@ -524,151 +524,116 @@ public final class GtfsStopChangeAnalyzer {
         return best;
     }
 
-    /** What {@link #nameEdit} proposes for {@code name} and {@code name:<Op>}. */
-    private record NameEdit(boolean changed, boolean removeRedundantOpName, String osmName, String osmOpName,
-                            String proposedName, String proposedOpName) {
-    }
-
     /**
-     * Works out the {@code name} and {@code name:<Op>} edits that bring a stop with {@code tags} in line with the
-     * GTFS name, adding them to {@code toSet} and {@code toRemove}. {@code name:<Op>} is removed where it would equal
-     * {@code name}.
+     * Adds to {@code edits} the {@code name} and {@code name:<Op>} values that bring a stop with {@code tags} in line
+     * with the GTFS name. Whether {@code name:<Op>} then comes off is left to
+     * {@link GtfsOperatorProfile#completeStopEdit}.
      */
-    private static NameEdit nameEdit(Map<String, String> tags, String opNameKey, String gtfsName,
-                                     Map<String, String> toSet, Set<String> toRemove) {
+    private static void nameEdit(Map<String, String> tags, String opNameKey, String gtfsName,
+                                 Map<String, String> edits) {
+        if (gtfsName.isEmpty()) {
+            return;
+        }
         String osmName = safe(tags.get("name"));
         String osmOpName = opNameKey.isEmpty() ? "" : safe(tags.get(opNameKey));
-        String proposedName = osmName;
-        String proposedOpName = osmOpName;
-        boolean changed = false;
-        boolean removeRedundant = false;
-
-        if (!opNameKey.isEmpty() && !osmOpName.isEmpty()) {
-            if (osmOpName.equals(osmName)) {
-                // Already identical -> remove redundant name:<Op>, and update name if GTFS differs
-                toRemove.add(opNameKey);
-                proposedOpName = "";
-                removeRedundant = true;
-                changed = true;
-                if (!gtfsName.isEmpty() && !osmName.equals(gtfsName)) {
-                    toSet.put("name", gtfsName);
-                    proposedName = gtfsName;
-                }
-            } else {
-                String targetOpName = !gtfsName.isEmpty() ? gtfsName : osmOpName;
-                String targetName = osmName;
-                if (!gtfsName.isEmpty() && shouldUpdateBaseName(osmName, osmOpName, gtfsName)) {
-                    targetName = gtfsName;
-                }
-                if (!targetName.equals(osmName)) {
-                    toSet.put("name", targetName);
-                    proposedName = targetName;
-                    changed = true;
-                }
-                if (targetName.equals(targetOpName)) {
-                    // name and name:<Op> became the same -> remove name:<Op>
-                    toRemove.add(opNameKey);
-                    proposedOpName = "";
-                    removeRedundant = true;
-                    changed = true;
-                } else if (!targetOpName.equals(osmOpName)) {
-                    toSet.put(opNameKey, targetOpName);
-                    proposedOpName = targetOpName;
-                    changed = true;
-                }
-            }
-        } else if (!gtfsName.isEmpty() && !osmName.equals(gtfsName)) {
-            toSet.put("name", gtfsName);
-            proposedName = gtfsName;
-            changed = true;
+        boolean ownOpName = !osmOpName.isEmpty() && !osmOpName.equals(osmName);
+        if (!ownOpName || shouldUpdateBaseName(osmName, osmOpName, gtfsName)) {
+            edits.put("name", gtfsName);
         }
-        return new NameEdit(changed, removeRedundant, osmName, osmOpName, proposedName, proposedOpName);
+        if (!osmOpName.isEmpty()) {
+            edits.put(opNameKey, gtfsName);
+        }
+    }
+
+    /** The current and the proposed values of the tags a row shows, once its edits are complete. */
+    private record ShownTags(String osmName, String proposedName, String osmOpName, String proposedOpName,
+                             boolean nameChanged, boolean removeRedundantOpName) {
+
+        static ShownTags of(Map<String, String> tags, Map<String, String> edits, String opNameKey,
+                            boolean removeRedundantOpName) {
+            String osmName = safe(tags.get("name"));
+            String osmOpName = opNameKey.isEmpty() ? "" : safe(tags.get(opNameKey));
+            String proposedName = TagEdits.after(tags, edits, "name");
+            String proposedOpName = opNameKey.isEmpty() ? "" : TagEdits.after(tags, edits, opNameKey);
+            return new ShownTags(osmName, proposedName, osmOpName, proposedOpName,
+                !proposedName.equals(osmName) || !proposedOpName.equals(osmOpName), removeRedundantOpName);
+        }
     }
 
     private static StopChangeRow buildTagChangeRow(
         CachedStopRow osm,
         GtfsStopRow gtfs,
-        String opRefKey,
-        String opNameKey,
-        String routeRefKey,
+        GtfsOperatorProfile profile,
         String primaryKey,
         Set<String> activeRefs
     ) {
+        String opRefKey = profile.getOperatorRefKey();
+        String opNameKey = profile.getStopOperatorNameKey();
+        String routeRefKey = profile.getStopRouteRefKey();
         Map<String, String> tags = osm.tags();
-        Map<String, String> toSet = new LinkedHashMap<>();
-        Set<String> toRemove = new LinkedHashSet<>();
-
-        boolean routeRefChanged = false;
-        boolean refChanged = false;
+        Map<String, String> edits = new LinkedHashMap<>();
 
         // 1. name & name:<Op>
-        NameEdit names = nameEdit(tags, opNameKey, safe(gtfs.normalizedName()), toSet, toRemove);
-        boolean nameChanged = names.changed();
-        boolean removeRedundantOpName = names.removeRedundantOpName();
-        String osmName = names.osmName();
-        String osmOpName = names.osmOpName();
-        String proposedName = names.proposedName();
-        String proposedOpName = names.proposedOpName();
+        nameEdit(tags, opNameKey, safe(gtfs.normalizedName()), edits);
 
         // 2. route_ref:<Op> / route_ref
         String osmRouteRef = readOsmRouteRef(osm, routeRefKey);
         String gtfsRouteRef = safe(gtfs.routeRef());
-        String proposedRouteRef = osmRouteRef;
-        if (!gtfsRouteRef.isEmpty()) {
-            Set<String> osmTokens = parseTokens(osmRouteRef);
-            Set<String> gtfsTokens = parseTokens(gtfsRouteRef);
-            if (!osmTokens.equals(gtfsTokens)) {
-                toSet.put(routeRefKey, gtfsRouteRef);
-                proposedRouteRef = gtfsRouteRef;
-                routeRefChanged = true;
-            }
+        boolean routeRefChanged = !gtfsRouteRef.isEmpty()
+            && !parseTokens(osmRouteRef).equals(parseTokens(gtfsRouteRef));
+        if (routeRefChanged) {
+            edits.put(routeRefKey, gtfsRouteRef);
         }
 
         // 3. ref:<Op> / ref
         String gtfsRef = safe(gtfs.stopRef());
         String osmRef = primaryRefValue(osm, primaryKey, opRefKey);
         String proposedRef = osmRef;
-        if (!gtfsRef.isEmpty()) {
-            String refKey = !opRefKey.isEmpty() ? opRefKey : "ref";
-            String currentRef = safe(tags.get(refKey));
-            if (!containsToken(currentRef, gtfsRef)) {
-                String merged = replaceRefTokens(currentRef, gtfsRef, activeRefs);
-                toSet.put(refKey, merged);
-                proposedRef = merged;
-                refChanged = true;
-            }
+        String refKey = !opRefKey.isEmpty() ? opRefKey : "ref";
+        boolean refChanged = !gtfsRef.isEmpty() && !containsToken(tags.get(refKey), gtfsRef);
+        if (refChanged) {
+            proposedRef = replaceRefTokens(safe(tags.get(refKey)), gtfsRef, activeRefs);
+            edits.put(refKey, proposedRef);
         }
 
-        if (!nameChanged && !routeRefChanged && !refChanged && !removeRedundantOpName) {
+        TagEdits.dropNoOps(tags, edits);
+        if (edits.isEmpty() && !hasRedundantOpName(tags, opNameKey)) {
             return null;
         }
+        boolean removeRedundant = profile.completeStopEdit(tags, edits);
+        ShownTags shown = ShownTags.of(tags, edits, opNameKey, removeRedundant);
 
         List<String> notes = new ArrayList<>();
-        if (removeRedundantOpName) {
+        if (removeRedundant) {
             notes.add(tr("remove {0} (same as name)", opNameKey));
         }
-        if (nameChanged && !removeRedundantOpName) {
+        if (!shown.proposedName().equals(shown.osmName())) {
             notes.add(tr("name changed"));
         }
         if (routeRefChanged) {
             notes.add(tr("{0} changed", routeRefKey));
         }
         if (refChanged) {
-            notes.add(tr("{0} changed", opRefKey.isEmpty() ? "ref" : opRefKey));
+            notes.add(tr("{0} changed", refKey));
         }
 
         return new StopChangeRow(
             ChangeKind.TAG_CHANGE, osm, gtfs,
-            nameChanged, routeRefChanged, refChanged, removeRedundantOpName,
-            osmName, proposedName,
-            osmOpName, proposedOpName,
-            osmRouteRef, proposedRouteRef,
+            shown.nameChanged(), routeRefChanged, refChanged, removeRedundant,
+            shown.osmName(), shown.proposedName(),
+            shown.osmOpName(), shown.proposedOpName(),
+            osmRouteRef, routeRefChanged ? gtfsRouteRef : osmRouteRef,
             osmRef, proposedRef,
             haversineMeters(osm.lat(), osm.lon(), gtfs.lat(), gtfs.lon()),
             Double.NaN, routeRefJaccard(osmRouteRef, gtfsRouteRef), 0,
-            Collections.unmodifiableMap(toSet), Collections.unmodifiableSet(toRemove),
+            Collections.unmodifiableMap(TagEdits.toSet(edits)), Collections.unmodifiableSet(TagEdits.toRemove(edits)),
             String.join("; ", notes)
         );
+    }
+
+    private static boolean hasRedundantOpName(Map<String, String> tags, String opNameKey) {
+        String opName = opNameKey.isEmpty() ? "" : safe(tags.get(opNameKey));
+        return !opName.isEmpty() && opName.equals(safe(tags.get("name")));
     }
 
     /**
@@ -739,8 +704,9 @@ public final class GtfsStopChangeAnalyzer {
         }
         boolean sameDir = Double.isFinite(bearingDiffDeg) && bearingDiffDeg <= SAME_DIRECTION_DEG;
         boolean overlapHigh = Double.isFinite(routeRefOverlap) && routeRefOverlap >= 0.5;
-        boolean overlapDisjoint = Double.isFinite(routeRefOverlap) && routeRefOverlap == 0.0;
-        if (overlapDisjoint && sharedNeighbors == 0) {
+        // a stop with mostly other lines and no shared neighbour is just another stop of that name
+        boolean overlapLow = Double.isFinite(routeRefOverlap) && routeRefOverlap < MIN_ROUTE_REF_OVERLAP;
+        if (overlapLow && sharedNeighbors == 0) {
             return ChangeKind.AMBIGUOUS_TWO_STOPS;
         }
         if (distMeters <= HIGH_CONFIDENCE_MAX_METERS
@@ -763,89 +729,245 @@ public final class GtfsStopChangeAnalyzer {
         return base - dist * 0.2;
     }
 
-    private static StopChangeRow buildRefChangeRow(
-        ChangeKind kind,
-        CachedStopRow osm,
-        GtfsStopRow gtfs,
-        String opRefKey,
-        String opNameKey,
-        String routeRefKey,
-        String osmRef,
-        String osmRouteRef,
-        double dist,
-        double bearingDiffDeg,
-        double overlap,
-        int sharedNeighbors,
-        boolean oldRefDisappeared,
-        boolean newRefUnmapped,
-        Set<String> activeRefs
-    ) {
-        Map<String, String> toSet = new LinkedHashMap<>();
-        Set<String> toRemove = new LinkedHashSet<>();
-        String newRef = safe(gtfs.stopRef());
-        boolean proposesEdits = kind == ChangeKind.LIKELY_REF_CHANGE || kind == ChangeKind.POSSIBLE_REF_CHANGE;
-        boolean refChanged = false;
-        boolean routeRefChanged = false;
-        String proposedRef = osmRef;
-        String gtfsRouteRef = safe(gtfs.routeRef());
-        // the stop takes over the GTFS stop's name too; without edits only the current names are shown
-        NameEdit names = proposesEdits
-            ? nameEdit(osm.tags(), opNameKey, safe(gtfs.normalizedName()), toSet, toRemove)
-            : nameEdit(osm.tags(), opNameKey, "", new LinkedHashMap<>(), new LinkedHashSet<>());
+    /** A GTFS stop with the same name near an OSM stop, as its new ref or as a second stop. */
+    private record RefCandidate(ChangeKind kind, CachedStopRow osm, GtfsStopRow gtfs, String osmRef,
+                                String osmRouteRef, double dist, double bearingDiff, double overlap,
+                                int sharedNeighbors, boolean oldRefDisappeared, boolean newRefUnmapped, double score) {
 
-        if (proposesEdits) {
-            String refKeyToWrite = !opRefKey.isEmpty() ? opRefKey : "ref";
-            if (!newRef.isEmpty()) {
-                proposedRef = replaceRefTokens(safe(osm.tags().get(refKeyToWrite)), newRef, activeRefs);
-                toSet.put(refKeyToWrite, proposedRef);
-                refChanged = true;
-            }
-            if (osm.tags().containsKey("gtfs:stop_id") && !safe(gtfs.stopId()).isEmpty()) {
-                toSet.put("gtfs:stop_id", gtfs.stopId());
-            }
-            // Also carry over route_ref update if different
-            if (!gtfsRouteRef.isEmpty() && !parseTokens(osmRouteRef).equals(parseTokens(gtfsRouteRef))) {
-                toSet.put(routeRefKey, gtfsRouteRef);
-                routeRefChanged = true;
-            }
+        boolean proposesEdits() {
+            return kind == ChangeKind.LIKELY_REF_CHANGE || kind == ChangeKind.POSSIBLE_REF_CHANGE;
         }
 
+        RefCandidate asAmbiguous() {
+            return new RefCandidate(ChangeKind.AMBIGUOUS_TWO_STOPS, osm, gtfs, osmRef, osmRouteRef, dist, bearingDiff,
+                overlap, sharedNeighbors, oldRefDisappeared, newRefUnmapped, score);
+        }
+    }
+
+    /**
+     * Gives each GTFS stop in {@code pool} to one OSM stop at most, and each OSM stop one GTFS stop at most. The OSM
+     * stops that compete for the same GTFS stops (the two platforms of a stop whose refs both changed, say) are
+     * paired together: as many as can be, then those whose layout matches that of the GTFS stops best, so that the
+     * platform on each side of the street gets the ref of that side.
+     */
+    static Map<ObjRef, RefCandidate> assignNewRefs(List<RefCandidate> pool) {
+        Map<ObjRef, List<RefCandidate>> byOsm = new LinkedHashMap<>();
+        Map<String, List<RefCandidate>> byGtfs = new HashMap<>();
+        for (RefCandidate c : pool) {
+            byOsm.computeIfAbsent(c.osm().objRef(), k -> new ArrayList<>()).add(c);
+            byGtfs.computeIfAbsent(c.gtfs().stopId(), k -> new ArrayList<>()).add(c);
+        }
+        Map<ObjRef, RefCandidate> out = new HashMap<>();
+        Set<ObjRef> seen = new HashSet<>();
+        for (ObjRef start : byOsm.keySet()) {
+            if (!seen.add(start)) {
+                continue;
+            }
+            // the OSM stops connected to start through the GTFS stops they could take
+            List<ObjRef> osmGroup = new ArrayList<>(List.of(start));
+            Set<String> gtfsGroup = new HashSet<>();
+            for (int i = 0; i < osmGroup.size(); i++) {
+                for (RefCandidate c : byOsm.get(osmGroup.get(i))) {
+                    if (gtfsGroup.add(c.gtfs().stopId())) {
+                        for (RefCandidate other : byGtfs.get(c.gtfs().stopId())) {
+                            if (seen.add(other.osm().objRef())) {
+                                osmGroup.add(other.osm().objRef());
+                            }
+                        }
+                    }
+                }
+            }
+            List<List<RefCandidate>> options = osmGroup.stream().map(byOsm::get).toList();
+            List<RefCandidate> chosen = osmGroup.size() <= MAX_EXHAUSTIVE_GROUP && gtfsGroup.size() <= MAX_EXHAUSTIVE_GROUP
+                ? new Assignment(options).best()
+                : greedy(options);
+            for (RefCandidate c : chosen) {
+                out.put(c.osm().objRef(), c);
+            }
+        }
+        return out;
+    }
+
+    /** Largest groups of OSM or GTFS stops that are paired by trying every way. */
+    private static final int MAX_EXHAUSTIVE_GROUP = 6;
+
+    /** Pairs the candidates with the best score first, for a group too large to try every way. */
+    private static List<RefCandidate> greedy(List<List<RefCandidate>> options) {
+        List<RefCandidate> all = new ArrayList<>();
+        options.forEach(all::addAll);
+        all.sort(Comparator.comparingDouble(RefCandidate::score).reversed());
+        Set<ObjRef> osmUsed = new HashSet<>();
+        Set<String> gtfsUsed = new HashSet<>();
+        List<RefCandidate> out = new ArrayList<>();
+        for (RefCandidate c : all) {
+            if (!osmUsed.contains(c.osm().objRef()) && !gtfsUsed.contains(c.gtfs().stopId())) {
+                osmUsed.add(c.osm().objRef());
+                gtfsUsed.add(c.gtfs().stopId());
+                out.add(c);
+            }
+        }
+        return out;
+    }
+
+    /** Tries every way to pair a small group of OSM stops with GTFS stops. */
+    private static final class Assignment {
+        private final List<List<RefCandidate>> options;
+        private final RefCandidate[] current;
+        private final Set<String> gtfsUsed = new HashSet<>();
+        private List<RefCandidate> best = List.of();
+        private double bestCost = Double.POSITIVE_INFINITY;
+
+        Assignment(List<List<RefCandidate>> options) {
+            this.options = options;
+            this.current = new RefCandidate[options.size()];
+        }
+
+        List<RefCandidate> best() {
+            search(0, 0);
+            return best;
+        }
+
+        private void search(int i, int paired) {
+            if (paired + (options.size() - i) < best.size()) {
+                return;
+            }
+            if (i == options.size()) {
+                List<RefCandidate> pairs = new ArrayList<>();
+                for (RefCandidate c : current) {
+                    if (c != null) {
+                        pairs.add(c);
+                    }
+                }
+                double cost = layoutCost(pairs);
+                if (pairs.size() > best.size() || (pairs.size() == best.size() && cost < bestCost)) {
+                    best = pairs;
+                    bestCost = cost;
+                }
+                return;
+            }
+            for (RefCandidate c : options.get(i)) {
+                if (gtfsUsed.add(c.gtfs().stopId())) {
+                    current[i] = c;
+                    search(i + 1, paired + 1);
+                    gtfsUsed.remove(c.gtfs().stopId());
+                }
+            }
+            current[i] = null;
+            search(i + 1, paired);
+        }
+    }
+
+    /**
+     * Returns how badly {@code pairs} fit: GTFS positions are often shifted from the OSM ones by the same offset, so
+     * what counts is mostly how each pair differs from the common shift (the OSM platform west of the other should
+     * get the GTFS stop west of the other), and a little the shift itself (the nearer stop for a single pair).
+     */
+    static double layoutCost(List<RefCandidate> pairs) {
+        if (pairs.isEmpty()) {
+            return 0;
+        }
+        double metresPerDegLon = 111_320.0 * Math.cos(Math.toRadians(pairs.get(0).osm().lat()));
+        double[] dx = new double[pairs.size()];
+        double[] dy = new double[pairs.size()];
+        double sx = 0;
+        double sy = 0;
+        for (int i = 0; i < pairs.size(); i++) {
+            RefCandidate c = pairs.get(i);
+            dx[i] = (c.gtfs().lon() - c.osm().lon()) * metresPerDegLon;
+            dy[i] = (c.gtfs().lat() - c.osm().lat()) * 111_320.0;
+            sx += dx[i];
+            sy += dy[i];
+        }
+        double tx = sx / pairs.size();
+        double ty = sy / pairs.size();
+        double cost = 0;
+        for (int i = 0; i < pairs.size(); i++) {
+            cost += (dx[i] - tx) * (dx[i] - tx) + (dy[i] - ty) * (dy[i] - ty);
+        }
+        return cost + SHIFT_WEIGHT * pairs.size() * (tx * tx + ty * ty);
+    }
+
+    /** How much the common shift between OSM and GTFS positions counts in {@link #layoutCost}. */
+    private static final double SHIFT_WEIGHT = 0.1;
+
+    private static StopChangeRow buildRefChangeRow(RefCandidate c, GtfsOperatorProfile profile,
+                                                   Set<String> activeRefs, String extraNote) {
+        String opRefKey = profile.getOperatorRefKey();
+        String opNameKey = profile.getStopOperatorNameKey();
+        String routeRefKey = profile.getStopRouteRefKey();
+        CachedStopRow osm = c.osm();
+        GtfsStopRow gtfs = c.gtfs();
+        Map<String, String> tags = osm.tags();
+        Map<String, String> edits = new LinkedHashMap<>();
+        String newRef = safe(gtfs.stopRef());
+        boolean proposesEdits = c.proposesEdits();
+        boolean refChanged = false;
+        boolean routeRefChanged = false;
+        String proposedRef = c.osmRef();
+        String gtfsRouteRef = safe(gtfs.routeRef());
+        boolean removeRedundant = false;
+
+        if (proposesEdits) {
+            // the stop takes over the GTFS stop's name too
+            nameEdit(tags, opNameKey, safe(gtfs.normalizedName()), edits);
+            String refKeyToWrite = !opRefKey.isEmpty() ? opRefKey : "ref";
+            if (!newRef.isEmpty()) {
+                proposedRef = replaceRefTokens(safe(tags.get(refKeyToWrite)), newRef, activeRefs);
+                edits.put(refKeyToWrite, proposedRef);
+                refChanged = true;
+            }
+            if (tags.containsKey("gtfs:stop_id") && !safe(gtfs.stopId()).isEmpty()) {
+                edits.put("gtfs:stop_id", gtfs.stopId());
+            }
+            if (!gtfsRouteRef.isEmpty() && !parseTokens(c.osmRouteRef()).equals(parseTokens(gtfsRouteRef))) {
+                edits.put(routeRefKey, gtfsRouteRef);
+                routeRefChanged = true;
+            }
+            removeRedundant = profile.completeStopEdit(tags, edits);
+        }
+        ShownTags shown = ShownTags.of(tags, edits, opNameKey, removeRedundant);
+
         List<String> notes = new ArrayList<>();
-        if (!oldRefDisappeared) {
-            notes.add(newRefUnmapped
+        if (extraNote != null) {
+            notes.add(extraNote);
+        }
+        if (!c.oldRefDisappeared()) {
+            notes.add(c.newRefUnmapped()
                 ? tr("GTFS stop {0} with the same name nearby is not in OSM", newRef)
                 : tr("both refs are in the GTFS feed (likely 2 stops)"));
-        } else if (newRefUnmapped) {
+        } else if (c.newRefUnmapped()) {
             notes.add(tr("old ref left the GTFS feed and the new ref is not in OSM"));
         } else {
             notes.add(tr("old ref left the GTFS feed, but another OSM stop already has the new ref"));
         }
-        if (Double.isFinite(bearingDiffDeg)) {
-            notes.add(tr("direction differs by {0}°", Math.round(bearingDiffDeg)));
+        if (Double.isFinite(c.bearingDiff())) {
+            notes.add(tr("direction differs by {0}°", Math.round(c.bearingDiff())));
         }
-        if (Double.isFinite(overlap)) {
-            notes.add(tr("route_ref overlap {0}%", Math.round(overlap * 100.0)));
+        if (Double.isFinite(c.overlap())) {
+            notes.add(tr("route_ref overlap {0}%", Math.round(c.overlap() * 100.0)));
         }
-        if (sharedNeighbors > 0) {
-            notes.add(trn("{0} shared neighbor", "{0} shared neighbors", sharedNeighbors, sharedNeighbors));
+        if (c.sharedNeighbors() > 0) {
+            notes.add(trn("{0} shared neighbor", "{0} shared neighbors", c.sharedNeighbors(), c.sharedNeighbors()));
         }
-        if (proposesEdits && !names.proposedName().equals(names.osmName())) {
+        if (!shown.proposedName().equals(shown.osmName())) {
             notes.add(tr("name changed"));
+        }
+        if (removeRedundant) {
+            notes.add(tr("remove {0} (same as name)", opNameKey));
         }
         if (routeRefChanged) {
             notes.add(tr("{0} changed", routeRefKey));
         }
 
         return new StopChangeRow(
-            kind, osm, gtfs,
-            proposesEdits && names.changed(), routeRefChanged, refChanged,
-            proposesEdits && names.removeRedundantOpName(),
-            names.osmName(), names.proposedName(),
-            names.osmOpName(), names.proposedOpName(),
-            osmRouteRef, routeRefChanged ? gtfsRouteRef : osmRouteRef,
-            osmRef, proposesEdits ? proposedRef : newRef,
-            dist, bearingDiffDeg, overlap, sharedNeighbors,
-            Collections.unmodifiableMap(toSet), Collections.unmodifiableSet(toRemove),
+            c.kind(), osm, gtfs,
+            shown.nameChanged(), routeRefChanged, refChanged, removeRedundant,
+            shown.osmName(), shown.proposedName(),
+            shown.osmOpName(), shown.proposedOpName(),
+            c.osmRouteRef(), routeRefChanged ? gtfsRouteRef : c.osmRouteRef(),
+            c.osmRef(), proposesEdits ? proposedRef : newRef,
+            c.dist(), c.bearingDiff(), c.overlap(), c.sharedNeighbors(),
+            Collections.unmodifiableMap(TagEdits.toSet(edits)), Collections.unmodifiableSet(TagEdits.toRemove(edits)),
             String.join("; ", notes)
         );
     }
