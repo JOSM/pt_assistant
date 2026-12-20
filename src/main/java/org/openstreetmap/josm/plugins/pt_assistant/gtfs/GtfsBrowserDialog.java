@@ -108,7 +108,7 @@ public class GtfsBrowserDialog extends JFrame {
     private final JTree lineTree = new JTree(lineTreeModel);
     private final JCheckBox dropShorterBox = new JCheckBox(tr("Drop shorter sub-variants"), true);
     private final JCheckBox excludeUncommonBox = new JCheckBox(tr("Exclude uncommon / event routes"), true);
-    private final JCheckBox hideTemporaryBox = new JCheckBox(tr("Hide temporary variants"), false);
+    private final JCheckBox hideTemporaryBox = new JCheckBox(tr("Hide temporary variants"), true);
     private final JCheckBox createMissingStopsBox = new JCheckBox(tr("Create placeholder nodes for missing stops"), true);
     private List<GtfsOperatorProfile> availableProfiles = GtfsOperatorProfile.loadAllProfiles();
     private final JComboBox<GtfsOperatorProfile> profileCombo =

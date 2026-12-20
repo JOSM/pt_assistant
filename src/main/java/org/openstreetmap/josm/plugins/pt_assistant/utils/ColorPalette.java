@@ -20,6 +20,7 @@ public final class ColorPalette {
 
     public static final Color REF_LABEL_COLOR = new Color(0x80FFFFFF, true);
     public static final Color ROUTING_HELPER_BACKGROUND = new Color(0xFF9966);
+    public static final Color ROUTING_HELPER_STOP_WAY_BACKGROUND = new Color(0xB3D9FF);
 
     public static final List<Color> FIVE_COLORS = List.of(GREEN, RED, BLUE, YELLOW, CYAN);
 }

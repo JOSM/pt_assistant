@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.HelperJournal;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 
 class RoutingHelperChoicePanelTest {
 
@@ -69,5 +70,30 @@ class RoutingHelperChoicePanelTest {
         level[0] = HelperJournal.Verbosity.OFF;
         RoutingHelperChoicePanel quiet = new RoutingHelperChoicePanel(null, List.of(), List.of(), journal);
         assertFalse(quiet.isLogVisible(), "switched off: only the selector is left");
+    }
+
+    @Test
+    void testPanelSupportsCustomBackgroundColor() {
+        RoutingHelperChoicePanel defaultPanel = new RoutingHelperChoicePanel(null, List.of(), List.of(), null);
+        assertEquals(ColorPalette.ROUTING_HELPER_BACKGROUND, defaultPanel.getBackground());
+
+        RoutingHelperChoicePanel stopWayPanel = new RoutingHelperChoicePanel(
+            "Which road does the route use at the stop?",
+            List.of(),
+            List.of(),
+            null,
+            ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND
+        );
+        assertEquals(ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND, stopWayPanel.getBackground());
+
+        HelperJournal journal = new HelperJournal().withVerbosity(() -> HelperJournal.Verbosity.BRIEF);
+        RoutingHelperChoicePanel stopWayWithJournal = new RoutingHelperChoicePanel(
+            "Which road does the route use at the stop?",
+            List.of(),
+            List.of(),
+            journal,
+            ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND
+        );
+        assertEquals(ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND, stopWayWithJournal.getBackground());
     }
 }

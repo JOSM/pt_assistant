@@ -66,8 +66,25 @@ public class RoutingHelperChoicePanel extends JPanel {
      */
     public RoutingHelperChoicePanel(String infoText, List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions,
             HelperJournal journal) {
+        this(infoText, variantOptions, actionOptions, journal, ColorPalette.ROUTING_HELPER_BACKGROUND);
+    }
+
+    /**
+     * A panel with the choices, and below them what the helper did so far and why, with a custom background color.
+     *
+     * @param infoText a line above the choices, or null
+     * @param variantOptions the ways to choose from
+     * @param actionOptions what else the mapper can do
+     * @param journal what the helper did so far; null for a panel without it
+     * @param background the panel background color, or null for the default routing helper background
+     */
+    public RoutingHelperChoicePanel(String infoText, List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions,
+            HelperJournal journal, Color background) {
         this(journal == null ? infoText : null, journal == null ? variantOptions : Collections.emptyList(),
             journal == null ? actionOptions : Collections.emptyList());
+        if (background != null) {
+            setBackground(background);
+        }
         if (journal == null) {
             return;
         }
