@@ -80,8 +80,10 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JTextField autoPrefixField;
     private final JTextField operatorTagField;
     private final JTextField operatorRefKeyField;
+    private final JTextField stopOperatorNameKeyField;
     private final JComboBox<String> drivingSideField;
     private final JComboBox<String> stopMembersField;
+    private final JComboBox<String> stopUpdateTargetField;
     private final JSpinner temporaryMaxDaysField;
     private final JCheckBox openingHoursBox;
     private final JCheckBox shorterOpeningHoursBox;
@@ -122,6 +124,9 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.autoPrefixField = new JTextField(profile.getAutoDetectRouteIdPrefix(), 25);
         this.operatorTagField = new JTextField(profile.getOperatorTag(), 25);
         this.operatorRefKeyField = new JTextField(profile.getOperatorRefKey(), 25);
+        this.stopOperatorNameKeyField = new JTextField(profile.getConfiguredStopOperatorNameKey(), 25);
+        this.stopOperatorNameKeyField.setToolTipText(tr("The key that holds the operator's stop name where it differs "
+            + "from name. Leave empty to derive it from the operator ref key: ref:X gives name:X."));
         this.drivingSideField = new JComboBox<>(new String[] {tr("right-hand traffic"), tr("left-hand traffic")});
         this.drivingSideField.setSelectedIndex(profile.isLeftHandTraffic() ? 1 : 0);
         this.drivingSideField.setToolTipText(tr("Which side of the road vehicles drive on; the PT route editor "
@@ -132,6 +137,12 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.stopMembersField.setToolTipText(tr("Which stops a route relation that is created from GTFS lists. Routes "
             + "that exist already keep the members they have. A platform and a stop_position listed next to each "
             + "other count as one stop."));
+        this.stopUpdateTargetField = new JComboBox<>(Arrays.stream(GtfsOperatorProfile.StopUpdateTarget.values())
+            .map(GtfsProfileEditorDialog::stopUpdateTargetLabel).toArray(String[]::new));
+        this.stopUpdateTargetField.setSelectedIndex(profile.getStopUpdateTarget().ordinal());
+        this.stopUpdateTargetField.setToolTipText(tr("Which OSM stop objects are checked and updated for name, "
+            + "route_ref and ref changes. Normally stop_position nodes do not carry these tags, unless no platforms "
+            + "are mapped next to the road."));
         GtfsOperatorProfile.ScheduleOptions schedule = profile.getScheduleOptions();
         this.temporaryMaxDaysField = new JSpinner(new SpinnerNumberModel(schedule.temporaryMaxDays(), 0, 3650, 1));
         this.temporaryMaxDaysField.setToolTipText(tr("A trip pattern that runs for no more than this many days, from "
@@ -345,11 +356,17 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("OSM operator ref key (e.g. ref:De_Lijn):")), GBC.std().insets(4, 4, 8, 4));
         panel.add(operatorRefKeyField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
 
+        panel.add(new JLabel(tr("OSM operator stop name key (e.g. name:De_Lijn):")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(stopOperatorNameKeyField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
         panel.add(new JLabel(tr("Driving side:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(drivingSideField, GBC.eol().insets(0, 4, 4, 4));
 
         panel.add(new JLabel(tr("Stops in a new route:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopMembersField, GBC.eol().insets(0, 4, 4, 4));
+
+        panel.add(new JLabel(tr("Stop tags to update:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(stopUpdateTargetField, GBC.eol().insets(0, 4, 4, 4));
 
         panel.add(new JLabel(tr("Temporary after at most (days):")), GBC.std().insets(4, 4, 8, 4));
         panel.add(temporaryMaxDaysField, GBC.eol().insets(0, 4, 4, 4));
@@ -473,6 +490,8 @@ public class GtfsProfileEditorDialog extends JDialog {
             splitCsv(stopTagsToRemoveField.getText())
         ).withLeftHandTraffic(drivingSideField.getSelectedIndex() == 1)
             .withStopMembers(GtfsOperatorProfile.StopMembers.values()[stopMembersField.getSelectedIndex()])
+            .withStopUpdateTarget(GtfsOperatorProfile.StopUpdateTarget.values()[stopUpdateTargetField.getSelectedIndex()])
+            .withStopOperatorNameKey(stopOperatorNameKeyField.getText())
             .withScheduleOptions(new GtfsOperatorProfile.ScheduleOptions(
                 ((Number) temporaryMaxDaysField.getValue()).intValue(),
                 openingHoursBox.isSelected(), shorterOpeningHoursBox.isSelected()));
@@ -556,6 +575,16 @@ public class GtfsProfileEditorDialog extends JDialog {
         if (cityTable != null && cityTable.isEditing()) {
             cityTable.getCellEditor().stopCellEditing();
         }
+    }
+
+    /** Returns the label of a stop update target in the editor's drop-down. */
+    private static String stopUpdateTargetLabel(GtfsOperatorProfile.StopUpdateTarget target) {
+        return switch (target) {
+            case PLATFORMS -> tr("platforms only");
+            case PLATFORMS_OR_STOP_POSITIONS -> tr("platforms, or stop_positions without a platform");
+            case BOTH -> tr("platforms and stop_positions");
+            case STOP_POSITIONS -> tr("stop_positions only");
+        };
     }
 
     private static List<String> splitCsv(String text) {

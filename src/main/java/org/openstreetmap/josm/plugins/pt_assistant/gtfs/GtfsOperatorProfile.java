@@ -80,6 +80,8 @@ public final class GtfsOperatorProfile {
     private final boolean leftHandTraffic;
     private final StopMembers stopMembers;
     private final ScheduleOptions scheduleOptions;
+    private final StopUpdateTarget stopUpdateTarget;
+    private final String stopOperatorNameKey;
 
     /**
      * What a feed's schedules are used for.
@@ -123,6 +125,37 @@ public final class GtfsOperatorProfile {
             for (StopMembers m : values()) {
                 if (m.key.equalsIgnoreCase(key == null ? "" : key.trim())) {
                     return m;
+                }
+            }
+            return PLATFORMS;
+        }
+    }
+
+    /** Which stop primitives receive tag checks and updates from GTFS. */
+    public enum StopUpdateTarget {
+        /** only platforms (nodes and ways) */
+        PLATFORMS("platforms"),
+        /** platforms, plus stop_position nodes that have no nearby platform */
+        PLATFORMS_OR_STOP_POSITIONS("platforms_or_stop_positions"),
+        /** both platforms and stop_position nodes */
+        BOTH("both"),
+        /** only stop_position nodes */
+        STOP_POSITIONS("stop_positions");
+
+        private final String key;
+
+        StopUpdateTarget(String key) {
+            this.key = key;
+        }
+
+        public String key() {
+            return key;
+        }
+
+        public static StopUpdateTarget fromKey(String key) {
+            for (StopUpdateTarget t : values()) {
+                if (t.key.equalsIgnoreCase(key == null ? "" : key.trim())) {
+                    return t;
                 }
             }
             return PLATFORMS;
@@ -326,7 +359,37 @@ public final class GtfsOperatorProfile {
         StopMembers stopMembers,
         ScheduleOptions scheduleOptions
     ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys, lineIdPattern,
+            networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey, stopDefaultTags,
+            excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, stopMembers,
+            scheduleOptions, StopUpdateTarget.PLATFORMS, "");
+    }
+
+    public GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters,
+        String stopRouteRefKey,
+        Map<String, String> stopDefaultTags,
+        String excludeRouteRefRegexes,
+        Map<String, String> networkDisplayNames,
+        List<String> stopTagsToRemove,
+        boolean leftHandTraffic,
+        StopMembers stopMembers,
+        ScheduleOptions scheduleOptions,
+        StopUpdateTarget stopUpdateTarget,
+        String stopOperatorNameKey
+    ) {
         this.scheduleOptions = scheduleOptions == null ? ScheduleOptions.DEFAULT : scheduleOptions;
+        this.stopUpdateTarget = stopUpdateTarget == null ? StopUpdateTarget.PLATFORMS : stopUpdateTarget;
+        this.stopOperatorNameKey = stopOperatorNameKey == null ? "" : stopOperatorNameKey.trim();
         this.leftHandTraffic = leftHandTraffic;
         this.stopMembers = stopMembers == null ? StopMembers.PLATFORMS : stopMembers;
         this.id = id == null || id.isBlank() ? "custom" : id.trim();
@@ -384,7 +447,7 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left, stopMembers,
-            scheduleOptions);
+            scheduleOptions, stopUpdateTarget, stopOperatorNameKey);
     }
 
     /** Returns what the feed's schedules are used for. */
@@ -400,7 +463,7 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, options);
+            stopMembers, options, stopUpdateTarget, stopOperatorNameKey);
     }
 
     /** Returns which stops a route relation created from GTFS lists; the platforms unless the profile says else. */
@@ -416,7 +479,56 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, members,
-            scheduleOptions);
+            scheduleOptions, stopUpdateTarget, stopOperatorNameKey);
+    }
+
+    /** Returns which stop primitives receive tag checks and updates from GTFS. */
+    public StopUpdateTarget getStopUpdateTarget() {
+        return stopUpdateTarget;
+    }
+
+    /** Returns a copy of this profile with the given stop tag update target. */
+    public GtfsOperatorProfile withStopUpdateTarget(StopUpdateTarget target) {
+        StopUpdateTarget effective = target == null ? StopUpdateTarget.PLATFORMS : target;
+        if (effective == stopUpdateTarget) {
+            return this;
+        }
+        return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
+            stopMembers, scheduleOptions, effective, stopOperatorNameKey);
+    }
+
+    /**
+     * Returns the operator-specific stop name key (for example {@code name:De_Lijn}), either explicitly configured
+     * or derived from {@link #getOperatorRefKey()} when it starts with {@code ref:}; empty when none applies. Never
+     * {@code name} itself: that would make every stop's name look redundant and remove it.
+     */
+    public String getStopOperatorNameKey() {
+        if (!stopOperatorNameKey.isEmpty() && !"name".equals(stopOperatorNameKey)) {
+            return stopOperatorNameKey;
+        }
+        if (operatorRefKey.startsWith("ref:") && operatorRefKey.length() > 4) {
+            return "name:" + operatorRefKey.substring(4);
+        }
+        return "";
+    }
+
+    /** Returns the explicitly configured operator stop name key, or empty if derived automatically. */
+    public String getConfiguredStopOperatorNameKey() {
+        return stopOperatorNameKey;
+    }
+
+    /** Returns a copy of this profile with the given explicit operator stop name key. */
+    public GtfsOperatorProfile withStopOperatorNameKey(String key) {
+        String normalized = key == null ? "" : key.trim();
+        if (normalized.equals(stopOperatorNameKey)) {
+            return this;
+        }
+        return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
+            stopMembers, scheduleOptions, stopUpdateTarget, normalized);
     }
 
     /**
@@ -429,7 +541,7 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, keys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, scheduleOptions);
+            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey);
     }
 
     /**
@@ -444,7 +556,7 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(newId, newName, routeIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, scheduleOptions);
+            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey);
     }
 
     /**
@@ -675,6 +787,8 @@ public final class GtfsOperatorProfile {
             .add("stopMatchDistanceMeters", stopMatchDistanceMeters)
             .add("drivingSide", leftHandTraffic ? "left" : "right")
             .add("stopMembers", stopMembers.key())
+            .add("stopUpdateTarget", stopUpdateTarget.key())
+            .add("stopOperatorNameKey", stopOperatorNameKey)
             .add("temporaryMaxDays", scheduleOptions.temporaryMaxDays())
             .add("openingHours", scheduleOptions.openingHours())
             .add("shorterVariantOpeningHours", scheduleOptions.shorterVariantOpeningHours())
@@ -835,7 +949,9 @@ public final class GtfsOperatorProfile {
                     obj.getInt("temporaryMaxDays", ScheduleOptions.DEFAULT.temporaryMaxDays()),
                     obj.getBoolean("openingHours", ScheduleOptions.DEFAULT.openingHours()),
                     obj.getBoolean("shorterVariantOpeningHours",
-                        ScheduleOptions.DEFAULT.shorterVariantOpeningHours()))
+                        ScheduleOptions.DEFAULT.shorterVariantOpeningHours())),
+                StopUpdateTarget.fromKey(obj.getString("stopUpdateTarget", "platforms")),
+                obj.getString("stopOperatorNameKey", "")
             );
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);

@@ -831,6 +831,11 @@ public final class OsmCacheUpdater {
             .setHeader("Content-Type", "application/x-www-form-urlencoded")
             .setRequestBody(("data=" + URLEncoder.encode(query, StandardCharsets.UTF_8))
                 .getBytes(StandardCharsets.UTF_8));
+        int queryTimeout = queryTimeoutSeconds(query);
+        if (queryTimeout > 0) {
+            // Overpass sends nothing until the query is done: wait as long as the server may run it
+            client.setReadTimeout(Math.max(client.getReadTimeout(), (queryTimeout + 30) * 1000));
+        }
         HttpClient.Response response = client.connect();
         byte[] body;
         try {
@@ -848,6 +853,14 @@ public final class OsmCacheUpdater {
         }
         String error = remarkError(new String(body, StandardCharsets.UTF_8));
         return new OverpassResult(parseAnswer(body), error);
+    }
+
+    private static final Pattern QUERY_TIMEOUT = Pattern.compile("\\[timeout:(\\d+)\\]");
+
+    /** Returns the server-side time limit that an Overpass QL query declares, in seconds, or 0 if none. */
+    static int queryTimeoutSeconds(String query) {
+        Matcher m = QUERY_TIMEOUT.matcher(query);
+        return m.find() ? Integer.parseInt(m.group(1)) : 0;
     }
 
     private static final Pattern BOUNDS = Pattern.compile("<bounds?\\b[^>]*/>");
