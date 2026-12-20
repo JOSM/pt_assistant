@@ -2285,6 +2285,222 @@ public final class OsmCacheDb {
         return (Math.toDegrees(Math.atan2(y, x)) + 360.0) % 360.0;
     }
 
+    // ---------------------------------------------------------------- route-bbox snapshots & trip-change queries
+
+    /** Record of a completed Overpass route download covering a bounding box. */
+    public record RouteBboxFetch(double minLat, double minLon, double maxLat, double maxLon, Instant fetchedAt,
+        int routeCount) {
+    }
+
+    /** One ordered stop member of a cached OSM route relation, joined with {@code osm_stop} metadata when cached. */
+    public record CachedRouteStopMember(int seq, String osmType, long osmId, String role, String name, double lat,
+        double lon, Map<String, String> tags) {
+    }
+
+    /** Cached OSM PT route relation with its parent {@code route_master} tags and ordered stop members. */
+    public record CachedRouteRow(long osmId, int version, String name, String ref, String route, String fromTag,
+        String toTag, String operator, String network, String gtfsRouteId, String gtfsShapeId,
+        Map<String, String> tags, Instant fetchedAt, Long routeMasterId, Map<String, String> masterTags,
+        List<CachedRouteStopMember> stopMembers) {
+        public ObjRef objRef() {
+            return new ObjRef("r", osmId);
+        }
+    }
+
+    /** Records a completed Overpass route download covering {@code bbox}. */
+    public static void recordRouteBboxFetch(BBox bbox, int routeCount) throws SQLException {
+        if (bbox == null) {
+            return;
+        }
+        synchronized (LOCK) {
+            withTransaction(conn -> {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO osm_route_bbox_fetch VALUES (?, ?, ?, ?, now(), ?)")) {
+                    ps.setDouble(1, bbox.minLat());
+                    ps.setDouble(2, bbox.minLon());
+                    ps.setDouble(3, bbox.maxLat());
+                    ps.setDouble(4, bbox.maxLon());
+                    ps.setInt(5, routeCount);
+                    ps.executeUpdate();
+                }
+            });
+        }
+    }
+
+    /**
+     * Returns the most recent cached route-bbox snapshot that completely covers {@code bbox}, or {@code null} if none.
+     */
+    public static RouteBboxFetch latestCoveringRouteBboxFetch(BBox bbox) throws SQLException {
+        if (bbox == null) {
+            return null;
+        }
+        String sql = "SELECT min_lat, min_lon, max_lat, max_lon, fetched_at, route_count FROM osm_route_bbox_fetch "
+            + "WHERE min_lat <= ? AND min_lon <= ? AND max_lat >= ? AND max_lon >= ? "
+            + "ORDER BY fetched_at DESC LIMIT 1";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setDouble(1, bbox.minLat() + 1e-6);
+                ps.setDouble(2, bbox.minLon() + 1e-6);
+                ps.setDouble(3, bbox.maxLat() - 1e-6);
+                ps.setDouble(4, bbox.maxLon() - 1e-6);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return null;
+                    }
+                    Timestamp ts = rs.getTimestamp(5);
+                    return new RouteBboxFetch(rs.getDouble(1), rs.getDouble(2), rs.getDouble(3), rs.getDouble(4),
+                        ts == null ? Instant.EPOCH : ts.toInstant(), rs.getInt(6));
+                }
+            }
+        }
+    }
+
+    /**
+     * Removes cached route relations whose cached stop members all lie inside {@code bbox} and that were not returned
+     * by a complete Overpass route download for {@code bbox}.
+     */
+    public static int reconcileRoutesInBbox(BBox bbox, Collection<ObjRef> presentRoutes) throws SQLException {
+        if (bbox == null) {
+            return 0;
+        }
+        Set<ObjRef> present = new HashSet<>(presentRoutes);
+        List<ObjRef> stale = new ArrayList<>();
+        String sql = "SELECT DISTINCT rt.osm_id FROM osm_route rt "
+            + "WHERE EXISTS (SELECT 1 FROM osm_route_member m JOIN osm_stop s "
+            + "  ON s.osm_type = m.member_type AND s.osm_id = m.member_id "
+            + "  WHERE m.relation_id = rt.osm_id AND s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ?) "
+            + "AND NOT EXISTS (SELECT 1 FROM osm_route_member m JOIN osm_stop s "
+            + "  ON s.osm_type = m.member_type AND s.osm_id = m.member_id "
+            + "  WHERE m.relation_id = rt.osm_id AND NOT (s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ?))";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setDouble(1, bbox.minLat());
+                ps.setDouble(2, bbox.maxLat());
+                ps.setDouble(3, bbox.minLon());
+                ps.setDouble(4, bbox.maxLon());
+                ps.setDouble(5, bbox.minLat());
+                ps.setDouble(6, bbox.maxLat());
+                ps.setDouble(7, bbox.minLon());
+                ps.setDouble(8, bbox.maxLon());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        ObjRef ref = new ObjRef("r", rs.getLong(1));
+                        if (!present.contains(ref)) {
+                            stale.add(ref);
+                        }
+                    }
+                }
+            }
+        }
+        return removeRefs(stale);
+    }
+
+    /**
+     * Loads all cached PT route relations that touch {@code bbox} (having at least one cached stop member inside
+     * {@code bbox}), together with their parent {@code route_master} tags and ordered stop members.
+     */
+    public static List<CachedRouteRow> loadCachedRoutesInBbox(BBox bbox) throws SQLException {
+        if (bbox == null) {
+            return List.of();
+        }
+        String routeSql = "SELECT rt.osm_id, rt.version, rt.name, rt.ref, rt.route, rt.from_tag, rt.to_tag, "
+            + "rt.operator, rt.network, rt.gtfs_route_id, rt.gtfs_shape_id, rt.tags_json, rt.fetched_at, "
+            + "rm.osm_id AS master_id, rm.tags_json AS master_tags "
+            + "FROM osm_route rt "
+            + "LEFT JOIN osm_route_master_member mm ON mm.member_type = 'r' AND mm.member_id = rt.osm_id "
+            + "LEFT JOIN osm_route_master rm ON rm.osm_id = mm.relation_id "
+            + "WHERE EXISTS (SELECT 1 FROM osm_route_member m JOIN osm_stop s "
+            + "  ON s.osm_type = m.member_type AND s.osm_id = m.member_id "
+            + "  WHERE m.relation_id = rt.osm_id AND s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ?) "
+            + "QUALIFY row_number() OVER (PARTITION BY rt.osm_id ORDER BY rm.osm_id NULLS LAST) = 1";
+
+        String membersSql = "SELECT sm.relation_id, sm.pos, sm.member_type, sm.member_id, sm.role, "
+            + "s.name, s.lat, s.lon, s.tags_json "
+            + "FROM v_osm_route_stop_members sm "
+            + "LEFT JOIN osm_stop s ON s.osm_type = sm.member_type AND s.osm_id = sm.member_id "
+            + "WHERE sm.relation_id IN (SELECT DISTINCT m.relation_id FROM osm_route_member m "
+            + "  JOIN osm_stop st ON st.osm_type = m.member_type AND st.osm_id = m.member_id "
+            + "  WHERE st.lat BETWEEN ? AND ? AND st.lon BETWEEN ? AND ?) "
+            + "ORDER BY sm.relation_id, sm.pos";
+
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                Map<Long, List<CachedRouteStopMember>> membersByRoute = new HashMap<>();
+                try (PreparedStatement ps = conn.prepareStatement(membersSql)) {
+                    ps.setDouble(1, bbox.minLat());
+                    ps.setDouble(2, bbox.maxLat());
+                    ps.setDouble(3, bbox.minLon());
+                    ps.setDouble(4, bbox.maxLon());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            long relId = rs.getLong(1);
+                            membersByRoute.computeIfAbsent(relId, k -> new ArrayList<>()).add(
+                                new CachedRouteStopMember(
+                                    rs.getInt(2),
+                                    rs.getString(3),
+                                    rs.getLong(4),
+                                    rs.getString(5),
+                                    rs.getString(6),
+                                    dbl(rs, 7),
+                                    dbl(rs, 8),
+                                    parseTags(rs.getString(9))
+                                ));
+                        }
+                    }
+                }
+                List<CachedRouteRow> out = new ArrayList<>();
+                try (PreparedStatement ps = conn.prepareStatement(routeSql)) {
+                    ps.setDouble(1, bbox.minLat());
+                    ps.setDouble(2, bbox.maxLat());
+                    ps.setDouble(3, bbox.minLon());
+                    ps.setDouble(4, bbox.maxLon());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            long osmId = rs.getLong(1);
+                            Timestamp ts = rs.getTimestamp(13);
+                            long mid = rs.getLong(14);
+                            Long masterId = rs.wasNull() ? null : mid;
+                            out.add(new CachedRouteRow(
+                                osmId,
+                                rs.getInt(2),
+                                rs.getString(3),
+                                rs.getString(4),
+                                rs.getString(5),
+                                rs.getString(6),
+                                rs.getString(7),
+                                rs.getString(8),
+                                rs.getString(9),
+                                rs.getString(10),
+                                rs.getString(11),
+                                parseTags(rs.getString(12)),
+                                ts == null ? Instant.EPOCH : ts.toInstant(),
+                                masterId,
+                                parseTags(rs.getString(15)),
+                                List.copyOf(membersByRoute.getOrDefault(osmId, List.of()))
+                            ));
+                        }
+                    }
+                }
+                return out;
+            }
+        }
+    }
+
+    /** Collects specific cached route relations (with their stop members and route_masters) for provisioning. */
+    public static List<CachedObject> collectRoutesByIds(Collection<Long> routeIds) throws SQLException {
+        if (routeIds == null || routeIds.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> idSet = new LinkedHashSet<>(routeIds);
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                List<CachedObject> out = new ArrayList<>();
+                collectRelations(conn, out, "osm_route", idSet);
+                return out;
+            }
+        }
+    }
+
     // ---------------------------------------------------------------- reporting
 
     /** The comparison views offered to the user: view name to description. */

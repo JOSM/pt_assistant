@@ -1197,6 +1197,38 @@ public class DuckDbGtfsFeed {
         return out;
     }
 
+    /**
+     * Returns all GTFS {@code route_id} values that have at least one trip calling at a stop inside {@code bbox}.
+     */
+    public Set<String> loadRouteIdsInBbox(OsmCacheDb.BBox bbox) throws SQLException {
+        if (bbox == null || !hasTable("stops") || !hasTable("stop_times") || !hasTable("trips")) {
+            return Set.of();
+        }
+        String sql = "SELECT DISTINCT CAST(t.route_id AS VARCHAR) "
+            + "FROM " + tableExpr("stops") + " s "
+            + "JOIN " + tableExpr("stop_times") + " st ON CAST(st.stop_id AS VARCHAR) = CAST(s.stop_id AS VARCHAR) "
+            + "JOIN " + tableExpr("trips") + " t ON CAST(t.trip_id AS VARCHAR) = CAST(st.trip_id AS VARCHAR) "
+            + "WHERE TRY_CAST(s.stop_lat AS DOUBLE) BETWEEN ? AND ? "
+            + "AND TRY_CAST(s.stop_lon AS DOUBLE) BETWEEN ? AND ?";
+        Set<String> out = new java.util.LinkedHashSet<>();
+        try (Connection conn = DuckDbBridge.openConnection();
+             java.sql.PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setDouble(1, bbox.minLat());
+            ps.setDouble(2, bbox.maxLat());
+            ps.setDouble(3, bbox.minLon());
+            ps.setDouble(4, bbox.maxLon());
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String rid = GtfsModels.safe(rs.getString(1));
+                    if (!rid.isEmpty()) {
+                        out.add(rid);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     private static String sqlStringInClause(Collection<String> values) {
         return values.stream()
             .filter(Objects::nonNull)
