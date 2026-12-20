@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -38,6 +39,12 @@ class OsmRouteBboxFetcherTest {
         assertTrue(q.contains("rel(br.routes)[\"type\"=\"route_master\"]"));
         assertTrue(q.contains("50.800000,4.600000,50.900001,4.800001"));
         assertTrue(q.contains("out meta qt;"));
+        // the box limits the routes only: a global [bbox] would drop the route_masters
+        assertFalse(q.contains("[bbox:"), q);
+        assertTrue(q.contains("](50.800000,4.600000,50.900001,4.800001)->.routes"), q);
+        // the stops come along: routes are matched by their stops, and an empty cache has none
+        assertTrue(q.contains("node(r.routes)"), q);
+        assertTrue(q.contains("node(w.platforms)"), q);
     }
 
     @Test

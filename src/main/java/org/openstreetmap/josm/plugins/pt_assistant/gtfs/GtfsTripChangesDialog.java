@@ -284,6 +284,14 @@ public final class GtfsTripChangesDialog extends JDialog {
         if (choice.action() == StopBboxDownloadDialog.Action.CANCEL || choice.bbox() == null) {
             return;
         }
+        if (!choice.bbox().equals(activeBbox)) {
+            // the rows and a running analysis are for the old box: drop them, so they cannot be applied
+            recomputeSeq.incrementAndGet();
+            recomputeBtn.setEnabled(true);
+            allRows = List.of();
+            hiddenTemporaryCount = 0;
+            applyFilters();
+        }
         activeBbox = choice.bbox();
         if (choice.action() == StopBboxDownloadDialog.Action.USE_CACHE) {
             recomputeAsync();
@@ -499,16 +507,9 @@ public final class GtfsTripChangesDialog extends JDialog {
                         ds.setSelected(updated);
                         String msg = trn("Applied tag updates to {0} route relation.",
                             "Applied tag updates to {0} route relations.", res.updatedCount(), res.updatedCount());
-                        if (res.skippedStale() > 0) {
-                            msg += " " + trn("{0} skipped (changed in layer since cache snapshot).",
-                                "{0} skipped (changed in layer since cache snapshot).",
-                                res.skippedStale(), res.skippedStale());
-                        }
-                        statusLabel.setText(msg);
-                    } else if (res.skippedStale() > 0) {
-                        statusLabel.setText(trn("{0} route skipped because its tags changed in the layer.",
-                            "{0} routes skipped because their tags changed in the layer.",
-                            res.skippedStale(), res.skippedStale()));
+                        statusLabel.setText(msg + skippedMessage(res));
+                    } else if (res.skippedStale() > 0 || res.skippedConflict() > 0) {
+                        statusLabel.setText(skippedMessage(res).trim());
                     } else {
                         statusLabel.setText(tr("Selected routes already match the proposed tags."));
                     }
@@ -520,6 +521,22 @@ public final class GtfsTripChangesDialog extends JDialog {
                 }
             }
         }.execute();
+    }
+
+    /** Returns the routes that applying left alone and why, with a leading space; empty if none. */
+    private static String skippedMessage(GtfsTripTagUpdater.BuildResult res) {
+        StringBuilder sb = new StringBuilder();
+        if (res.skippedStale() > 0) {
+            sb.append(' ').append(trn("{0} route skipped because its tags changed in the layer.",
+                "{0} routes skipped because their tags changed in the layer.",
+                res.skippedStale(), res.skippedStale()));
+        }
+        if (res.skippedConflict() > 0) {
+            sb.append(' ').append(trn("{0} route skipped because the selected rows propose different values for it.",
+                "{0} routes skipped because the selected rows propose different values for them.",
+                res.skippedConflict(), res.skippedConflict()));
+        }
+        return sb.toString();
     }
 
     @Override

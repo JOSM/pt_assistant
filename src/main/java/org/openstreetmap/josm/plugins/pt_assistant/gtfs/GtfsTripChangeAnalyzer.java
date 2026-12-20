@@ -143,7 +143,9 @@ public final class GtfsTripChangeAnalyzer {
         }
 
         Map<String, GtfsRoute> routesById = new HashMap<>();
+        Set<String> feedRouteIds = new HashSet<>();
         for (GtfsRoute r : feed.loadRoutes()) {
+            feedRouteIds.add(r.getRouteId());
             if (bboxRouteIds.contains(r.getRouteId())) {
                 routesById.put(r.getRouteId(), r);
             }
@@ -162,6 +164,7 @@ public final class GtfsTripChangeAnalyzer {
         int tempMaxDays = active.getScheduleOptions().temporaryMaxDays();
 
         List<GtfsVariantInput> inputs = new ArrayList<>(variants.size());
+        Set<GtfsVariantInput> outsideBox = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         for (int i = 0; i < variants.size(); i++) {
             GtfsVariant v = variants.get(i);
             GtfsRoute route = routesById.get(v.getRouteId());
@@ -178,19 +181,63 @@ public final class GtfsTripChangeAnalyzer {
             GtfsVariantSchedule sched = schedByIndex.get(i);
             boolean temp = sched != null && sched.isShortLived(tempMaxDays);
             String hours = sched != null ? safe(sched.getOpeningHours()) : "";
-            inputs.add(new GtfsVariantInput(route, v, List.copyOf(stopKeys), temp, hours));
+            GtfsVariantInput input = new GtfsVariantInput(route, v, List.copyOf(stopKeys), temp, hours);
+            inputs.add(input);
+            // a variant of a line that passes through the box may itself stay outside it. It still takes part in
+            // the matching (it can be a sub-variant of a route in the box), but if unmatched it is not reported:
+            // its own OSM relation is not among the cached routes of the box
+            if (!anyStopInside(v.getStopIds(), stopsById, bbox)) {
+                outsideBox.add(input);
+            }
         }
 
-        return analyze(osmRoutes, inputs, active);
+        return analyze(osmRoutes, inputs, active, feedRouteIds, outsideBox);
+    }
+
+    /** Returns whether one of the stops lies inside {@code bbox}. */
+    static boolean anyStopInside(List<String> stopIds, Map<String, GtfsStop> stopsById, BBox bbox) {
+        for (String sid : stopIds) {
+            GtfsStop st = stopsById.get(sid);
+            if (st != null && st.getLat() >= bbox.minLat() && st.getLat() <= bbox.maxLat()
+                && st.getLon() >= bbox.minLon() && st.getLon() <= bbox.maxLon()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
-     * Pure in-memory analyzer (directly unit-testable without a database).
+     * Pure in-memory analyzer (directly unit-testable without a database), for which the feed's routes are those of
+     * {@code gtfsVariants}.
      */
     public static AnalysisResult analyze(
         List<CachedRouteRow> osmRoutes,
         List<GtfsVariantInput> gtfsVariants,
         GtfsOperatorProfile profile
+    ) {
+        Set<String> feedRouteIds = new HashSet<>();
+        for (GtfsVariantInput v : gtfsVariants) {
+            feedRouteIds.add(safe(v.route().getRouteId()));
+        }
+        return analyze(osmRoutes, gtfsVariants, profile, feedRouteIds, Set.of());
+    }
+
+    /**
+     * Pure in-memory analyzer (directly unit-testable without a database).
+     *
+     * @param osmRoutes the cached OSM route relations
+     * @param gtfsVariants the GTFS variants to compare them with
+     * @param profile the operator profile, or null for the generic one
+     * @param feedRouteIds all route_ids of the feed: an OSM route with one of them belongs to the feed
+     * @param outsideBox the variants that only take part in the matching: they are not reported as unmapped
+     * @return the trip and route changes
+     */
+    public static AnalysisResult analyze(
+        List<CachedRouteRow> osmRoutes,
+        List<GtfsVariantInput> gtfsVariants,
+        GtfsOperatorProfile profile,
+        Set<String> feedRouteIds,
+        Set<GtfsVariantInput> outsideBox
     ) {
         GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
         String opRefKey = active.getOperatorRefKey();
@@ -222,9 +269,10 @@ public final class GtfsTripChangeAnalyzer {
         // Pass 1: Exact ordered stop-sequence match (including dedicated shorter OSM relations)
         // Sort active variants longest & most frequent first so the primary variant is chosen deterministically
         List<GtfsVariantInput> sortedActive = new ArrayList<>(activeVariants);
+        // each criterion reversed on its own: a reversed() at the end would reverse the whole chain
         sortedActive.sort(Comparator
-            .comparingInt((GtfsVariantInput v) -> v.stops().size()).reversed()
-            .thenComparingInt((GtfsVariantInput v) -> v.variant().getTripCount()).reversed());
+            .comparing((GtfsVariantInput v) -> v.stops().size(), Comparator.reverseOrder())
+            .thenComparing(v -> v.variant().getTripCount(), Comparator.reverseOrder()));
 
         for (CachedRouteRow r : osmRoutes) {
             List<OsmStopKeys> oStops = osmStopKeysById.get(r.osmId());
@@ -290,8 +338,8 @@ public final class GtfsTripChangeAnalyzer {
         List<CachedRouteRow> matchedOsm = osmRoutes.stream()
             .filter(r -> primaryByOsm.containsKey(r.osmId()))
             .sorted(Comparator
-                .comparingInt((CachedRouteRow r) -> osmStopKeysById.get(r.osmId()).size()).reversed()
-                .thenComparingInt((CachedRouteRow r) -> primaryByOsm.get(r.osmId()).variant().getTripCount()).reversed())
+                .comparing((CachedRouteRow r) -> osmStopKeysById.get(r.osmId()).size(), Comparator.reverseOrder())
+                .thenComparing(r -> primaryByOsm.get(r.osmId()).variant().getTripCount(), Comparator.reverseOrder()))
             .toList();
 
         for (GtfsVariantInput v : sortedActive) {
@@ -360,7 +408,7 @@ public final class GtfsTripChangeAnalyzer {
                     Map.of(), Set.of(),
                     tr("Competes with {0} for variant {1}", ownerDesc, competing.variantKey())
                 ));
-            } else if (belongsToFeedOperator(r, opRefKey, opTag, gtfsVariants)) {
+            } else if (belongsToFeedOperator(r, opRefKey, opTag, gtfsVariants, feedRouteIds)) {
                 rows.add(new TripChangeRow(
                     ChangeKind.DISAPPEARED_ROUTE, r, null, List.of(),
                     false, false, false, false,
@@ -374,7 +422,7 @@ public final class GtfsTripChangeAnalyzer {
 
         // 4c. Unmatched active GTFS variants -> UNMAPPED_VARIANT
         for (GtfsVariantInput v : sortedActive) {
-            if (claimedVariants.contains(v)) {
+            if (claimedVariants.contains(v) || outsideBox.contains(v)) {
                 continue;
             }
             rows.add(new TripChangeRow(
@@ -390,14 +438,16 @@ public final class GtfsTripChangeAnalyzer {
         }
 
         // 4d. Temporary GTFS variants (flagged temporary=true so UI hides them by default)
-        for (GtfsVariantInput v : tempVariants) {
+        List<GtfsVariantInput> tempInBox = tempVariants.stream().filter(v -> !outsideBox.contains(v)).toList();
+        for (GtfsVariantInput v : tempInBox) {
             rows.add(new TripChangeRow(
                 ChangeKind.UNMAPPED_VARIANT, null, v, List.of(),
                 false, false, false, true,
                 safe(v.route().getShortName()), formatFromTo(v.fromName(), v.toName()),
                 0, v.stops().size(), v.stops().size(), 0, 0, 0.0,
                 Map.of(), Set.of(),
-                tr("Temporary variant ({0} trips)", v.variant().getTripCount())
+                trn("Temporary variant ({0} trip)", "Temporary variant ({0} trips)",
+                    v.variant().getTripCount(), v.variant().getTripCount())
             ));
         }
 
@@ -406,7 +456,7 @@ public final class GtfsTripChangeAnalyzer {
             .thenComparingInt(r -> sortOrder(r.kind()))
             .thenComparing(TripChangeRow::lineRef, String.CASE_INSENSITIVE_ORDER));
 
-        return new AnalysisResult(rows, osmRoutes.size(), gtfsVariants.size(), tempVariants.size());
+        return new AnalysisResult(rows, osmRoutes.size(), gtfsVariants.size() - outsideBox.size(), tempInBox.size());
     }
 
     private static int sortOrder(ChangeKind k) {
@@ -479,38 +529,34 @@ public final class GtfsTripChangeAnalyzer {
             toSet.put("opening_hours", primary.openingHours());
         }
 
-        // Check sub-variant tags (gtfs:shape_id:1..N)
-        Set<String> existingSubKeys = new LinkedHashSet<>();
+        // Sub-variant tags (gtfs:shape_id:1..N), compared by what GTFS defines: the variant and when it runs. The
+        // OSM ids and names of the end stops in between are left as they are when those agree
+        boolean withHours = profile.getScheduleOptions().shorterVariantOpeningHours();
+        Map<String, String> existingSubTags = new LinkedHashMap<>();
         for (Map.Entry<String, String> e : r.tags().entrySet()) {
             if (e.getKey().matches("gtfs:shape_id[:_]\\d+")) {
-                String v = safe(e.getValue());
-                int semi = v.indexOf(';');
-                existingSubKeys.add(semi >= 0 ? v.substring(0, semi).trim() : v);
+                existingSubTags.put(e.getKey(), safe(e.getValue()));
             }
         }
-        Set<String> expectedSubKeys = new LinkedHashSet<>();
+        Map<String, String> expectedSubTags = new LinkedHashMap<>();
+        int idx = 1;
         for (GtfsVariantInput sv : subs) {
-            String k = safe(sv.variantKey());
-            if (!k.isEmpty()) {
-                expectedSubKeys.add(k);
+            if (!safe(sv.variantKey()).isEmpty()) {
+                expectedSubTags.put(GtfsOsmIntegrator.SUB_VARIANT_KEY + idx++,
+                    subVariantValue(sv, r, oStops, withHours));
             }
         }
-        boolean subVariantsChanged = !existingSubKeys.equals(expectedSubKeys);
-        if (subVariantsChanged) {
-            // Propose removing old gtfs:shape_id:N keys and writing the new ones
-            for (String k : r.tags().keySet()) {
-                if (k.matches("gtfs:shape_id[:_]\\d+")) {
-                    toRemove.add(k);
-                }
+        boolean subVariantsChanged = !existingSubTags.keySet().equals(expectedSubTags.keySet());
+        for (Map.Entry<String, String> e : expectedSubTags.entrySet()) {
+            String existing = existingSubTags.get(e.getKey());
+            if (existing == null || !subVariantIdentity(existing).equals(subVariantIdentity(e.getValue()))) {
+                toSet.put(e.getKey(), e.getValue());
+                subVariantsChanged = true;
             }
-            int idx = 1;
-            for (GtfsVariantInput sv : subs) {
-                String key = GtfsOsmIntegrator.SUB_VARIANT_KEY + idx++;
-                toRemove.remove(key);
-                String val = formatSubVariantTag(sv, profile.getScheduleOptions().shorterVariantOpeningHours());
-                if (!val.equals(safe(r.tags().get(key)))) {
-                    toSet.put(key, val);
-                }
+        }
+        for (String k : existingSubTags.keySet()) {
+            if (!expectedSubTags.containsKey(k)) {
+                toRemove.add(k);
             }
         }
 
@@ -524,10 +570,10 @@ public final class GtfsTripChangeAnalyzer {
 
         List<String> notes = new ArrayList<>();
         if (stopsChanged) {
-            notes.add(String.format(Locale.ROOT, "+%d / -%d / ~%d stops", added, removed, reordered));
+            notes.add(tr("stops: +{0} / -{1} / ~{2}", added, removed, reordered));
         }
         if (subVariantsChanged) {
-            notes.add(tr("sub-variants: {0} -> {1}", existingSubKeys.size(), expectedSubKeys.size()));
+            notes.add(tr("sub-variants: {0} -> {1}", existingSubTags.size(), expectedSubTags.size()));
         }
         if (tagsChanged && !toSet.isEmpty()) {
             notes.add(tr("tags: {0}", String.join(", ", toSet.keySet())));
@@ -545,15 +591,65 @@ public final class GtfsTripChangeAnalyzer {
         );
     }
 
-    private static String formatSubVariantTag(GtfsVariantInput sv, boolean includeHours) {
-        String key = sv.variantKey().replace(';', ',').trim();
-        String from = sv.fromName().replace(';', ',').trim();
-        String to = sv.toName().replace(';', ',').trim();
-        String hours = includeHours ? sv.openingHours().trim().replaceAll("\\s*;\\s*", ";") : "";
-        return String.join(";", List.of(key, "", "", from, to, hours));
+    /**
+     * Returns the value of a sub-variant tag in the form {@link GtfsOsmIntegrator} writes: the GTFS reference, the OSM
+     * ids of the first and the last stop, their names and when it runs. The stops are the members of {@code route}
+     * where the sub-variant's stops lie in it.
+     */
+    private static String subVariantValue(GtfsVariantInput sv, CachedRouteRow route, List<OsmStopKeys> oStops,
+                                          boolean includeHours) {
+        String[] ids = {"", ""};
+        String[] names = {sv.fromName(), sv.toName()};
+        int start = contiguousStart(oStops, sv.stops());
+        List<CachedRouteStopMember> members = route.stopMembers();
+        if (start >= 0 && start + sv.stops().size() <= members.size()) {
+            CachedRouteStopMember[] ends = {members.get(start), members.get(start + sv.stops().size() - 1)};
+            for (int end = 0; end < 2; end++) {
+                ids[end] = ends[end].osmType() + ends[end].osmId();
+                String name = firstNonEmpty(ends[end].tags().get("name"), ends[end].name());
+                if (!name.isEmpty()) {
+                    names[end] = name;
+                }
+            }
+        }
+        List<String> fields = new ArrayList<>();
+        for (String field : new String[] {safe(sv.variantKey()), ids[0], ids[1], safe(names[0]), safe(names[1])}) {
+            // a semicolon inside a field would shift the ones after it
+            fields.add(field.replace(';', ',').trim());
+        }
+        fields.add(includeHours ? safe(sv.openingHours()).replaceAll("\\s*;\\s*", ";") : "");
+        String value = String.join(";", fields);
+        if (value.codePointCount(0, value.length()) > GtfsOsmIntegrator.MAX_TAG_VALUE_LENGTH) {
+            value = value.substring(0, value.offsetByCodePoints(0, GtfsOsmIntegrator.MAX_TAG_VALUE_LENGTH)).trim();
+        }
+        return value;
+    }
+
+    /** Returns the GTFS reference and the hours of a sub-variant tag value: what the feed decides. */
+    static String subVariantIdentity(String value) {
+        String[] fields = safe(value).split(";", 6);
+        return fields[0].trim() + "|" + (fields.length > 5 ? fields[5].trim() : "");
+    }
+
+    /** Returns where {@code sub} lies in {@code full} as a contiguous run, or -1. */
+    private static int contiguousStart(List<OsmStopKeys> full, List<GtfsStopKey> sub) {
+        for (int start = 0; !sub.isEmpty() && start + sub.size() <= full.size(); start++) {
+            boolean ok = true;
+            for (int j = 0; j < sub.size() && ok; j++) {
+                ok = stopMatches(full.get(start + j), sub.get(j));
+            }
+            if (ok) {
+                return start;
+            }
+        }
+        return -1;
     }
 
     private static boolean sameLine(CachedRouteRow osm, GtfsVariantInput gtfs, GtfsOperatorProfile profile) {
+        // a bus and a tram can share a ref and stops: never pair different modes
+        if (!compatibleModes(osm.route(), gtfs.route().getOsmRouteType())) {
+            return false;
+        }
         String gRouteId = safe(gtfs.route().getRouteId());
         String oRouteId = safe(osm.gtfsRouteId());
         if (!oRouteId.isEmpty() && !gRouteId.isEmpty()) {
@@ -581,10 +677,32 @@ public final class GtfsTripChangeAnalyzer {
         return true;
     }
 
+    /** Modes that feeds and mappers use for the same service; see {@link #compatibleModes}. */
+    private static final List<Set<String>> MODE_GROUPS = List.of(
+        Set.of("bus", "trolleybus", "coach", "share_taxi", "minibus"),
+        Set.of("tram", "light_rail"),
+        Set.of("train", "light_rail", "subway", "monorail"));
+
+    /**
+     * Returns whether an OSM {@code route=} value and the mode of a GTFS route can be the same service: equal, or in
+     * one group (a trolleybus mapped as a bus route, light rail as tram or train). An empty side is no evidence.
+     */
+    static boolean compatibleModes(String osmMode, String gtfsMode) {
+        String o = safe(osmMode).toLowerCase(Locale.ROOT);
+        String g = safe(gtfsMode).toLowerCase(Locale.ROOT);
+        if (o.isEmpty() || g.isEmpty() || o.equals(g)) {
+            return true;
+        }
+        return MODE_GROUPS.stream().anyMatch(group -> group.contains(o) && group.contains(g));
+    }
+
     private static boolean belongsToFeedOperator(
-        CachedRouteRow osm, String opRefKey, String opTag, List<GtfsVariantInput> gtfsVariants
+        CachedRouteRow osm, String opRefKey, String opTag, List<GtfsVariantInput> gtfsVariants,
+        Set<String> feedRouteIds
     ) {
-        if (!safe(osm.gtfsRouteId()).isEmpty()) {
+        // a gtfs:route_id alone says nothing about the feed it is from: only one of this feed counts
+        String routeId = safe(osm.gtfsRouteId());
+        if (!routeId.isEmpty() && feedRouteIds.contains(routeId)) {
             return true;
         }
         if (!opRefKey.isEmpty() && !firstNonEmpty(osm.tags().get(opRefKey), osm.masterTags().get(opRefKey)).isEmpty()) {
@@ -651,22 +769,7 @@ public final class GtfsTripChangeAnalyzer {
     }
 
     private static boolean isContiguousSubsequence(List<OsmStopKeys> full, List<GtfsStopKey> sub) {
-        if (sub.isEmpty() || sub.size() > full.size()) {
-            return false;
-        }
-        for (int start = 0; start + sub.size() <= full.size(); start++) {
-            boolean ok = true;
-            for (int j = 0; j < sub.size(); j++) {
-                if (!stopMatches(full.get(start + j), sub.get(j))) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (ok) {
-                return true;
-            }
-        }
-        return false;
+        return contiguousStart(full, sub) >= 0;
     }
 
     private static int lcsLength(List<OsmStopKeys> a, List<GtfsStopKey> b) {

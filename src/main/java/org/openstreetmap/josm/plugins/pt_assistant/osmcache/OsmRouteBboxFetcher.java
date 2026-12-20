@@ -22,9 +22,9 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.tools.Logging;
 
 /**
- * Downloads all OSM PT {@code route} relations (and their parent {@code route_master} relations) within a bounding
- * box from Overpass in one query and stores them in {@link OsmCacheDb}. Always invoke only after explicit user
- * permission.
+ * Downloads all OSM PT {@code route} relations within a bounding box, with their parent {@code route_master}
+ * relations and their stops, from Overpass in one query and stores them in {@link OsmCacheDb}. Always invoke only
+ * after explicit user permission.
  */
 public final class OsmRouteBboxFetcher {
 
@@ -40,18 +40,26 @@ public final class OsmRouteBboxFetcher {
     }
 
     /**
-     * Builds an Overpass QL query fetching all PT {@code route} relations touching {@code bbox} and their parent
-     * {@code route_master} relations (relation metadata and member references only, without full road geometries).
-     * The box is rounded outwards to 6 decimals so that it covers all of {@code bbox}.
+     * Builds an Overpass QL query fetching all PT {@code route} relations touching {@code bbox}, their parent
+     * {@code route_master} relations, and their stops: the member nodes, and the platform ways with their nodes. The
+     * road ways are not fetched. The stops are needed because the routes are matched by their stops, and an empty
+     * cache has none.
+     * <p>
+     * The box applies to the route selector only: a global {@code [bbox]} would also apply to the {@code route_master}
+     * query, and a master, having only relation members, is never inside a box. The box is rounded outwards to 6
+     * decimals so that it covers all of {@code bbox}.
      */
     public static String buildRoutesBboxQuery(OsmCacheDb.BBox bbox) {
         return String.format(Locale.ROOT, """
-            [out:xml][timeout:%d][bbox:%.6f,%.6f,%.6f,%.6f];
-            (
-              rel["type"="route"]["route"~"^(bus|tram|trolleybus|train|light_rail|subway|ferry|coach|share_taxi|monorail)$"];
-            )->.routes;
+            [out:xml][timeout:%d];
+            rel["type"="route"]\
+            ["route"~"^(bus|tram|trolleybus|train|light_rail|subway|ferry|coach|share_taxi|monorail)$"]\
+            (%.6f,%.6f,%.6f,%.6f)->.routes;
             rel(br.routes)["type"="route_master"]->.masters;
-            (.routes; .masters;);
+            node(r.routes)->.stopNodes;
+            way(r.routes)[~"^(public_transport|highway|railway)$"~"^platform$"]->.platforms;
+            node(w.platforms)->.platformNodes;
+            (.routes; .masters; .stopNodes; .platforms; .platformNodes;);
             out meta qt;
             """,
             QUERY_TIMEOUT_SECONDS, down(bbox.minLat()), down(bbox.minLon()), up(bbox.maxLat()), up(bbox.maxLon()));

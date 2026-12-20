@@ -230,4 +230,133 @@ class GtfsTripChangeAnalyzerTest {
         assertTrue(reset.selectOsm());
         assertFalse(reset.remember());
     }
+
+    /** {@code row} with other tags, and other values of the route= and gtfs:route_id columns. */
+    private static CachedRouteRow withTags(CachedRouteRow row, String route, String gtfsRouteId,
+                                           Map<String, String> extraTags) {
+        Map<String, String> tags = new java.util.LinkedHashMap<>(row.tags());
+        tags.put("route", route);
+        tags.put("gtfs:route_id", gtfsRouteId);
+        tags.putAll(extraTags);
+        return new CachedRouteRow(row.osmId(), row.version(), row.name(), row.ref(), route, row.fromTag(),
+            row.toTag(), tags.get("operator"), row.network(), gtfsRouteId, row.gtfsShapeId(), tags, row.fetchedAt(),
+            row.routeMasterId(), row.masterTags(), row.stopMembers());
+    }
+
+    @Test
+    void subVariantGoesUnderTheLongestCoveringRouteAndIsWrittenAsTheIntegratorDoes() {
+        GtfsOperatorProfile dl = deLijn();
+        CachedRouteRow longOsm = osmRoute(40, "2", "De Lijn", "sh-long", List.of("1", "2", "3", "4", "5"));
+        CachedRouteRow shorterOsm = osmRoute(41, "2", "De Lijn", "sh-shorter", List.of("2", "3", "4", "5"));
+        GtfsVariantInput longGtfs = gtfsVariant("gr:delijn:3001", "2", "sh-long", 40, false,
+            List.of("1", "2", "3", "4", "5"));
+        GtfsVariantInput shorterGtfs = gtfsVariant("gr:delijn:3001", "2", "sh-shorter", 30, false,
+            List.of("2", "3", "4", "5"));
+        GtfsVariantInput sub = gtfsVariant("gr:delijn:3001", "2", "sh-sub", 5, false, List.of("3", "4"));
+
+        AnalysisResult res = GtfsTripChangeAnalyzer.analyze(
+            List.of(shorterOsm, longOsm), List.of(sub, shorterGtfs, longGtfs), dl);
+        TripChangeRow longRow = res.rows().stream()
+            .filter(r -> r.osmRoute() != null && r.osmRoute().osmId() == 40L).findFirst().orElseThrow();
+        assertEquals(List.of("sh-sub"),
+            longRow.coveredSubVariants().stream().map(GtfsVariantInput::variantKey).toList());
+        // the OSM ids and names of the end stops come from the route's own members
+        assertEquals("sh-sub;n1002;n1003;Stop 3;Stop 4;", longRow.tagsToSet().get("gtfs:shape_id:1"));
+        assertTrue(res.rows().stream().filter(r -> r.osmRoute() != null && r.osmRoute().osmId() == 41L)
+            .allMatch(r -> r.coveredSubVariants().isEmpty()), res.rows().toString());
+    }
+
+    @Test
+    void subVariantTagsAreComparedByVariantAndHoursNotByStopIdsOrNames() {
+        GtfsOperatorProfile dl = deLijn();
+        CachedRouteRow base = osmRoute(50, "2", "De Lijn", "sh-full", List.of("1", "2", "3", "4"));
+        GtfsVariantInput full = gtfsVariant("gr:delijn:3001", "2", "sh-full", 40, false, List.of("1", "2", "3", "4"));
+        GtfsVariantInput sub = gtfsVariant("gr:delijn:3001", "2", "sh-sub", 12, false, List.of("2", "3"));
+
+        // written by the integrator with other stop ids and names: nothing to change
+        CachedRouteRow same = withTags(base, "bus", "gr:delijn:3001",
+            Map.of("gtfs:shape_id:1", "sh-sub;n77;w78;Kerk;Markt;"));
+        TripChangeRow row = GtfsTripChangeAnalyzer.analyze(List.of(same), List.of(full, sub), dl).rows().stream()
+            .findFirst().orElse(null);
+        assertTrue(row == null || !row.subVariantsChanged(), String.valueOf(row));
+        assertTrue(row == null || !row.tagsToSet().containsKey("gtfs:shape_id:1"), String.valueOf(row));
+
+        // same variant, but the tag says it runs at other hours: updated
+        CachedRouteRow otherHours = withTags(base, "bus", "gr:delijn:3001",
+            Map.of("gtfs:shape_id:1", "sh-sub;n77;w78;Kerk;Markt;Mo-Fr 07:00-09:00"));
+        TripChangeRow changed = GtfsTripChangeAnalyzer.analyze(List.of(otherHours), List.of(full, sub), dl).rows()
+            .get(0);
+        assertTrue(changed.subVariantsChanged());
+        assertEquals("sh-sub;n1001;n1002;Stop 2;Stop 3;", changed.tagsToSet().get("gtfs:shape_id:1"));
+
+        assertEquals("sh-sub|Mo-Fr 07:00-09:00;Sa 08:00-12:00",
+            GtfsTripChangeAnalyzer.subVariantIdentity("sh-sub;n1;n2;A;B;Mo-Fr 07:00-09:00;Sa 08:00-12:00"));
+        assertEquals("sh-sub|", GtfsTripChangeAnalyzer.subVariantIdentity("sh-sub"));
+    }
+
+    @Test
+    void aTramRouteIsNeverPairedWithABusVariantOfTheSameRef() {
+        GtfsOperatorProfile dl = deLijn();
+        CachedRouteRow tram = withTags(osmRoute(60, "1", "De Lijn", "", List.of("1", "2", "3")), "tram", "",
+            Map.of());
+        GtfsVariantInput bus = gtfsVariant("gr:delijn:3001", "1", "sh-bus", 20, false, List.of("1", "2", "3"));
+
+        AnalysisResult res = GtfsTripChangeAnalyzer.analyze(List.of(tram), List.of(bus), dl);
+        assertTrue(res.rows().stream().noneMatch(TripChangeRow::hasTagEdits), res.rows().toString());
+        assertTrue(res.rows().stream().anyMatch(r -> r.kind() == ChangeKind.UNMAPPED_VARIANT), res.rows().toString());
+
+        assertTrue(GtfsTripChangeAnalyzer.compatibleModes("trolleybus", "bus"));
+        assertTrue(GtfsTripChangeAnalyzer.compatibleModes("light_rail", "tram"));
+        assertTrue(GtfsTripChangeAnalyzer.compatibleModes("", "bus"));
+        assertFalse(GtfsTripChangeAnalyzer.compatibleModes("tram", "bus"));
+        assertFalse(GtfsTripChangeAnalyzer.compatibleModes("train", "bus"));
+    }
+
+    @Test
+    void anotherFeedsRouteIdDoesNotMakeARouteDisappeared() {
+        GtfsOperatorProfile dl = deLijn();
+        CachedRouteRow foreign = withTags(osmRoute(70, "17", "TEC", "", List.of("91", "92", "93")), "bus",
+            "tec:B17", Map.of());
+        CachedRouteRow ours = withTags(osmRoute(71, "18", "De Lijn", "", List.of("81", "82", "83")), "bus",
+            "gr:delijn:3018", Map.of());
+        GtfsVariantInput other = gtfsVariant("gr:delijn:3001", "2", "sh-2", 20, false, List.of("1", "2", "3"));
+
+        AnalysisResult res = GtfsTripChangeAnalyzer.analyze(List.of(foreign, ours), List.of(other), dl,
+            java.util.Set.of("gr:delijn:3001", "gr:delijn:3018"), java.util.Set.of());
+        assertTrue(res.rows().stream().noneMatch(r -> r.osmRoute() != null && r.osmRoute().osmId() == 70L),
+            res.rows().toString());
+        assertTrue(res.rows().stream().anyMatch(r -> r.kind() == ChangeKind.DISAPPEARED_ROUTE
+            && r.osmRoute().osmId() == 71L), res.rows().toString());
+    }
+
+    @Test
+    void variantsOutsideTheBoxStillCountAsSubVariantsButAreNotReportedAsUnmapped() {
+        GtfsOperatorProfile dl = deLijn();
+        GtfsVariantInput full = gtfsVariant("gr:delijn:3001", "2", "sh-full", 40, false, List.of("1", "2", "3", "4"));
+        GtfsVariantInput subOutside = gtfsVariant("gr:delijn:3001", "2", "sh-sub", 12, false, List.of("2", "3"));
+        GtfsVariantInput elsewhere = gtfsVariant("gr:delijn:3001", "2", "sh-far", 9, false, List.of("7", "8", "9"));
+        CachedRouteRow route = withTags(osmRoute(80, "2", "De Lijn", "sh-full", List.of("1", "2", "3", "4")), "bus",
+            "gr:delijn:3001", Map.of("gtfs:shape_id:1", "sh-sub;n1001;n1002;Stop 2;Stop 3;"));
+        java.util.Set<GtfsVariantInput> outside =
+            java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        outside.add(subOutside);
+        outside.add(elsewhere);
+
+        AnalysisResult res = GtfsTripChangeAnalyzer.analyze(List.of(route), List.of(full, subOutside, elsewhere), dl,
+            java.util.Set.of("gr:delijn:3001"), outside);
+        assertTrue(res.rows().stream().noneMatch(r -> r.tagsToRemove().contains("gtfs:shape_id:1")),
+            res.rows().toString());
+        assertTrue(res.rows().stream().noneMatch(r -> r.kind() == ChangeKind.UNMAPPED_VARIANT), res.rows().toString());
+    }
+
+    @Test
+    void onlyVariantsWithAStopInTheBoxAreCompared() {
+        Map<String, GtfsModels.GtfsStop> stops = Map.of(
+            "in", new GtfsModels.GtfsStop("in", "1", "In", 50.85, 4.70),
+            "out", new GtfsModels.GtfsStop("out", "2", "Out", 51.20, 4.40));
+        org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.BBox box =
+            new org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.BBox(50.8, 4.6, 50.9, 4.8);
+        assertTrue(GtfsTripChangeAnalyzer.anyStopInside(List.of("out", "in"), stops, box));
+        assertFalse(GtfsTripChangeAnalyzer.anyStopInside(List.of("out", "missing"), stops, box));
+    }
 }

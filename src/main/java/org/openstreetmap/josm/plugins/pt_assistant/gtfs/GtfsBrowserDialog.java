@@ -445,10 +445,6 @@ public class GtfsBrowserDialog extends JFrame {
             .filter(s -> s != null && !s.isBlank()).collect(Collectors.toCollection(java.util.TreeSet::new));
     }
 
-    private void provisionFromCache() {
-        loadOsmData(getSelectedVariantRows(), true, null);
-    }
-
     /**
      * Puts the OSM stops, routes, route masters and stop areas of the variants into the edit layer, creating a layer
      * if there is none. Runs after the cache work that is already under way, fetches what the cache lacks from
@@ -1262,10 +1258,6 @@ public class GtfsBrowserDialog extends JFrame {
                 }
             }
         }.execute();
-    }
-
-    private void selectMatchedOsmRelations() {
-        selectMatchedRelations(getSelectedVariantRows(), true);
     }
 
     /**
