@@ -95,7 +95,8 @@ final class UploadWatch implements UploadHook {
             return false;
         }
         pending = null;
-        OsmCacheUpdater.submit(() -> {
+        // on a thread of its own: it must not wait for a download or another long job on the cache thread
+        OsmCacheUpdater.submitUpload(() -> {
             OsmCacheDb.ingestSnapshots(snaps, Instant.now(), true);
             int removed = OsmCacheDb.removeRefs(gone);
             OsmCacheStatus.set(trn("OSM cache: took over your upload, {0} object stored in its new version.",

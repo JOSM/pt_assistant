@@ -39,8 +39,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbGtfsFeed;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.spi.preferences.Config;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.JsonFactories;
 
-import jakarta.json.Json;
 import jakarta.json.JsonObjectBuilder;
 
 /**
@@ -362,7 +362,7 @@ public final class OsmCacheDb {
     }
 
     private static String tagsJson(Map<String, String> tags) {
-        JsonObjectBuilder b = Json.createObjectBuilder();
+        JsonObjectBuilder b = JsonFactories.BUILDER.createObjectBuilder();
         tags.forEach(b::add);
         return b.build().toString();
     }
@@ -1727,7 +1727,7 @@ public final class OsmCacheDb {
         if (json == null) {
             return tags;
         }
-        try (jakarta.json.JsonReader reader = Json.createReader(new java.io.StringReader(json))) {
+        try (jakarta.json.JsonReader reader = JsonFactories.READER.createReader(new java.io.StringReader(json))) {
             jakarta.json.JsonObject obj = reader.readObject();
             obj.forEach((k, v) -> tags.put(k, obj.getString(k)));
         }
@@ -1945,23 +1945,34 @@ public final class OsmCacheDb {
     }
 
     /**
-     * Removes cached stops strictly inside {@code bbox} that were not returned by a complete Overpass stop download
-     * for that bbox (deleted or untagged on OSM since the previous cache entry).
+     * How far an Overpass answer may lag behind the OSM API. What the cache stored less than this long before a
+     * download started (an upload of the mapper's, for one) may be missing from the answer without being gone.
      */
-    public static int reconcileStopsInBbox(BBox bbox, Collection<ObjRef> presentStops) throws SQLException {
+    public static final java.time.Duration OVERPASS_LAG = java.time.Duration.ofMinutes(15);
+
+    /**
+     * Removes cached stops strictly inside {@code bbox} that were not returned by a complete Overpass stop download
+     * for that bbox (deleted or untagged on OSM since the previous cache entry). Stops stored at or after
+     * {@code storedBefore} are kept: the answer may predate them.
+     *
+     * @param storedBefore only stops stored before this may be removed; see {@link #OVERPASS_LAG}
+     */
+    public static int reconcileStopsInBbox(BBox bbox, Collection<ObjRef> presentStops, Instant storedBefore)
+        throws SQLException {
         if (bbox == null) {
             return 0;
         }
         List<ObjRef> stale = new ArrayList<>();
         Set<ObjRef> present = new HashSet<>(presentStops);
         String sql = "SELECT osm_type, osm_id FROM osm_stop "
-            + "WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?";
+            + "WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? AND fetched_at < ?";
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setDouble(1, bbox.minLat());
                 ps.setDouble(2, bbox.maxLat());
                 ps.setDouble(3, bbox.minLon());
                 ps.setDouble(4, bbox.maxLon());
+                ps.setTimestamp(5, Timestamp.from(storedBefore));
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         ObjRef ref = new ObjRef(rs.getString(1), rs.getLong(2));
@@ -2570,16 +2581,20 @@ public final class OsmCacheDb {
 
     /**
      * Removes cached route relations whose cached stop members all lie inside {@code bbox} and that were not returned
-     * by a complete Overpass route download for {@code bbox}.
+     * by a complete Overpass route download for {@code bbox}. Routes stored at or after {@code storedBefore} are
+     * kept: the answer may predate them.
+     *
+     * @param storedBefore only routes stored before this may be removed; see {@link #OVERPASS_LAG}
      */
-    public static int reconcileRoutesInBbox(BBox bbox, Collection<ObjRef> presentRoutes) throws SQLException {
+    public static int reconcileRoutesInBbox(BBox bbox, Collection<ObjRef> presentRoutes, Instant storedBefore)
+        throws SQLException {
         if (bbox == null) {
             return 0;
         }
         Set<ObjRef> present = new HashSet<>(presentRoutes);
         List<ObjRef> stale = new ArrayList<>();
         String sql = "SELECT DISTINCT rt.osm_id FROM osm_route rt "
-            + "WHERE EXISTS (SELECT 1 FROM osm_route_member m JOIN osm_stop s "
+            + "WHERE rt.fetched_at < ? AND EXISTS (SELECT 1 FROM osm_route_member m JOIN osm_stop s "
             + "  ON s.osm_type = m.member_type AND s.osm_id = m.member_id "
             + "  WHERE m.relation_id = rt.osm_id AND s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ?) "
             + "AND NOT EXISTS (SELECT 1 FROM osm_route_member m JOIN osm_stop s "
@@ -2587,14 +2602,15 @@ public final class OsmCacheDb {
             + "  WHERE m.relation_id = rt.osm_id AND NOT (s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ?))";
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setDouble(1, bbox.minLat());
-                ps.setDouble(2, bbox.maxLat());
-                ps.setDouble(3, bbox.minLon());
-                ps.setDouble(4, bbox.maxLon());
-                ps.setDouble(5, bbox.minLat());
-                ps.setDouble(6, bbox.maxLat());
-                ps.setDouble(7, bbox.minLon());
-                ps.setDouble(8, bbox.maxLon());
+                ps.setTimestamp(1, Timestamp.from(storedBefore));
+                ps.setDouble(2, bbox.minLat());
+                ps.setDouble(3, bbox.maxLat());
+                ps.setDouble(4, bbox.minLon());
+                ps.setDouble(5, bbox.maxLon());
+                ps.setDouble(6, bbox.minLat());
+                ps.setDouble(7, bbox.maxLat());
+                ps.setDouble(8, bbox.minLon());
+                ps.setDouble(9, bbox.maxLon());
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         ObjRef ref = new ObjRef("r", rs.getLong(1));

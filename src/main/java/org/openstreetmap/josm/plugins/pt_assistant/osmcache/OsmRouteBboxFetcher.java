@@ -8,6 +8,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.SQLException;
+import java.time.Instant;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -87,6 +88,8 @@ public final class OsmRouteBboxFetcher {
         Logging.debug(query);
         Set<OsmCacheDb.ObjRef> presentRoutes = new LinkedHashSet<>();
         int ingestedRoutes;
+        // what the cache stores from here on (an upload, say) may be missing from the answer without being gone
+        Instant storedBefore = Instant.now().minus(OsmCacheDb.OVERPASS_LAG);
         try {
             OsmCacheUpdater.OverpassResult result = OsmCacheUpdater.runOverpass(query);
             DataSet ds = result.dataSet();
@@ -104,7 +107,7 @@ public final class OsmRouteBboxFetcher {
             return failed(e.getMessage(), 0, progress);
         }
 
-        int ghostsRemoved = OsmCacheDb.reconcileRoutesInBbox(bbox, presentRoutes);
+        int ghostsRemoved = OsmCacheDb.reconcileRoutesInBbox(bbox, presentRoutes, storedBefore);
         OsmCacheDb.recordRouteBboxFetch(bbox, presentRoutes.size());
         String doneMsg = trn("OSM cache: downloaded {0} route for the bbox.",
             "OSM cache: downloaded {0} routes for the bbox.", presentRoutes.size(), presentRoutes.size());

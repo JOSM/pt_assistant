@@ -64,7 +64,9 @@ import org.openstreetmap.josm.tools.Logging;
  * data is downloaded), and fetches stops and routes that are not known yet from Overpass, limited to the
  * bounding box of the GTFS feed.
  *
- * <p>All cache work runs, one job at a time, on a single background thread ({@link #submit}).
+ * <p>All cache work runs, one job at a time, on a single background thread ({@link #submit}). Taking over the
+ * mapper's own uploads has a thread of its own ({@link #submitUpload}), so that it never waits for a download or
+ * another long job: it is stored at once, also when JOSM is closed soon after.
  */
 public final class OsmCacheUpdater {
 
@@ -78,6 +80,11 @@ public final class OsmCacheUpdater {
 
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "pt_assistant-osm-cache");
+        t.setDaemon(true);
+        return t;
+    });
+    private static final ExecutorService UPLOAD_WORKER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "pt_assistant-osm-cache-uploads");
         t.setDaemon(true);
         return t;
     });
@@ -183,14 +190,25 @@ public final class OsmCacheUpdater {
 
     /** Runs a job on the cache thread, after the jobs submitted before it. Failures are logged and shown. */
     public static void submit(Job job) {
-        WORKER.submit(() -> {
-            try {
-                job.run();
-            } catch (Exception e) {
-                Logging.warn(e);
-                OsmCacheStatus.set(tr("OSM cache: update failed ({0})", e.getMessage()));
-            }
-        });
+        WORKER.submit(() -> run(job));
+    }
+
+    /**
+     * Runs a job that takes over an upload, at once: not after the jobs on the cache thread, which may take long.
+     * It runs alongside them; the database is shared by taking turns per write, and a stored version is only
+     * replaced by a newer one, so a download running at the same time cannot undo it.
+     */
+    static void submitUpload(Job job) {
+        UPLOAD_WORKER.submit(() -> run(job));
+    }
+
+    private static void run(Job job) {
+        try {
+            job.run();
+        } catch (Exception e) {
+            Logging.warn(e);
+            OsmCacheStatus.set(tr("OSM cache: update failed ({0})", e.getMessage()));
+        }
     }
 
     /**
