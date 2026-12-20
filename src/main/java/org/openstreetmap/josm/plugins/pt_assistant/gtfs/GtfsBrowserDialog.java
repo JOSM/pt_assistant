@@ -324,6 +324,11 @@ public class GtfsBrowserDialog extends JFrame {
         cacheBtn.setToolTipText(tr("Stops and routes that are out of date or differ from the GTFS data"));
         cacheBtn.addActionListener(e -> new OsmCacheReportDialog(this).setVisible(true));
 
+        JButton stopChangesBtn = new JButton(tr("Stop changes…"));
+        stopChangesBtn.setToolTipText(tr("List stops with name, route_ref, or ref changes, disappeared stops, "
+            + "and possible ref changes using the persistent OSM stop cache"));
+        stopChangesBtn.addActionListener(e -> openStopChangesDialog());
+
         JButton closeBtn = new JButton(tr("Close"));
         closeBtn.addActionListener(e -> dispose());
 
@@ -333,6 +338,7 @@ public class GtfsBrowserDialog extends JFrame {
         buttons.add(applyBtn);
         buttons.add(everythingBtn);
         buttons.add(provisionBtn);
+        buttons.add(stopChangesBtn);
         buttons.add(cacheBtn);
         buttons.add(closeBtn);
 
@@ -345,6 +351,52 @@ public class GtfsBrowserDialog extends JFrame {
         bottom.add(labels, BorderLayout.WEST);
         bottom.add(buttons, BorderLayout.EAST);
         return bottom;
+    }
+
+    /** Copies the inspected GTFS data to the OSM cache and fills the cache's gaps from Overpass. */
+    private void openStopChangesDialog() {
+        if (currentFeed == null || currentFeedId == null) {
+            JOptionPane.showMessageDialog(this,
+                tr("Load a GTFS feed first before checking stop changes."),
+                tr("Stop Changes"), JOptionPane.INFORMATION_MESSAGE);
+            return;
+        }
+        OsmCacheDb.BBox selectedBox = computeStopsBbox(currentStops.values());
+        OsmCacheDb.BBox initialBox = null;
+        if (MainApplication.isDisplayingMapView()) {
+            org.openstreetmap.josm.data.Bounds view = MainApplication.getMap().mapView.getRealBounds();
+            if (view != null && !view.isCollapsed()) {
+                initialBox = new OsmCacheDb.BBox(
+                    view.getMinLat(), view.getMinLon(), view.getMaxLat(), view.getMaxLon());
+            }
+        }
+        if (initialBox == null) {
+            initialBox = selectedBox;
+        }
+        new GtfsStopChangesDialog(this, currentFeedId, currentFeed, selectedProfile(), initialBox, selectedBox)
+            .setVisible(true);
+    }
+
+    private static OsmCacheDb.BBox computeStopsBbox(java.util.Collection<GtfsStop> stops) {
+        if (stops == null || stops.isEmpty()) {
+            return null;
+        }
+        double minLat = Double.POSITIVE_INFINITY;
+        double minLon = Double.POSITIVE_INFINITY;
+        double maxLat = Double.NEGATIVE_INFINITY;
+        double maxLon = Double.NEGATIVE_INFINITY;
+        for (GtfsStop s : stops) {
+            if (s != null && s.hasValidCoords()) {
+                minLat = Math.min(minLat, s.getLat());
+                minLon = Math.min(minLon, s.getLon());
+                maxLat = Math.max(maxLat, s.getLat());
+                maxLon = Math.max(maxLon, s.getLon());
+            }
+        }
+        if (!Double.isFinite(minLat)) {
+            return null;
+        }
+        return new OsmCacheDb.BBox(minLat, minLon, maxLat, maxLon).grow(0.005);
     }
 
     /** Copies the inspected GTFS data to the OSM cache and fills the cache's gaps from Overpass. */

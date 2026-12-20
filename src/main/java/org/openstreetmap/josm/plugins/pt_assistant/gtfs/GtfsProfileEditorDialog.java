@@ -82,6 +82,7 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JTextField operatorRefKeyField;
     private final JComboBox<String> drivingSideField;
     private final JComboBox<String> stopMembersField;
+    private final JComboBox<String> stopUpdateTargetField;
     private final JSpinner temporaryMaxDaysField;
     private final JCheckBox openingHoursBox;
     private final JCheckBox shorterOpeningHoursBox;
@@ -132,6 +133,16 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.stopMembersField.setToolTipText(tr("Which stops a route relation that is created from GTFS lists. Routes "
             + "that exist already keep the members they have. A platform and a stop_position listed next to each "
             + "other count as one stop."));
+        this.stopUpdateTargetField = new JComboBox<>(new String[] {
+            tr("platforms only"),
+            tr("platforms, or stop_positions without a platform"),
+            tr("platforms and stop_positions"),
+            tr("stop_positions only")
+        });
+        this.stopUpdateTargetField.setSelectedIndex(profile.getStopUpdateTarget().ordinal());
+        this.stopUpdateTargetField.setToolTipText(tr("Which OSM stop objects are checked and updated for name, "
+            + "route_ref and ref changes. Normally stop_position nodes do not carry these tags, unless no platforms "
+            + "are mapped next to the road."));
         GtfsOperatorProfile.ScheduleOptions schedule = profile.getScheduleOptions();
         this.temporaryMaxDaysField = new JSpinner(new SpinnerNumberModel(schedule.temporaryMaxDays(), 0, 3650, 1));
         this.temporaryMaxDaysField.setToolTipText(tr("A trip pattern that runs for no more than this many days, from "
@@ -351,6 +362,9 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("Stops in a new route:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopMembersField, GBC.eol().insets(0, 4, 4, 4));
 
+        panel.add(new JLabel(tr("Stop tags to update:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(stopUpdateTargetField, GBC.eol().insets(0, 4, 4, 4));
+
         panel.add(new JLabel(tr("Temporary after at most (days):")), GBC.std().insets(4, 4, 8, 4));
         panel.add(temporaryMaxDaysField, GBC.eol().insets(0, 4, 4, 4));
 
@@ -473,6 +487,8 @@ public class GtfsProfileEditorDialog extends JDialog {
             splitCsv(stopTagsToRemoveField.getText())
         ).withLeftHandTraffic(drivingSideField.getSelectedIndex() == 1)
             .withStopMembers(GtfsOperatorProfile.StopMembers.values()[stopMembersField.getSelectedIndex()])
+            .withStopUpdateTarget(GtfsOperatorProfile.StopUpdateTarget.values()[stopUpdateTargetField.getSelectedIndex()])
+            .withStopOperatorNameKey(initialProfile.getConfiguredStopOperatorNameKey())
             .withScheduleOptions(new GtfsOperatorProfile.ScheduleOptions(
                 ((Number) temporaryMaxDaysField.getValue()).intValue(),
                 openingHoursBox.isSelected(), shorterOpeningHoursBox.isSelected()));

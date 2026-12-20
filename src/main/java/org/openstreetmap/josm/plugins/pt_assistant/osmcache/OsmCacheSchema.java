@@ -95,6 +95,13 @@ final class OsmCacheSchema {
             + "seq INTEGER, stop_id VARCHAR)",
         "CREATE TABLE IF NOT EXISTS osm_fetch_attempt (feed_id VARCHAR, kind VARCHAR, key VARCHAR, "
             + "attempted_at TIMESTAMP)",
+        // complete Overpass stop snapshots downloaded for a bounding box (used by stop-change checks and trip reuse)
+        "CREATE TABLE IF NOT EXISTS osm_stop_bbox_fetch (min_lat DOUBLE, min_lon DOUBLE, max_lat DOUBLE, "
+            + "max_lon DOUBLE, fetched_at TIMESTAMP, stop_count INTEGER)",
+        // profile-dependent GTFS stop metadata: normalized name, route_ref, trip count, travel bearing, neighbors
+        "CREATE TABLE IF NOT EXISTS gtfs_stop_meta (feed_id VARCHAR, profile_id VARCHAR, stop_id VARCHAR, "
+            + "normalized_name VARCHAR, route_ref VARCHAR, trip_count INTEGER, bearing_deg DOUBLE, "
+            + "prev_refs VARCHAR, next_refs VARCHAR)",
 
         "CREATE OR REPLACE MACRO haversine_m(lat1, lon1, lat2, lon2) AS " + HAVERSINE,
 

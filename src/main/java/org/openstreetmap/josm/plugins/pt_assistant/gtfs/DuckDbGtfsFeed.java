@@ -31,6 +31,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsShapePoin
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSchedule;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
 
 /**
  * DuckDB-backed GTFS feed reader supporting both GTFS Parquet ({@code *.parquet})
@@ -1039,6 +1040,125 @@ public class DuckDbGtfsFeed {
             result.put(e.getKey(), String.join(";", sorted));
         }
         return result;
+    }
+
+    /**
+     * Computes profile-dependent stop metadata ({@code normalized_name}, {@code route_ref}, {@code trip_count},
+     * representative travel {@code bearing_deg}, and immediate predecessor/successor stop refs) for {@code stopIds}.
+     */
+    public List<OsmCacheDb.GtfsStopMetaRow> loadStopEnrichment(
+        Collection<String> stopIds, GtfsOperatorProfile profile
+    ) throws SQLException {
+        if (stopIds == null || stopIds.isEmpty() || !hasTable("stops")) {
+            return List.of();
+        }
+        GtfsOperatorProfile activeProfile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
+        Map<String, GtfsStop> stops = loadStops(stopIds);
+        if (stops.isEmpty()) {
+            return List.of();
+        }
+        Map<String, String> routeRefs = new HashMap<>();
+        Map<String, Integer> tripCounts = new HashMap<>();
+        Map<String, Double> bearings = new HashMap<>();
+        Map<String, String> prevRefs = new HashMap<>();
+        Map<String, String> nextRefs = new HashMap<>();
+
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            List<String> allIds = new ArrayList<>(stops.keySet());
+            int chunkSize = 2000;
+            for (int i = 0; i < allIds.size(); i += chunkSize) {
+                List<String> chunk = allIds.subList(i, Math.min(allIds.size(), i + chunkSize));
+                routeRefs.putAll(loadStopRouteRefs(conn, chunk, activeProfile));
+            }
+
+            if (hasTable("stop_times")) {
+                boolean hasCode = tableColumns(conn, "stops").contains("stop_code");
+                String digits = "NULLIF(regexp_extract(CAST(stop_id AS VARCHAR), '([0-9]+)$', 1), '')";
+                String refExpr = hasCode
+                    ? "COALESCE(NULLIF(trim(CAST(stop_code AS VARCHAR)), ''), " + digits + ")"
+                    : digits;
+                try (Statement st = conn.createStatement()) {
+                    st.execute("CREATE OR REPLACE TEMP TABLE wanted_stops (stop_id VARCHAR)");
+                }
+                try (java.sql.PreparedStatement ps = conn.prepareStatement("INSERT INTO wanted_stops VALUES (?)")) {
+                    for (String sid : allIds) {
+                        ps.setString(1, sid);
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+
+                String sql = "WITH s AS ("
+                    + "  SELECT CAST(stop_id AS VARCHAR) AS sid, TRY_CAST(stop_lat AS DOUBLE) AS lat, "
+                    + "         TRY_CAST(stop_lon AS DOUBLE) AS lon, " + refExpr + " AS sref "
+                    + "  FROM " + tableExpr("stops")
+                    + "), relevant_trips AS ("
+                    + "  SELECT DISTINCT CAST(st.trip_id AS VARCHAR) AS tid "
+                    + "  FROM " + tableExpr("stop_times") + " st "
+                    + "  JOIN wanted_stops w ON w.stop_id = CAST(st.stop_id AS VARCHAR)"
+                    + "), seq AS ("
+                    + "  SELECT CAST(st.trip_id AS VARCHAR) AS tid, "
+                    + "         TRY_CAST(st.stop_sequence AS INTEGER) AS seq_no, "
+                    + "         CAST(st.stop_id AS VARCHAR) AS sid, s.lat, s.lon, s.sref "
+                    + "  FROM " + tableExpr("stop_times") + " st "
+                    + "  JOIN relevant_trips rt ON rt.tid = CAST(st.trip_id AS VARCHAR) "
+                    + "  JOIN s ON s.sid = CAST(st.stop_id AS VARCHAR)"
+                    + "), win AS ("
+                    + "  SELECT tid, sid, lat, lon, "
+                    + "         lag(lat) OVER (PARTITION BY tid ORDER BY seq_no) AS plat, "
+                    + "         lag(lon) OVER (PARTITION BY tid ORDER BY seq_no) AS plon, "
+                    + "         lead(lat) OVER (PARTITION BY tid ORDER BY seq_no) AS nlat, "
+                    + "         lead(lon) OVER (PARTITION BY tid ORDER BY seq_no) AS nlon, "
+                    + "         lag(sref) OVER (PARTITION BY tid ORDER BY seq_no) AS pref, "
+                    + "         lead(sref) OVER (PARTITION BY tid ORDER BY seq_no) AS nref "
+                    + "  FROM seq"
+                    + "), filtered AS ("
+                    + "  SELECT w2.* FROM win w2 JOIN wanted_stops ws ON ws.stop_id = w2.sid"
+                    + ") SELECT sid, count(DISTINCT tid) AS trips, "
+                    + "  string_agg(DISTINCT pref, ';') FILTER (WHERE pref IS NOT NULL AND pref <> '') AS prefs, "
+                    + "  string_agg(DISTINCT nref, ';') FILTER (WHERE nref IS NOT NULL AND nref <> '') AS nrefs, "
+                    + "  avg(CASE WHEN plat IS NOT NULL AND nlat IS NOT NULL THEN sin(atan2(sin(radians(nlon - plon)) * cos(radians(nlat)), cos(radians(plat)) * sin(radians(nlat)) - sin(radians(plat)) * cos(radians(nlat)) * cos(radians(nlon - plon)))) "
+                    + "           WHEN plat IS NOT NULL THEN sin(atan2(sin(radians(lon - plon)) * cos(radians(lat)), cos(radians(plat)) * sin(radians(lat)) - sin(radians(plat)) * cos(radians(lat)) * cos(radians(lon - plon)))) "
+                    + "           WHEN nlat IS NOT NULL THEN sin(atan2(sin(radians(nlon - lon)) * cos(radians(nlat)), cos(radians(lat)) * sin(radians(nlat)) - sin(radians(lat)) * cos(radians(nlat)) * cos(radians(nlon - lon)))) END) AS mean_sin, "
+                    + "  avg(CASE WHEN plat IS NOT NULL AND nlat IS NOT NULL THEN cos(atan2(sin(radians(nlon - plon)) * cos(radians(nlat)), cos(radians(plat)) * sin(radians(nlat)) - sin(radians(plat)) * cos(radians(nlat)) * cos(radians(nlon - plon)))) "
+                    + "           WHEN plat IS NOT NULL THEN cos(atan2(sin(radians(lon - plon)) * cos(radians(lat)), cos(radians(plat)) * sin(radians(lat)) - sin(radians(plat)) * cos(radians(lat)) * cos(radians(lon - plon)))) "
+                    + "           WHEN nlat IS NOT NULL THEN cos(atan2(sin(radians(nlon - lon)) * cos(radians(nlat)), cos(radians(lat)) * sin(radians(nlat)) - sin(radians(lat)) * cos(radians(nlat)) * cos(radians(nlon - lon)))) END) AS mean_cos "
+                    + "FROM filtered GROUP BY sid";
+                try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(sql)) {
+                    while (rs.next()) {
+                        String sid = rs.getString(1);
+                        tripCounts.put(sid, rs.getInt(2));
+                        String p = rs.getString(3);
+                        String n = rs.getString(4);
+                        prevRefs.put(sid, p == null ? "" : p);
+                        nextRefs.put(sid, n == null ? "" : n);
+                        double meanSin = rs.getDouble(5);
+                        boolean sinNull = rs.wasNull();
+                        double meanCos = rs.getDouble(6);
+                        boolean cosNull = rs.wasNull();
+                        if (!sinNull && !cosNull && Math.hypot(meanSin, meanCos) > 1e-4) {
+                            double deg = (Math.toDegrees(Math.atan2(meanSin, meanCos)) + 360.0) % 360.0;
+                            bearings.put(sid, deg);
+                        }
+                    }
+                }
+            }
+        }
+
+        List<OsmCacheDb.GtfsStopMetaRow> out = new ArrayList<>(stops.size());
+        for (GtfsStop stop : stops.values()) {
+            String sid = stop.getStopId();
+            out.add(new OsmCacheDb.GtfsStopMetaRow(
+                sid,
+                activeProfile.normalizeStopName(stop),
+                routeRefs.getOrDefault(sid, ""),
+                tripCounts.getOrDefault(sid, 0),
+                bearings.getOrDefault(sid, Double.NaN),
+                prevRefs.getOrDefault(sid, ""),
+                nextRefs.getOrDefault(sid, "")
+            ));
+        }
+        return out;
     }
 
     private static String sqlStringInClause(Collection<String> values) {

@@ -1860,6 +1860,471 @@ public final class OsmCacheDb {
         }
     }
 
+    // ---------------------------------------------------------------- stop-bbox snapshots & stop-change queries
+
+    /** Record of a completed Overpass stop download covering a bounding box. */
+    public record StopBboxFetch(double minLat, double minLon, double maxLat, double maxLon, Instant fetchedAt,
+        int stopCount) {
+    }
+
+    /** Cached OSM stop row with parsed tags, for stop-change analysis. */
+    public record CachedStopRow(String osmType, long osmId, int version, double lat, double lon, String kind,
+        String name, String ref, String lifecycle, Map<String, String> tags, Instant fetchedAt) {
+        public ObjRef objRef() {
+            return new ObjRef(osmType, osmId);
+        }
+    }
+
+    /** Profile-dependent GTFS stop metadata stored in {@code gtfs_stop_meta}. */
+    public record GtfsStopMetaRow(String stopId, String normalizedName, String routeRef, int tripCount,
+        double bearingDeg, String prevRefs, String nextRefs) {
+    }
+
+    /** Joined GTFS stop + profile metadata row for stop-change analysis. */
+    public record GtfsStopRow(String stopId, String stopName, String normalizedName, double lat, double lon,
+        String stopRef, String routeRef, int tripCount, double bearingDeg, String prevRefs, String nextRefs) {
+    }
+
+    /** Records a completed Overpass stop download covering {@code bbox}. */
+    public static void recordStopBboxFetch(BBox bbox, int stopCount) throws SQLException {
+        if (bbox == null) {
+            return;
+        }
+        synchronized (LOCK) {
+            withTransaction(conn -> {
+                try (PreparedStatement ps = conn.prepareStatement(
+                        "INSERT INTO osm_stop_bbox_fetch VALUES (?, ?, ?, ?, now(), ?)")) {
+                    ps.setDouble(1, bbox.minLat());
+                    ps.setDouble(2, bbox.minLon());
+                    ps.setDouble(3, bbox.maxLat());
+                    ps.setDouble(4, bbox.maxLon());
+                    ps.setInt(5, stopCount);
+                    ps.executeUpdate();
+                }
+            });
+        }
+    }
+
+    /**
+     * Returns the most recent cached stop-bbox snapshot that completely covers {@code bbox}, or {@code null} if none.
+     */
+    public static StopBboxFetch latestCoveringStopBboxFetch(BBox bbox) throws SQLException {
+        if (bbox == null) {
+            return null;
+        }
+        String sql = "SELECT min_lat, min_lon, max_lat, max_lon, fetched_at, stop_count FROM osm_stop_bbox_fetch "
+            + "WHERE min_lat <= ? AND min_lon <= ? AND max_lat >= ? AND max_lon >= ? "
+            + "ORDER BY fetched_at DESC LIMIT 1";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setDouble(1, bbox.minLat() + 1e-6);
+                ps.setDouble(2, bbox.minLon() + 1e-6);
+                ps.setDouble(3, bbox.maxLat() - 1e-6);
+                ps.setDouble(4, bbox.maxLon() - 1e-6);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (!rs.next()) {
+                        return null;
+                    }
+                    Timestamp ts = rs.getTimestamp(5);
+                    return new StopBboxFetch(rs.getDouble(1), rs.getDouble(2), rs.getDouble(3), rs.getDouble(4),
+                        ts == null ? Instant.EPOCH : ts.toInstant(), rs.getInt(6));
+                }
+            }
+        }
+    }
+
+    /**
+     * Removes cached stops strictly inside {@code bbox} that were not returned by a complete Overpass stop download
+     * for that bbox (deleted or untagged on OSM since the previous cache entry).
+     */
+    public static int reconcileStopsInBbox(BBox bbox, Collection<ObjRef> presentStops) throws SQLException {
+        if (bbox == null) {
+            return 0;
+        }
+        List<ObjRef> stale = new ArrayList<>();
+        Set<ObjRef> present = new HashSet<>(presentStops);
+        String sql = "SELECT osm_type, osm_id FROM osm_stop "
+            + "WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setDouble(1, bbox.minLat());
+                ps.setDouble(2, bbox.maxLat());
+                ps.setDouble(3, bbox.minLon());
+                ps.setDouble(4, bbox.maxLon());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        ObjRef ref = new ObjRef(rs.getString(1), rs.getLong(2));
+                        if (!present.contains(ref)) {
+                            stale.add(ref);
+                        }
+                    }
+                }
+            }
+        }
+        return removeRefs(stale);
+    }
+
+    /** Replaces the profile-dependent GTFS stop metadata for {@code (feedId, profileId)}. */
+    public static void syncGtfsStopMeta(String feedId, String profileId, Collection<GtfsStopMetaRow> rows)
+        throws SQLException {
+        synchronized (LOCK) {
+            withTransaction(conn -> {
+                try (PreparedStatement del = conn.prepareStatement(
+                        "DELETE FROM gtfs_stop_meta WHERE feed_id = ? AND profile_id = ?")) {
+                    del.setString(1, feedId);
+                    del.setString(2, profileId);
+                    del.executeUpdate();
+                }
+                if (rows.isEmpty()) {
+                    return;
+                }
+                try (PreparedStatement ins = conn.prepareStatement(
+                        "INSERT INTO gtfs_stop_meta VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    for (GtfsStopMetaRow r : rows) {
+                        ins.setString(1, feedId);
+                        ins.setString(2, profileId);
+                        ins.setString(3, r.stopId());
+                        ins.setString(4, r.normalizedName());
+                        ins.setString(5, r.routeRef());
+                        ins.setInt(6, r.tripCount());
+                        if (Double.isFinite(r.bearingDeg())) {
+                            ins.setDouble(7, r.bearingDeg());
+                        } else {
+                            ins.setNull(7, Types.DOUBLE);
+                        }
+                        ins.setString(8, r.prevRefs());
+                        ins.setString(9, r.nextRefs());
+                        ins.addBatch();
+                    }
+                    ins.executeBatch();
+                }
+            });
+        }
+    }
+
+    /** Returns whether {@code gtfs_stop_meta} already has rows for {@code (feedId, profileId)}. */
+    public static boolean hasGtfsStopMeta(String feedId, String profileId) throws SQLException {
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(
+                    "SELECT 1 FROM gtfs_stop_meta WHERE feed_id = ? AND profile_id = ? LIMIT 1")) {
+                ps.setString(1, feedId);
+                ps.setString(2, profileId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next();
+                }
+            }
+        }
+    }
+
+    /** Returns GTFS stop ids inside {@code bbox} that do not yet have metadata for {@code (feedId, profileId)}. */
+    public static List<String> gtfsStopIdsNeedingMetaInBbox(String feedId, String profileId, BBox bbox)
+        throws SQLException {
+        String sql = "SELECT g.stop_id FROM gtfs_stop g "
+            + "WHERE g.feed_id = ? AND g.lat BETWEEN ? AND ? AND g.lon BETWEEN ? AND ? "
+            + "AND NOT EXISTS (SELECT 1 FROM gtfs_stop_meta m WHERE m.feed_id = g.feed_id "
+            + "AND m.profile_id = ? AND m.stop_id = g.stop_id)";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, feedId);
+                ps.setDouble(2, bbox.minLat());
+                ps.setDouble(3, bbox.maxLat());
+                ps.setDouble(4, bbox.minLon());
+                ps.setDouble(5, bbox.maxLon());
+                ps.setString(6, profileId);
+                List<String> out = new ArrayList<>();
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(rs.getString(1));
+                    }
+                }
+                return out;
+            }
+        }
+    }
+
+    /** Upserts profile-dependent GTFS stop metadata rows for {@code (feedId, profileId)}. */
+    public static void upsertGtfsStopMeta(String feedId, String profileId, Collection<GtfsStopMetaRow> rows)
+        throws SQLException {
+        if (rows == null || rows.isEmpty()) {
+            return;
+        }
+        synchronized (LOCK) {
+            withTransaction(conn -> {
+                try (PreparedStatement del = conn.prepareStatement(
+                        "DELETE FROM gtfs_stop_meta WHERE feed_id = ? AND profile_id = ? AND stop_id = ?")) {
+                    for (GtfsStopMetaRow r : rows) {
+                        del.setString(1, feedId);
+                        del.setString(2, profileId);
+                        del.setString(3, r.stopId());
+                        del.addBatch();
+                    }
+                    del.executeBatch();
+                }
+                try (PreparedStatement ins = conn.prepareStatement(
+                        "INSERT INTO gtfs_stop_meta VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
+                    for (GtfsStopMetaRow r : rows) {
+                        ins.setString(1, feedId);
+                        ins.setString(2, profileId);
+                        ins.setString(3, r.stopId());
+                        ins.setString(4, r.normalizedName());
+                        ins.setString(5, r.routeRef());
+                        ins.setInt(6, r.tripCount());
+                        if (Double.isFinite(r.bearingDeg())) {
+                            ins.setDouble(7, r.bearingDeg());
+                        } else {
+                            ins.setNull(7, Types.DOUBLE);
+                        }
+                        ins.setString(8, r.prevRefs());
+                        ins.setString(9, r.nextRefs());
+                        ins.addBatch();
+                    }
+                    ins.executeBatch();
+                }
+            });
+        }
+    }
+
+    /** Loads all cached OSM stops inside {@code bbox}. */
+    public static List<CachedStopRow> loadCachedStopsInBbox(BBox bbox) throws SQLException {
+        String sql = "SELECT osm_type, osm_id, version, lat, lon, kind, name, ref, lifecycle, tags_json, fetched_at "
+            + "FROM osm_stop WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setDouble(1, bbox.minLat());
+                ps.setDouble(2, bbox.maxLat());
+                ps.setDouble(3, bbox.minLon());
+                ps.setDouble(4, bbox.maxLon());
+                List<CachedStopRow> out = new ArrayList<>();
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        Timestamp ts = rs.getTimestamp(11);
+                        out.add(new CachedStopRow(
+                            rs.getString(1),
+                            rs.getLong(2),
+                            rs.getInt(3),
+                            dbl(rs, 4),
+                            dbl(rs, 5),
+                            rs.getString(6),
+                            rs.getString(7),
+                            rs.getString(8),
+                            rs.getString(9),
+                            parseTags(rs.getString(10)),
+                            ts == null ? Instant.EPOCH : ts.toInstant()
+                        ));
+                    }
+                }
+                return out;
+            }
+        }
+    }
+
+    /** Loads GTFS stops inside {@code bbox} joined with their profile metadata. */
+    public static List<GtfsStopRow> loadGtfsStopsInBbox(String feedId, String profileId, BBox bbox)
+        throws SQLException {
+        String sql = "SELECT g.stop_id, g.stop_name, COALESCE(m.normalized_name, g.stop_name), g.lat, g.lon, "
+            + "g.stop_ref, COALESCE(m.route_ref, ''), COALESCE(m.trip_count, -1), m.bearing_deg, "
+            + "COALESCE(m.prev_refs, ''), COALESCE(m.next_refs, '') "
+            + "FROM gtfs_stop g LEFT JOIN gtfs_stop_meta m "
+            + "ON m.feed_id = g.feed_id AND m.profile_id = ? AND m.stop_id = g.stop_id "
+            + "WHERE g.feed_id = ? AND g.lat BETWEEN ? AND ? AND g.lon BETWEEN ? AND ?";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, profileId);
+                ps.setString(2, feedId);
+                ps.setDouble(3, bbox.minLat());
+                ps.setDouble(4, bbox.maxLat());
+                ps.setDouble(5, bbox.minLon());
+                ps.setDouble(6, bbox.maxLon());
+                List<GtfsStopRow> out = new ArrayList<>();
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.add(new GtfsStopRow(
+                            rs.getString(1),
+                            rs.getString(2),
+                            rs.getString(3),
+                            dbl(rs, 4),
+                            dbl(rs, 5),
+                            rs.getString(6),
+                            rs.getString(7),
+                            rs.getInt(8),
+                            dbl(rs, 9),
+                            rs.getString(10),
+                            rs.getString(11)
+                        ));
+                    }
+                }
+                return out;
+            }
+        }
+    }
+
+    /**
+     * Computes representative travel bearings (degrees 0..360) for cached OSM stops in {@code bbox} using
+     * consecutive stops in cached {@code osm_trip_stop} sequences.
+     */
+    public static Map<ObjRef, Double> loadOsmStopBearingsInBbox(BBox bbox) throws SQLException {
+        String sql = "WITH seq AS ("
+            + "  SELECT relation_id, pos, COALESCE(platform_type, 'n') AS stype, "
+            + "         COALESCE(platform_id, stop_position_id) AS sid "
+            + "  FROM osm_trip_stop WHERE COALESCE(platform_id, stop_position_id) IS NOT NULL"
+            + "), coords AS ("
+            + "  SELECT q.relation_id, q.pos, q.stype, q.sid, s.lat, s.lon "
+            + "  FROM seq q JOIN osm_stop s ON s.osm_type = q.stype AND s.osm_id = q.sid"
+            + "), pairs AS ("
+            + "  SELECT stype, sid, lat, lon, "
+            + "         lag(lat) OVER (PARTITION BY relation_id ORDER BY pos) AS plat, "
+            + "         lag(lon) OVER (PARTITION BY relation_id ORDER BY pos) AS plon, "
+            + "         lead(lat) OVER (PARTITION BY relation_id ORDER BY pos) AS nlat, "
+            + "         lead(lon) OVER (PARTITION BY relation_id ORDER BY pos) AS nlon "
+            + "  FROM coords"
+            + ") SELECT stype, sid, lat, lon, plat, plon, nlat, nlon FROM pairs "
+            + "WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?";
+        Map<ObjRef, double[]> sumSinCos = new HashMap<>();
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setDouble(1, bbox.minLat());
+                ps.setDouble(2, bbox.maxLat());
+                ps.setDouble(3, bbox.minLon());
+                ps.setDouble(4, bbox.maxLon());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        ObjRef ref = new ObjRef(rs.getString(1), rs.getLong(2));
+                        double lat = dbl(rs, 3);
+                        double lon = dbl(rs, 4);
+                        double plat = dbl(rs, 5);
+                        double plon = dbl(rs, 6);
+                        double nlat = dbl(rs, 7);
+                        double nlon = dbl(rs, 8);
+                        double bearing = Double.NaN;
+                        if (Double.isFinite(plat) && Double.isFinite(nlat)) {
+                            bearing = initialBearingDeg(plat, plon, nlat, nlon);
+                        } else if (Double.isFinite(plat)) {
+                            bearing = initialBearingDeg(plat, plon, lat, lon);
+                        } else if (Double.isFinite(nlat)) {
+                            bearing = initialBearingDeg(lat, lon, nlat, nlon);
+                        }
+                        if (Double.isFinite(bearing)) {
+                            double rad = Math.toRadians(bearing);
+                            double[] acc = sumSinCos.computeIfAbsent(ref, k -> new double[2]);
+                            acc[0] += Math.sin(rad);
+                            acc[1] += Math.cos(rad);
+                        }
+                    }
+                }
+            }
+        }
+        Map<ObjRef, Double> out = new HashMap<>(sumSinCos.size());
+        for (Map.Entry<ObjRef, double[]> e : sumSinCos.entrySet()) {
+            double[] acc = e.getValue();
+            if (Math.hypot(acc[0], acc[1]) > 1e-6) {
+                double deg = Math.toDegrees(Math.atan2(acc[0], acc[1]));
+                out.put(e.getKey(), (deg + 360.0) % 360.0);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Returns the set of immediate predecessor/successor GTFS stop refs seen on cached OSM routes for each OSM stop
+     * inside {@code bbox}.
+     */
+    public static Map<ObjRef, Set<String>> loadOsmStopNeighborRefsInBbox(String feedId, BBox bbox) throws SQLException {
+        String sql = "WITH seq AS ("
+            + "  SELECT relation_id, pos, COALESCE(platform_type, 'n') AS stype, "
+            + "         COALESCE(platform_id, stop_position_id) AS sid "
+            + "  FROM osm_trip_stop WHERE COALESCE(platform_id, stop_position_id) IS NOT NULL"
+            + "), nb AS ("
+            + "  SELECT a.stype, a.sid, b.stype AS ntype, b.sid AS nid "
+            + "  FROM seq a JOIN seq b ON b.relation_id = a.relation_id AND (b.pos = a.pos - 1 OR b.pos = a.pos + 1)"
+            + ") SELECT DISTINCT nb.stype, nb.sid, g.stop_ref "
+            + "FROM nb JOIN osm_stop s ON s.osm_type = nb.stype AND s.osm_id = nb.sid "
+            + "JOIN v_feed_stop_ref fr ON fr.feed_id = ? AND fr.osm_type = nb.ntype AND fr.osm_id = nb.nid "
+            + "JOIN gtfs_stop g ON g.feed_id = fr.feed_id AND g.stop_id = fr.ref_value "
+            + "WHERE s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ? AND g.stop_ref IS NOT NULL";
+        Map<ObjRef, Set<String>> out = new HashMap<>();
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setString(1, feedId);
+                ps.setDouble(2, bbox.minLat());
+                ps.setDouble(3, bbox.maxLat());
+                ps.setDouble(4, bbox.minLon());
+                ps.setDouble(5, bbox.maxLon());
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        out.computeIfAbsent(new ObjRef(rs.getString(1), rs.getLong(2)), k -> new HashSet<>())
+                            .add(rs.getString(3));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Collects specific cached stops (including way nodes for platform ways) for provisioning into JOSM. */
+    public static List<CachedObject> collectStopsByRef(Collection<ObjRef> refs) throws SQLException {
+        if (refs == null || refs.isEmpty()) {
+            return List.of();
+        }
+        synchronized (LOCK) {
+            try (Connection conn = open()) {
+                try (Statement st = conn.createStatement()) {
+                    st.execute("CREATE OR REPLACE TEMP TABLE sel_stop (osm_type VARCHAR, osm_id BIGINT)");
+                }
+                try (PreparedStatement ps = conn.prepareStatement("INSERT INTO sel_stop VALUES (?, ?)")) {
+                    for (ObjRef r : refs) {
+                        ps.setString(1, r.type());
+                        ps.setLong(2, r.id());
+                        ps.addBatch();
+                    }
+                    ps.executeBatch();
+                }
+                Map<Long, List<WayNodeSnap>> wayNodes = new HashMap<>();
+                try (PreparedStatement ps = conn.prepareStatement("SELECT w.way_id, w.node_id, w.node_version, "
+                        + "w.lat, w.lon, w.tags_json FROM osm_way_node w JOIN sel_stop s ON s.osm_type = 'w' "
+                        + "AND s.osm_id = w.way_id ORDER BY w.way_id, w.seq");
+                     ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        wayNodes.computeIfAbsent(rs.getLong(1), k -> new ArrayList<>()).add(new WayNodeSnap(
+                            rs.getLong(2), rs.getInt(3), dbl(rs, 4), dbl(rs, 5), parseTags(rs.getString(6))));
+                    }
+                }
+                List<CachedObject> out = new ArrayList<>();
+                try (PreparedStatement ps = conn.prepareStatement("SELECT o.osm_type, o.osm_id, o.version, o.lat, "
+                        + "o.lon, o.tags_json, o.fetched_at FROM osm_stop o JOIN sel_stop s "
+                        + "ON s.osm_type = o.osm_type AND s.osm_id = o.osm_id");
+                     ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String type = rs.getString(1);
+                        long id = rs.getLong(2);
+                        out.add(new CachedObject(type, id, rs.getInt(3), dbl(rs, 4), dbl(rs, 5), rs.getString(6),
+                            date(rs, 7), List.of(), "w".equals(type)
+                                ? wayNodes.getOrDefault(id, List.of()) : List.of()));
+                    }
+                }
+                try (Statement st = conn.createStatement()) {
+                    st.execute("DROP TABLE sel_stop");
+                }
+                return out;
+            }
+        }
+    }
+
+    /** Initial forward bearing in degrees [0, 360) from (lat1, lon1) to (lat2, lon2), or NaN if coincident. */
+    public static double initialBearingDeg(double lat1, double lon1, double lat2, double lon2) {
+        if (!Double.isFinite(lat1) || !Double.isFinite(lon1) || !Double.isFinite(lat2) || !Double.isFinite(lon2)) {
+            return Double.NaN;
+        }
+        if (Math.abs(lat1 - lat2) < 1e-7 && Math.abs(lon1 - lon2) < 1e-7) {
+            return Double.NaN;
+        }
+        double phi1 = Math.toRadians(lat1);
+        double phi2 = Math.toRadians(lat2);
+        double dLon = Math.toRadians(lon2 - lon1);
+        double y = Math.sin(dLon) * Math.cos(phi2);
+        double x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLon);
+        return (Math.toDegrees(Math.atan2(y, x)) + 360.0) % 360.0;
+    }
+
     // ---------------------------------------------------------------- reporting
 
     /** The comparison views offered to the user: view name to description. */
