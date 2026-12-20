@@ -35,6 +35,7 @@ import org.openstreetmap.josm.gui.layer.LayerManager.LayerOrderChangeEvent;
 import org.openstreetmap.josm.gui.layer.LayerManager.LayerRemoveEvent;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
+import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
@@ -90,6 +91,9 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE, PTAssistantValidatorTest.ERROR_CODE_CONSTRUCTION),
             error -> List.of(error.getCode(), new HashSet<Object>(error.getHighlighted())),
             RouteErrorReevaluator::roadTypeErrors),
+        // a stretch between two stops that is wrong, told by what it highlights
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_BY_STOP),
+            error -> new HashSet<Object>(error.getHighlighted()), RouteErrorReevaluator::stopByStopErrors),
         // a member whose role does not match its tags, told by the member
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_RELATION_MEMBER_ROLES),
             error -> new HashSet<Object>(error.getHighlighted()), RouteErrorReevaluator::roleErrors),
@@ -319,6 +323,44 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         WayChecker checker = new WayChecker(route, new PTAssistantValidatorTest());
         checker.performRoadTypeTest();
         return checker.getErrors();
+    }
+
+    /**
+     * Finds the wrong stretches between two stops of a route now. The validator only looks at them when nothing
+     * else about the route is wrong and the route has a gap that sorting cannot fix, so that is what is done here;
+     * what it finds is not put in the collection that the validator builds its errors from.
+     *
+     * @param route the route relation
+     * @return the stop by stop errors; null if the route cannot be checked now
+     */
+    static Collection<TestError> stopByStopErrors(Relation route) {
+        if (!canCheck(route)) {
+            return null;
+        }
+        PTAssistantValidatorTest test = new PTAssistantValidatorTest();
+        PTRouteDataManager manager = new PTRouteDataManager(route);
+        StopToWayAssigner assigner = new StopToWayAssigner(manager.getPTWays());
+        RouteChecker routeChecker = new RouteChecker(route, test);
+        routeChecker.setManager(manager);
+        routeChecker.setAssigner(assigner);
+        if (!routeChecker.performFromToTagsTest()) {
+            routeChecker.performFirstLastWayStopTest();
+        }
+        routeChecker.performSortingTest();
+        if (!routeChecker.getErrors().isEmpty() || !routeChecker.getHasGap()) {
+            return List.of();
+        }
+        SegmentChecker checker = new SegmentChecker(route, test);
+        checker.setManager(manager);
+        checker.setAssigner(assigner);
+        Map<TestError.Builder, PTRouteSegment> found = new LinkedHashMap<>();
+        checker.performStopByStopTest(found);
+        List<TestError> errors = new ArrayList<>();
+        for (TestError.Builder builder : found.keySet()) {
+            // the validator gives these their message when its test ends; the message is not used here
+            errors.add(builder.message("").build());
+        }
+        return errors;
     }
 
     /**
