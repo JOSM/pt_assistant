@@ -156,6 +156,20 @@ class LearnedHopsTest {
     }
 
     @Test
+    void aTrustedRunWinsOverAnUntrustedOneLearnedLater() {
+        // learnedAt set by hand: in the test above, whether the clock ticks between the two learn() calls decided
+        LearnedHops.Hop trusted = new LearnedHops.Hop(1000, 0, "n101", null, "n102", null,
+            List.of(1L, 2L, 3L), 300, 1.0, 1_000);
+        LearnedHops.Hop later = new LearnedHops.Hop(1001, 0, "n101", null, "n102", null,
+            List.of(1L, 4L, 3L), 200, Double.NaN, 2_000);
+        LearnedHops.learn(Map.of(1000L, List.of(trusted), 1001L, List.of(later)));
+
+        List<LearnedHops.Run> runs = LearnedHops.runs(List.of("n101", "n102"), 0, null);
+        assertEquals(List.of(1000L, 1001L), runs.stream().map(LearnedHops.Run::relationId).toList());
+        assertTrue(runs.get(0).trusted());
+    }
+
+    @Test
     void aRouteThatLeavesItsOwnTrackTeachesNothing() {
         Relation viaDirect = route(1000, first, direct, last);
         viaDirect.put("gtfs:shape_id", "S1");
