@@ -25,6 +25,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile.Stop
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopChangeAnalyzer.AnalysisResult;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopChangeAnalyzer.ChangeKind;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopChangeAnalyzer.StopChangeRow;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.CachedStopRow;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.GtfsStopRow;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.ObjRef;
@@ -59,7 +60,7 @@ class GtfsStopChangeAnalyzerTest {
     private static GtfsStopRow gtfsStop(
         String stopId, String ref, String name, double lat, double lon, String routeRef, double bearingDeg
     ) {
-        return new GtfsStopRow(stopId, name, name, lat, lon, ref, routeRef, 10, bearingDeg, "", "");
+        return new GtfsStopRow(stopId, name, name, lat, lon, ref, routeRef, 10, bearingDeg, "", "", true);
     }
 
     @Test
@@ -222,7 +223,7 @@ class GtfsStopChangeAnalyzerTest {
 
         AnalysisResult res = GtfsStopChangeAnalyzer.analyze(
             List.of(cached), List.of(gtfs), Map.of(), Map.of(), dl, 100.0);
-        Command cmd = GtfsStopTagUpdater.buildUpdateCommand(ds, res.rows(), dl);
+        Command cmd = GtfsStopTagUpdater.buildUpdate(ds, res.rows(), dl).command();
         assertNotNull(cmd);
 
         assertTrue(cmd.executeCommand());
@@ -233,5 +234,198 @@ class GtfsStopChangeAnalyzerTest {
         cmd.undoCommand();
         assertEquals("Leuven Stat.", n.get("name:De_Lijn"));
         assertEquals("2", n.get("route_ref:De_Lijn"));
+    }
+
+    private static GtfsStopRow gtfsStopTrips(String stopId, String ref, String name, double lat, double lon,
+        int tripCount, boolean hasMeta) {
+        return new GtfsStopRow(stopId, name, name, lat, lon, ref, "1", tripCount, 90.0, "", "", hasMeta);
+    }
+
+    private static Node busStop(DataSet ds, long id, Map<String, String> tags) {
+        Node n = new Node(id, 1);
+        n.setCoor(new LatLon(50.8800, 4.7000));
+        n.setKeys(tags);
+        ds.addPrimitive(n);
+        return n;
+    }
+
+    @Test
+    void matchedStopIsNeverProposedTheRefOfAnUnmappedStopAcrossTheStreet() {
+        GtfsOperatorProfile dl = deLijnProfile();
+        // correctly mapped stop; its twin across the street (same name, same lines) is not in OSM yet
+        CachedStopRow mapped = osmPlatform(601, 50.88000, 4.70000, Map.of(
+            "ref:De_Lijn", "301001", "name", "Kerk", "route_ref:De_Lijn", "1;2"));
+        GtfsStopRow own = gtfsStop("dl:301001", "301001", "Kerk", 50.88000, 4.70000, "1;2", 90.0);
+        GtfsStopRow twin = gtfsStop("dl:301002", "301002", "Kerk", 50.88015, 4.70005, "1;2", 270.0);
+
+        // no OSM bearing (no cached routes): the GTFS directions of the two stops decide
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(
+            List.of(mapped), List.of(own, twin), Map.of(), Map.of(), dl, 100.0);
+        assertTrue(res.rows().isEmpty(), res.rows().toString());
+
+        // directions unknown altogether: still never a ref proposal
+        GtfsStopRow ownNoDir = gtfsStop("dl:301001", "301001", "Kerk", 50.88000, 4.70000, "1;2", Double.NaN);
+        GtfsStopRow twinNoDir = gtfsStop("dl:301002", "301002", "Kerk", 50.88015, 4.70005, "1;2", Double.NaN);
+        AnalysisResult res2 = GtfsStopChangeAnalyzer.analyze(
+            List.of(mapped), List.of(ownNoDir, twinNoDir), Map.of(), Map.of(), dl, 100.0);
+        assertTrue(res2.rows().isEmpty(), res2.rows().toString());
+    }
+
+    @Test
+    void unmappedSameDirectionStopNextToAMatchedStopIsReportedWithoutEdits() {
+        GtfsOperatorProfile dl = deLijnProfile();
+        CachedStopRow mapped = osmPlatform(611, 50.88000, 4.70000, Map.of(
+            "ref:De_Lijn", "301001", "name", "Station", "route_ref:De_Lijn", "1;2"));
+        GtfsStopRow own = gtfsStop("dl:301001", "301001", "Station", 50.88000, 4.70000, "1;2", 90.0);
+        GtfsStopRow otherBay = gtfsStop("dl:301003", "301003", "Station", 50.88000, 4.70030, "3", 92.0);
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(
+            List.of(mapped), List.of(own, otherBay), Map.of(), Map.of(), dl, 100.0);
+        assertEquals(1, res.rows().size());
+        StopChangeRow row = res.rows().get(0);
+        assertEquals(ChangeKind.AMBIGUOUS_TWO_STOPS, row.kind());
+        assertFalse(row.hasTagEdits());
+        assertFalse(row.refChanged());
+    }
+
+    @Test
+    void oldRefGoneButNewRefAlreadyMappedElsewhereProposesNothing() {
+        GtfsOperatorProfile dl = deLijnProfile();
+        CachedStopRow stale = osmPlatform(621, 50.88000, 4.70000, Map.of(
+            "ref:De_Lijn", "399999", "name", "Kerk", "route_ref:De_Lijn", "1"));
+        CachedStopRow replacement = osmPlatform(622, 50.88010, 4.70010, Map.of(
+            "ref:De_Lijn", "301900", "name", "Kerk", "route_ref:De_Lijn", "1"));
+        GtfsStopRow newStop = gtfsStop("dl:301900", "301900", "Kerk", 50.88010, 4.70010, "1", 90.0);
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(
+            List.of(stale, replacement), List.of(newStop), Map.of(new ObjRef("n", 621), 90.0), Map.of(), dl, 100.0);
+        List<StopChangeRow> forStale = res.rows().stream().filter(r -> r.osmStop().osmId() == 621).toList();
+        assertTrue(forStale.stream().noneMatch(StopChangeRow::hasTagEdits), forStale.toString());
+        assertTrue(forStale.stream().anyMatch(r -> r.kind() == ChangeKind.DISAPPEARED));
+    }
+
+    @Test
+    void refChangeKeepsOtherStillValidRefs() {
+        GtfsOperatorProfile dl = deLijnProfile();
+        // a stop with two refs: 301500 is still in the feed (but more than 500 m away), 399999 is gone
+        CachedStopRow twoRefs = osmPlatform(631, 50.88000, 4.70000, Map.of(
+            "ref:De_Lijn", "399999;301500", "name", "Markt", "route_ref:De_Lijn", "1"));
+        GtfsStopRow farOther = gtfsStop("dl:301500", "301500", "Elders", 50.95000, 4.80000, "9", 0.0);
+        GtfsStopRow newRef = gtfsStop("dl:301901", "301901", "Markt", 50.88005, 4.70005, "1", 90.0);
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(
+            List.of(twoRefs), List.of(farOther, newRef), Map.of(new ObjRef("n", 631), 90.0), Map.of(), dl, 100.0);
+        StopChangeRow row = res.rows().stream()
+            .filter(r -> r.kind() == ChangeKind.LIKELY_REF_CHANGE).findFirst().orElseThrow();
+        assertEquals("301500;301901", row.tagsToSet().get("ref:De_Lijn"));
+        assertEquals("301500;301901", GtfsStopChangeAnalyzer.replaceRefTokens("399999;301500", "301901",
+            Set.of("301500", "301901")));
+        assertEquals("301901", GtfsStopChangeAnalyzer.replaceRefTokens("", "301901", Set.of()));
+    }
+
+    @Test
+    void unknownTripsStationsAndMissingMetadataAreNotFlagged() {
+        GtfsOperatorProfile dl = deLijnProfile();
+        CachedStopRow a = osmPlatform(641, 50.8800, 4.7000, Map.of("ref:De_Lijn", "301001", "name", "A",
+            "route_ref:De_Lijn", "1"));
+        CachedStopRow b = osmPlatform(642, 50.8900, 4.7100, Map.of("ref:De_Lijn", "301002", "name", "Old B"));
+        CachedStopRow c = osmPlatform(643, 50.8700, 4.6900, Map.of("ref:De_Lijn", "301003", "name", "C"));
+
+        List<GtfsStopRow> gtfs = List.of(
+            // feed without stop_times: trips unknown, not "served by no trip"
+            gtfsStopTrips("dl:301001", "301001", "A", 50.8800, 4.7000, OsmCacheDb.TRIPS_UNKNOWN, true),
+            // metadata missing: the raw name is not normalized, so no name proposal
+            gtfsStopTrips("dl:301002", "301002", "New B", 50.8900, 4.7100, OsmCacheDb.TRIPS_UNKNOWN, false),
+            // a parent station that shares the ref: ignored, so C's ref counts as gone
+            gtfsStopTrips("dl:S301003", "301003", "C", 50.8700, 4.6900, OsmCacheDb.TRIPS_NOT_A_STOP, true)
+        );
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(
+            List.of(a, b, c), gtfs, Map.of(), Map.of(), dl, 100.0);
+        assertTrue(res.rows().stream().noneMatch(r -> r.osmStop().osmId() == 641), res.rows().toString());
+        assertTrue(res.rows().stream().noneMatch(r -> r.osmStop().osmId() == 642), res.rows().toString());
+        assertEquals(List.of(ChangeKind.DISAPPEARED), res.rows().stream()
+            .filter(r -> r.osmStop().osmId() == 643).map(StopChangeRow::kind).toList());
+
+        // and a stop served by no trip at all is still flagged
+        AnalysisResult res2 = GtfsStopChangeAnalyzer.analyze(List.of(a),
+            List.of(gtfsStopTrips("dl:301001", "301001", "A", 50.8800, 4.7000, 0, true)),
+            Map.of(), Map.of(), dl, 100.0);
+        assertEquals(ChangeKind.DISAPPEARED, res2.rows().get(0).kind());
+    }
+
+    @Test
+    void metaKeyFollowsProfileSettingsAndSearchBoxCoversMatchRadius() {
+        GtfsOperatorProfile dl = deLijnProfile();
+        String key = GtfsStopChangeAnalyzer.metaProfileKey(dl);
+        assertTrue(key.startsWith("be-delijn@"), key);
+        assertEquals(key, GtfsStopChangeAnalyzer.metaProfileKey(deLijnProfile()));
+        assertFalse(key.equals(GtfsStopChangeAnalyzer.metaProfileKey(
+            dl.withStopOperatorNameKey("name:Other"))));
+        // "name" itself is never the operator name key, or every name would be removed as redundant
+        assertEquals("name:De_Lijn", dl.withStopOperatorNameKey("name").getStopOperatorNameKey());
+
+        OsmCacheDb.BBox box = new OsmCacheDb.BBox(50.85, 4.65, 50.90, 4.75);
+        OsmCacheDb.BBox grown = GtfsStopChangeAnalyzer.gtfsSearchBox(box);
+        // a point 490 m north-east of the corner is inside the grown box
+        double dLat = 490.0 / 111_320.0;
+        double dLon = 490.0 / (111_320.0 * Math.cos(Math.toRadians(50.90)));
+        assertTrue(grown.maxLat() >= box.maxLat() + dLat && grown.maxLon() >= box.maxLon() + dLon, grown.toString());
+        assertTrue(grown.minLat() <= box.minLat() - dLat && grown.minLon() <= box.minLon() - dLon, grown.toString());
+    }
+
+    @Test
+    void tagUpdaterMergesRowsOfOneStopAndSkipsConflictsAndOutdatedStops() {
+        GtfsOperatorProfile dl = deLijnProfile();
+        DataSet ds = new DataSet();
+        Map<String, String> tags = Map.of("highway", "bus_stop", "ref:De_Lijn", "301001", "name", "Kerk",
+            "route_ref:De_Lijn", "1");
+        Node n = busStop(ds, 701, tags);
+        CachedStopRow cached = osmPlatform(701, 50.8800, 4.7000, tags);
+
+        StopChangeRow nameRow = row(cached, Map.of("name", "Kerkplein"), Set.of());
+        StopChangeRow routeRow = row(cached, Map.of("route_ref:De_Lijn", "1;2"), Set.of());
+        GtfsStopTagUpdater.UpdatePlan plan = GtfsStopTagUpdater.buildUpdate(ds, List.of(nameRow, routeRow), dl);
+        assertEquals(1, plan.stopsChanged());
+        assertTrue(plan.command().executeCommand());
+        assertEquals("Kerkplein", n.get("name"));
+        assertEquals("1;2", n.get("route_ref:De_Lijn"));
+        plan.command().undoCommand();
+        assertEquals("Kerk", n.get("name"));
+
+        // two rows proposing different refs for the same stop: skipped
+        GtfsStopTagUpdater.UpdatePlan conflict = GtfsStopTagUpdater.buildUpdate(ds, List.of(
+            row(cached, Map.of("ref:De_Lijn", "301900"), Set.of()),
+            row(cached, Map.of("ref:De_Lijn", "301901"), Set.of())), dl);
+        assertNull(conflict.command());
+        assertEquals(1, conflict.stopsConflicting());
+
+        // the mapper renamed the stop after the analysis: the cached name edit is not applied
+        n.put("name", "Kerk (Noord)");
+        GtfsStopTagUpdater.UpdatePlan outdated = GtfsStopTagUpdater.buildUpdate(ds, List.of(nameRow), dl);
+        assertNull(outdated.command());
+        assertEquals(1, outdated.stopsOutdated());
+        // an edit to a tag the mapper did not touch still applies
+        GtfsStopTagUpdater.UpdatePlan unaffected = GtfsStopTagUpdater.buildUpdate(ds, List.of(routeRow), dl);
+        assertEquals(1, unaffected.stopsChanged());
+    }
+
+    @Test
+    void tagUpdaterKeepsOperatorNameThatIsNoLongerRedundant() {
+        GtfsOperatorProfile dl = deLijnProfile();
+        DataSet ds = new DataSet();
+        Map<String, String> tags = Map.of("highway", "bus_stop", "name", "Centraal", "name:De_Lijn", "Centraal");
+        Node n = busStop(ds, 711, tags);
+        CachedStopRow cached = osmPlatform(711, 50.8800, 4.7000, tags);
+        StopChangeRow removeOpName = row(cached, Map.of(), Set.of("name:De_Lijn"));
+
+        n.put("name", "Lokaal Plein");
+        GtfsStopTagUpdater.UpdatePlan plan = GtfsStopTagUpdater.buildUpdate(ds, List.of(removeOpName), dl);
+        assertNull(plan.command());
+        assertEquals("Centraal", n.get("name:De_Lijn"));
+    }
+
+    private static StopChangeRow row(CachedStopRow osm, Map<String, String> toSet, Set<String> toRemove) {
+        return new StopChangeRow(ChangeKind.TAG_CHANGE, osm, null, false, false, false, false,
+            "", "", "", "", "", "", "", "", 0, Double.NaN, Double.NaN, 0, toSet, toRemove, "");
     }
 }

@@ -1880,10 +1880,21 @@ public final class OsmCacheDb {
         double bearingDeg, String prevRefs, String nextRefs) {
     }
 
-    /** Joined GTFS stop + profile metadata row for stop-change analysis. */
+    /**
+     * Joined GTFS stop + profile metadata row for stop-change analysis. {@code tripCount} is
+     * {@link #TRIPS_UNKNOWN} when the feed has no {@code stop_times} or the stop has no metadata yet, and
+     * {@link #TRIPS_NOT_A_STOP} for a station, entrance or other location where no vehicle stops. Without metadata
+     * ({@code hasMeta} false) the name is the raw GTFS name, not the profile's normalized one.
+     */
     public record GtfsStopRow(String stopId, String stopName, String normalizedName, double lat, double lon,
-        String stopRef, String routeRef, int tripCount, double bearingDeg, String prevRefs, String nextRefs) {
+        String stopRef, String routeRef, int tripCount, double bearingDeg, String prevRefs, String nextRefs,
+        boolean hasMeta) {
     }
+
+    /** Trip count of a GTFS stop whose trips are not known. */
+    public static final int TRIPS_UNKNOWN = -1;
+    /** Trip count of a GTFS location that is not a stop (a station, entrance or node): {@code location_type} > 0. */
+    public static final int TRIPS_NOT_A_STOP = -2;
 
     /** Records a completed Overpass stop download covering {@code bbox}. */
     public static void recordStopBboxFetch(BBox bbox, int stopCount) throws SQLException {
@@ -1962,58 +1973,6 @@ public final class OsmCacheDb {
             }
         }
         return removeRefs(stale);
-    }
-
-    /** Replaces the profile-dependent GTFS stop metadata for {@code (feedId, profileId)}. */
-    public static void syncGtfsStopMeta(String feedId, String profileId, Collection<GtfsStopMetaRow> rows)
-        throws SQLException {
-        synchronized (LOCK) {
-            withTransaction(conn -> {
-                try (PreparedStatement del = conn.prepareStatement(
-                        "DELETE FROM gtfs_stop_meta WHERE feed_id = ? AND profile_id = ?")) {
-                    del.setString(1, feedId);
-                    del.setString(2, profileId);
-                    del.executeUpdate();
-                }
-                if (rows.isEmpty()) {
-                    return;
-                }
-                try (PreparedStatement ins = conn.prepareStatement(
-                        "INSERT INTO gtfs_stop_meta VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) {
-                    for (GtfsStopMetaRow r : rows) {
-                        ins.setString(1, feedId);
-                        ins.setString(2, profileId);
-                        ins.setString(3, r.stopId());
-                        ins.setString(4, r.normalizedName());
-                        ins.setString(5, r.routeRef());
-                        ins.setInt(6, r.tripCount());
-                        if (Double.isFinite(r.bearingDeg())) {
-                            ins.setDouble(7, r.bearingDeg());
-                        } else {
-                            ins.setNull(7, Types.DOUBLE);
-                        }
-                        ins.setString(8, r.prevRefs());
-                        ins.setString(9, r.nextRefs());
-                        ins.addBatch();
-                    }
-                    ins.executeBatch();
-                }
-            });
-        }
-    }
-
-    /** Returns whether {@code gtfs_stop_meta} already has rows for {@code (feedId, profileId)}. */
-    public static boolean hasGtfsStopMeta(String feedId, String profileId) throws SQLException {
-        synchronized (LOCK) {
-            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(
-                    "SELECT 1 FROM gtfs_stop_meta WHERE feed_id = ? AND profile_id = ? LIMIT 1")) {
-                ps.setString(1, feedId);
-                ps.setString(2, profileId);
-                try (ResultSet rs = ps.executeQuery()) {
-                    return rs.next();
-                }
-            }
-        }
     }
 
     /** Returns GTFS stop ids inside {@code bbox} that do not yet have metadata for {@code (feedId, profileId)}. */
@@ -2123,7 +2082,7 @@ public final class OsmCacheDb {
         throws SQLException {
         String sql = "SELECT g.stop_id, g.stop_name, COALESCE(m.normalized_name, g.stop_name), g.lat, g.lon, "
             + "g.stop_ref, COALESCE(m.route_ref, ''), COALESCE(m.trip_count, -1), m.bearing_deg, "
-            + "COALESCE(m.prev_refs, ''), COALESCE(m.next_refs, '') "
+            + "COALESCE(m.prev_refs, ''), COALESCE(m.next_refs, ''), m.stop_id IS NOT NULL "
             + "FROM gtfs_stop g LEFT JOIN gtfs_stop_meta m "
             + "ON m.feed_id = g.feed_id AND m.profile_id = ? AND m.stop_id = g.stop_id "
             + "WHERE g.feed_id = ? AND g.lat BETWEEN ? AND ? AND g.lon BETWEEN ? AND ?";
@@ -2149,7 +2108,8 @@ public final class OsmCacheDb {
                             rs.getInt(8),
                             dbl(rs, 9),
                             rs.getString(10),
-                            rs.getString(11)
+                            rs.getString(11),
+                            rs.getBoolean(12)
                         ));
                     }
                 }

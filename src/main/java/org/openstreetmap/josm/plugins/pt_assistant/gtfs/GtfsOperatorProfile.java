@@ -501,10 +501,11 @@ public final class GtfsOperatorProfile {
 
     /**
      * Returns the operator-specific stop name key (for example {@code name:De_Lijn}), either explicitly configured
-     * or derived from {@link #getOperatorRefKey()} when it starts with {@code ref:}; empty when none applies.
+     * or derived from {@link #getOperatorRefKey()} when it starts with {@code ref:}; empty when none applies. Never
+     * {@code name} itself: that would make every stop's name look redundant and remove it.
      */
     public String getStopOperatorNameKey() {
-        if (!stopOperatorNameKey.isEmpty()) {
+        if (!stopOperatorNameKey.isEmpty() && !"name".equals(stopOperatorNameKey)) {
             return stopOperatorNameKey;
         }
         if (operatorRefKey.startsWith("ref:") && operatorRefKey.length() > 4) {

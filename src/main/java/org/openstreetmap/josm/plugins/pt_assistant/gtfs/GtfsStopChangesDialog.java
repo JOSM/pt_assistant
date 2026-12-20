@@ -40,11 +40,9 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 
-import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.DataSet;
-import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopChangeAnalyzer.AnalysisResult;
@@ -79,7 +77,6 @@ public final class GtfsStopChangesDialog extends JDialog {
     private final String feedId;
     private final DuckDbGtfsFeed feed;
     private final GtfsOperatorProfile profile;
-    private final BBox selectedLinesBbox;
     private BBox activeBbox;
 
     private final JLabel headerInfoLabel = new JLabel();
@@ -101,14 +98,17 @@ public final class GtfsStopChangesDialog extends JDialog {
 
     private List<StopChangeRow> allRows = List.of();
     private final AtomicBoolean activeCancel = new AtomicBoolean(false);
+    /** Counts analysis requests, so that only the latest one shows its result. Used on the EDT only. */
+    private int analysisGeneration;
+    /** The error of the last Overpass download, or null if it succeeded. Used on the EDT only. */
+    private String downloadError;
 
     public GtfsStopChangesDialog(
         Window owner,
         String feedId,
         DuckDbGtfsFeed feed,
         GtfsOperatorProfile profile,
-        BBox initialBbox,
-        BBox selectedLinesBbox
+        BBox initialBbox
     ) {
         super(owner, tr("GTFS Stop Changes — {0}", profile != null ? profile.getName() : feedId),
             ModalityType.MODELESS);
@@ -116,7 +116,6 @@ public final class GtfsStopChangesDialog extends JDialog {
         this.feed = feed;
         this.profile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
         this.activeBbox = initialBbox;
-        this.selectedLinesBbox = selectedLinesBbox;
 
         setLayout(new BorderLayout(6, 6));
 
@@ -252,10 +251,6 @@ public final class GtfsStopChangesDialog extends JDialog {
                     new BBox(b.getMinLat(), b.getMinLon(), b.getMaxLat(), b.getMaxLon())));
             }
         }
-        if (selectedLinesBbox != null) {
-            options.add(new StopBboxDownloadDialog.BBoxOption(
-                tr("Selected GTFS lines bbox"), selectedLinesBbox));
-        }
         try {
             BBox feedBox = OsmCacheDb.feedBBox(feedId);
             if (feedBox != null) {
@@ -292,6 +287,7 @@ public final class GtfsStopChangesDialog extends JDialog {
         downloadBtn.setEnabled(false);
         recomputeBtn.setEnabled(false);
         activeCancel.set(false);
+        downloadError = null;
         statusLabel.setText(tr("Downloading stops for bbox from Overpass…"));
         OsmCacheUpdater.submit(() -> {
             OsmStopBboxFetcher.FetchResult res = OsmStopBboxFetcher.downloadAndCache(
@@ -300,9 +296,7 @@ public final class GtfsStopChangesDialog extends JDialog {
             SwingUtilities.invokeLater(() -> {
                 downloadBtn.setEnabled(true);
                 recomputeBtn.setEnabled(true);
-                if (res.error() != null) {
-                    statusLabel.setText(tr("Overpass download error: {0}", res.error()));
-                }
+                downloadError = res.error();
                 recomputeAsync();
             });
         });
@@ -313,6 +307,7 @@ public final class GtfsStopChangesDialog extends JDialog {
             return;
         }
         final BBox bbox = activeBbox;
+        final int generation = ++analysisGeneration;
         recomputeBtn.setEnabled(false);
         statusLabel.setText(tr("Computing GTFS stop metadata and comparing with cached OSM stops…"));
         new SwingWorker<AnalysisResult, Void>() {
@@ -324,11 +319,14 @@ public final class GtfsStopChangesDialog extends JDialog {
                 if (OsmCacheDb.feedBBox(feedId) == null) {
                     OsmCacheDb.syncGtfsStops(feedId, feed, profile);
                 }
-                // Enrich any GTFS stops in bbox missing profile metadata
-                List<String> needingMeta = OsmCacheDb.gtfsStopIdsNeedingMetaInBbox(feedId, profile.getId(), bbox);
+                // keyed by the profile's settings: after an edit of the profile it is computed again
+                String metaKey = GtfsStopChangeAnalyzer.metaProfileKey(profile);
+                // Enrich the GTFS stops that the analysis compares (the box plus a margin) missing metadata
+                List<String> needingMeta = OsmCacheDb.gtfsStopIdsNeedingMetaInBbox(feedId, metaKey,
+                    GtfsStopChangeAnalyzer.gtfsSearchBox(bbox));
                 if (!needingMeta.isEmpty()) {
                     List<OsmCacheDb.GtfsStopMetaRow> meta = feed.loadStopEnrichment(needingMeta, profile);
-                    OsmCacheDb.upsertGtfsStopMeta(feedId, profile.getId(), meta);
+                    OsmCacheDb.upsertGtfsStopMeta(feedId, metaKey, meta);
                 }
                 snapshot = OsmCacheDb.latestCoveringStopBboxFetch(bbox);
                 return GtfsStopChangeAnalyzer.analyzeFromCache(feedId, profile, bbox);
@@ -336,20 +334,36 @@ public final class GtfsStopChangesDialog extends JDialog {
 
             @Override
             protected void done() {
+                if (generation != analysisGeneration) {
+                    // a newer request owns the table and the buttons
+                    return;
+                }
                 recomputeBtn.setEnabled(true);
                 try {
                     AnalysisResult res = get();
                     allRows = res.rows();
                     updateHeaderInfo(snapshot);
                     applyFilters();
-                    statusLabel.setText(tr("Scanned {0} cached OSM stops vs. {1} GTFS stops — {2} changes flagged.",
-                        res.osmStopsScanned(), res.gtfsStopsScanned(), allRows.size()));
+                    String summary = trn("Scanned {0} cached OSM stop against {1} GTFS stops.",
+                        "Scanned {0} cached OSM stops against {1} GTFS stops.",
+                        res.osmStopsScanned(), res.osmStopsScanned(), res.gtfsStopsScanned())
+                        + " " + trn("{0} change flagged.", "{0} changes flagged.", allRows.size(), allRows.size());
+                    statusLabel.setText(withDownloadError(summary));
                 } catch (Exception e) {
                     Logging.warn(e);
-                    statusLabel.setText(tr("Analysis failed: {0}", e.getMessage()));
+                    statusLabel.setText(withDownloadError(tr("Analysis failed: {0}", e.getMessage())));
                 }
             }
         }.execute();
+    }
+
+    /** Appends the error of the last Overpass download, if it failed, so that it stays visible. */
+    private String withDownloadError(String status) {
+        if (downloadError == null) {
+            return status;
+        }
+        return status + " " + tr("The Overpass download failed ({0}): the list uses the cached stops, updated only for the tiles that were downloaded before the failure.",
+            downloadError);
     }
 
     private void updateHeaderInfo(OsmCacheDb.StopBboxFetch cached) {
@@ -391,7 +405,7 @@ public final class GtfsStopChangesDialog extends JDialog {
         updateButtonStates();
         if (!allRows.isEmpty()) {
             statusLabel.setText(trn("Showing {0} of {1} flagged stop", "Showing {0} of {1} flagged stops",
-                filtered.size(), filtered.size(), allRows.size()));
+                allRows.size(), filtered.size(), allRows.size()));
         }
     }
 
@@ -474,27 +488,31 @@ public final class GtfsStopChangesDialog extends JDialog {
                 try {
                     List<OsmCacheDb.CachedObject> cached = get();
                     OsmCacheProvisioner.provision(ds, cached);
-                    Command cmd = GtfsStopTagUpdater.buildUpdateCommand(ds, sel, profile);
-                    if (cmd != null) {
-                        UndoRedoHandler.getInstance().add(cmd);
+                    GtfsStopTagUpdater.UpdatePlan plan = GtfsStopTagUpdater.buildUpdate(ds, sel, profile);
+                    List<String> messages = new ArrayList<>();
+                    if (plan.command() != null) {
+                        UndoRedoHandler.getInstance().add(plan.command());
                         // Select the updated primitives so the user can inspect/upload immediately
-                        List<OsmPrimitive> updatedPrims = new ArrayList<>();
-                        for (StopChangeRow r : sel) {
-                            OsmPrimitive p = ds.getPrimitiveById(
-                                r.osmStop().osmId(),
-                                "w".equals(r.osmStop().osmType())
-                                    ? org.openstreetmap.josm.data.osm.OsmPrimitiveType.WAY
-                                    : org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE);
-                            if (p != null) {
-                                updatedPrims.add(p);
-                            }
-                        }
-                        ds.setSelected(updatedPrims);
-                        statusLabel.setText(trn("Applied tag updates to {0} stop.",
-                            "Applied tag updates to {0} stops.", sel.size(), sel.size()));
-                    } else {
-                        statusLabel.setText(tr("Selected stops already match the proposed tags."));
+                        ds.setSelected(plan.command().getParticipatingPrimitives());
+                        messages.add(trn("Applied tag updates to {0} stop.",
+                            "Applied tag updates to {0} stops.", plan.stopsChanged(), plan.stopsChanged()));
                     }
+                    if (plan.stopsOutdated() > 0) {
+                        messages.add(trn(
+                            "Skipped {0} stop whose tags in the layer differ from the cached copy that the list was made from; check it by hand.",
+                            "Skipped {0} stops whose tags in the layer differ from the cached copy that the list was made from; check them by hand.",
+                            plan.stopsOutdated(), plan.stopsOutdated()));
+                    }
+                    if (plan.stopsConflicting() > 0) {
+                        messages.add(trn(
+                            "Skipped {0} stop for which the selected rows propose different values.",
+                            "Skipped {0} stops for which the selected rows propose different values.",
+                            plan.stopsConflicting(), plan.stopsConflicting()));
+                    }
+                    if (messages.isEmpty()) {
+                        messages.add(tr("Selected stops already match the proposed tags."));
+                    }
+                    statusLabel.setText(String.join(" ", messages));
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Failed to apply updates: {0}", e.getMessage()));

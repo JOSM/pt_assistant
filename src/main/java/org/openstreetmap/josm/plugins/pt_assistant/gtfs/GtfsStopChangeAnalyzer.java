@@ -1,12 +1,19 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
+import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,6 +38,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.ObjRef;
  *   <li>possible {@code ref:<Op>} changes vs. two distinct stops with the same name, scored by exclusivity,
  *       travel direction, {@code route_ref} overlap, geographic distance, and neighbor stops.</li>
  * </ul>
+ * Only {@link ChangeKind#TAG_CHANGE}, {@link ChangeKind#LIKELY_REF_CHANGE} and {@link ChangeKind#POSSIBLE_REF_CHANGE}
+ * rows propose tag edits; the other kinds are for the mapper to look at.
  */
 public final class GtfsStopChangeAnalyzer {
 
@@ -42,6 +51,10 @@ public final class GtfsStopChangeAnalyzer {
     public static final double HIGH_CONFIDENCE_MAX_METERS = 30.0;
     /** Radius (metres) within which a platform suppresses a stop_position under PLATFORMS_OR_STOP_POSITIONS. */
     static final double PLATFORM_NEAR_STOP_POSITION_METERS = 40.0;
+    /** Direction difference (degrees) from which two stops serve opposite directions. */
+    static final double OPPOSITE_DIRECTION_DEG = 135.0;
+    /** Direction difference (degrees) up to which two stops serve the same direction. */
+    static final double SAME_DIRECTION_DEG = 45.0;
 
     /** High-level classification of a stop change row. */
     public enum ChangeKind {
@@ -77,6 +90,7 @@ public final class GtfsStopChangeAnalyzer {
         Set<String> tagsToRemove,
         String note
     ) {
+        /** Returns whether applying this row changes any tag. */
         public boolean hasTagEdits() {
             return !tagsToSet.isEmpty() || !tagsToRemove.isEmpty();
         }
@@ -97,6 +111,33 @@ public final class GtfsStopChangeAnalyzer {
     }
 
     /**
+     * Returns the key under which the GTFS stop metadata computed with {@code profile} is cached: the profile id plus
+     * a hash of its settings, so that editing the profile (name rules, route exclusions, keys) computes it again.
+     */
+    public static String metaProfileKey(GtfsOperatorProfile profile) {
+        GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
+        try {
+            byte[] hash = MessageDigest.getInstance("SHA-256")
+                .digest(active.toJsonString().getBytes(StandardCharsets.UTF_8));
+            return active.getId() + "@" + HexFormat.of().formatHex(hash, 0, 8);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Returns the box in which GTFS stops are compared with the OSM stops of {@code bbox}: grown by
+     * {@link #MAX_REF_MATCH_METERS}, so that an OSM stop near the edge still finds its GTFS stop just outside.
+     */
+    public static BBox gtfsSearchBox(BBox bbox) {
+        double latDeg = MAX_REF_MATCH_METERS / 111_320.0;
+        double maxAbsLat = Math.min(89.0, Math.max(Math.abs(bbox.minLat()), Math.abs(bbox.maxLat())) + latDeg);
+        double lonDeg = MAX_REF_MATCH_METERS / (111_320.0 * Math.cos(Math.toRadians(maxAbsLat)));
+        return new BBox(Math.max(-90, bbox.minLat() - latDeg), Math.max(-180, bbox.minLon() - lonDeg),
+            Math.min(90, bbox.maxLat() + latDeg), Math.min(180, bbox.maxLon() + lonDeg));
+    }
+
+    /**
      * Loads cached OSM and GTFS stops for {@code bbox} from {@link OsmCacheDb} and analyzes all stop changes.
      */
     public static AnalysisResult analyzeFromCache(
@@ -113,7 +154,8 @@ public final class GtfsStopChangeAnalyzer {
     ) throws SQLException {
         GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
         List<CachedStopRow> osmStops = OsmCacheDb.loadCachedStopsInBbox(bbox);
-        List<GtfsStopRow> gtfsStops = OsmCacheDb.loadGtfsStopsInBbox(feedId, active.getId(), bbox);
+        List<GtfsStopRow> gtfsStops = OsmCacheDb.loadGtfsStopsInBbox(feedId, metaProfileKey(active),
+            gtfsSearchBox(bbox));
         Map<ObjRef, Double> osmBearings = OsmCacheDb.loadOsmStopBearingsInBbox(bbox);
         Map<ObjRef, Set<String>> osmNeighbors = OsmCacheDb.loadOsmStopNeighborRefsInBbox(feedId, bbox);
         return analyze(osmStops, gtfsStops, osmBearings, osmNeighbors, active, refChangeMaxMeters);
@@ -124,7 +166,7 @@ public final class GtfsStopChangeAnalyzer {
      */
     public static AnalysisResult analyze(
         List<CachedStopRow> osmStops,
-        List<GtfsStopRow> gtfsStops,
+        List<GtfsStopRow> allGtfsStops,
         Map<ObjRef, Double> osmBearings,
         Map<ObjRef, Set<String>> osmNeighbors,
         GtfsOperatorProfile profile,
@@ -140,6 +182,10 @@ public final class GtfsStopChangeAnalyzer {
         StopUpdateTarget target = active.getStopUpdateTarget();
 
         List<CachedStopRow> eligibleOsm = filterByTarget(osmStops, target);
+        // stations, entrances and nodes are no stops: never match them or propose their ref
+        List<GtfsStopRow> gtfsStops = allGtfsStops.stream()
+            .filter(g -> g.tripCount() != OsmCacheDb.TRIPS_NOT_A_STOP)
+            .toList();
 
         // Index GTFS stops by stop_id and by stop_ref
         Map<String, GtfsStopRow> gtfsById = new HashMap<>();
@@ -178,7 +224,8 @@ public final class GtfsStopChangeAnalyzer {
         // 2. Tag changes on matched stops
         for (CachedStopRow o : eligibleOsm) {
             GtfsStopRow g = matchedGtfsByOsm.get(o.objRef());
-            if (g == null) {
+            if (g == null || !g.hasMeta()) {
+                // without metadata the GTFS name is not normalized and route_ref is unknown: propose nothing
                 continue;
             }
             if (g.tripCount() == 0) {
@@ -195,11 +242,11 @@ public final class GtfsStopChangeAnalyzer {
                     haversineMeters(o.lat(), o.lon(), g.lat(), g.lon()),
                     Double.NaN, Double.NaN, 0,
                     Map.of(), Set.of(),
-                    "In GTFS stops.txt but served by 0 trips"
+                    tr("In GTFS stops.txt but served by no trip")
                 ));
                 continue;
             }
-            StopChangeRow diff = buildTagChangeRow(o, g, opRefKey, opNameKey, routeRefKey, primaryKey);
+            StopChangeRow diff = buildTagChangeRow(o, g, opRefKey, opNameKey, routeRefKey, primaryKey, allGtfsRefs);
             if (diff != null) {
                 rows.add(diff);
             }
@@ -269,11 +316,8 @@ public final class GtfsStopChangeAnalyzer {
                     continue;
                 }
                 boolean newRefUnmapped = !mappedGtfsStopIds.contains(g.stopId());
-                Double oBearing = osmBearings == null ? null : osmBearings.get(o.objRef());
-                double bDiff = (oBearing != null && Double.isFinite(g.bearingDeg()))
-                    ? angularDiffDeg(oBearing, g.bearingDeg())
-                    : Double.NaN;
-                if (Double.isFinite(bDiff) && bDiff >= 135.0) {
+                double bDiff = directionDiff(o, matched, g, osmBearings);
+                if (Double.isFinite(bDiff) && bDiff >= OPPOSITE_DIRECTION_DEG) {
                     // Opposite direction -> opposite side of the street, not a ref change
                     continue;
                 }
@@ -282,10 +326,14 @@ public final class GtfsStopChangeAnalyzer {
                 int sharedNb = countSharedNeighbors(
                     osmNeighbors == null ? null : osmNeighbors.get(o.objRef()), g.prevRefs(), g.nextRefs());
 
-                // If both old ref and new ref are active in GTFS simultaneously, skip unless strong conflict
-                if (!oldRefDisappeared && !newRefUnmapped) {
-                    if (!(dist <= HIGH_CONFIDENCE_MAX_METERS
-                        && Double.isFinite(bDiff) && bDiff <= 45.0
+                if (matched != null) {
+                    // The OSM stop's ref is still valid, so g is another stop, never its new ref. Only mention it
+                    // when it is known to serve the same direction (otherwise it is usually across the street).
+                    boolean sameDir = Double.isFinite(bDiff) && bDiff <= SAME_DIRECTION_DEG;
+                    if (!sameDir) {
+                        continue;
+                    }
+                    if (!newRefUnmapped && !(dist <= HIGH_CONFIDENCE_MAX_METERS
                         && Double.isFinite(overlap) && overlap >= 0.5)) {
                         continue;
                     }
@@ -297,9 +345,9 @@ public final class GtfsStopChangeAnalyzer {
                 if (score > bestScore) {
                     bestScore = score;
                     bestCandidate = buildRefChangeRow(
-                        ck, o, g, opRefKey, opNameKey, routeRefKey, primaryKey,
+                        ck, o, g, opRefKey, opNameKey, routeRefKey,
                         oRef, oRouteRef, dist, bDiff, overlap, sharedNb,
-                        oldRefDisappeared, newRefUnmapped);
+                        oldRefDisappeared, newRefUnmapped, allGtfsRefs);
                 }
             }
             if (bestCandidate != null) {
@@ -329,7 +377,7 @@ public final class GtfsStopChangeAnalyzer {
                 oRef, "",
                 Double.NaN, Double.NaN, Double.NaN, 0,
                 Map.of(), Set.of(),
-                primaryKey + " not found in GTFS feed"
+                tr("{0} not found in the GTFS feed", primaryKey)
             ));
         }
 
@@ -339,6 +387,25 @@ public final class GtfsStopChangeAnalyzer {
             .thenComparingLong(r -> r.osmStop().osmId()));
 
         return new AnalysisResult(rows, eligibleOsm.size(), gtfsStops.size(), opRefKey, opNameKey, routeRefKey);
+    }
+
+    /**
+     * Returns the travel direction difference between the OSM stop {@code o} and the GTFS stop {@code g}: from the
+     * OSM stop's cached routes if known, else from the GTFS stop that {@code o} is matched to, else NaN.
+     */
+    private static double directionDiff(CachedStopRow o, GtfsStopRow matched, GtfsStopRow g,
+        Map<ObjRef, Double> osmBearings) {
+        if (!Double.isFinite(g.bearingDeg())) {
+            return Double.NaN;
+        }
+        Double oBearing = osmBearings == null ? null : osmBearings.get(o.objRef());
+        if (oBearing != null && Double.isFinite(oBearing)) {
+            return angularDiffDeg(oBearing, g.bearingDeg());
+        }
+        if (matched != null && Double.isFinite(matched.bearingDeg())) {
+            return angularDiffDeg(matched.bearingDeg(), g.bearingDeg());
+        }
+        return Double.NaN;
     }
 
     private static int sortOrder(ChangeKind kind) {
@@ -437,7 +504,8 @@ public final class GtfsStopChangeAnalyzer {
         String opRefKey,
         String opNameKey,
         String routeRefKey,
-        String primaryKey
+        String primaryKey,
+        Set<String> activeRefs
     ) {
         Map<String, String> tags = osm.tags();
         Map<String, String> toSet = new LinkedHashMap<>();
@@ -514,20 +582,13 @@ public final class GtfsStopChangeAnalyzer {
         String osmRef = primaryRefValue(osm, primaryKey, opRefKey);
         String proposedRef = osmRef;
         if (!gtfsRef.isEmpty()) {
-            if (!opRefKey.isEmpty()) {
-                String currentOpRef = safe(tags.get(opRefKey));
-                if (!containsToken(currentOpRef, gtfsRef)) {
-                    toSet.put(opRefKey, gtfsRef);
-                    proposedRef = gtfsRef;
-                    refChanged = true;
-                }
-            } else {
-                String currentRef = safe(tags.get("ref"));
-                if (!containsToken(currentRef, gtfsRef)) {
-                    toSet.put("ref", gtfsRef);
-                    proposedRef = gtfsRef;
-                    refChanged = true;
-                }
+            String refKey = !opRefKey.isEmpty() ? opRefKey : "ref";
+            String currentRef = safe(tags.get(refKey));
+            if (!containsToken(currentRef, gtfsRef)) {
+                String merged = replaceRefTokens(currentRef, gtfsRef, activeRefs);
+                toSet.put(refKey, merged);
+                proposedRef = merged;
+                refChanged = true;
             }
         }
 
@@ -537,16 +598,16 @@ public final class GtfsStopChangeAnalyzer {
 
         List<String> notes = new ArrayList<>();
         if (removeRedundantOpName) {
-            notes.add("remove " + opNameKey + " (= name)");
+            notes.add(tr("remove {0} (same as name)", opNameKey));
         }
         if (nameChanged && !removeRedundantOpName) {
-            notes.add("name changed");
+            notes.add(tr("name changed"));
         }
         if (routeRefChanged) {
-            notes.add(routeRefKey + " changed");
+            notes.add(tr("{0} changed", routeRefKey));
         }
         if (refChanged) {
-            notes.add((opRefKey.isEmpty() ? "ref" : opRefKey) + " changed");
+            notes.add(tr("{0} changed", opRefKey.isEmpty() ? "ref" : opRefKey));
         }
 
         return new StopChangeRow(
@@ -561,6 +622,21 @@ public final class GtfsStopChangeAnalyzer {
             Collections.unmodifiableMap(toSet), Collections.unmodifiableSet(toRemove),
             String.join("; ", notes)
         );
+    }
+
+    /**
+     * Returns {@code current} with {@code newRef} added and the refs that are no longer in the GTFS feed dropped, so
+     * that the other, still valid refs of a stop with several ({@code 123;456}) are kept.
+     */
+    static String replaceRefTokens(String current, String newRef, Set<String> activeRefs) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String token : parseTokens(current)) {
+            if (activeRefs.contains(token)) {
+                out.add(token);
+            }
+        }
+        out.add(newRef.trim());
+        return String.join(";", out);
     }
 
     /**
@@ -599,6 +675,10 @@ public final class GtfsStopChangeAnalyzer {
         return false;
     }
 
+    /**
+     * Classifies a same-name GTFS stop near an OSM stop. Only a stop whose own ref left the feed can have a new ref,
+     * and only a ref that no other OSM stop carries yet is proposed for it.
+     */
     private static ChangeKind classifyRefChange(
         boolean oldRefDisappeared,
         boolean newRefUnmapped,
@@ -607,28 +687,20 @@ public final class GtfsStopChangeAnalyzer {
         double routeRefOverlap,
         int sharedNeighbors
     ) {
-        boolean sameDir = Double.isFinite(bearingDiffDeg) && bearingDiffDeg <= 45.0;
-        boolean overlapHigh = Double.isFinite(routeRefOverlap) && routeRefOverlap >= 0.5;
-        boolean overlapDisjoint = Double.isFinite(routeRefOverlap) && routeRefOverlap == 0.0;
-
-        if (!oldRefDisappeared && !newRefUnmapped) {
+        if (!oldRefDisappeared || !newRefUnmapped) {
             return ChangeKind.AMBIGUOUS_TWO_STOPS;
         }
+        boolean sameDir = Double.isFinite(bearingDiffDeg) && bearingDiffDeg <= SAME_DIRECTION_DEG;
+        boolean overlapHigh = Double.isFinite(routeRefOverlap) && routeRefOverlap >= 0.5;
+        boolean overlapDisjoint = Double.isFinite(routeRefOverlap) && routeRefOverlap == 0.0;
         if (overlapDisjoint && sharedNeighbors == 0) {
             return ChangeKind.AMBIGUOUS_TWO_STOPS;
         }
-        if (oldRefDisappeared && newRefUnmapped && distMeters <= HIGH_CONFIDENCE_MAX_METERS
+        if (distMeters <= HIGH_CONFIDENCE_MAX_METERS
             && (overlapHigh || sharedNeighbors > 0 || (Double.isNaN(routeRefOverlap) && sameDir))) {
             return ChangeKind.LIKELY_REF_CHANGE;
         }
-        if (oldRefDisappeared && newRefUnmapped && distMeters <= HIGH_CONFIDENCE_MAX_METERS
-            && Double.isNaN(routeRefOverlap) && Double.isNaN(bearingDiffDeg)) {
-            return ChangeKind.POSSIBLE_REF_CHANGE;
-        }
-        if (oldRefDisappeared || newRefUnmapped) {
-            return ChangeKind.POSSIBLE_REF_CHANGE;
-        }
-        return ChangeKind.AMBIGUOUS_TWO_STOPS;
+        return ChangeKind.POSSIBLE_REF_CHANGE;
     }
 
     private static double scoreCandidate(ChangeKind ck, double dist, double overlap, int sharedNeighbors) {
@@ -651,7 +723,6 @@ public final class GtfsStopChangeAnalyzer {
         String opRefKey,
         String opNameKey,
         String routeRefKey,
-        String primaryKey,
         String osmRef,
         String osmRouteRef,
         double dist,
@@ -659,60 +730,70 @@ public final class GtfsStopChangeAnalyzer {
         double overlap,
         int sharedNeighbors,
         boolean oldRefDisappeared,
-        boolean newRefUnmapped
+        boolean newRefUnmapped,
+        Set<String> activeRefs
     ) {
         Map<String, String> toSet = new LinkedHashMap<>();
         Set<String> toRemove = new LinkedHashSet<>();
-        String refKeyToWrite = !opRefKey.isEmpty() ? opRefKey : "ref";
         String newRef = safe(gtfs.stopRef());
-        if (!newRef.isEmpty()) {
-            toSet.put(refKeyToWrite, newRef);
-        }
-        if (osm.tags().containsKey("gtfs:stop_id") && !safe(gtfs.stopId()).isEmpty()) {
-            toSet.put("gtfs:stop_id", gtfs.stopId());
-        }
-        // Also carry over route_ref update if different
-        boolean routeRefChanged = false;
-        String gtfsRouteRef = safe(gtfs.routeRef());
-        if (!gtfsRouteRef.isEmpty() && !parseTokens(osmRouteRef).equals(parseTokens(gtfsRouteRef))) {
-            toSet.put(routeRefKey, gtfsRouteRef);
-            routeRefChanged = true;
-        }
-        // And check redundant name:<Op>
         String osmName = safe(osm.tags().get("name"));
         String osmOpName = opNameKey.isEmpty() ? "" : safe(osm.tags().get(opNameKey));
-        boolean removeRedundant = !opNameKey.isEmpty() && !osmOpName.isEmpty() && osmOpName.equals(osmName);
-        if (removeRedundant) {
-            toRemove.add(opNameKey);
+        boolean proposesEdits = kind == ChangeKind.LIKELY_REF_CHANGE || kind == ChangeKind.POSSIBLE_REF_CHANGE;
+        boolean refChanged = false;
+        boolean routeRefChanged = false;
+        boolean removeRedundant = false;
+        String proposedRef = osmRef;
+        String gtfsRouteRef = safe(gtfs.routeRef());
+
+        if (proposesEdits) {
+            String refKeyToWrite = !opRefKey.isEmpty() ? opRefKey : "ref";
+            if (!newRef.isEmpty()) {
+                proposedRef = replaceRefTokens(safe(osm.tags().get(refKeyToWrite)), newRef, activeRefs);
+                toSet.put(refKeyToWrite, proposedRef);
+                refChanged = true;
+            }
+            if (osm.tags().containsKey("gtfs:stop_id") && !safe(gtfs.stopId()).isEmpty()) {
+                toSet.put("gtfs:stop_id", gtfs.stopId());
+            }
+            // Also carry over route_ref update if different
+            if (!gtfsRouteRef.isEmpty() && !parseTokens(osmRouteRef).equals(parseTokens(gtfsRouteRef))) {
+                toSet.put(routeRefKey, gtfsRouteRef);
+                routeRefChanged = true;
+            }
+            // And check redundant name:<Op>
+            removeRedundant = !opNameKey.isEmpty() && !osmOpName.isEmpty() && osmOpName.equals(osmName);
+            if (removeRedundant) {
+                toRemove.add(opNameKey);
+            }
         }
 
         List<String> notes = new ArrayList<>();
-        if (oldRefDisappeared && newRefUnmapped) {
-            notes.add("old ref disappeared & new ref unmapped");
-        } else if (oldRefDisappeared) {
-            notes.add("old ref disappeared");
+        if (!oldRefDisappeared) {
+            notes.add(newRefUnmapped
+                ? tr("GTFS stop {0} with the same name nearby is not in OSM", newRef)
+                : tr("both refs are in the GTFS feed (likely 2 stops)"));
         } else if (newRefUnmapped) {
-            notes.add("new ref unmapped");
+            notes.add(tr("old ref left the GTFS feed and the new ref is not in OSM"));
         } else {
-            notes.add("both refs active in GTFS (likely 2 stops)");
+            notes.add(tr("old ref left the GTFS feed, but another OSM stop already has the new ref"));
         }
         if (Double.isFinite(bearingDiffDeg)) {
-            notes.add(String.format(Locale.ROOT, "dir Δ%.0f°", bearingDiffDeg));
+            notes.add(tr("direction differs by {0}°", Math.round(bearingDiffDeg)));
         }
         if (Double.isFinite(overlap)) {
-            notes.add(String.format(Locale.ROOT, "route_ref overlap %.0f%%", overlap * 100.0));
+            notes.add(tr("route_ref overlap {0}%", Math.round(overlap * 100.0)));
         }
         if (sharedNeighbors > 0) {
-            notes.add(sharedNeighbors + " shared neighbor(s)");
+            notes.add(trn("{0} shared neighbor", "{0} shared neighbors", sharedNeighbors, sharedNeighbors));
         }
 
         return new StopChangeRow(
             kind, osm, gtfs,
-            removeRedundant, routeRefChanged, true, removeRedundant,
+            removeRedundant, routeRefChanged, refChanged, removeRedundant,
             osmName, osmName,
             osmOpName, removeRedundant ? "" : osmOpName,
             osmRouteRef, routeRefChanged ? gtfsRouteRef : osmRouteRef,
-            osmRef, newRef,
+            osmRef, proposesEdits ? proposedRef : newRef,
             dist, bearingDiffDeg, overlap, sharedNeighbors,
             Collections.unmodifiableMap(toSet), Collections.unmodifiableSet(toRemove),
             String.join("; ", notes)

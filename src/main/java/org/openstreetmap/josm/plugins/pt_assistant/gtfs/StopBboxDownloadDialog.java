@@ -173,12 +173,7 @@ public final class StopBboxDownloadDialog extends JDialog {
         coordsLabel.setText(String.format(Locale.ROOT, "%.5f, %.5f, %.5f, %.5f",
             b.minLat(), b.minLon(), b.maxLat(), b.maxLon()));
         double areaKm2 = OsmStopBboxFetcher.estimateAreaKm2(b);
-        int tiles = OsmStopBboxFetcher.splitTiles(b, 0.5).size();
-        String areaText = String.format(Locale.ROOT, "~%.1f km²", areaKm2);
-        if (tiles > 1) {
-            areaText += " — " + trn("{0} Overpass tile", "{0} Overpass tiles", tiles, tiles);
-        }
-        areaLabel.setText(areaText);
+        areaLabel.setText(String.format(Locale.ROOT, "~%.1f km²", areaKm2));
 
         try {
             OsmCacheDb.StopBboxFetch cached = OsmCacheDb.latestCoveringStopBboxFetch(b);

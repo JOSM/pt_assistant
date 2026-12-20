@@ -1062,6 +1062,8 @@ public class DuckDbGtfsFeed {
         Map<String, Double> bearings = new HashMap<>();
         Map<String, String> prevRefs = new HashMap<>();
         Map<String, String> nextRefs = new HashMap<>();
+        Set<String> notStops = new HashSet<>();
+        boolean tripsKnown = hasTable("stop_times");
 
         try (Connection conn = DuckDbBridge.openConnection()) {
             List<String> allIds = new ArrayList<>(stops.keySet());
@@ -1071,7 +1073,18 @@ public class DuckDbGtfsFeed {
                 routeRefs.putAll(loadStopRouteRefs(conn, chunk, activeProfile));
             }
 
-            if (hasTable("stop_times")) {
+            if (tableColumns(conn, "stops").contains("location_type")) {
+                // stations, entrances and generic nodes are never served by a trip: no stop to compare
+                try (Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(
+                        "SELECT CAST(stop_id AS VARCHAR) FROM " + tableExpr("stops")
+                            + " WHERE COALESCE(TRY_CAST(location_type AS INTEGER), 0) NOT IN (0, 4)")) {
+                    while (rs.next()) {
+                        notStops.add(rs.getString(1));
+                    }
+                }
+            }
+
+            if (tripsKnown) {
                 boolean hasCode = tableColumns(conn, "stops").contains("stop_code");
                 String digits = "NULLIF(regexp_extract(CAST(stop_id AS VARCHAR), '([0-9]+)$', 1), '')";
                 String refExpr = hasCode
@@ -1152,7 +1165,8 @@ public class DuckDbGtfsFeed {
                 sid,
                 activeProfile.normalizeStopName(stop),
                 routeRefs.getOrDefault(sid, ""),
-                tripCounts.getOrDefault(sid, 0),
+                notStops.contains(sid) ? OsmCacheDb.TRIPS_NOT_A_STOP
+                    : tripsKnown ? tripCounts.getOrDefault(sid, 0) : OsmCacheDb.TRIPS_UNKNOWN,
                 bearings.getOrDefault(sid, Double.NaN),
                 prevRefs.getOrDefault(sid, ""),
                 nextRefs.getOrDefault(sid, "")
