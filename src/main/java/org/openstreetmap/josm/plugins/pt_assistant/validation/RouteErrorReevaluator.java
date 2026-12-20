@@ -85,6 +85,10 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
                 PTAssistantValidatorTest.ERROR_CODE_END_STOP_WAY),
             error -> List.of(error.getCode(), new HashSet<Object>(error.getHighlighted())),
             RouteErrorReevaluator::endStopErrors),
+        // a way that does not suit the route type, or is under construction, told by the way
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE, PTAssistantValidatorTest.ERROR_CODE_CONSTRUCTION),
+            error -> List.of(error.getCode(), new HashSet<Object>(error.getHighlighted())),
+            RouteErrorReevaluator::roadTypeErrors),
         // a member whose role does not match its tags, told by the member
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_RELATION_MEMBER_ROLES),
             error -> new HashSet<Object>(error.getHighlighted()), RouteErrorReevaluator::roleErrors),
@@ -259,6 +263,21 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
     }
 
     /**
+     * Finds the ways of a route that do not suit its type or are under construction now.
+     *
+     * @param route the route relation
+     * @return the road type and construction errors; null if the route cannot be checked now
+     */
+    static Collection<TestError> roadTypeErrors(Relation route) {
+        if (!canCheck(route)) {
+            return null;
+        }
+        WayChecker checker = new WayChecker(route, new PTAssistantValidatorTest());
+        checker.performRoadTypeTest();
+        return checker.getErrors();
+    }
+
+    /**
      * Finds the members of a route whose role does not match their tags now.
      *
      * @param route the route relation
@@ -367,10 +386,28 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         if (primitive instanceof Relation relation
                 && changesKeys(event.getOriginalKeys(), relation.getKeys(), ROUTE_KEYS)) {
             schedule(event.getDataset(), List.of(relation));
-        } else if (primitive instanceof Way way
-                && OnewayValidationReevaluator.hasRelevantOnewayTagChange(event.getOriginalKeys(), way.getKeys())) {
-            schedule(event.getDataset(), OnewayValidationReevaluator.findAffectedPTRelations(List.of(way)));
+        } else if (primitive != null && !(primitive instanceof Relation)) {
+            // the type of a road, whether it is under construction or oneway; the tags of a stop decide whether it
+            // is one, and its name is compared with the from and to tags
+            schedule(event.getDataset(), relationsOf(primitive));
         }
+    }
+
+    /**
+     * Finds the relations whose errors can depend on the tags of a way, node or area.
+     *
+     * @param primitive the primitive
+     * @return the PT routes it is a member of, directly or through other relations, and the stop areas it is in
+     */
+    static Set<Relation> relationsOf(OsmPrimitive primitive) {
+        Set<Relation> relations = new LinkedHashSet<>(
+            OnewayValidationReevaluator.findAffectedPTRelations(List.of(primitive)));
+        for (OsmPrimitive referrer : primitive.getReferrers()) {
+            if (referrer instanceof Relation relation && StopUtils.isStopArea(relation)) {
+                relations.add(relation);
+            }
+        }
+        return relations;
     }
 
     /** The tags of a route that change which errors it has. */
