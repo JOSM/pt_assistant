@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.time.Instant;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -84,7 +85,13 @@ class OsmRouteBboxFetcherTest {
         assertEquals(2, before.size());
         assertEquals(1, before.get(0).stopMembers().size());
 
-        int removed = OsmCacheDb.reconcileRoutesInBbox(bbox, List.of(new OsmCacheDb.ObjRef("r", 201)));
+        // both were stored just now: an answer from before that may lack them without their being gone
+        assertEquals(0, OsmCacheDb.reconcileRoutesInBbox(bbox, List.of(new OsmCacheDb.ObjRef("r", 201)),
+            Instant.now().minus(OsmCacheDb.OVERPASS_LAG)));
+        assertEquals(2, OsmCacheDb.loadCachedRoutesInBbox(bbox).size());
+
+        int removed = OsmCacheDb.reconcileRoutesInBbox(bbox, List.of(new OsmCacheDb.ObjRef("r", 201)),
+            Instant.now().plusSeconds(1));
         assertEquals(1, removed);
         OsmCacheDb.recordRouteBboxFetch(bbox, 1);
 

@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
+import java.time.Instant;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assumptions;
@@ -80,7 +81,13 @@ class OsmStopBboxFetcherTest {
         OsmCacheDb.BBox bbox = new OsmCacheDb.BBox(50.80, 4.65, 50.90, 4.75);
         assertNull(OsmCacheDb.latestCoveringStopBboxFetch(bbox));
 
-        int removed = OsmCacheDb.reconcileStopsInBbox(bbox, List.of(new OsmCacheDb.ObjRef("n", 1001)));
+        // both were stored just now: an answer from before that may lack them without their being gone
+        assertEquals(0, OsmCacheDb.reconcileStopsInBbox(bbox, List.of(new OsmCacheDb.ObjRef("n", 1001)),
+            Instant.now().minus(OsmCacheDb.OVERPASS_LAG)));
+        assertEquals(2, OsmCacheDb.loadCachedStopsInBbox(bbox).size());
+
+        int removed = OsmCacheDb.reconcileStopsInBbox(bbox, List.of(new OsmCacheDb.ObjRef("n", 1001)),
+            Instant.now().plusSeconds(1));
         assertEquals(1, removed);
         OsmCacheDb.recordStopBboxFetch(bbox, 1);
 

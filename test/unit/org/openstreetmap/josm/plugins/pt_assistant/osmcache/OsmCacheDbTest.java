@@ -325,16 +325,24 @@ class OsmCacheDbTest {
         renamed.setOsmId(1, 4);
         renamed.setModified(false);
         ds.removePrimitive(deleted);
-        assertTrue(UploadWatch.dataSetChanged(ds));
-        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
-        OsmCacheUpdater.submit(done::countDown);
-        assertTrue(done.await(30, java.util.concurrent.TimeUnit.SECONDS));
+        // the cache thread is busy with a long job: the upload does not wait for it
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+        OsmCacheUpdater.submit(release::await);
+        try {
+            assertTrue(UploadWatch.dataSetChanged(ds));
+            java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            OsmCacheUpdater.submitUpload(done::countDown);
+            assertTrue(done.await(30, java.util.concurrent.TimeUnit.SECONDS));
 
-        assertFalse(OsmCacheDb.cachedKeysCopy(true).contains(deletedKey));
-        OsmCacheDb.CachedObject stored = OsmCacheDb.collect(FEED, List.of("s1"), List.of(), List.of()).stream()
-            .filter(o -> o.id() == 1).findFirst().orElseThrow();
-        assertEquals(4, stored.version());
-        assertTrue(stored.tagsJson().contains("Een"), stored.tagsJson());
+            // stored while the cache thread is still busy
+            assertFalse(OsmCacheDb.cachedKeysCopy(true).contains(deletedKey));
+            OsmCacheDb.CachedObject stored = OsmCacheDb.collect(FEED, List.of("s1"), List.of(), List.of()).stream()
+                .filter(o -> o.id() == 1).findFirst().orElseThrow();
+            assertEquals(4, stored.version());
+            assertTrue(stored.tagsJson().contains("Een"), stored.tagsJson());
+        } finally {
+            release.countDown();
+        }
         // taken over once
         assertFalse(UploadWatch.dataSetChanged(ds));
     }
