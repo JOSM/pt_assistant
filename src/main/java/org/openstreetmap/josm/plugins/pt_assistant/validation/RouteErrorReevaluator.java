@@ -14,6 +14,7 @@ import java.util.function.Function;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.Way;
@@ -104,6 +105,13 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
 
     /** The relations that changed, by data set. Only used on the event dispatch thread. */
     private final Map<DataSet, Set<Relation>> pending = new LinkedHashMap<>();
+    /** The data sets whose node errors are to be checked again. Only used on the event dispatch thread. */
+    private final Set<DataSet> pendingNodes = new LinkedHashSet<>();
+
+    /** The error codes of the node errors: solitary stop position, platform in a way, no stop area, route ref. */
+    private static final Set<Integer> NODE_CODES = Set.of(PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION,
+        PTAssistantValidatorTest.ERROR_CODE_PLATFORM_PART_OF_HIGHWAY, PTAssistantValidatorTest.ERROR_CODE_NOT_PART_OF_STOP_AREA,
+        PTAssistantValidatorTest.ERROR_CODE_ROUTE_REF);
     private final Timer timer = new Timer(DELAY_MS, event -> reevaluatePending());
 
     /** Creates the listener. */
@@ -133,6 +141,7 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
     @Override
     public void relationMembersChanged(RelationMembersChangedEvent event) {
         schedule(event.getDataset(), List.of(event.getRelation()));
+        scheduleNodes(event.getDataset());
     }
 
     @Override
@@ -141,6 +150,33 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         if (way != null) {
             schedule(event.getDataset(), OnewayValidationReevaluator.findAffectedPTRelations(List.of(way)));
         }
+        scheduleNodes(event.getDataset());
+    }
+
+    /**
+     * Has the node errors of a data set checked again. A node error depends on the nodes of the ways, the tags of
+     * the ways and of the node, and the relations the node is in; the nodes that have an error are few, so they are
+     * all checked.
+     */
+    private void scheduleNodes(DataSet ds) {
+        if (ds == null || !hasNodeErrors(ds)) {
+            return;
+        }
+        Runnable task = () -> {
+            pendingNodes.add(ds);
+            timer.restart();
+        };
+        if (SwingUtilities.isEventDispatchThread()) {
+            task.run();
+        } else {
+            SwingUtilities.invokeLater(task);
+        }
+    }
+
+    private static boolean hasNodeErrors(DataSet ds) {
+        return MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class).stream()
+                .filter(layer -> layer.data == ds)
+                .anyMatch(layer -> layer.validationErrors.stream().anyMatch(error -> NODE_CODES.contains(error.getCode())));
     }
 
     private void schedule(DataSet ds, Collection<Relation> relations) {
@@ -168,6 +204,14 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
     private void reevaluatePending() {
         Map<DataSet, Set<Relation>> work = new LinkedHashMap<>(pending);
         pending.clear();
+        Set<DataSet> nodeWork = new LinkedHashSet<>(pendingNodes);
+        pendingNodes.clear();
+        for (OsmDataLayer layer : MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class)) {
+            if (nodeWork.contains(layer.data) && clearResolvedNodeErrors(layer.validationErrors,
+                    RouteErrorReevaluator::nodeErrors)) {
+                OnewayValidationReevaluator.refreshValidatorPane(layer);
+            }
+        }
         for (Map.Entry<DataSet, Set<Relation>> entry : work.entrySet()) {
             for (OsmDataLayer layer : MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class)) {
                 if (layer.data == entry.getKey()
@@ -330,6 +374,71 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
     }
 
     /**
+     * Finds the errors of a stop position or platform node now, as the validator reports them.
+     *
+     * @param node the node
+     * @return the solitary stop position, platform in a way, no stop area and route ref errors; null if the node
+     *     cannot be checked now
+     */
+    static Collection<TestError> nodeErrors(Node node) {
+        if (node.isDeleted() || node.isIncomplete()) {
+            return null;
+        }
+        NodeChecker checker = new NodeChecker(node, new PTAssistantValidatorTest());
+        if (StopUtils.isStopPosition(node)) {
+            checker.performSolitaryStopPositionTest();
+            if (PTProperties.STOP_AREA_TESTS.get()) {
+                checker.performNodePartOfStopAreaTest();
+            }
+            checker.performRouteRefMatchingTest(node);
+        }
+        if (node.hasTag("public_transport", "platform")) {
+            checker.performPlatformPartOfWayTest();
+            if (PTProperties.STOP_AREA_TESTS.get()) {
+                checker.performNodePartOfStopAreaTest();
+            }
+            checker.performRouteRefMatchingTest(node);
+        }
+        return checker.getErrors();
+    }
+
+    /**
+     * Removes the node errors that are gone now. An error is told by its code; the errors of a node that cannot be
+     * checked now stay.
+     *
+     * @param validationErrors the errors of the layer; changed in place
+     * @param check the check of a node
+     * @return whether an error was removed
+     */
+    static boolean clearResolvedNodeErrors(List<TestError> validationErrors,
+            Function<Node, Collection<TestError>> check) {
+        Map<Node, List<TestError>> byNode = new LinkedHashMap<>();
+        for (TestError error : validationErrors) {
+            if (NODE_CODES.contains(error.getCode()) && error.getPrimitives().size() == 1
+                    && error.getPrimitives().iterator().next() instanceof Node node) {
+                byNode.computeIfAbsent(node, key -> new ArrayList<>()).add(error);
+            }
+        }
+        boolean removed = false;
+        for (Map.Entry<Node, List<TestError>> entry : byNode.entrySet()) {
+            Collection<TestError> found = check.apply(entry.getKey());
+            if (found == null) {
+                continue;
+            }
+            Set<Integer> stillThere = new HashSet<>();
+            for (TestError error : found) {
+                stillThere.add(error.getCode());
+            }
+            for (TestError error : entry.getValue()) {
+                if (!stillThere.contains(error.getCode())) {
+                    removed |= validationErrors.remove(error);
+                }
+            }
+        }
+        return removed;
+    }
+
+    /**
      * Removes the errors of the given relations that the rules do not find any more. The errors of a relation that
      * cannot be checked now stay.
      *
@@ -390,6 +499,9 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
             // the type of a road, whether it is under construction or oneway; the tags of a stop decide whether it
             // is one, and its name is compared with the from and to tags
             schedule(event.getDataset(), relationsOf(primitive));
+        }
+        if (primitive != null) {
+            scheduleNodes(event.getDataset());
         }
     }
 
