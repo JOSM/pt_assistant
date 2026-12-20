@@ -9,6 +9,7 @@ import java.awt.Color;
 import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.GridLayout;
 import java.awt.Window;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -30,6 +31,7 @@ import javax.swing.JDialog;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JProgressBar;
 import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextField;
@@ -84,6 +86,10 @@ public final class GtfsStopChangesDialog extends JDialog {
 
     private final JLabel headerInfoLabel = new JLabel();
     private final JLabel statusLabel = new JLabel(" ");
+    /** The step of the running task ("Step 2 of 3: ..."), and how far that step is. */
+    private final JProgressBar stepBar = new JProgressBar();
+    private final JProgressBar detailBar = new JProgressBar();
+    private final JPanel progressPanel = new JPanel(new GridLayout(2, 1, 0, 2));
     private final JButton downloadBtn = new JButton(tr("Download / Refresh Stops (Overpass)…"));
     private final JButton recomputeBtn = new JButton(tr("Recompute"));
     private final JButton showBtn = new JButton(tr("Show in JOSM"));
@@ -168,6 +174,12 @@ public final class GtfsStopChangesDialog extends JDialog {
         JPanel bottomBar = new JPanel(new BorderLayout(8, 4));
         bottomBar.setBorder(BorderFactory.createEmptyBorder(4, 8, 6, 8));
         bottomBar.add(statusLabel, BorderLayout.CENTER);
+        stepBar.setStringPainted(true);
+        detailBar.setStringPainted(true);
+        progressPanel.add(stepBar);
+        progressPanel.add(detailBar);
+        progressPanel.setVisible(false);
+        bottomBar.add(progressPanel, BorderLayout.NORTH);
         JPanel actionButtons = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         showBtn.setEnabled(false);
         applyBtn.setEnabled(false);
@@ -292,11 +304,18 @@ public final class GtfsStopChangesDialog extends JDialog {
         activeCancel.set(false);
         downloadError = null;
         statusLabel.setText(tr("Downloading stops for bbox from Overpass…"));
+        // Overpass sends nothing until the query is done: no way to tell how far it is
+        showStep(0, 0, tr("Downloading the stops from Overpass"));
+        showDetail(tr("Waiting for Overpass"), 0, 0);
         OsmCacheUpdater.submit(() -> {
             OsmStopBboxFetcher.FetchResult res = OsmStopBboxFetcher.downloadAndCache(
                 activeBbox, activeCancel,
-                msg -> SwingUtilities.invokeLater(() -> statusLabel.setText(msg)));
+                msg -> SwingUtilities.invokeLater(() -> {
+                    statusLabel.setText(msg);
+                    showDetail(msg, 0, 0);
+                }));
             SwingUtilities.invokeLater(() -> {
+                progressPanel.setVisible(false);
                 downloadBtn.setEnabled(true);
                 recomputeBtn.setEnabled(true);
                 downloadError = res.error();
@@ -313,26 +332,40 @@ public final class GtfsStopChangesDialog extends JDialog {
         final int generation = ++analysisGeneration;
         recomputeBtn.setEnabled(false);
         statusLabel.setText(tr("Computing GTFS stop metadata and comparing with cached OSM stops…"));
+        final StepProgress progress = progressFor(generation);
         new SwingWorker<AnalysisResult, Void>() {
             private OsmCacheDb.StopBboxFetch snapshot;
 
             @Override
             protected AnalysisResult doInBackground() throws Exception {
+                final int steps = 3;
                 // Ensure GTFS stops are in OsmCacheDb
+                progress.step(1, steps, tr("GTFS stops in the cache"));
+                progress.detail(tr("Checking"), 0, 0);
                 if (OsmCacheDb.feedBBox(feedId) == null) {
+                    progress.detail(tr("Copying the stops of the GTFS feed"), 0, 0);
                     OsmCacheDb.syncGtfsStops(feedId, feed, profile);
                 }
                 // keyed by the profile's settings: after an edit of the profile it is computed again
                 String metaKey = GtfsStopChangeAnalyzer.metaProfileKey(profile);
                 // Enrich the GTFS stops that the analysis compares (the box plus a margin) missing metadata
+                progress.step(2, steps, tr("GTFS stop metadata"));
+                progress.detail(tr("Checking"), 0, 0);
                 List<String> needingMeta = OsmCacheDb.gtfsStopIdsNeedingMetaInBbox(feedId, metaKey,
                     GtfsStopChangeAnalyzer.gtfsSearchBox(bbox));
-                if (!needingMeta.isEmpty()) {
-                    List<OsmCacheDb.GtfsStopMetaRow> meta = feed.loadStopEnrichment(needingMeta, profile);
+                if (needingMeta.isEmpty()) {
+                    progress.detail(tr("Up to date"), 0, 0);
+                } else {
+                    progress.step(2, steps, trn("GTFS stop metadata for {0} stop",
+                        "GTFS stop metadata for {0} stops", needingMeta.size(), needingMeta.size()));
+                    List<OsmCacheDb.GtfsStopMetaRow> meta = feed.loadStopEnrichment(needingMeta, profile, progress);
+                    progress.detail(tr("Saving"), 0, 0);
                     OsmCacheDb.upsertGtfsStopMeta(feedId, metaKey, meta);
                 }
+                progress.step(3, steps, tr("Comparing with the cached OSM stops"));
                 snapshot = OsmCacheDb.latestCoveringStopBboxFetch(bbox);
-                return GtfsStopChangeAnalyzer.analyzeFromCache(feedId, profile, bbox);
+                return GtfsStopChangeAnalyzer.analyzeFromCache(feedId, profile, bbox,
+                    GtfsStopChangeAnalyzer.DEFAULT_REF_CHANGE_MAX_METERS, progress);
             }
 
             @Override
@@ -341,6 +374,7 @@ public final class GtfsStopChangesDialog extends JDialog {
                     // a newer request owns the table and the buttons
                     return;
                 }
+                progressPanel.setVisible(false);
                 recomputeBtn.setEnabled(true);
                 try {
                     AnalysisResult res = get();
@@ -358,6 +392,60 @@ public final class GtfsStopChangesDialog extends JDialog {
                 }
             }
         }.execute();
+    }
+
+    /**
+     * Returns a {@link StepProgress} that shows on the two progress bars, for as long as analysis request
+     * {@code generation} is the latest one.
+     */
+    private StepProgress progressFor(int generation) {
+        return new StepProgress() {
+            @Override
+            public void step(int index, int count, String label) {
+                SwingUtilities.invokeLater(() -> {
+                    if (generation == analysisGeneration) {
+                        showStep(index, count, label);
+                    }
+                });
+            }
+
+            @Override
+            public void detail(String text, int done, int total) {
+                SwingUtilities.invokeLater(() -> {
+                    if (generation == analysisGeneration) {
+                        showDetail(text, done, total);
+                    }
+                });
+            }
+        };
+    }
+
+    /** Shows step {@code index} of {@code count} on the upper bar; with a count of 0 or less, a moving bar. */
+    private void showStep(int index, int count, String label) {
+        progressPanel.setVisible(true);
+        stepBar.setIndeterminate(count <= 0);
+        if (count > 0) {
+            stepBar.setMaximum(count);
+            stepBar.setValue(index - 1);
+            stepBar.setString(tr("Step {0} of {1}: {2}", index, count, label));
+        } else {
+            stepBar.setString(label);
+        }
+        showDetail(" ", 0, 0);
+    }
+
+    /** Shows the progress within the step on the lower bar; with a total of 0 or less, a moving bar. */
+    private void showDetail(String text, int done, int total) {
+        progressPanel.setVisible(true);
+        detailBar.setIndeterminate(total <= 0);
+        if (total > 0) {
+            detailBar.setMaximum(total);
+            detailBar.setValue(done);
+            // done counts the parts finished: the part being worked on is the next one
+            detailBar.setString(tr("{0} (part {1} of {2})", text, Math.min(done + 1, total), total));
+        } else {
+            detailBar.setString(text);
+        }
     }
 
     /** Appends the error of the last Overpass download, if it failed, so that it stays visible. */

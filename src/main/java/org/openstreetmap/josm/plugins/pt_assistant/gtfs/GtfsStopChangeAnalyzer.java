@@ -152,12 +152,38 @@ public final class GtfsStopChangeAnalyzer {
     public static AnalysisResult analyzeFromCache(
         String feedId, GtfsOperatorProfile profile, BBox bbox, double refChangeMaxMeters
     ) throws SQLException {
+        return analyzeFromCache(feedId, profile, bbox, refChangeMaxMeters, StepProgress.NONE);
+    }
+
+    /**
+     * As {@link #analyzeFromCache(String, GtfsOperatorProfile, BBox, double)}, reporting its progress to
+     * {@code progress} with {@link StepProgress#detail}.
+     *
+     * @param feedId the GTFS feed
+     * @param profile the operator profile, or null for the generic one
+     * @param bbox the area to compare
+     * @param refChangeMaxMeters how far a stop with a new ref may be from the old one
+     * @param progress where to report the progress
+     * @return the stop changes
+     * @throws SQLException if the cache cannot be read
+     */
+    public static AnalysisResult analyzeFromCache(
+        String feedId, GtfsOperatorProfile profile, BBox bbox, double refChangeMaxMeters, StepProgress progress
+    ) throws SQLException {
         GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
+        int parts = 5;
+        progress.detail(tr("Cached OSM stops"), 0, parts);
         List<CachedStopRow> osmStops = OsmCacheDb.loadCachedStopsInBbox(bbox);
+        progress.detail(tr("GTFS stops"), 1, parts);
         List<GtfsStopRow> gtfsStops = OsmCacheDb.loadGtfsStopsInBbox(feedId, metaProfileKey(active),
             gtfsSearchBox(bbox));
+        progress.detail(tr("Directions of the OSM stops"), 2, parts);
         Map<ObjRef, Double> osmBearings = OsmCacheDb.loadOsmStopBearingsInBbox(bbox);
+        progress.detail(tr("Neighbouring stops in the OSM routes"), 3, parts);
         Map<ObjRef, Set<String>> osmNeighbors = OsmCacheDb.loadOsmStopNeighborRefsInBbox(feedId, bbox);
+        progress.detail(trn("Comparing {0} OSM stop with {1} GTFS stops",
+            "Comparing {0} OSM stops with {1} GTFS stops", osmStops.size(), osmStops.size(), gtfsStops.size()),
+            4, parts);
         return analyze(osmStops, gtfsStops, osmBearings, osmNeighbors, active, refChangeMaxMeters);
     }
 
