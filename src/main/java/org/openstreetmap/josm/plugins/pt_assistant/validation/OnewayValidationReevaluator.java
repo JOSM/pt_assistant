@@ -118,13 +118,13 @@ public class OnewayValidationReevaluator implements DataSetListener, LayerChange
             || "tram".equals(key);
     }
 
-    static Set<Relation> findAffectedPTRelations(Collection<Way> ways) {
+    static Set<Relation> findAffectedPTRelations(Collection<? extends OsmPrimitive> ways) {
         Set<Relation> result = new LinkedHashSet<>();
         if (ways == null || ways.isEmpty()) {
             return result;
         }
         Set<OsmPrimitive> visited = new HashSet<>();
-        for (Way way : ways) {
+        for (OsmPrimitive way : ways) {
             if (way != null) {
                 collectParentPTRelations(way, visited, result);
             }

@@ -246,6 +246,57 @@ class RouteErrorReevaluatorTest {
         assertTrue(errors.isEmpty());
     }
 
+    @Test
+    void aRoadTypeErrorGoesWhenTheRoadIsOneABusCanUse() {
+        DataSet data = new DataSet();
+        Node a = new Node(new LatLon(50.0, 4.0));
+        Node b = new Node(new LatLon(50.0, 4.01));
+        Way way = new Way();
+        way.put("highway", "footway");
+        way.setNodes(List.of(a, b));
+        data.addPrimitive(a);
+        data.addPrimitive(b);
+        data.addPrimitive(way);
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.put("public_transport:version", "2");
+        route.addMember(new RelationMember("", way));
+        data.addPrimitive(route);
+
+        List<TestError> errors = new ArrayList<>(RouteErrorReevaluator.roadTypeErrors(route));
+        assertEquals(1, errors.size(), "a bus does not drive on a footway");
+        assertEquals(Set.of(route), RouteErrorReevaluator.relationsOf(way));
+
+        way.put("highway", "residential");
+        assertTrue(RouteErrorReevaluator.clearResolvedErrors(errors, List.of(route), List.of(
+            new RouteErrorReevaluator.Rule(
+                Set.of(PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE, PTAssistantValidatorTest.ERROR_CODE_CONSTRUCTION),
+                error -> List.of(error.getCode(), new HashSet<Object>(error.getHighlighted())),
+                RouteErrorReevaluator::roadTypeErrors))));
+        assertTrue(errors.isEmpty());
+    }
+
+    @Test
+    void theTagsOfAStopAreAffectTheRouteAndTheStopAreaItIsIn() {
+        DataSet data = new DataSet();
+        Node stop = new Node(new LatLon(50.0, 4.0));
+        data.addPrimitive(stop);
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.put("public_transport:version", "2");
+        route.addMember(new RelationMember("stop", stop));
+        data.addPrimitive(route);
+        Relation area = new Relation();
+        area.put("type", "public_transport");
+        area.put("public_transport", "stop_area");
+        area.addMember(new RelationMember("stop", stop));
+        data.addPrimitive(area);
+
+        assertEquals(Set.of(route, area), RouteErrorReevaluator.relationsOf(stop));
+    }
+
     private static boolean clearGaps(List<TestError> errors, Relation route) {
         return RouteErrorReevaluator.clearResolvedErrors(errors, List.of(route), List.of(
             new RouteErrorReevaluator.Rule(
