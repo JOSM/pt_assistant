@@ -23,8 +23,8 @@ import org.openstreetmap.josm.data.osm.RelationMemberData;
 import org.openstreetmap.josm.data.osm.SimplePrimitiveId;
 import org.openstreetmap.josm.data.osm.WayData;
 import org.openstreetmap.josm.tools.Logging;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.JsonFactories;
 
-import jakarta.json.Json;
 import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
 
@@ -172,7 +172,7 @@ public final class OsmCacheProvisioner {
         if (json == null) {
             return tags;
         }
-        try (JsonReader reader = Json.createReader(new StringReader(json))) {
+        try (JsonReader reader = JsonFactories.READER.createReader(new StringReader(json))) {
             JsonObject obj = reader.readObject();
             obj.forEach((k, v) -> tags.put(k, obj.getString(k)));
         } catch (RuntimeException e) {

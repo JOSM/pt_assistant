@@ -39,8 +39,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbGtfsFeed;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.spi.preferences.Config;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.JsonFactories;
 
-import jakarta.json.Json;
 import jakarta.json.JsonObjectBuilder;
 
 /**
@@ -362,7 +362,7 @@ public final class OsmCacheDb {
     }
 
     private static String tagsJson(Map<String, String> tags) {
-        JsonObjectBuilder b = Json.createObjectBuilder();
+        JsonObjectBuilder b = JsonFactories.BUILDER.createObjectBuilder();
         tags.forEach(b::add);
         return b.build().toString();
     }
@@ -1727,7 +1727,7 @@ public final class OsmCacheDb {
         if (json == null) {
             return tags;
         }
-        try (jakarta.json.JsonReader reader = Json.createReader(new java.io.StringReader(json))) {
+        try (jakarta.json.JsonReader reader = JsonFactories.READER.createReader(new java.io.StringReader(json))) {
             jakarta.json.JsonObject obj = reader.readObject();
             obj.forEach((k, v) -> tags.put(k, obj.getString(k)));
         }

@@ -17,7 +17,6 @@ import java.util.Map;
 
 import javax.swing.JCheckBox;
 
-import jakarta.json.Json;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonException;
@@ -40,6 +39,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsShapePoin
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceSnapshot.Entry;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.JsonFactories;
 import org.w3c.dom.Element;
 
 /** JOSM session support for a self-contained GTFS reference. */
@@ -115,7 +115,7 @@ public final class GtfsReferenceSession {
                 throw new IllegalDataException(tr("Unsupported GTFS reference layer format."));
             }
             try (InputStream in = support.getInputStream(zipPath(support.getLayerIndex()));
-                    JsonReader reader = Json.createReader(in)) {
+                    JsonReader reader = JsonFactories.READER.createReader(in)) {
                 GtfsReferenceLayer layer = new GtfsReferenceLayer(decode(reader.readObject()));
                 layer.setShowStopNames(Boolean.parseBoolean(element.getAttribute("showStopNames")));
                 layer.setShowStopOrder(Boolean.parseBoolean(element.getAttribute("showStopOrder")));
@@ -128,9 +128,9 @@ public final class GtfsReferenceSession {
     }
 
     private static JsonObject encode(GtfsReferenceSnapshot snapshot) {
-        JsonArrayBuilder routes = Json.createArrayBuilder();
+        JsonArrayBuilder routes = JsonFactories.BUILDER.createArrayBuilder();
         for (GtfsRoute route : snapshot.line().getRoutes()) {
-            routes.add(Json.createObjectBuilder()
+            routes.add(JsonFactories.BUILDER.createObjectBuilder()
                 .add("id", route.getRouteId())
                 .add("shortName", route.getShortName())
                 .add("longName", route.getLongName())
@@ -139,7 +139,7 @@ public final class GtfsReferenceSession {
                 .add("textColor", route.getTextColor()));
         }
         GtfsLine line = snapshot.line();
-        JsonObjectBuilder lineObject = Json.createObjectBuilder()
+        JsonObjectBuilder lineObject = JsonFactories.BUILDER.createObjectBuilder()
             .add("id", line.getLineId())
             .add("network", line.getNetwork())
             .add("shortName", line.getShortName())
@@ -147,9 +147,9 @@ public final class GtfsReferenceSession {
             .add("mode", line.getOsmRouteType())
             .add("routes", routes);
 
-        JsonArrayBuilder stops = Json.createArrayBuilder();
+        JsonArrayBuilder stops = JsonFactories.BUILDER.createArrayBuilder();
         for (GtfsStop stop : snapshot.stops().values()) {
-            JsonObjectBuilder item = Json.createObjectBuilder()
+            JsonObjectBuilder item = JsonFactories.BUILDER.createObjectBuilder()
                 .add("id", stop.getStopId())
                 .add("code", stop.getStopCode())
                 .add("name", stop.getRawStopName())
@@ -163,14 +163,14 @@ public final class GtfsReferenceSession {
             stops.add(item);
         }
 
-        JsonArrayBuilder entries = Json.createArrayBuilder();
+        JsonArrayBuilder entries = JsonFactories.BUILDER.createArrayBuilder();
         for (Entry entry : snapshot.entries()) {
             GtfsVariant variant = entry.variant();
-            JsonArrayBuilder shape = Json.createArrayBuilder();
+            JsonArrayBuilder shape = JsonFactories.BUILDER.createArrayBuilder();
             for (GtfsShapePoint point : entry.shape()) {
-                shape.add(Json.createArrayBuilder().add(point.getLat()).add(point.getLon()).add(point.getSequence()));
+                shape.add(JsonFactories.BUILDER.createArrayBuilder().add(point.getLat()).add(point.getLon()).add(point.getSequence()));
             }
-            entries.add(Json.createObjectBuilder()
+            entries.add(JsonFactories.BUILDER.createObjectBuilder()
                 .add("routeId", variant.getRouteId())
                 .add("stopIds", strings(variant.getStopIds()))
                 .add("tripCount", variant.getTripCount())
@@ -182,7 +182,7 @@ public final class GtfsReferenceSession {
                 .add("relationId", entry.relationId()));
         }
 
-        return Json.createObjectBuilder()
+        return JsonFactories.BUILDER.createObjectBuilder()
             .add("feedId", snapshot.feedId())
             .add("feedSource", snapshot.feedSource())
             .add("profile", snapshot.profile().toJsonString())
@@ -237,7 +237,7 @@ public final class GtfsReferenceSession {
     }
 
     private static JsonArrayBuilder strings(List<String> strings) {
-        JsonArrayBuilder array = Json.createArrayBuilder();
+        JsonArrayBuilder array = JsonFactories.BUILDER.createArrayBuilder();
         strings.forEach(array::add);
         return array;
     }
