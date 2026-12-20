@@ -155,7 +155,9 @@ public final class GtfsStopChangesDialog extends JDialog {
 
         add(northPanel, BorderLayout.NORTH);
 
-        table.setAutoCreateRowSorter(true);
+        // by category of issue, then by name; a click on a header sorts by that column (distance, ref, ...)
+        table.setRowSorter(new StopChangesSorter(tableModel, i -> tableModel.rows.get(i)));
+        table.getTableHeader().setToolTipText(tr("Click a column header to sort by it"));
         table.setRowHeight(22);
         table.setDefaultRenderer(Object.class, new ChangeCellRenderer());
         // the widths a mapper settled on in the dialog; Notes, the last column, fills the rest (LastColumnFill)
