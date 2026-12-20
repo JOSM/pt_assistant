@@ -328,7 +328,7 @@ public final class GtfsOsmIntegrator {
         }
         n.put("gtfs:stop_id", stop.getStopId());
         // a tag that the profile takes off the stops it updates is not put on a new one either
-        activeProfile.getStopTagsToRemove().forEach(n::remove);
+        activeProfile.stopTagsToRemoveAmong(n.keySet()).forEach(n::remove);
         return n;
     }
 

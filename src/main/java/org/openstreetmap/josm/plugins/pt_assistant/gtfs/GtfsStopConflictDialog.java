@@ -214,7 +214,7 @@ public class GtfsStopConflictDialog extends JDialog {
             : (osmStop instanceof Way w ? new Way(w) : null);
         if (target != null) {
             if (profile != null) {
-                for (String key : profile.getStopTagsToRemove()) {
+                for (String key : profile.stopTagsToRemoveAmong(target.keySet())) {
                     target.remove(key);
                 }
             }

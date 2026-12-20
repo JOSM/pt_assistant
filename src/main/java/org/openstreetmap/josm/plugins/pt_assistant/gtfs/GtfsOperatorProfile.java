@@ -8,9 +8,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -628,6 +630,30 @@ public final class GtfsOperatorProfile {
 
     public List<String> getStopTagsToRemove() {
         return stopTagsToRemove;
+    }
+
+    /**
+     * Returns the keys among {@code keys} that this profile takes off the stops it changes. In an entry of
+     * {@link #getStopTagsToRemove()}, {@code *} stands for any text: {@code *:wikidata} matches every key that ends
+     * in {@code :wikidata}.
+     *
+     * @param keys the keys of a stop
+     * @return those of them to remove
+     */
+    public Set<String> stopTagsToRemoveAmong(Collection<String> keys) {
+        Set<String> out = new LinkedHashSet<>();
+        if (stopTagsToRemove.isEmpty() || keys == null) {
+            return out;
+        }
+        List<Pattern> patterns = stopTagsToRemove.stream()
+            .map(entry -> Pattern.compile(Pattern.quote(entry).replace("*", "\\E.*\\Q")))
+            .toList();
+        for (String key : keys) {
+            if (key != null && patterns.stream().anyMatch(p -> p.matcher(key).matches())) {
+                out.add(key);
+            }
+        }
+        return out;
     }
 
     public String getId() {

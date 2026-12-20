@@ -386,7 +386,7 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("Network by line prefix (e.g. 1=DLAn, 2=DLOV):")), GBC.std().insets(4, 4, 8, 4));
         panel.add(networkMapField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
 
-        panel.add(new JLabel(tr("Stop tags to remove when modifying a stop (comma-separated):")),
+        panel.add(new JLabel(tr("Stop tags to remove when modifying a stop (comma-separated, * matches any text):")),
             GBC.std().insets(4, 4, 8, 4));
         panel.add(stopTagsToRemoveField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
 

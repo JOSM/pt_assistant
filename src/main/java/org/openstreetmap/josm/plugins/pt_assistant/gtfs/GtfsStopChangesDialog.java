@@ -43,6 +43,9 @@ import javax.swing.table.DefaultTableCellRenderer;
 import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
+import org.openstreetmap.josm.data.osm.SimplePrimitiveId;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopChangeAnalyzer.AnalysisResult;
@@ -513,6 +516,18 @@ public final class GtfsStopChangesDialog extends JDialog {
                         messages.add(tr("Selected stops already match the proposed tags."));
                     }
                     statusLabel.setText(String.join(" ", messages));
+                    // the changed stops, and the skipped ones that need a look by hand
+                    List<OsmPrimitive> stops = new ArrayList<>();
+                    for (ObjRef ref : refsToProvision) {
+                        OsmPrimitive p = ds.getPrimitiveById(new SimplePrimitiveId(ref.id(),
+                            "w".equals(ref.type()) ? OsmPrimitiveType.WAY : OsmPrimitiveType.NODE));
+                        if (p != null) {
+                            stops.add(p);
+                        }
+                    }
+                    // where the GTFS feed puts these stops, as a reference next to the imagery
+                    GtfsStopPositionLayer.show(sel);
+                    GtfsStopFollowUp.offerLater(targetLayer, stops);
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Failed to apply updates: {0}", e.getMessage()));
