@@ -446,7 +446,8 @@ public final class GtfsStopChangeAnalyzer {
         return Double.NaN;
     }
 
-    private static int sortOrder(ChangeKind kind) {
+    /** Where rows of {@code kind} come in the list: the categories of issue, most urgent first. */
+    static int sortOrder(ChangeKind kind) {
         return switch (kind) {
             case LIKELY_REF_CHANGE -> 0;
             case POSSIBLE_REF_CHANGE -> 1;
