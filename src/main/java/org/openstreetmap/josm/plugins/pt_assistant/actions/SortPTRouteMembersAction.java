@@ -727,7 +727,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                 stopOrderMap.computeIfPresent(rm.getUniqueId(),
                         (x, y) -> sb.append(y).append(";").append(innerCount).toString());
                 stopOrderMap.computeIfAbsent(rm.getUniqueId(), y -> sb
-                        .append(r.hasKey("ref") ? r.get("ref") : (r.hasKey("name") ? r.get("name") : I18n.trc("abbreviation of 'not available': the route has no ref and no name", "NA")))
+                        .append(r.hasKey("ref") ? r.get("ref") : (r.hasKey("name") ? r.get("name") : I18n.trc("abbreviation of not available: the route has no ref and no name", "NA")))
                         .append("-").append(innerCount).toString());
 
                 stopCount++;

@@ -173,7 +173,7 @@ public final class GtfsStopChangeAnalyzer {
         String feedId, GtfsOperatorProfile profile, BBox bbox, double refChangeMaxMeters, StepProgress progress
     ) throws SQLException {
         GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
-        int parts = 5;
+        int parts = 6;
         progress.detail(tr("Cached OSM stops"), 0, parts);
         List<CachedStopRow> osmStops = OsmCacheDb.loadCachedStopsInBbox(bbox);
         progress.detail(tr("GTFS stops"), 1, parts);
@@ -183,20 +183,47 @@ public final class GtfsStopChangeAnalyzer {
         Map<ObjRef, Double> osmBearings = OsmCacheDb.loadOsmStopBearingsInBbox(bbox);
         progress.detail(tr("Neighbouring stops in the OSM routes"), 3, parts);
         Map<ObjRef, Set<String>> osmNeighbors = OsmCacheDb.loadOsmStopNeighborRefsInBbox(feedId, bbox);
+        progress.detail(tr("The OSM routes of the stops"), 4, parts);
+        Map<ObjRef, Set<String>> osmRoutes = OsmCacheDb.loadOsmStopRouteRefsInBbox(bbox, active.getOperatorTag());
         progress.detail(trn("Comparing {0} OSM stop with {1} GTFS stops",
             "Comparing {0} OSM stops with {1} GTFS stops", osmStops.size(), osmStops.size(), gtfsStops.size()),
-            4, parts);
-        return analyze(osmStops, gtfsStops, osmBearings, osmNeighbors, active, refChangeMaxMeters);
+            5, parts);
+        return analyze(osmStops, gtfsStops, osmBearings, osmNeighbors, osmRoutes, active, refChangeMaxMeters);
     }
 
     /**
-     * Pure in-memory analyzer (directly unit-testable without a database).
+     * As {@link #analyze(List, List, Map, Map, Map, GtfsOperatorProfile, double)}, without knowing which OSM routes
+     * the stops are in.
      */
     public static AnalysisResult analyze(
         List<CachedStopRow> osmStops,
         List<GtfsStopRow> allGtfsStops,
         Map<ObjRef, Double> osmBearings,
         Map<ObjRef, Set<String>> osmNeighbors,
+        GtfsOperatorProfile profile,
+        double refChangeMaxMeters
+    ) {
+        return analyze(osmStops, allGtfsStops, osmBearings, osmNeighbors, Map.of(), profile, refChangeMaxMeters);
+    }
+
+    /**
+     * Pure in-memory analyzer (directly unit-testable without a database).
+     *
+     * @param osmStops the cached OSM stops
+     * @param allGtfsStops the GTFS stops around them
+     * @param osmBearings the travel direction at each OSM stop, from the cached OSM routes
+     * @param osmNeighbors the GTFS refs of the stops before and after each OSM stop in the cached OSM routes
+     * @param osmRoutes the cached OSM routes of the operator that each OSM stop is in
+     * @param profile the operator profile, or null for the generic one
+     * @param refChangeMaxMeters how far a stop with a new ref may be from the old one
+     * @return the stop changes
+     */
+    public static AnalysisResult analyze(
+        List<CachedStopRow> osmStops,
+        List<GtfsStopRow> allGtfsStops,
+        Map<ObjRef, Double> osmBearings,
+        Map<ObjRef, Set<String>> osmNeighbors,
+        Map<ObjRef, Set<String>> osmRoutes,
         GtfsOperatorProfile profile,
         double refChangeMaxMeters
     ) {
@@ -258,20 +285,11 @@ public final class GtfsStopChangeAnalyzer {
             }
             if (g.tripCount() == 0) {
                 // In stops.txt but 0 trips serve it — treat as disappeared/unused
-                String oRef = primaryRefValue(o, primaryKey, opRefKey);
-                rows.add(new StopChangeRow(
-                    ChangeKind.DISAPPEARED, o, g,
-                    false, false, false, false,
-                    safe(o.tags().get("name")), safe(o.tags().get("name")),
-                    opNameKey.isEmpty() ? "" : safe(o.tags().get(opNameKey)),
-                    opNameKey.isEmpty() ? "" : safe(o.tags().get(opNameKey)),
-                    safe(o.tags().get(routeRefKey)), "",
-                    oRef, "",
-                    haversineMeters(o.lat(), o.lon(), g.lat(), g.lon()),
-                    Double.NaN, Double.NaN, 0,
-                    Map.of(), Set.of(),
-                    tr("In GTFS stops.txt but served by no trip")
-                ));
+                StopChangeRow gone = buildDisappearedRow(o, g, active, primaryRefValue(o, primaryKey, opRefKey),
+                    osmRoutes.getOrDefault(o.objRef(), Set.of()), tr("In GTFS stops.txt but served by no trip"));
+                if (gone != null) {
+                    rows.add(gone);
+                }
                 continue;
             }
             StopChangeRow diff = buildTagChangeRow(o, g, active, primaryKey, allGtfsRefs);
@@ -394,17 +412,11 @@ public final class GtfsStopChangeAnalyzer {
                 // Ref exists in GTFS (just >500 m away) — don't falsely call it disappeared
                 continue;
             }
-            rows.add(new StopChangeRow(
-                ChangeKind.DISAPPEARED, o, null,
-                false, false, false, false,
-                safe(o.tags().get("name")), "",
-                opNameKey.isEmpty() ? "" : safe(o.tags().get(opNameKey)), "",
-                readOsmRouteRef(o, routeRefKey), "",
-                oRef, "",
-                Double.NaN, Double.NaN, Double.NaN, 0,
-                Map.of(), Set.of(),
-                tr("{0} not found in the GTFS feed", primaryKey)
-            ));
+            StopChangeRow gone = buildDisappearedRow(o, null, active, oRef,
+                osmRoutes.getOrDefault(o.objRef(), Set.of()), tr("{0} not found in the GTFS feed", primaryKey));
+            if (gone != null) {
+                rows.add(gone);
+            }
         }
 
         rows.sort(Comparator
@@ -560,6 +572,118 @@ public final class GtfsStopChangeAnalyzer {
         }
     }
 
+    /**
+     * Returns the route_ref a stop gets: the lines of the GTFS feed, plus the lines of its current route_ref that the
+     * profile leaves out of the comparison ({@link GtfsOperatorProfile#isRouteRefExcluded}), such as on-demand lines
+     * that the feed does not have.
+     */
+    static String targetRouteRef(String osmRouteRef, String gtfsRouteRef, GtfsOperatorProfile profile) {
+        Set<String> out = new LinkedHashSet<>(parseTokens(gtfsRouteRef));
+        for (String line : parseTokens(osmRouteRef)) {
+            if (profile.isRouteRefExcluded(line)) {
+                out.add(line);
+            }
+        }
+        return String.join(";", out);
+    }
+
+    /**
+     * Returns the {@code fixme} put on a stop that its operator no longer serves, for the mapper to remove the stop or
+     * to keep it and say why in a {@code note}. Tag values are in English, as is usual in OSM.
+     */
+    static String disappearedFixme(GtfsOperatorProfile profile) {
+        String operator = profile.getOperatorTag();
+        return (operator.isEmpty() ? "Not in the GTFS feed any more"
+            : "Not served by " + operator + " according to its GTFS feed")
+            + ": remove the stop, or keep it and explain why in note";
+    }
+
+    /** Returns {@code current} with {@code fixme} added, keeping a different fixme that is already there. */
+    static String withFixme(String current, String fixme) {
+        String c = safe(current);
+        if (c.isEmpty()) {
+            return fixme;
+        }
+        return c.contains(fixme) ? c : c + ";" + fixme;
+    }
+
+    /**
+     * Builds the row of a stop that the GTFS feed no longer serves: it gets the {@link #disappearedFixme}, the
+     * route_ref of the lines that still call there (none, so it is removed), and loses the tags that the profile
+     * removes. A stop with a {@code note} was kept by a mapper, who said why: it is listed without edits. A stop that
+     * lines the feed leaves out still serve (on-demand Flex lines) only loses the lines that left.
+     *
+     * @param osm the OSM stop
+     * @param gtfs its GTFS stop that no trip serves, or null if its ref left the feed
+     * @param profile the operator profile
+     * @param osmRef the stop's ref
+     * @param osmRoutes the OSM routes of the operator that still have the stop
+     * @param reason why the stop counts as gone
+     * @return the row, or null if lines the feed leaves out still serve the stop and nothing changes
+     */
+    private static StopChangeRow buildDisappearedRow(CachedStopRow osm, GtfsStopRow gtfs, GtfsOperatorProfile profile,
+                                                     String osmRef, Set<String> osmRoutes, String reason) {
+        String opNameKey = profile.getStopOperatorNameKey();
+        String routeRefKey = profile.getStopRouteRefKey();
+        Map<String, String> tags = osm.tags();
+        String osmRouteRef = readOsmRouteRef(osm, routeRefKey);
+        // the lines that call at a stop no trip serves: none, unless something is wrong in the feed
+        String feedRouteRef = gtfs == null ? "" : safe(gtfs.routeRef());
+        // the lines the feed does not have (on-demand Flex lines) still serve the stop
+        String gtfsRouteRef = targetRouteRef(osmRouteRef, feedRouteRef, profile);
+        Set<String> leftOut = new LinkedHashSet<>(parseTokens(gtfsRouteRef));
+        leftOut.removeAll(parseTokens(feedRouteRef));
+        List<String> notes = new ArrayList<>(List.of(reason));
+        if (!feedRouteRef.isEmpty()) {
+            notes.add(tr("strange: the GTFS feed still lists lines {0} here", feedRouteRef));
+        }
+        if (!leftOut.isEmpty()) {
+            notes.add(tr("still served by {0}, which the GTFS feed leaves out", String.join(";", leftOut)));
+        }
+        if (!osmRoutes.isEmpty()) {
+            notes.add(tr("still in the OSM routes {0}", String.join(", ", osmRoutes.stream().sorted().toList())));
+        }
+
+        Map<String, String> edits = new LinkedHashMap<>();
+        boolean removeRedundant = false;
+        boolean kept = !safe(tags.get("note")).isEmpty();
+        if (kept) {
+            notes.add(tr("kept by a mapper (see the note)"));
+        } else {
+            if (leftOut.isEmpty()) {
+                edits.put("fixme", withFixme(tags.get("fixme"), disappearedFixme(profile)));
+            }
+            if (!parseTokens(osmRouteRef).equals(parseTokens(gtfsRouteRef))) {
+                edits.put(routeRefKey, gtfsRouteRef.isEmpty() ? null : gtfsRouteRef);
+            }
+            removeRedundant = profile.completeStopEdit(tags, edits);
+            if (!leftOut.isEmpty() && edits.isEmpty()) {
+                // served only by lines the feed leaves out (Flex): nothing gone, nothing to do
+                return null;
+            }
+        }
+        boolean routeRefChanged = edits.containsKey(routeRefKey);
+        if (routeRefChanged) {
+            notes.add(gtfsRouteRef.isEmpty() ? tr("{0} emptied", routeRefKey) : tr("{0} changed", routeRefKey));
+        }
+        if (removeRedundant) {
+            notes.add(tr("remove {0} (same as name)", opNameKey));
+        }
+        ShownTags shown = ShownTags.of(tags, edits, opNameKey, removeRedundant);
+        return new StopChangeRow(
+            ChangeKind.DISAPPEARED, osm, gtfs,
+            shown.nameChanged(), routeRefChanged, false, removeRedundant,
+            shown.osmName(), shown.proposedName(),
+            shown.osmOpName(), shown.proposedOpName(),
+            osmRouteRef, routeRefChanged ? gtfsRouteRef : osmRouteRef,
+            osmRef, "",
+            gtfs == null ? Double.NaN : haversineMeters(osm.lat(), osm.lon(), gtfs.lat(), gtfs.lon()),
+            Double.NaN, Double.NaN, 0,
+            Collections.unmodifiableMap(TagEdits.toSet(edits)), Collections.unmodifiableSet(TagEdits.toRemove(edits)),
+            String.join("; ", notes)
+        );
+    }
+
     private static StopChangeRow buildTagChangeRow(
         CachedStopRow osm,
         GtfsStopRow gtfs,
@@ -578,8 +702,8 @@ public final class GtfsStopChangeAnalyzer {
 
         // 2. route_ref:<Op> / route_ref
         String osmRouteRef = readOsmRouteRef(osm, routeRefKey);
-        String gtfsRouteRef = safe(gtfs.routeRef());
-        boolean routeRefChanged = !gtfsRouteRef.isEmpty()
+        String gtfsRouteRef = targetRouteRef(osmRouteRef, safe(gtfs.routeRef()), profile);
+        boolean routeRefChanged = !safe(gtfs.routeRef()).isEmpty()
             && !parseTokens(osmRouteRef).equals(parseTokens(gtfsRouteRef));
         if (routeRefChanged) {
             edits.put(routeRefKey, gtfsRouteRef);
@@ -962,7 +1086,7 @@ public final class GtfsStopChangeAnalyzer {
         boolean refChanged = false;
         boolean routeRefChanged = false;
         String proposedRef = c.osmRef();
-        String gtfsRouteRef = safe(gtfs.routeRef());
+        String gtfsRouteRef = targetRouteRef(c.osmRouteRef(), safe(gtfs.routeRef()), profile);
         boolean removeRedundant = false;
 
         if (proposesEdits) {
@@ -977,7 +1101,8 @@ public final class GtfsStopChangeAnalyzer {
             if (tags.containsKey("gtfs:stop_id") && !safe(gtfs.stopId()).isEmpty()) {
                 edits.put("gtfs:stop_id", gtfs.stopId());
             }
-            if (!gtfsRouteRef.isEmpty() && !parseTokens(c.osmRouteRef()).equals(parseTokens(gtfsRouteRef))) {
+            if (!safe(gtfs.routeRef()).isEmpty()
+                && !parseTokens(c.osmRouteRef()).equals(parseTokens(gtfsRouteRef))) {
                 edits.put(routeRefKey, gtfsRouteRef);
                 routeRefChanged = true;
             }

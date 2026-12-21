@@ -107,7 +107,20 @@ public final class GtfsStopChangesDialog extends JDialog {
     private final JTextField searchField = new JTextField(18);
 
     private final StopChangesTableModel tableModel = new StopChangesTableModel();
-    private final JTable table = new JTable(tableModel);
+    private final JTable table = new JTable(tableModel) {
+        @Override
+        public String getToolTipText(MouseEvent e) {
+            // a mapper who keeps a stop the feed dropped says why in its note
+            int viewRow = rowAtPoint(e.getPoint());
+            if (viewRow >= 0) {
+                String note = tableModel.rows.get(convertRowIndexToModel(viewRow)).osmStop().tags().get("note");
+                if (note != null && !note.isBlank()) {
+                    return tr("note: {0}", note.trim());
+                }
+            }
+            return super.getToolTipText(e);
+        }
+    };
 
     private List<StopChangeRow> allRows = List.of();
     private final AtomicBoolean activeCancel = new AtomicBoolean(false);
