@@ -525,6 +525,65 @@ class GtfsStopChangeAnalyzerTest {
     }
 
     @Test
+    void eachPlatformGetsTheRefOfTheDirectionThatDrivesOnItsSide() {
+        // an east-west street: the southern platform serves eastbound buses when traffic drives on the right. The
+        // GTFS positions have the two the other way round, which the layout alone would follow
+        CachedStopRow south = osmPlatform(1, 50.88000, 4.70000, Map.of(
+            "name", "Dorp", "ref:De_Lijn", "300001", "route_ref:De_Lijn", "2"));
+        CachedStopRow north = osmPlatform(2, 50.88015, 4.70000, Map.of(
+            "name", "Dorp", "ref:De_Lijn", "300002", "route_ref:De_Lijn", "2"));
+        List<GtfsStopRow> gtfs = List.of(
+            gtfsStop("dl:310001", "310001", "Dorp", 50.88020, 4.70010, "2", 90.0),
+            gtfsStop("dl:310002", "310002", "Dorp", 50.88005, 4.70010, "2", 270.0));
+
+        AnalysisResult right = GtfsStopChangeAnalyzer.analyze(List.of(south, north), gtfs, Map.of(), Map.of(),
+            deLijnProfile(), GtfsStopChangeAnalyzer.DEFAULT_REF_CHANGE_MAX_METERS);
+        assertEquals("310001", refProposedFor(right, 1));
+        assertEquals("310002", refProposedFor(right, 2));
+
+        AnalysisResult left = GtfsStopChangeAnalyzer.analyze(List.of(south, north), gtfs, Map.of(), Map.of(),
+            deLijnProfile().withLeftHandTraffic(true), GtfsStopChangeAnalyzer.DEFAULT_REF_CHANGE_MAX_METERS);
+        assertEquals("310002", refProposedFor(left, 1));
+        assertEquals("310001", refProposedFor(left, 2));
+    }
+
+    @Test
+    void staggeredPlatformsAreLeftToTheirLayout() {
+        // both platforms on one line along the street: their sides tell nothing, the layout decides
+        CachedStopRow west = osmPlatform(1, 50.88000, 4.70000, Map.of(
+            "name", "Dorp", "ref:De_Lijn", "300001", "route_ref:De_Lijn", "2"));
+        CachedStopRow east = osmPlatform(2, 50.88000, 4.70030, Map.of(
+            "name", "Dorp", "ref:De_Lijn", "300002", "route_ref:De_Lijn", "2"));
+        List<GtfsStopRow> gtfs = List.of(
+            gtfsStop("dl:310001", "310001", "Dorp", 50.88010, 4.70032, "2", 90.0),
+            gtfsStop("dl:310002", "310002", "Dorp", 50.88010, 4.70002, "2", 270.0));
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(west, east), gtfs, Map.of(), Map.of(),
+            deLijnProfile(), GtfsStopChangeAnalyzer.DEFAULT_REF_CHANGE_MAX_METERS);
+        assertEquals("310002", refProposedFor(res, 1));
+        assertEquals("310001", refProposedFor(res, 2));
+    }
+
+    @Test
+    void platformsFarApartAlongTheStreetAreStaggeredEvenIfOneSeemsOnTheWrongSide() {
+        // Lokeren Rozenstraat: 100 m apart along a street heading about 43 degrees, while the GTFS directions are
+        // 53 and 231 degrees, so the north-eastern platform seems 17 m to the left. The GTFS stop for the
+        // north-eastern platform lies within a metre of it: the layout decides, not the sides
+        CachedStopRow southWest = osmPlatform(2259730286L, 51.1180072, 4.0185661, Map.of(
+            "name", "Lokeren Rozenstraat", "ref:De_Lijn", "203108", "route_ref:De_Lijn", "82"));
+        CachedStopRow northEast = osmPlatform(2259730291L, 51.1186621, 4.0195463, Map.of(
+            "name", "Lokeren Rozenstraat", "ref:De_Lijn", "202108", "route_ref:De_Lijn", "82"));
+        List<GtfsStopRow> gtfs = List.of(
+            gtfsStop("dl:212108", "212108", "Lokeren Rozenstraat", 51.11865997, 4.01953983, "82", 53.0),
+            gtfsStop("dl:213108", "213108", "Lokeren Rozenstraat", 51.11835098, 4.01843023, "82", 231.0));
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(southWest, northEast), gtfs, Map.of(), Map.of(),
+            deLijnProfile(), GtfsStopChangeAnalyzer.DEFAULT_REF_CHANGE_MAX_METERS);
+        assertEquals("212108", refProposedFor(res, 2259730291L));
+        assertEquals("213108", refProposedFor(res, 2259730286L));
+    }
+
+    @Test
     void aStopTheFeedDroppedGetsAFixmeLosesItsRouteRefAndTheUninterestingTags() {
         GtfsOperatorProfile dl = new GtfsOperatorProfile(
             "be-delijn", "De Lijn", "gr:delijn:", "De Lijn", "ref:De_Lijn",
