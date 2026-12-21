@@ -15,15 +15,17 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 
-import org.openstreetmap.josm.actions.JoinNodeWayAction;
 import org.openstreetmap.josm.actions.mapmode.MapMode;
 import org.openstreetmap.josm.command.AddCommand;
 import org.openstreetmap.josm.command.ChangeCommand;
+import org.openstreetmap.josm.command.ChangeNodesCommand;
 import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SequenceCommand;
 import org.openstreetmap.josm.command.SplitWayCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
+import org.openstreetmap.josm.data.coor.EastNorth;
+import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.IWaySegment;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
@@ -34,9 +36,11 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.osm.WaySegment;
 import org.openstreetmap.josm.gui.layer.Layer;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.MapView;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
+import org.openstreetmap.josm.tools.Geometry;
 import org.openstreetmap.josm.tools.ImageProvider;
 import org.openstreetmap.josm.tools.Shortcut;
 
@@ -128,80 +132,144 @@ public class AddStopPositionAction extends MapMode {
 
     @Override
     public void mouseClicked(MouseEvent e) {
-        boolean newNode = false;
-        Node newStopPos;
-
-        //check if the user as selected an existing node, or a new one
-        Node n = MainApplication.getMap().mapView.getNearestNode(e.getPoint(), OsmPrimitive::isUsable);
-        if (n == null) {
-            newNode = true;
-            newStopPos = new Node(MainApplication.getMap().mapView.getLatLon(e.getX(), e.getY()));
-        } else {
-            newStopPos = new Node(n);
+        DataSet ds = getLayerManager().getEditDataSet();
+        if (ds == null) {
+            return;
         }
-
-        if (newNode) {
-            UndoRedoHandler.getInstance().add(new AddCommand(getLayerManager().getEditDataSet(), newStopPos));
-        } else {
-            UndoRedoHandler.getInstance().add(new ChangeCommand(n, newStopPos));
-            newStopPos = n;
+        MapView mv = MainApplication.getMap().mapView;
+        Node existing = mv.getNearestNode(e.getPoint(), OsmPrimitive::isUsable);
+        List<WaySegment> segments = existing == null
+            ? mv.getNearestWaySegments(e.getPoint(), OsmPrimitive::isSelectable) : List.of();
+        StopPositionEdit edit = addStopPosition(ds, existing, mv.getEastNorth(e.getX(), e.getY()), segments,
+            PTAssistantPluginPreferences.SPLITWAY_1.get(), PTAssistantPluginPreferences.SPLITWAY_2.get());
+        if (edit != null) {
+            // one step, so that one undo takes the whole stop position back
+            UndoRedoHandler.getInstance().add(edit.command());
+            ds.setSelected(edit.stopPosition());
         }
+    }
 
-        MainApplication.getLayerManager().getEditDataSet().setSelected(newStopPos);
+    /** What a click does: the stop position, and the command that makes it, not yet executed. */
+    record StopPositionEdit(Node stopPosition, Command command) { }
 
-        //join the node to the way only if the node is new
-        if (newNode) {
-            JoinNodeWayAction joinNodeWayAction = JoinNodeWayAction.createMoveNodeOntoWayAction();
-            joinNodeWayAction.actionPerformed(null);
-        }
-
-        //add the tags of the stop position
-        HashMap<String, String> tagsForNode = new HashMap<>(newStopPos.getKeys());
-        if (PTAssistantPluginPreferences.SPLITWAY_1.get()) {
-            for (Way w : newStopPos.getParentWays()) {
-                for (Relation r : WayUtils.findPTRouteParents(w)) {
-                    if (r.hasKey("route")) {
-                        tagsForNode.put(r.get("route"), "yes");
+    /**
+     * Makes a stop position, as one command: a new node on the nearest way at {@code click} (or {@code existing}),
+     * its tags, the split of the route way at it, and the route relations left without the piece past the stop.
+     * Each step is executed as it is built, as the next one depends on it, and all are undone again before
+     * returning: the command is left for the caller to execute, so that undo and redo treat it as one step.
+     *
+     * @param ds the data set to edit
+     * @param existing the node clicked, or null for a new node
+     * @param click where the user clicked
+     * @param segments the way segments near the click, nearest first
+     * @param addTags whether to tag the node public_transport=stop_position with the mode of transport
+     * @param alwaysSplit whether to split the way even where it is not at an end of the itinerary
+     * @return what to do, or null if there is nothing to do
+     */
+    static StopPositionEdit addStopPosition(DataSet ds, Node existing, EastNorth click, List<WaySegment> segments,
+            boolean addTags, boolean alwaysSplit) {
+        List<Command> done = new ArrayList<>();
+        Node stopPos = existing;
+        if (stopPos == null) {
+            WaySegment target = pickSegment(segments);
+            stopPos = new Node(target == null ? click : Geometry.closestPointToSegment(
+                target.getFirstNode().getEastNorth(), target.getSecondNode().getEastNorth(), click));
+            execute(done, new AddCommand(ds, stopPos));
+            if (target != null) {
+                Node a = target.getFirstNode();
+                Node b = target.getSecondNode();
+                // every way that shares the segment gets the node, as JOSM's "join node to way" does
+                Set<Way> joined = new HashSet<>();
+                for (WaySegment ws : segments) {
+                    if (isSameSegment(ws, a, b) && joined.add(ws.getWay())) {
+                        List<Node> nodes = new ArrayList<>(ws.getWay().getNodes());
+                        nodes.add(ws.getUpperIndex(), stopPos);
+                        execute(done, new ChangeNodesCommand(ws.getWay(), nodes));
                     }
                 }
             }
-            tagsForNode.put("public_transport", "stop_position");
-            UndoRedoHandler.getInstance().add(new ChangePropertyCommand(Collections.singleton(newStopPos), tagsForNode));
         }
 
-        if (newStopPos.getParentWays().isEmpty())
-            return;
+        if (addTags) {
+            Map<String, String> tags = new HashMap<>();
+            for (Way w : stopPos.getParentWays()) {
+                for (Relation r : WayUtils.findPTRouteParents(w)) {
+                    if (r.hasKey("route")) {
+                        tags.put(r.get("route"), "yes");
+                    }
+                }
+            }
+            tags.put("public_transport", "stop_position");
+            tags.entrySet().removeIf(t -> t.getValue().equals(existing == null ? null : existing.get(t.getKey())));
+            if (!tags.isEmpty()) {
+                execute(done, new ChangePropertyCommand(Collections.singleton(stopPos), tags));
+            }
+        }
 
-        Way affected = findSplittableParentWay(newStopPos);
+        splitAtStopPosition(stopPos, alwaysSplit, done);
+
+        if (done.isEmpty()) {
+            return null;
+        }
+        for (int i = done.size() - 1; i >= 0; i--) {
+            done.get(i).undoCommand();
+        }
+        return new StopPositionEdit(stopPos, done.size() == 1 ? done.get(0)
+            : new SequenceCommand(tr("Add stop position"), done));
+    }
+
+    private static void execute(List<Command> done, Command c) {
+        c.executeCommand();
+        done.add(c);
+    }
+
+    /** The nearest segment of a way in a public transport route, or else the nearest segment. */
+    private static WaySegment pickSegment(List<WaySegment> segments) {
+        for (WaySegment ws : segments) {
+            if (!WayUtils.findPTRouteParents(ws.getWay()).isEmpty()) {
+                return ws;
+            }
+        }
+        return segments.isEmpty() ? null : segments.get(0);
+    }
+
+    private static boolean isSameSegment(WaySegment ws, Node a, Node b) {
+        Node first = ws.getFirstNode();
+        Node second = ws.getSecondNode();
+        return (first == a && second == b) || (first == b && second == a);
+    }
+
+    /**
+     * Splits the route way at the stop position, and takes the piece past the stop out of the routes that begin
+     * or end on that way.
+     */
+    private static void splitAtStopPosition(Node stopPos, boolean alwaysSplit, List<Command> done) {
+        Way affected = findSplittableParentWay(stopPos);
         if (affected == null) {
             return;
         }
-
-        Map<Relation, Boolean> needPostProcess = getAffectedRelation(affected, PTAssistantPluginPreferences.SPLITWAY_2.get());
+        Map<Relation, Boolean> needPostProcess = getAffectedRelation(affected, alwaysSplit);
 
         SplitWayCommand result = SplitWayCommand.split(
-                affected, Collections.singletonList(newStopPos), Collections.emptyList());
-        if (result == null) //if the way is already split, return
-            return;
-        UndoRedoHandler.getInstance().add(result);
-
-        if (needPostProcess.isEmpty()) {
+                affected, Collections.singletonList(stopPos), Collections.emptyList());
+        if (result == null) {
             return;
         }
+        execute(done, result);
 
         Way originalPiece = result.getOriginalWay();
         Way newPiece = result.getNewWays().isEmpty() ? null : result.getNewWays().get(0);
-
         List<Command> cmds = new ArrayList<>();
         for (Entry<Relation, Boolean> route : needPostProcess.entrySet()) {
-            Relation r = new Relation(route.getKey());
             if (route.getValue() != null) {
-                removeStubFromRoute(r, originalPiece, newPiece, route.getValue());
-                cmds.add(new ChangeCommand(route.getKey(), r));
+                Relation r = new Relation(route.getKey());
+                if (removeStubFromRoute(r, originalPiece, newPiece, route.getValue())) {
+                    cmds.add(new ChangeCommand(route.getKey(), r));
+                }
             }
         }
         if (!cmds.isEmpty()) {
-            UndoRedoHandler.getInstance().add(new SequenceCommand("Update PT Relations", cmds));
+            execute(done, new SequenceCommand(tr("Update PT Relations"), cmds));
         }
     }
 
@@ -224,32 +292,40 @@ public class AddStopPositionAction extends MapMode {
         return fallback;
     }
 
-    static void removeStubFromRoute(Relation r, Way piece1, Way piece2, boolean atStart) {
-        if (r == null) {
-            return;
+    /**
+     * Takes out of {@code r} whichever of the two pieces of a split way does not reach the route's next way (its
+     * previous way when {@code atStart} is false). The next way may continue from the end of the piece or pass
+     * through it. Leaves {@code r} as it is when that does not tell the pieces apart.
+     *
+     * @return whether a piece was taken out
+     */
+    static boolean removeStubFromRoute(Relation r, Way piece1, Way piece2, boolean atStart) {
+        if (r == null || piece1 == null || piece2 == null) {
+            return false;
         }
-        if (piece1 != null && piece2 != null) {
-            Way neighbor = atStart
-                    ? findFirstRouteWayExcluding(r, piece1, piece2)
-                    : findLastRouteWayExcluding(r, piece1, piece2);
-            if (neighbor != null) {
-                boolean p1Connects = WayUtils.findNumberOfCommonFirstLastNodes(piece1, neighbor) > 0;
-                boolean p2Connects = WayUtils.findNumberOfCommonFirstLastNodes(piece2, neighbor) > 0;
-                if (p1Connects && !p2Connects) {
-                    removeWayMember(r, piece2);
-                    return;
-                }
-                if (p2Connects && !p1Connects) {
-                    removeWayMember(r, piece1);
-                    return;
-                }
+        Way neighbor = atStart
+                ? findFirstRouteWayExcluding(r, piece1, piece2)
+                : findLastRouteWayExcluding(r, piece1, piece2);
+        if (neighbor == null) {
+            return false;
+        }
+        boolean p1Connects = reaches(piece1, piece2, neighbor);
+        boolean p2Connects = reaches(piece2, piece1, neighbor);
+        if (p1Connects == p2Connects) {
+            return false;
+        }
+        removeWayMember(r, p1Connects ? piece2 : piece1);
+        return true;
+    }
+
+    /** Whether the end of {@code piece} away from {@code other}, the other piece, is on {@code neighbor}. */
+    private static boolean reaches(Way piece, Way other, Way neighbor) {
+        for (Node end : List.of(piece.firstNode(), piece.lastNode())) {
+            if (!other.isFirstLastNode(end) && neighbor.containsNode(end)) {
+                return true;
             }
         }
-        if (atStart) {
-            deleteFirstWay(r);
-        } else {
-            deleteLastWay(r);
-        }
+        return false;
     }
 
     private static Way findFirstRouteWayExcluding(Relation r, Way ex1, Way ex2) {
@@ -287,33 +363,7 @@ public class AddStopPositionAction extends MapMode {
         }
     }
 
-    private static void deleteLastWay(Relation r) {
-        int delete = 0;
-        for (int i = r.getMembersCount() - 1; i >= 0; i--) {
-            RelationMember rm = r.getMember(i);
-            if (rm.getType() == OsmPrimitiveType.WAY &&
-                    !PTStop.isPTPlatform(rm)) {
-                delete = i;
-                break;
-            }
-        }
-        r.removeMember(delete);
-    }
-
-    private static void deleteFirstWay(Relation r) {
-        int delete = 0;
-        for (int i = 0; i < r.getMembersCount(); i++) {
-            RelationMember rm = r.getMember(i);
-            if (rm.getType() == OsmPrimitiveType.WAY &&
-                    !PTStop.isPTPlatform(rm)) {
-                delete = i;
-                break;
-            }
-        }
-        r.removeMember(delete);
-    }
-
-    private Map<Relation, Boolean> getAffectedRelation(Way affected, boolean bool) {
+    private static Map<Relation, Boolean> getAffectedRelation(Way affected, boolean bool) {
         Map<Relation, Boolean> ret = new HashMap<>();
         if (!bool) {
             for (Relation route : WayUtils.findPTRouteParents(affected)) {
@@ -331,7 +381,7 @@ public class AddStopPositionAction extends MapMode {
         return ret;
     }
 
-    private boolean isFirstMember(Way affected, Relation route) {
+    private static boolean isFirstMember(Way affected, Relation route) {
         for (int i = 0; i < route.getMembersCount(); i++) {
             RelationMember rm = route.getMember(i);
             if (rm.getMember().equals(affected)) {
@@ -344,7 +394,7 @@ public class AddStopPositionAction extends MapMode {
         return true;
     }
 
-    private boolean isLastMember(Way affected, Relation route) {
+    private static boolean isLastMember(Way affected, Relation route) {
         for (int i = route.getMembersCount() - 1; i >= 0; i--) {
             RelationMember rm = route.getMember(i);
             if (rm.getMember().equals(affected)) {
