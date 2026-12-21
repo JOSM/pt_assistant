@@ -10,6 +10,9 @@ import java.awt.geom.Rectangle2D;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 
 import javax.swing.JCheckBox;
 import javax.swing.JLabel;
@@ -25,6 +28,7 @@ import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.progress.swing.PleaseWaitProgressMonitor;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.TodoBridge;
 import org.openstreetmap.josm.tools.GBC;
+import org.openstreetmap.josm.tools.Logging;
 
 /**
  * After the stop changes were applied, offers to put the stops on the TODO list (if the TODO list plugin is there)
@@ -95,8 +99,29 @@ public final class GtfsStopFollowUp {
             boxes.add(boxAround(p.getBBox(), AREA_METERS));
         }
         List<Area> areas = mergeOverlapping(boxes).stream().map(Area::new).toList();
-        new DownloadTaskList().download(false, areas, true, false,
-            new PleaseWaitProgressMonitor(tr("Download the OSM data around the stops")));
+        PleaseWaitProgressMonitor monitor = new PleaseWaitProgressMonitor(tr("Download the OSM data around the stops"));
+        Future<?> future = new DownloadTaskList().download(false, areas, true, false, monitor);
+        closeWhenDone(future, monitor);
+    }
+
+    /**
+     * Closes {@code monitor}'s dialog once {@code future} is done. JOSM closes the dialogs of the progress monitors it
+     * makes itself, not one handed to {@link DownloadTaskList}: without this, the dialog stays open after the download.
+     * The wait goes to JOSM's worker, after the task that finishes the download.
+     */
+    static void closeWhenDone(Future<?> future, PleaseWaitProgressMonitor monitor) {
+        MainApplication.worker.submit(() -> {
+            try {
+                future.get();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                Logging.error(e);
+            } catch (ExecutionException | CancellationException e) {
+                Logging.error(e);
+            } finally {
+                monitor.close();
+            }
+        });
     }
 
     /** Returns {@code box} grown by {@code meters} on every side, as a rectangle in degrees (x = lon, y = lat). */
