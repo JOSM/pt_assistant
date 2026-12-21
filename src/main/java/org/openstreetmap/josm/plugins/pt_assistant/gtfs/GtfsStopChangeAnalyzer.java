@@ -872,12 +872,19 @@ public final class GtfsStopChangeAnalyzer {
 
     /** Sideways distance (metres) below which two platforms count as on the same side: staggered, not facing. */
     static final double SAME_SIDE_TOLERANCE_METERS = 1.0;
+    /**
+     * How large the sideways distance between two platforms must be, compared with their distance along the street,
+     * for them to face each other across it. Platforms far apart along the street are staggered: a bend, or a GTFS
+     * direction a few degrees off, already moves one of them sideways by metres.
+     */
+    static final double FACING_MIN_SIDEWAYS_RATIO = 0.5;
 
     /**
      * Returns how far platforms in {@code pairs} are on the wrong side of the street, summed over every two of them
      * whose GTFS stops serve opposite directions: with traffic on the right, the platform for one direction lies to
-     * the right of the other platform, seen in that direction (on the left with left-hand traffic). Platforms less
-     * than {@link #SAME_SIDE_TOLERANCE_METERS} apart sideways tell nothing.
+     * the right of the other platform, seen in that direction (on the left with left-hand traffic). Only platforms
+     * that face each other count: at least {@link #SAME_SIDE_TOLERANCE_METERS} apart sideways, and sideways at least
+     * {@link #FACING_MIN_SIDEWAYS_RATIO} times as far as along the street.
      */
     static double wrongSideMetres(List<RefCandidate> pairs, boolean leftHandTraffic) {
         double wrong = 0;
@@ -894,6 +901,11 @@ public final class GtfsStopChangeAnalyzer {
                 double east = (a.osm().lon() - b.osm().lon()) * 111_320.0 * Math.cos(Math.toRadians(a.osm().lat()));
                 double north = (a.osm().lat() - b.osm().lat()) * 111_320.0;
                 double right = east * Math.sin(Math.toRadians(ba + 90)) + north * Math.cos(Math.toRadians(ba + 90));
+                double along = east * Math.sin(Math.toRadians(ba)) + north * Math.cos(Math.toRadians(ba));
+                if (Math.abs(right) < FACING_MIN_SIDEWAYS_RATIO * Math.abs(along)) {
+                    // staggered along the street: their sides tell nothing
+                    continue;
+                }
                 double onTrafficSide = leftHandTraffic ? -right : right;
                 if (onTrafficSide < -SAME_SIDE_TOLERANCE_METERS) {
                     wrong -= onTrafficSide;

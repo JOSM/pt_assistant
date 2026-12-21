@@ -563,6 +563,25 @@ class GtfsStopChangeAnalyzerTest {
         assertEquals("310001", refProposedFor(res, 2));
     }
 
+    @Test
+    void platformsFarApartAlongTheStreetAreStaggeredEvenIfOneSeemsOnTheWrongSide() {
+        // Lokeren Rozenstraat: 100 m apart along a street heading about 43 degrees, while the GTFS directions are
+        // 53 and 231 degrees, so the north-eastern platform seems 17 m to the left. The GTFS stop for the
+        // north-eastern platform lies within a metre of it: the layout decides, not the sides
+        CachedStopRow southWest = osmPlatform(2259730286L, 51.1180072, 4.0185661, Map.of(
+            "name", "Lokeren Rozenstraat", "ref:De_Lijn", "203108", "route_ref:De_Lijn", "82"));
+        CachedStopRow northEast = osmPlatform(2259730291L, 51.1186621, 4.0195463, Map.of(
+            "name", "Lokeren Rozenstraat", "ref:De_Lijn", "202108", "route_ref:De_Lijn", "82"));
+        List<GtfsStopRow> gtfs = List.of(
+            gtfsStop("dl:212108", "212108", "Lokeren Rozenstraat", 51.11865997, 4.01953983, "82", 53.0),
+            gtfsStop("dl:213108", "213108", "Lokeren Rozenstraat", 51.11835098, 4.01843023, "82", 231.0));
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(southWest, northEast), gtfs, Map.of(), Map.of(),
+            deLijnProfile(), GtfsStopChangeAnalyzer.DEFAULT_REF_CHANGE_MAX_METERS);
+        assertEquals("212108", refProposedFor(res, 2259730291L));
+        assertEquals("213108", refProposedFor(res, 2259730286L));
+    }
+
     private static String refProposedFor(AnalysisResult res, long osmId) {
         List<StopChangeRow> rows = res.rows().stream()
             .filter(r -> r.osmStop().osmId() == osmId && r.hasTagEdits()).toList();
