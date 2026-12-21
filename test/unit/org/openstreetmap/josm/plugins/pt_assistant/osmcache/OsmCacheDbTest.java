@@ -115,6 +115,30 @@ class OsmCacheDbTest {
     }
 
     @Test
+    void theRoutesOfAStopAreThoseOfTheOperatorThatHaveIt() throws Exception {
+        DataSet ds = sampleOsm();
+        Relation r1 = (Relation) ds.getPrimitiveById(10, org.openstreetmap.josm.data.osm.OsmPrimitiveType.RELATION);
+        r1.put("ref", "12");
+        r1.put("operator", "De Lijn");
+        Relation other = new Relation(11, 1);
+        other.put("type", "route");
+        other.put("route", "bus");
+        other.put("ref", "71");
+        other.put("operator", "STIB/MIVB");
+        other.addMember(new RelationMember("platform", (Node) ds.getPrimitiveById(1,
+            org.openstreetmap.josm.data.osm.OsmPrimitiveType.NODE)));
+        ds.addPrimitive(other);
+        OsmCacheDb.ingest(ds.allPrimitives());
+        OsmCacheDb.BBox box = new OsmCacheDb.BBox(50.9, 3.9, 51.1, 4.1);
+
+        Map<OsmCacheDb.ObjRef, Set<String>> deLijn = OsmCacheDb.loadOsmStopRouteRefsInBbox(box, "De Lijn");
+        assertEquals(Map.of(new OsmCacheDb.ObjRef("n", 1), Set.of("12"), new OsmCacheDb.ObjRef("n", 2), Set.of("12")),
+            deLijn);
+        assertEquals(Set.of("12", "71"), OsmCacheDb.loadOsmStopRouteRefsInBbox(box, "")
+            .get(new OsmCacheDb.ObjRef("n", 1)));
+    }
+
+    @Test
     void feedBoxIgnoresNullIsland() throws Exception {
         OsmCacheDb.BBox box = syncFeed();
         assertNotNull(box);

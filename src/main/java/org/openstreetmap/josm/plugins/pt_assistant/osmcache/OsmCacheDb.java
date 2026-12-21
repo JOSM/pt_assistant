@@ -25,6 +25,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 import org.openstreetmap.josm.data.coor.LatLon;
@@ -2437,6 +2438,45 @@ public final class OsmCacheDb {
                     while (rs.next()) {
                         out.computeIfAbsent(new ObjRef(rs.getString(1), rs.getLong(2)), k -> new HashSet<>())
                             .add(rs.getString(3));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Returns, for each cached OSM stop inside {@code bbox}, the refs (or else the names) of the cached routes that
+     * have it as a member.
+     *
+     * @param bbox the area
+     * @param operator only the routes whose {@code operator} tag contains this; empty for all routes
+     * @return the routes of each stop that is in a route
+     * @throws SQLException if the cache cannot be read
+     */
+    public static Map<ObjRef, Set<String>> loadOsmStopRouteRefsInBbox(BBox bbox, String operator)
+        throws SQLException {
+        String sql = "SELECT DISTINCT s.osm_type, s.osm_id, COALESCE(NULLIF(r.ref, ''), r.name) "
+            + "FROM osm_route_member m JOIN osm_stop s ON s.osm_type = m.member_type AND s.osm_id = m.member_id "
+            + "JOIN osm_route r ON r.osm_id = m.relation_id "
+            + "WHERE s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ? "
+            + "AND (? = '' OR COALESCE(r.operator, '') LIKE '%' || ? || '%')";
+        String op = operator == null ? "" : operator.trim();
+        Map<ObjRef, Set<String>> out = new HashMap<>();
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setDouble(1, bbox.minLat());
+                ps.setDouble(2, bbox.maxLat());
+                ps.setDouble(3, bbox.minLon());
+                ps.setDouble(4, bbox.maxLon());
+                ps.setString(5, op);
+                ps.setString(6, op);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (rs.getString(3) != null) {
+                            out.computeIfAbsent(new ObjRef(rs.getString(1), rs.getLong(2)), k -> new TreeSet<>())
+                                .add(rs.getString(3));
+                        }
                     }
                 }
             }
