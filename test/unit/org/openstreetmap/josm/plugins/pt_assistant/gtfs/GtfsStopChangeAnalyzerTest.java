@@ -349,11 +349,11 @@ class GtfsStopChangeAnalyzerTest {
         assertEquals(List.of(ChangeKind.DISAPPEARED), res.rows().stream()
             .filter(r -> r.osmStop().osmId() == 643).map(StopChangeRow::kind).toList());
 
-        // and a stop served by no trip at all is still flagged
+        // nor is a stop still in the feed that no trip calls at: it may still stand, in a detour or roadworks
         AnalysisResult res2 = GtfsStopChangeAnalyzer.analyze(List.of(a),
             List.of(gtfsStopTrips("dl:301001", "301001", "A", 50.8800, 4.7000, 0, true)),
             Map.of(), Map.of(), dl, 100.0);
-        assertEquals(ChangeKind.DISAPPEARED, res2.rows().get(0).kind());
+        assertEquals(List.of(), res2.rows());
     }
 
     @Test
@@ -598,13 +598,13 @@ class GtfsStopChangeAnalyzerTest {
             "fixme", "check the shelter"));
         CachedStopRow kept = osmPlatform(2, 50.89, 4.70, Map.of("name", "Plein", "ref:De_Lijn", "399998",
             "route_ref:De_Lijn", "3", "network", "DLVB", "note", "kept for the school buses"));
-        // in stops.txt, but no trip serves it; the feed still lists a line there, which is strange
-        CachedStopRow odd = osmPlatform(3, 50.90, 4.70, Map.of("name", "Markt", "ref:De_Lijn", "300003",
+        // still in stops.txt, but no trip calls there: it may still stand, so it is left alone
+        CachedStopRow unserved = osmPlatform(3, 50.90, 4.70, Map.of("name", "Markt", "ref:De_Lijn", "300003",
             "route_ref:De_Lijn", "4"));
-        GtfsStopRow oddGtfs = new GtfsStopRow("dl:300003", "Markt", "Markt", 50.90, 4.70, "300003", "5", 0, 90.0,
+        GtfsStopRow unservedGtfs = new GtfsStopRow("dl:300003", "Markt", "Markt", 50.90, 4.70, "300003", "5", 0, 90.0,
             "", "", true);
 
-        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(gone, kept, odd), List.of(oddGtfs), Map.of(),
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(gone, kept, unserved), List.of(unservedGtfs), Map.of(),
             Map.of(), Map.of(new ObjRef("n", 1), Set.of("1", "2")), dl, 100.0);
 
         StopChangeRow r1 = disappeared(res, 1);
@@ -618,10 +618,7 @@ class GtfsStopChangeAnalyzerTest {
         StopChangeRow r2 = disappeared(res, 2);
         assertFalse(r2.hasTagEdits(), "a mapper kept it and said why");
 
-        StopChangeRow r3 = disappeared(res, 3);
-        assertEquals("5", r3.tagsToSet().get("route_ref:De_Lijn"));
-        assertEquals(fixme, r3.tagsToSet().get("fixme"));
-        assertTrue(r3.note().contains("5"), r3.note());
+        assertTrue(res.rows().stream().noneMatch(r -> r.osmStop().osmId() == 3), res.rows().toString());
 
         assertEquals("a;b", GtfsStopChangeAnalyzer.withFixme("a;b", "b"));
         assertEquals("b", GtfsStopChangeAnalyzer.withFixme(" ", "b"));
