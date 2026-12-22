@@ -68,6 +68,8 @@ public final class UnplacedStopWays {
     /**
      * Where the way of one unplaced stop would go.
      *
+     * @param kind where the way would go, relative to the route's ways
+     * @param way the way found for the stop
      * @param pathWay the index in {@link Trip#ways()} of the route way it would be put next to (BEFORE, AFTER,
      * IN_ORDER: after it, -1 for before the first way) or that already is this way (IN_ROUTE...); -1 for AT_END
      * @param previous the placed stop before it, or null

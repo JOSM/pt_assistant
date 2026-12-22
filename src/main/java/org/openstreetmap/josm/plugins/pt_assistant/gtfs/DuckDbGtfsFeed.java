@@ -263,7 +263,7 @@ public class DuckDbGtfsFeed {
             }
             List<GtfsVariant> kept = new ArrayList<>();
             // a shorter variant goes with the longest variant it is a part of; of equally long ones the busiest
-            Map<GtfsVariant, List<GtfsVariant>> shorter = new IdentityHashMap<>();
+            IdentityHashMap<GtfsVariant, List<GtfsVariant>> shorter = new IdentityHashMap<>();
             for (GtfsVariant row : patterns) {
                 GtfsVariant container = null;
                 for (GtfsVariant other : byRoute.get(row.getRouteId())) {

@@ -130,10 +130,8 @@ public class GtfsStopRefLookupAction extends JosmAction {
                 return false;
             }
         };
-        List<List<String>> holderLists = new ArrayList<>();
         for (OsmCacheDb.GtfsStopNear g : near) {
             List<String> holders = holders(data, stop, g, at);
-            holderLists.add(holders);
             model.addRow(new Object[] {String.format(Locale.ROOT, "%.0f m", g.distanceMetres()), g.name(),
                 g.refKey() == null ? "" : g.refKey(), g.stopRef() == null ? "" : g.stopRef(), g.stopId(),
                 holders.isEmpty() ? tr("none: free") : holders.stream().collect(Collectors.joining("; "))});

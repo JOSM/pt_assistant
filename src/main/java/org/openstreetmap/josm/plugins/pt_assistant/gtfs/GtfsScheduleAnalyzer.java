@@ -23,7 +23,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.ScheduleCateg
  */
 public final class GtfsScheduleAnalyzer {
 
-    public static final String[] DAY_NAMES = {"Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"};
+    public static final List<String> DAY_NAMES = List.of("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su");
     private static final Pattern HHMMSS_PATTERN = Pattern.compile("^(\\d+):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?$");
     private static final DateTimeFormatter ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE;
 
@@ -252,12 +252,12 @@ public final class GtfsScheduleAnalyzer {
 
     private static String formatDayRun(int start, int end) {
         if (start == end) {
-            return DAY_NAMES[start - 1];
+            return DAY_NAMES.get(start - 1);
         }
         if (end == start + 1) {
-            return DAY_NAMES[start - 1] + "," + DAY_NAMES[end - 1];
+            return DAY_NAMES.get(start - 1) + "," + DAY_NAMES.get(end - 1);
         }
-        return DAY_NAMES[start - 1] + "-" + DAY_NAMES[end - 1];
+        return DAY_NAMES.get(start - 1) + "-" + DAY_NAMES.get(end - 1);
     }
 
     public static String formatOpeningHours(List<Set<Integer>> minutesByDay) {
@@ -358,7 +358,7 @@ public final class GtfsScheduleAnalyzer {
             int onlyWd = activeWeekdays.iterator().next();
             return new Classification(
                 ScheduleCategory.SINGLE_DAY_WEEKLY,
-                DAY_NAMES[onlyWd - 1] + " (" + activeDates + "/" + expected + ")",
+                DAY_NAMES.get(onlyWd - 1) + " (" + activeDates + "/" + expected + ")",
                 exactDates
             );
         }

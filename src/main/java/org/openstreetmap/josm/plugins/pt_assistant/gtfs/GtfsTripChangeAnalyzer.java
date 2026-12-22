@@ -54,11 +54,25 @@ public final class GtfsTripChangeAnalyzer {
         AMBIGUOUS
     }
 
-    /** Normalized stop keys for one GTFS stop in a variant. */
+    /**
+     * Normalized stop keys for one GTFS stop in a variant.
+     *
+     * @param stopId the GTFS stop id
+     * @param stopRef the stop's reference as the feed profile gives it, or an empty string
+     * @param normalizedName the stop's name, normalized for comparison, or an empty string
+     */
     public record GtfsStopKey(String stopId, String stopRef, String normalizedName) {
     }
 
-    /** Input describing one GTFS variant with its resolved stop keys and schedule summary. */
+    /**
+     * Input describing one GTFS variant with its resolved stop keys and schedule summary.
+     *
+     * @param route the GTFS route the variant belongs to
+     * @param variant the GTFS variant
+     * @param stops the keys of the variant's stops, in order
+     * @param temporary whether the variant only runs for a short time
+     * @param openingHours when the variant runs, as for the opening_hours tag; may be empty
+     */
     public record GtfsVariantInput(
         GtfsRoute route,
         GtfsVariant variant,
@@ -83,7 +97,29 @@ public final class GtfsTripChangeAnalyzer {
         }
     }
 
-    /** One row in the trip/route changes table. */
+    /**
+     * One row in the trip/route changes table.
+     *
+     * @param kind what kind of change the row shows
+     * @param osmRoute the OSM route relation of the row, or null for a GTFS variant without one
+     * @param gtfsVariant the GTFS variant matched with the route, or null if there is none
+     * @param coveredSubVariants the shorter GTFS variants that run over a part of the route's stops
+     * @param stopsChanged whether the GTFS variant has other stops than the route, or the same in another order
+     * @param tagsChanged whether tags of the route would be set or removed
+     * @param subVariantsChanged whether the route's tags for its shorter variants would change
+     * @param temporary whether the GTFS variant only runs for a short time
+     * @param lineRef the line's reference, as shown in the table
+     * @param fromTo the first and the last stop, as shown in the table
+     * @param osmStopCount the number of stops of the OSM route
+     * @param gtfsStopCount the number of stops of the GTFS variant
+     * @param addedStops the number of GTFS stops the OSM route lacks
+     * @param removedStops the number of OSM stops the GTFS variant lacks
+     * @param reorderedStops the number of stops both have, but in another order
+     * @param matchRatio how well the stops of the two match, from 0 to 1
+     * @param tagsToSet the tags to set on the route, with their new values
+     * @param tagsToRemove the keys of the tags to remove from the route
+     * @param note a short explanation of the row for the mapper
+     */
     public record TripChangeRow(
         ChangeKind kind,
         CachedRouteRow osmRoute,
@@ -110,7 +146,14 @@ public final class GtfsTripChangeAnalyzer {
         }
     }
 
-    /** Complete analysis result for a bounding box. */
+    /**
+     * Complete analysis result for a bounding box.
+     *
+     * @param rows the rows of the changes table
+     * @param osmRoutesScanned the number of OSM route relations compared
+     * @param gtfsVariantsScanned the number of GTFS variants compared
+     * @param temporaryVariantsHidden the number of temporary GTFS variants, whose rows are hidden by default
+     */
     public record AnalysisResult(
         List<TripChangeRow> rows,
         int osmRoutesScanned,
@@ -260,7 +303,7 @@ public final class GtfsTripChangeAnalyzer {
         Map<Long, List<GtfsVariantInput>> coveredByOsm = new HashMap<>();
         Map<Long, Double> matchRatioByOsm = new HashMap<>();
         Set<GtfsVariantInput> claimedVariants = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-        Map<GtfsVariantInput, CachedRouteRow> ownerByVariant = new java.util.IdentityHashMap<>();
+        java.util.IdentityHashMap<GtfsVariantInput, CachedRouteRow> ownerByVariant = new java.util.IdentityHashMap<>();
 
         // Pass 1: Exact ordered stop-sequence match (including dedicated shorter OSM relations)
         // Sort active variants longest & most frequent first so the primary variant is chosen deterministically
@@ -314,7 +357,7 @@ public final class GtfsTripChangeAnalyzer {
                 if (ratio < MIN_LCS_RATIO || (minLen >= 2 && lcs < 2)) {
                     continue;
                 }
-                double score = scorePair(r, oStops, v, lcs, ratio);
+                double score = scorePair(r, oStops, v, ratio);
                 candidates.add(new CandidateScore(r, v, lcs, ratio, score));
             }
         }
@@ -809,7 +852,7 @@ public final class GtfsTripChangeAnalyzer {
     }
 
     private static double scorePair(
-        CachedRouteRow r, List<OsmStopKeys> oStops, GtfsVariantInput v, int lcs, double ratio
+        CachedRouteRow r, List<OsmStopKeys> oStops, GtfsVariantInput v, double ratio
     ) {
         double score = ratio * 100.0;
         if (!oStops.isEmpty() && !v.stops().isEmpty()) {

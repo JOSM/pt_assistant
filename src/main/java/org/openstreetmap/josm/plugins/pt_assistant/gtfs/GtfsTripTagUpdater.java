@@ -24,7 +24,14 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsTripChangeAnalyzer.T
  */
 public final class GtfsTripTagUpdater {
 
-    /** Result of building the tag update command. */
+    /**
+     * Result of building the tag update command.
+     *
+     * @param command the command that updates the tags, or null if there is nothing to update
+     * @param updatedCount the number of route relations whose tags the command updates
+     * @param skippedStale the number of relations skipped because their tags changed since the list was made
+     * @param skippedConflict the number of relations skipped because their rows ask for conflicting tag values
+     */
     public record BuildResult(Command command, int updatedCount, int skippedStale, int skippedConflict) {
     }
 

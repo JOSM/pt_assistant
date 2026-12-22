@@ -53,7 +53,7 @@ public final class OsmCacheProvisioner {
         int stale = 0;
         Map<String, PrimitiveData> toAdd = new LinkedHashMap<>();
         Map<String, PrimitiveData> placeholders = new HashMap<>();
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(java.time.ZoneId.systemDefault());
 
         for (OsmCacheDb.CachedObject o : cached) {
             if (ds.getPrimitiveById(new SimplePrimitiveId(o.id(), type(o.type()))) != null) {

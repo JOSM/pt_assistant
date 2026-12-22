@@ -153,7 +153,6 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     private static final BasicStroke STROKE_NET_GAP_LEG = new BasicStroke(2.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND,
         10f, new float[] {6f, 4f}, 0f);
     private static final BasicStroke STROKE_SEGMENT_END = new BasicStroke(2.5f);
-    private static final BasicStroke STROKE_POLYLINE_DEFAULT = new BasicStroke(4.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
     private static final Font FONT_VISIT_NUMBER = new Font(Font.SANS_SERIF, Font.BOLD, 16);
     private static final Color COLOR_HALO_OUTER = new Color(255, 193, 7, 90);
     private static final Color COLOR_HALO_INNER = new Color(255, 255, 255, 140);
@@ -746,10 +745,6 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         g.drawLine(p.x - 4, p.y - 4, p.x + 4, p.y + 4);
         g.drawLine(p.x - 4, p.y + 4, p.x + 4, p.y - 4);
         g.setColor(prevColor);
-    }
-
-    private void drawPolyline(List<SpiderOffsetCalculator.OffsetPoint> points, Color color) {
-        drawPolyline(points, color, STROKE_POLYLINE_DEFAULT);
     }
 
     private void drawPolyline(List<SpiderOffsetCalculator.OffsetPoint> points, Color color, Stroke stroke) {

@@ -594,14 +594,15 @@ public final class OsmCacheDb {
             byKind.computeIfAbsent(s.kind(), k -> new ArrayList<>()).add(s);
         }
         Timestamp ts = Timestamp.from(fetchedAt);
-        int[] written = new int[Kind.values().length];
+        // stops, routes, route masters, stop areas: in the order of IngestResult
+        int[] written = new int[4];
         synchronized (LOCK) {
             withTransaction(conn -> {
-                written[Kind.STOP.ordinal()] = writeStops(conn, byKind.getOrDefault(Kind.STOP, List.of()), ts);
-                written[Kind.ROUTE.ordinal()] = writeRoutes(conn, byKind.getOrDefault(Kind.ROUTE, List.of()), ts);
-                written[Kind.ROUTE_MASTER.ordinal()] = writeRelationGroup(conn,
+                written[0] = writeStops(conn, byKind.getOrDefault(Kind.STOP, List.of()), ts);
+                written[1] = writeRoutes(conn, byKind.getOrDefault(Kind.ROUTE, List.of()), ts);
+                written[2] = writeRelationGroup(conn,
                     byKind.getOrDefault(Kind.ROUTE_MASTER, List.of()), "osm_route_master", ts);
-                written[Kind.STOP_AREA.ordinal()] = writeRelationGroup(conn,
+                written[3] = writeRelationGroup(conn,
                     byKind.getOrDefault(Kind.STOP_AREA, List.of()), "osm_stop_area", ts);
                 if (cachedKeys == null) {
                     loadCachedKeys(conn);

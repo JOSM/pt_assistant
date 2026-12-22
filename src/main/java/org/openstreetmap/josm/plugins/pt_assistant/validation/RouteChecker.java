@@ -6,6 +6,7 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Map.Entry;
 
@@ -297,7 +298,7 @@ public class RouteChecker extends Checker {
         if (!PTAssistantPluginPreferences.COMPARE_FROM_TAG.get()) {
             String from = relation.get("from");
             if (from != null) {
-                from = from.toLowerCase();
+                from = from.toLowerCase(Locale.ROOT);
                 PTStop stop = manager.getFirstStop();
                 OsmPrimitive primitive = checkPTStopName(stop, from);
 
@@ -316,7 +317,7 @@ public class RouteChecker extends Checker {
         if (!PTAssistantPluginPreferences.COMPARE_TO_TAG.get()) {
             String to = relation.get("to");
             if (to != null) {
-                to = to.toLowerCase();
+                to = to.toLowerCase(Locale.ROOT);
                 PTStop stop = manager.getLastStop();
                 OsmPrimitive primitive = checkPTStopName(stop, to);
 
@@ -423,7 +424,7 @@ public class RouteChecker extends Checker {
         for (Entry<String, String> entry : primitive.getInterestingTags().entrySet()) {
             if ("name".equals(entry.getKey())
                     || entry.getKey().contains("name:")) {
-                ret.add(entry.getValue().toLowerCase());
+                ret.add(entry.getValue().toLowerCase(Locale.ROOT));
             }
         }
         return ret;

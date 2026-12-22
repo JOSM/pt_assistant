@@ -60,6 +60,8 @@ final class StopLegConnector {
      * A stop with the way it lies on.
      *
      * @param member index of the stop among the route's members
+     * @param stop the stop: a stop position or platform member of the route
+     * @param way the way the stop lies on
      * @param routeIndex index of the way among the route's members, or -1 if it is not in the route yet
      */
     record Anchor(int member, OsmPrimitive stop, Way way, int routeIndex) {
@@ -72,6 +74,8 @@ final class StopLegConnector {
     /**
      * The route between two neighbouring stops' ways.
      *
+     * @param from the stop the leg starts at
+     * @param to the stop the leg ends at
      * @param ways the ways between them (neither stop's own way)
      * @param existing whether these are the route's own ways, already joined up
      * @param found whether a path was found (false: the route keeps what it has there)
@@ -108,6 +112,8 @@ final class StopLegConnector {
     /**
      * What connecting the stops would change.
      *
+     * @param anchors the route's stops with their ways, in route order
+     * @param legs the legs between each two neighbouring stops
      * @param chain the route's ways in order, with every leg that was found
      * @param added ways that are not in the route yet
      * @param removed route ways on no leg
@@ -213,7 +219,7 @@ final class StopLegConnector {
                 continue;
             }
             LatLon at = position(m.getMember());
-            if (at == null || anchorInRoute(route, ms, routeWays, i, m, at, -1, guide) != null
+            if (at == null || anchorInRoute(ms, routeWays, i, m, at, -1, guide) != null
                     || StopWayFinder.certain(route, m) != null) {
                 continue;
             }
@@ -249,9 +255,9 @@ final class StopLegConnector {
             if (at == null) {
                 continue;
             }
-            Anchor a = anchorInRoute(route, ms, routeWays, i, m, at, after, guide);
+            Anchor a = anchorInRoute(ms, routeWays, i, m, at, after, guide);
             if (a == null) {
-                a = anchorInRoute(route, ms, routeWays, i, m, at, -1, guide);
+                a = anchorInRoute(ms, routeWays, i, m, at, -1, guide);
             }
             if (a == null) {
                 Way found;
@@ -276,7 +282,7 @@ final class StopLegConnector {
         return out;
     }
 
-    private static Anchor anchorInRoute(Relation route, List<RelationMember> ms, List<Integer> routeWays,
+    private static Anchor anchorInRoute(List<RelationMember> ms, List<Integer> routeWays,
             int member, RelationMember stop,
             LatLon at, int after, GpxGuide guide) {
         Integer best = null;
@@ -645,11 +651,23 @@ final class StopLegConnector {
         return List.of(w.firstNode(), w.lastNode());
     }
 
-    /** One leg of a run: the ways between the two stops' own ways. */
+    /**
+     * One leg of a run: the ways between the two stops' own ways.
+     *
+     * @param from the stop the leg starts at
+     * @param to the stop the leg ends at
+     * @param ways the ways between the two stops' own ways (neither stop's own way)
+     */
     private record RunLeg(Anchor from, Anchor to, List<Way> ways) {
     }
 
-    /** The legs another route takes over stops in a row, with where the last one reaches its stop's way. */
+    /**
+     * The legs another route takes over stops in a row, with where the last one reaches its stop's way.
+     *
+     * @param legs the legs of the run, in order
+     * @param entry the node where the last leg reaches its stop's way
+     * @param relationId the id of the other route the legs were taken from
+     */
     private record RunMatch(List<RunLeg> legs, Node entry, long relationId) {
     }
 
@@ -741,13 +759,12 @@ final class StopLegConnector {
     /**
      * Holds a search state for a path that reaches the target way at a node.
      *
+     * @param ways the ways of the path, in order
      * @param entry where the path reaches the target way
+     * @param learnedFrom the id of the route the path was taken from; 0 if it was searched for
+     * @param cuts the places where a part of a roundabout has to be split for the path to join up
      */
     private record Search(List<Way> ways, Node entry, long learnedFrom, List<Cut> cuts) {
-        Search(List<Way> ways, Node entry) {
-            this(ways, entry, 0, List.of());
-        }
-
         Search(List<Way> ways, Node entry, long learnedFrom) {
             this(ways, entry, learnedFrom, List.of());
         }
@@ -756,6 +773,10 @@ final class StopLegConnector {
     /**
      * A node in the middle of a part of a roundabout where the route leaves it or joins it: the part has to be split
      * there, as a route drives whole ways.
+     *
+     * @param way the part of the roundabout to split
+     * @param node the node to split it at
+     * @param from the stop at the start of the leg that needs the split, or null if not known yet
      */
     record Cut(Way way, Node node, Anchor from) {
         Cut(Way way, Node node) {

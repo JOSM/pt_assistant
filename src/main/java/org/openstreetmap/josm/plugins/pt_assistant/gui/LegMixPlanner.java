@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
 
 import org.openstreetmap.josm.data.osm.Node;
@@ -101,7 +102,7 @@ public final class LegMixPlanner {
         return runs;
     }
 
-    private static void flush(List<Run> runs, List<Node> nodes, TreeSet<Integer> legs, boolean gap) {
+    private static void flush(List<Run> runs, List<Node> nodes, Set<Integer> legs, boolean gap) {
         if (legs == null || nodes.size() < 2) {
             return;
         }

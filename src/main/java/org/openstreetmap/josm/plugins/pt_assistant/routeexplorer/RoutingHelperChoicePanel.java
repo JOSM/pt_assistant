@@ -48,8 +48,12 @@ public class RoutingHelperChoicePanel extends JPanel {
     private HelperJournal journal;
     private JTextArea log;
     private JScrollPane logScroll;
-    private final Runnable journalListener = () -> GuiHelper.runInEDT(this::refreshLog);
+    private final Runnable journalListener;
     private JLabel progress;
+
+    private void journalChanged() {
+        GuiHelper.runInEDT(this::refreshLog);
+    }
 
     /** Returns the progress of the route as the panel shows it; empty when it shows none. */
     public String progressText() {
@@ -192,6 +196,7 @@ public class RoutingHelperChoicePanel extends JPanel {
     }
 
     public RoutingHelperChoicePanel(String infoText, List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions) {
+        journalListener = this::journalChanged;
         setBackground(ColorPalette.ROUTING_HELPER_BACKGROUND);
 
         if (infoText != null && !infoText.isBlank()) {

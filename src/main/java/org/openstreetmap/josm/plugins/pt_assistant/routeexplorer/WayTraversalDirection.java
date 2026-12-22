@@ -1,8 +1,6 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.routeexplorer;
 
-import java.util.function.Function;
-
 import com.drew.lang.annotations.NotNull;
 import com.drew.lang.annotations.Nullable;
 import org.openstreetmap.josm.data.osm.INode;
@@ -10,19 +8,8 @@ import org.openstreetmap.josm.data.osm.IWay;
 import org.openstreetmap.josm.data.osm.Way;
 
 public enum WayTraversalDirection {
-    FORWARD(IWay::firstNode, IWay::lastNode),
-    BACKWARD(IWay::lastNode, IWay::firstNode);
-
-    private final Function<IWay<? extends INode>, INode> startNodeGetter;
-    private final Function<IWay<? extends INode>, INode> endNodeGetter;
-
-    WayTraversalDirection(
-        @NotNull final Function<IWay<? extends INode>, INode> startNodeGetter,
-        @NotNull final Function<IWay<? extends INode>, INode> endNodeGetter
-    ) {
-        this.startNodeGetter = startNodeGetter;
-        this.endNodeGetter = endNodeGetter;
-    }
+    FORWARD,
+    BACKWARD;
 
     /**
      * Finds the first node that you come across when traversin the given way.
@@ -32,7 +19,7 @@ public enum WayTraversalDirection {
      */
     @Nullable
     public INode getStartNodeFor(@NotNull final IWay<? extends INode> way) {
-        return startNodeGetter.apply(way);
+        return this == FORWARD ? way.firstNode() : way.lastNode();
     }
 
 
@@ -44,6 +31,6 @@ public enum WayTraversalDirection {
      */
     @Nullable
     public INode getEndNodeFor(@NotNull final IWay<? extends INode> way) {
-        return endNodeGetter.apply(way);
+        return this == FORWARD ? way.lastNode() : way.firstNode();
     }
 }

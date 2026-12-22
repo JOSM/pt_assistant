@@ -927,7 +927,7 @@ public class GtfsBrowserDialog extends JFrame {
                 List<GtfsVariant> shorter = variants.stream().flatMap(v -> v.getSubVariants().stream())
                     .collect(Collectors.toList());
                 List<GtfsVariantSchedule> shorterSchedules = feedSnapshot.loadSchedules(routeIds, shorter);
-                Map<GtfsVariant, String> shorterHours = new IdentityHashMap<>();
+                IdentityHashMap<GtfsVariant, String> shorterHours = new IdentityHashMap<>();
                 for (int i = 0; i < shorter.size(); i++) {
                     GtfsVariantSchedule s = i < shorterSchedules.size() ? shorterSchedules.get(i) : null;
                     shorterHours.put(shorter.get(i), s == null ? "" : s.getOpeningHours());
@@ -1092,7 +1092,7 @@ public class GtfsBrowserDialog extends JFrame {
         return result;
     }
 
-    /** What a step of {@link #doEverything} does when it is done, or when it cannot go on. */
+    /** What a step of {@link #runSelectedActions} does when it is done, or when it cannot go on. */
     private record Continuation(Runnable next, Runnable abort) {
     }
 

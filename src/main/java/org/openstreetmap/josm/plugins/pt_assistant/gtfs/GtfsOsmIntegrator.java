@@ -56,6 +56,7 @@ public final class GtfsOsmIntegrator {
     /**
      * A shorter variant of a route, which runs over a part of its stops and gets no route relation of its own.
      *
+     * @param variant the GTFS variant
      * @param openingHours when it runs, as for the opening_hours tag; may be empty
      */
     public record SubVariant(GtfsVariant variant, String openingHours) {
