@@ -60,7 +60,8 @@ public final class LegMixPlanner {
         return new Color(r / n, g / n, b / n);
     }
 
-    private static String edge(Node a, Node b) {
+    /** Returns a key for the stretch between two neighbouring nodes, the same in both directions. */
+    static String edge(Node a, Node b) {
         long x = a.getUniqueId();
         long y = b.getUniqueId();
         return x < y ? x + ":" + y : y + ":" + x;
