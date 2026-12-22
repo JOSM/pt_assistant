@@ -586,14 +586,30 @@ public final class GtfsStopChangeAnalyzer {
     }
 
     /**
-     * Returns the {@code fixme} put on a stop that its operator no longer serves, for the mapper to remove the stop or
-     * to keep it and say why in a {@code note}. Tag values are in English, as is usual in OSM.
+     * Returns the {@code fixme} put on a stop that its operator no longer serves, for a mapper to check whether it is
+     * still there: the profile's {@link GtfsOperatorProfile#getDisappearedFixme()}.
      */
     static String disappearedFixme(GtfsOperatorProfile profile) {
-        String operator = profile.getOperatorTag();
-        return (operator.isEmpty() ? "Not in the GTFS feed any more"
-            : "Not served by " + operator + " according to its GTFS feed")
-            + ": remove the stop, or keep it and explain why in note";
+        return profile.getDisappearedFixme();
+    }
+
+    /**
+     * Returns {@code current} without the default fixme of a stop the feed no longer has, when the profile has a
+     * text of its own: stops marked before that get the profile's text instead.
+     */
+    static String withoutDefaultFixme(String current, GtfsOperatorProfile profile) {
+        String c = safe(current);
+        if (c.isEmpty() || profile.getConfiguredDisappearedFixme().isEmpty()) {
+            return c;
+        }
+        String standard = profile.withDisappearedFixme("").getDisappearedFixme();
+        List<String> parts = new ArrayList<>();
+        for (String part : c.split(";")) {
+            if (!part.trim().equals(standard)) {
+                parts.add(part);
+            }
+        }
+        return String.join(";", parts);
     }
 
     /** Returns {@code current} with {@code fixme} added, keeping a different fixme that is already there. */
@@ -642,14 +658,16 @@ public final class GtfsStopChangeAnalyzer {
             notes.add(tr("kept by a mapper (see the note)"));
         } else {
             if (leftOut.isEmpty()) {
-                edits.put("fixme", withFixme(tags.get("fixme"), disappearedFixme(profile)));
+                edits.put("fixme", withFixme(withoutDefaultFixme(tags.get("fixme"), profile),
+                    disappearedFixme(profile)));
             }
             if (!parseTokens(osmRouteRef).equals(parseTokens(gtfsRouteRef))) {
                 edits.put(routeRefKey, gtfsRouteRef.isEmpty() ? null : gtfsRouteRef);
             }
             removeRedundant = profile.completeStopEdit(tags, edits);
-            if (!leftOut.isEmpty() && edits.isEmpty()) {
-                // served only by lines the feed leaves out (Flex): nothing gone, nothing to do
+            if (edits.isEmpty()) {
+                // served only by lines the feed leaves out (Flex): nothing gone, nothing to do; or it has the fixme
+                // already: it is up to a mapper now, who deletes the stop or, if it is still there, leaves it
                 return null;
             }
         }

@@ -89,6 +89,7 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JTextField operatorTagField;
     private final JTextField operatorRefKeyField;
     private final JTextField stopOperatorNameKeyField;
+    private final JTextField disappearedFixmeField;
     private final JComboBox<String> drivingSideField;
     private final JComboBox<String> stopMembersField;
     private final JComboBox<String> stopUpdateTargetField;
@@ -135,6 +136,10 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.stopOperatorNameKeyField = new JTextField(profile.getConfiguredStopOperatorNameKey(), 25);
         this.stopOperatorNameKeyField.setToolTipText(tr("The key that holds the operator's stop name where it differs "
             + "from name. Leave empty to derive it from the operator ref key: ref:X gives name:X."));
+        this.disappearedFixmeField = new JTextField(profile.getConfiguredDisappearedFixme(), 40);
+        this.disappearedFixmeField.setToolTipText(tr("The fixme put on a stop that the GTFS feed no longer has, for a "
+            + "mapper to check whether it is still there. A stop that has it is not listed again. Leave empty for: {0}",
+            profile.withDisappearedFixme("").getDisappearedFixme()));
         this.drivingSideField = new JComboBox<>(new String[] {tr("right-hand traffic"), tr("left-hand traffic")});
         this.drivingSideField.setSelectedIndex(profile.isLeftHandTraffic() ? 1 : 0);
         this.drivingSideField.setToolTipText(tr("Which side of the road vehicles drive on; the PT route editor "
@@ -367,6 +372,9 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("OSM operator stop name key (e.g. name:De_Lijn):")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopOperatorNameKeyField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
 
+        panel.add(new JLabel(tr("Fixme for a stop no longer in the feed:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(disappearedFixmeField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
         panel.add(new JLabel(tr("Driving side:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(drivingSideField, GBC.eol().insets(0, 4, 4, 4));
 
@@ -500,6 +508,7 @@ public class GtfsProfileEditorDialog extends JDialog {
             .withStopMembers(STOP_MEMBERS.get(stopMembersField.getSelectedIndex()))
             .withStopUpdateTarget(STOP_UPDATE_TARGETS.get(stopUpdateTargetField.getSelectedIndex()))
             .withStopOperatorNameKey(stopOperatorNameKeyField.getText())
+            .withDisappearedFixme(disappearedFixmeField.getText())
             .withScheduleOptions(new GtfsOperatorProfile.ScheduleOptions(
                 ((Number) temporaryMaxDaysField.getValue()).intValue(),
                 openingHoursBox.isSelected(), shorterOpeningHoursBox.isSelected()));

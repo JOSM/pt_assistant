@@ -653,6 +653,29 @@ class GtfsStopChangeAnalyzerTest {
         assertEquals("4;5;Flex", r3.tagsToSet().get("route_ref:De_Lijn"));
     }
 
+    @Test
+    void aStopThatHasTheFixmeAlreadyIsUpToAMapper() {
+        GtfsOperatorProfile dl = deLijnProfile().withDisappearedFixme("Staat er nog een haltepaal?");
+        String standard = deLijnProfile().getDisappearedFixme();
+        // flagged before: a mapper leaves it if the pole is still there, or deletes it
+        CachedStopRow flagged = osmPlatform(1, 50.88, 4.70, Map.of("name", "Kerk", "ref:De_Lijn", "399999",
+            "fixme", "Staat er nog een haltepaal?"));
+        // flagged before, but a line of the operator is still in its route_ref: that still goes
+        CachedStopRow flaggedWithLine = osmPlatform(2, 50.89, 4.70, Map.of("name", "Plein", "ref:De_Lijn", "399998",
+            "route_ref:De_Lijn", "3", "fixme", "Staat er nog een haltepaal?"));
+        // flagged with the default text before the profile had its own: it gets the profile's
+        CachedStopRow flaggedInEnglish = osmPlatform(3, 50.90, 4.70, Map.of("name", "Markt", "ref:De_Lijn",
+            "399997", "fixme", "check the shelter;" + standard));
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(flagged, flaggedWithLine, flaggedInEnglish),
+            List.of(), Map.of(), Map.of(), dl, 100.0);
+
+        assertTrue(res.rows().stream().noneMatch(r -> r.osmStop().osmId() == 1), res.rows().toString());
+        assertEquals(Set.of("route_ref:De_Lijn"), disappeared(res, 2).tagsToRemove());
+        assertEquals(Map.of("fixme", "check the shelter;Staat er nog een haltepaal?"),
+            disappeared(res, 3).tagsToSet());
+    }
+
     private static StopChangeRow disappeared(AnalysisResult res, long osmId) {
         return res.rows().stream().filter(r -> r.osmStop().osmId() == osmId && r.kind() == ChangeKind.DISAPPEARED)
             .findFirst().orElseThrow();
