@@ -347,7 +347,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     /**
      * The legs between the stops, each in a colour of its own, the stretches that several legs run over in the mix of
      * their colours taking turns along it like a dashed line, with the stops and their visit numbers. Where a leg runs
-     * over a selected way it is twice as wide there.
+     * over a selected way it is twice as wide there. A stop without a stop_position is tied to its ways by triangles.
      */
     /** How long each colour is along a stretch that several legs share. */
     private static final float ALTERNATE_DASH_PIXELS = 9f;
@@ -390,6 +390,14 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             }
         }
         trip.ways().stream().map(tw -> tw.way().way()).distinct().forEach(this::drawWayOnewayTriangles);
+        if (showStops && haloAtThisScale() && g instanceof Graphics2D g2d) {
+            // a stop without a stop_position: which way or ways the model ties its platform to
+            for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
+                if (mark.placed()) {
+                    drawPlatformWayTriangles(mark, g2d);
+                }
+            }
+        }
         if (showStops) {
             Color stopColor = withOpacity(COLOR_LEG_STOP, Math.max(opacity, 60));
             for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
@@ -574,7 +582,11 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     /** Shades the platform and the stop_position of a stop, solid for a stop_area, dashed where only the route links them. */
     private void drawStopHalo(NetworkLevelsPlanner.StopMark mark) {
         StopHalos.Link link = StopHalos.linkOf(mark.stop());
-        if (link == null || !(g instanceof Graphics2D g2d)) {
+        if (!(g instanceof Graphics2D g2d)) {
+            return;
+        }
+        if (link == null) {
+            drawPlatformWayTriangles(mark, g2d);
             return;
         }
         java.awt.geom.Area area = StopHalos.shape(mark.stop().platform(), mark.stop().stopPosition(), mark.stop().ways(), node -> {
@@ -591,6 +603,32 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         g2d.setColor(new Color(HALO.getRed(), HALO.getGreen(), HALO.getBlue(), 200));
         g2d.setStroke(link == StopHalos.Link.STOP_AREA ? new BasicStroke(2f)
             : new BasicStroke(2f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, new float[] {6f, 4f}, 0f));
+        g2d.draw(area);
+        g2d.setStroke(prevStroke);
+        g2d.setColor(prevColor);
+    }
+
+    /**
+     * A stop with a platform but no stop_position: rounded triangles from the platform to the one or two ways the
+     * routes use there, in the colour of the stop halos.
+     */
+    private void drawPlatformWayTriangles(NetworkLevelsPlanner.StopMark mark, Graphics2D g2d) {
+        if (mark.stop().platform() == null || mark.stop().stopPosition() != null) {
+            return;
+        }
+        java.awt.geom.Area area = StopHalos.wayTriangles(mark.stop().platform(), mark.stop().ways(), node -> {
+            Point pt = mv.getPoint(node);
+            return new java.awt.geom.Point2D.Double(pt.x, pt.y);
+        }, 14);
+        if (area == null) {
+            return;
+        }
+        Color prevColor = g2d.getColor();
+        Stroke prevStroke = g2d.getStroke();
+        g2d.setColor(new Color(HALO.getRed(), HALO.getGreen(), HALO.getBlue(), 70));
+        g2d.fill(area);
+        g2d.setColor(new Color(HALO.getRed(), HALO.getGreen(), HALO.getBlue(), 200));
+        g2d.setStroke(new BasicStroke(1.5f));
         g2d.draw(area);
         g2d.setStroke(prevStroke);
         g2d.setColor(prevColor);

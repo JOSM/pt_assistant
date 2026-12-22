@@ -131,6 +131,97 @@ final class StopHalos {
         return area.isEmpty() ? null : area;
     }
 
+    /** How far the base of a triangle reaches along the way on each side of the point nearest the platform, in radii. */
+    static final double TRIANGLE_HALF_BASE = 1.0;
+    /** How round the corners of a triangle are, in pixels. */
+    static final double TRIANGLE_CORNER = 3.0;
+
+    /**
+     * Builds the triangles that tie a platform without a stop_position to the one or two ways of the stop: one per
+     * way, with its point at the platform and its base along the way, around the point of the way nearest the
+     * platform. Where two ways meet there, each base runs along its own way only, so that the two fan out. The
+     * corners are rounded off.
+     *
+     * @param platform the platform of the stop
+     * @param ways the ways at the stop ({@link PtStop#ways})
+     * @param toScreen the screen position of a node
+     * @param radius the size of the halos, in pixels: the base reaches {@value #TRIANGLE_HALF_BASE} of it to each side
+     * @return the triangles, or null if none can be drawn (no platform, no way, or the platform lies on the way)
+     */
+    static Area wayTriangles(OsmPrimitive platform, java.util.Collection<Way> ways, Function<Node, Point2D> toScreen,
+        double radius) {
+        List<Point2D> outline = platformPoints(platform, toScreen);
+        if (outline.isEmpty()) {
+            return null;
+        }
+        Point2D centre = centre(outline);
+        Area area = new Area();
+        for (Way way : ways) {
+            List<Point2D> line = platformPoints(way, toScreen);
+            if (line.size() < 2) {
+                continue;
+            }
+            double foot = arcPosition(line, nearestOnOutline(line, centre));
+            Point2D footPoint = pointAt(line, foot);
+            Point2D apex = outline.size() == 1 ? outline.get(0) : nearestOnOutline(outline, footPoint);
+            if (apex.distance(footPoint) < 2 * TRIANGLE_CORNER) {
+                continue;
+            }
+            Point2D from = pointAt(line, foot - TRIANGLE_HALF_BASE * radius);
+            Point2D to = pointAt(line, foot + TRIANGLE_HALF_BASE * radius);
+            Path2D triangle = new Path2D.Double();
+            triangle.moveTo(apex.getX(), apex.getY());
+            triangle.lineTo(from.getX(), from.getY());
+            triangle.lineTo(to.getX(), to.getY());
+            triangle.closePath();
+            area.add(new Area(triangle));
+            area.add(new Area(stroke(triangle, 2 * TRIANGLE_CORNER)));
+        }
+        return area.isEmpty() ? null : area;
+    }
+
+    private static Point2D centre(List<Point2D> points) {
+        double x = 0;
+        double y = 0;
+        for (Point2D p : points) {
+            x += p.getX();
+            y += p.getY();
+        }
+        return new Point2D.Double(x / points.size(), y / points.size());
+    }
+
+    /** Returns how far along the polyline {@code p} lies (a point on it), in pixels from its start. */
+    private static double arcPosition(List<Point2D> line, Point2D p) {
+        double along = 0;
+        double best = 0;
+        double bestDistance = Double.MAX_VALUE;
+        for (int i = 0; i + 1 < line.size(); i++) {
+            Line2D segment = new Line2D.Double(line.get(i), line.get(i + 1));
+            double d = segment.ptSegDist(p);
+            if (d < bestDistance) {
+                bestDistance = d;
+                best = along + line.get(i).distance(p);
+            }
+            along += line.get(i).distance(line.get(i + 1));
+        }
+        return best;
+    }
+
+    /** Returns the point at {@code along} pixels from the start of the polyline, kept within its ends. */
+    private static Point2D pointAt(List<Point2D> line, double along) {
+        double left = Math.max(0, along);
+        for (int i = 0; i + 1 < line.size(); i++) {
+            double length = line.get(i).distance(line.get(i + 1));
+            if (left <= length && length > 0) {
+                double t = left / length;
+                return new Point2D.Double(line.get(i).getX() + t * (line.get(i + 1).getX() - line.get(i).getX()),
+                    line.get(i).getY() + t * (line.get(i + 1).getY() - line.get(i).getY()));
+            }
+            left -= length;
+        }
+        return line.get(line.size() - 1);
+    }
+
     /** Returns the point of the outline of the platform nearest {@code at}: on a segment, not only at a node. */
     private static Point2D nearestOnOutline(List<Point2D> outline, Point2D at) {
         Point2D best = outline.get(0);

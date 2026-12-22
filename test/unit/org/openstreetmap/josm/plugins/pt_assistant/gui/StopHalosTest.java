@@ -157,4 +157,59 @@ class StopHalosTest {
         assertTrue(with.contains(after));
         assertFalse(with.contains(new Point2D.Double(position.getX() + 90, position.getY())));
     }
+
+    @Test
+    void aPlatformBesideTheWayGetsATriangleWithItsBaseAlongTheWay() {
+        Way road = way(node(4.000, 51.0), node(4.002, 51.0));
+        Node platform = node(4.001, 51.0002);
+        Area a = StopHalos.wayTriangles(platform, List.of(road), StopHalosTest::screen, 14);
+        assertNotNull(a);
+        // between the platform (20 px above the road) and the road
+        assertTrue(a.contains(400100, -5100010));
+        // on the road, within the base, and beyond it
+        assertTrue(a.contains(400110, -5100001));
+        assertFalse(a.contains(400130, -5100001));
+    }
+
+    @Test
+    void whereTwoWaysMeetEachGetsATriangleAlongItself() {
+        Node a = node(4.000, 51.0);
+        Node m = node(4.001, 51.0);
+        Node c = node(4.002, 51.0);
+        Way before = way(a, m);
+        Way after = way(m, c);
+        Node platform = node(4.001, 51.0002);
+        Area one = StopHalos.wayTriangles(platform, List.of(before), StopHalosTest::screen, 14);
+        assertTrue(one.contains(400093, -5100002));
+        assertFalse(one.contains(400108, -5100002));
+        Area both = StopHalos.wayTriangles(platform, List.of(before, after), StopHalosTest::screen, 14);
+        assertTrue(both.contains(400093, -5100002));
+        assertTrue(both.contains(400108, -5100002));
+    }
+
+    @Test
+    void aPlatformOnTheWayGetsNoTriangle() {
+        Way road = way(node(4.000, 51.0), node(4.002, 51.0));
+        Node platform = node(4.001, 51.0);
+        assertNull(StopHalos.wayTriangles(platform, List.of(road), StopHalosTest::screen, 14));
+    }
+
+    @Test
+    void aStopWithOnlyAPlatformIsTiedToItsWays() {
+        Way road1 = way(node(4.000, 51.0), node(4.001, 51.0));
+        Way road2 = way(road1.lastNode(), node(4.002, 51.0));
+        Node platform = node(4.0011, 51.0002);
+        platform.put("public_transport", "platform");
+        platform.put("bus", "yes");
+        Relation r = new Relation(nextId++, 1);
+        r.put("type", "route");
+        r.put("route", "bus");
+        r.setMembers(List.of(new RelationMember("platform", platform), new RelationMember("", road1),
+            new RelationMember("", road2)));
+        ds.addPrimitive(r);
+        PtStop stop = stopOf(r);
+        assertNull(stop.stopPosition());
+        assertFalse(stop.ways().isEmpty());
+        assertNotNull(StopHalos.wayTriangles(stop.platform(), stop.ways(), StopHalosTest::screen, 14));
+    }
 }
