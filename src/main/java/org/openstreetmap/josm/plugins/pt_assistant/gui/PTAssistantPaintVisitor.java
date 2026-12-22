@@ -137,9 +137,13 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
     }
 
-    private static final BasicStroke STROKE_LEG_SOLID = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND);
-    private static final BasicStroke STROKE_LEG_DASHED = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND,
-        10f, new float[] {8f, 6f}, 0f);
+    /** How wide a leg is drawn; twice as wide where it runs over a selected way. */
+    private static final float LEG_WIDTH = 6f;
+    private static final float[] LEG_GAP_DASH = {8f, 6f};
+    /** How far apart the lanes of a spider bundle are, and how wide each is: the colours touch. */
+    private static final double SPIDER_LANE_PX = 6.0;
+    private static final BasicStroke STROKE_SPIDER_LANE = new BasicStroke((float) SPIDER_LANE_PX, BasicStroke.CAP_ROUND,
+        BasicStroke.JOIN_ROUND);
     private static final BasicStroke STROKE_CACHED_LEG = new BasicStroke(13f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
     private static final BasicStroke STROKE_HALO_WIDE = new BasicStroke(17f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
     private static final BasicStroke STROKE_HALO_NARROW = new BasicStroke(12f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND);
@@ -255,8 +259,10 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 others.add(r);
             }
         }
-        if (network != null && !shown.isEmpty()) {
-            CorridorView view = CorridorView.of(network);
+        CorridorView view = network != null && !shown.isEmpty() ? CorridorView.of(network) : null;
+        Map<Way, List<Color>> wayColors = SpiderOffsetCalculator.collectWayColors(others);
+        drawSpiderSelectionHalos(relations, view, shown, wayColors, minWayLengthMeters);
+        if (view != null) {
             for (CorridorView.WayLanes wl : view.all()) {
                 List<Line> lanes = view.lanes(wl.way(), shown);
                 if (lanes.isEmpty() || !SpiderOffsetCalculator.shouldShowWayForMinLength(wl.way(), minWayLengthMeters)) {
@@ -267,17 +273,15 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                     continue;
                 }
                 for (int lane = 0; lane < lanes.size(); lane++) {
-                    double offset = SpiderOffsetCalculator.laneOffset(lane, lanes.size(), 6.0);
+                    double offset = SpiderOffsetCalculator.laneOffset(lane, lanes.size(), SPIDER_LANE_PX);
                     drawPolyline(SpiderOffsetCalculator.offsetPolyline(screenPts, offset),
-                        withOpacity(view.colour(lanes.get(lane)), opacity));
+                        withOpacity(view.colour(lanes.get(lane)), opacity), STROKE_SPIDER_LANE);
                 }
             }
             if (PTProperties.SPIDER_BADGES.get() && labelsAtThisScale()) {
                 drawLineBadges(view, shown);
             }
         }
-
-        Map<Way, List<Color>> wayColors = SpiderOffsetCalculator.collectWayColors(others);
 
         for (Entry<Way, List<Color>> entry : wayColors.entrySet()) {
             Way way = entry.getKey();
@@ -290,9 +294,9 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 continue;
             }
             for (int lane = 0; lane < colors.size(); lane++) {
-                double offset = SpiderOffsetCalculator.laneOffset(lane, colors.size(), 6.0);
+                double offset = SpiderOffsetCalculator.laneOffset(lane, colors.size(), SPIDER_LANE_PX);
                 List<SpiderOffsetCalculator.OffsetPoint> offsetPts = SpiderOffsetCalculator.offsetPolyline(screenPts, offset);
-                drawPolyline(offsetPts, withOpacity(colors.get(lane), opacity));
+                drawPolyline(offsetPts, withOpacity(colors.get(lane), opacity), STROKE_SPIDER_LANE);
             }
         }
 
@@ -315,8 +319,36 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     }
 
     /**
+     * An extra halo under the selected ways of the spider diagram, as wide as the bundle of lanes on each, drawn before
+     * any lane so that it never covers one.
+     */
+    private void drawSpiderSelectionHalos(List<Relation> relations, CorridorView view, java.util.Set<Line> shown,
+            Map<Way, List<Color>> wayColors, int minWayLengthMeters) {
+        if (!(g instanceof Graphics2D)) {
+            return;
+        }
+        java.util.Set<Way> selected = new java.util.LinkedHashSet<>();
+        relations.stream().map(Relation::getDataSet).filter(java.util.Objects::nonNull).distinct()
+            .forEach(ds -> selected.addAll(ds.getSelectedWays()));
+        for (Way way : selected) {
+            int lanes = Math.max(view != null ? view.lanes(way, shown).size() : 0,
+                wayColors.getOrDefault(way, List.of()).size());
+            if (lanes == 0 || !SpiderOffsetCalculator.shouldShowWayForMinLength(way, minWayLengthMeters)) {
+                continue;
+            }
+            float bundle = (float) (lanes * SPIDER_LANE_PX);
+            List<SpiderOffsetCalculator.OffsetPoint> points = screenPoints(way.getNodes(), false);
+            drawPolyline(points, COLOR_HALO_OUTER,
+                new BasicStroke(bundle + 11f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+            drawPolyline(points, COLOR_HALO_INNER,
+                new BasicStroke(bundle + 6f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        }
+    }
+
+    /**
      * The legs between the stops, each in a colour of its own, the stretches that several legs run over in the mix of
-     * their colours taking turns along it like a dashed line, with the stops and their visit numbers.
+     * their colours taking turns along it like a dashed line, with the stops and their visit numbers. Where a leg runs
+     * over a selected way it is twice as wide there.
      */
     /** How long each colour is along a stretch that several legs share. */
     private static final float ALTERNATE_DASH_PIXELS = 9f;
@@ -336,22 +368,26 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
 
         drawCachedLegs(r, opacity);
 
+        java.util.Set<String> selectedEdges = new java.util.HashSet<>();
+        for (Way way : r.getDataSet().getSelectedWays()) {
+            for (int k = 0; k + 1 < way.getNodesCount(); k++) {
+                selectedEdges.add(LegMixPlanner.edge(way.getNode(k), way.getNode(k + 1)));
+            }
+        }
         List<LegMixPlanner.Leg> legs = plan.legs().stream()
             .map(l -> new LegMixPlanner.Leg(l.nodes(), l.leg().gap())).toList();
         for (LegMixPlanner.Run run : LegMixPlanner.plan(legs)) {
-            List<SpiderOffsetCalculator.OffsetPoint> points = screenPoints(run.nodes(), false);
             if (run.legs().size() < 2) {
-                drawPolyline(points, withOpacity(run.colour(), Math.max(opacity, 70)),
-                    run.gap() ? STROKE_LEG_DASHED : STROKE_LEG_SOLID);
+                drawLegStretch(run.nodes(), withOpacity(run.colour(), Math.max(opacity, 70)),
+                    run.gap() ? LEG_GAP_DASH : null, 0f, selectedEdges);
                 continue;
             }
             // a stretch of several legs: their colours take turns along it, like a dashed line
             int n = run.legs().size();
             for (int k = 0; k < n; k++) {
-                BasicStroke turn = new BasicStroke(6f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f,
-                    new float[] {ALTERNATE_DASH_PIXELS, ALTERNATE_DASH_PIXELS * (n - 1)}, ALTERNATE_DASH_PIXELS * (n - k));
-                drawPolyline(points, withOpacity(LegMixPlanner.legColour(run.legs().get(k)), Math.max(opacity, 70)),
-                    turn);
+                drawLegStretch(run.nodes(), withOpacity(LegMixPlanner.legColour(run.legs().get(k)), Math.max(opacity, 70)),
+                    new float[] {ALTERNATE_DASH_PIXELS, ALTERNATE_DASH_PIXELS * (n - 1)}, ALTERNATE_DASH_PIXELS * (n - k),
+                    selectedEdges);
             }
         }
         trip.ways().stream().map(tw -> tw.way().way()).distinct().forEach(this::drawWayOnewayTriangles);
@@ -370,6 +406,49 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 drawVisitNumbers(mark);
             }
         }
+    }
+
+    /**
+     * One stretch of a leg, and on top of it, twice as wide, the parts of it that run over a selected way; the dashes of
+     * the wide parts carry on where those of the stretch are, so the colours keep taking turns in step.
+     */
+    private void drawLegStretch(List<Node> nodes, Color colour, float[] dash, float phase,
+            java.util.Set<String> selectedEdges) {
+        drawPolyline(screenPoints(nodes, false), colour, legStroke(LEG_WIDTH, dash, phase));
+        if (selectedEdges.isEmpty()) {
+            return;
+        }
+        List<SpiderOffsetCalculator.OffsetPoint> piece = new ArrayList<>();
+        double along = 0;
+        double pieceStart = 0;
+        for (int k = 0; k + 1 < nodes.size(); k++) {
+            Node a = nodes.get(k);
+            Node b = nodes.get(k + 1);
+            if (!a.isDrawable() || !b.isDrawable()) {
+                continue;
+            }
+            Point pa = mv.getPoint(a);
+            Point pb = mv.getPoint(b);
+            if (selectedEdges.contains(LegMixPlanner.edge(a, b))) {
+                if (piece.isEmpty()) {
+                    piece.add(new SpiderOffsetCalculator.OffsetPoint(pa.x, pa.y));
+                    pieceStart = along;
+                }
+                piece.add(new SpiderOffsetCalculator.OffsetPoint(pb.x, pb.y));
+            } else if (!piece.isEmpty()) {
+                drawPolyline(piece, colour, legStroke(2 * LEG_WIDTH, dash, (float) (phase + pieceStart)));
+                piece = new ArrayList<>();
+            }
+            along += pa.distance(pb);
+        }
+        if (!piece.isEmpty()) {
+            drawPolyline(piece, colour, legStroke(2 * LEG_WIDTH, dash, (float) (phase + pieceStart)));
+        }
+    }
+
+    private static BasicStroke legStroke(float width, float[] dash, float phase) {
+        return dash == null ? new BasicStroke(width, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND)
+            : new BasicStroke(width, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 10f, dash, phase);
     }
 
     /**
