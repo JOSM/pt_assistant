@@ -20,6 +20,10 @@ public final class GtfsLineVariants {
     /**
      * The variants of one GTFS line.
      *
+     * @param feedId the id of the feed the line comes from
+     * @param line the GTFS line
+     * @param variants the line's variants
+     * @param stops the stops of the variants, by GTFS stop id
      * @param operatorRefKey the profile's key for operator stop references, for {@link GtfsTripLinker}
      */
     public record Found(String feedId, GtfsLine line, List<GtfsVariant> variants, Map<String, GtfsStop> stops,

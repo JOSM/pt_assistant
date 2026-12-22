@@ -170,7 +170,13 @@ public final class GpxGuide {
         return samples;
     }
 
-    /** The result of walking along a way: how far it is from the track, and which way it goes along it. */
+    /**
+     * The result of walking along a way: how far it is from the track, and which way it goes along it.
+     *
+     * @param mean the mean distance in metres of the points walked from the track
+     * @param progress how many metres the walk moved along the track, negative if it went against it
+     * @param walked how many metres were walked along the way, at most the lookahead
+     */
     private record Walk(double mean, double progress, double walked) {
     }
 

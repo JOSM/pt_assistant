@@ -49,23 +49,41 @@ public final class LineDiagramLayout {
     /**
      * A stop of a variant.
      *
+     * @param name the stop's name as shown in the diagram
+     * @param at where the stop lies, or null if not known
      * @param identity what makes stops the same (e.g. the PtStop); never null
      * @param area the stop_area, or null
      */
     public record DiagramStop(String name, LatLon at, Object identity, Object area) {
     }
 
-    /** One variant to draw. */
+    /**
+     * One variant to draw.
+     *
+     * @param label the text shown for the variant
+     * @param kind where the variant comes from
+     * @param colour the colour its path is drawn in
+     * @param stops the variant's stops, in its own order
+     * @param source what the variant was made from (a route's trip or a GTFS variant), for the caller to act on
+     */
     public record Variant(String label, Kind kind, Color colour, List<DiagramStop> stops, Object source) {
     }
 
-    /** Stops merged into one place of the diagram. */
+    /**
+     * Stops merged into one place of the diagram.
+     *
+     * @param id the number of the place, unique within the diagram
+     * @param name the name shown for the place, never null
+     */
     public record Place(int id, String name) {
     }
 
     /**
      * A place drawn at a position.
      *
+     * @param place the place
+     * @param x the place's x coordinate, in abstract units
+     * @param y the place's y coordinate, in abstract units
      * @param forward whether a variant in the main direction serves it (in the drawn group)
      * @param backward whether a variant in the opposite direction serves it
      */
@@ -75,12 +93,23 @@ public final class LineDiagramLayout {
     /**
      * A variant's path through the diagram, in the variant's own order of stops.
      *
+     * @param variant the variant
      * @param reversed whether the variant runs against the diagram's main direction
+     * @param points the positions of the variant's stops, in the variant's own order
      */
     public record VariantPath(Variant variant, boolean reversed, List<PlacePos> points) {
     }
 
-    /** The diagram. */
+    /**
+     * The diagram.
+     *
+     * @param style how the variants are drawn
+     * @param portrait whether the line runs down the diagram instead of across it
+     * @param places the places at their positions
+     * @param paths each variant's path through the places
+     * @param width the extent of the diagram along x, in abstract units
+     * @param height the extent of the diagram along y, in abstract units
+     */
     public record Result(Style style, boolean portrait, List<PlacePos> places, List<VariantPath> paths,
             double width, double height) {
     }

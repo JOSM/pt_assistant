@@ -88,7 +88,12 @@ public final class GtfsReferenceLookup {
         return new ArrayList<>(FEEDS.values());
     }
 
-    /** A GTFS shape that a loaded GTFS reference layer has, whose GPX track is not loaded as a layer. */
+    /**
+     * A GTFS shape that a loaded GTFS reference layer has, whose GPX track is not loaded as a layer.
+     *
+     * @param layer the GTFS reference layer that has the shape
+     * @param entry the layer's entry for the variant with that shape
+     */
     public record UnloadedShape(GtfsReferenceLayer layer, GtfsReferenceSnapshot.Entry entry) {
         /** Returns the shape id, and what the reference layer calls its line. */
         public String label() {

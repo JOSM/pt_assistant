@@ -612,7 +612,6 @@ public final class GtfsStopChangeAnalyzer {
      * lines the feed leaves out still serve (on-demand Flex lines) only loses the lines that left.
      *
      * @param osm the OSM stop
-     * @param gtfs its GTFS stop that no trip serves, or null if its ref left the feed
      * @param profile the operator profile
      * @param osmRef the stop's ref
      * @param osmRoutes the OSM routes of the operator that still have the stop

@@ -58,6 +58,14 @@ import org.openstreetmap.josm.tools.GBC;
  */
 public class GtfsProfileEditorDialog extends JDialog {
 
+    /** The choices of the stop members field, in the order of its labels. */
+    private static final List<GtfsOperatorProfile.StopMembers> STOP_MEMBERS = List.of(
+        GtfsOperatorProfile.StopMembers.PLATFORMS, GtfsOperatorProfile.StopMembers.BOTH,
+        GtfsOperatorProfile.StopMembers.STOP_POSITIONS);
+    /** The choices of the stop update target field, in the order of its labels. */
+    private static final List<GtfsOperatorProfile.StopUpdateTarget> STOP_UPDATE_TARGETS =
+        List.of(GtfsOperatorProfile.StopUpdateTarget.values());
+
     private final GtfsOperatorProfile initialProfile;
     private final RuleTableModel ruleTableModel;
     private final CityTableModel cityTableModel;
@@ -133,13 +141,13 @@ public class GtfsProfileEditorDialog extends JDialog {
             + "draws stops on that side of the ways"));
         this.stopMembersField = new JComboBox<>(new String[] {tr("platforms only"),
             tr("stop_position and platform"), tr("stop_positions only")});
-        this.stopMembersField.setSelectedIndex(profile.getStopMembers().ordinal());
+        this.stopMembersField.setSelectedIndex(STOP_MEMBERS.indexOf(profile.getStopMembers()));
         this.stopMembersField.setToolTipText(tr("Which stops a route relation that is created from GTFS lists. Routes "
             + "that exist already keep the members they have. A platform and a stop_position listed next to each "
             + "other count as one stop."));
-        this.stopUpdateTargetField = new JComboBox<>(Arrays.stream(GtfsOperatorProfile.StopUpdateTarget.values())
+        this.stopUpdateTargetField = new JComboBox<>(STOP_UPDATE_TARGETS.stream()
             .map(GtfsProfileEditorDialog::stopUpdateTargetLabel).toArray(String[]::new));
-        this.stopUpdateTargetField.setSelectedIndex(profile.getStopUpdateTarget().ordinal());
+        this.stopUpdateTargetField.setSelectedIndex(STOP_UPDATE_TARGETS.indexOf(profile.getStopUpdateTarget()));
         this.stopUpdateTargetField.setToolTipText(tr("Which OSM stop objects are checked and updated for name, "
             + "route_ref and ref changes. Normally stop_position nodes do not carry these tags, unless no platforms "
             + "are mapped next to the road."));
@@ -489,8 +497,8 @@ public class GtfsProfileEditorDialog extends JDialog {
             initialProfile.getNetworkDisplayNames(),
             splitCsv(stopTagsToRemoveField.getText())
         ).withLeftHandTraffic(drivingSideField.getSelectedIndex() == 1)
-            .withStopMembers(GtfsOperatorProfile.StopMembers.values()[stopMembersField.getSelectedIndex()])
-            .withStopUpdateTarget(GtfsOperatorProfile.StopUpdateTarget.values()[stopUpdateTargetField.getSelectedIndex()])
+            .withStopMembers(STOP_MEMBERS.get(stopMembersField.getSelectedIndex()))
+            .withStopUpdateTarget(STOP_UPDATE_TARGETS.get(stopUpdateTargetField.getSelectedIndex()))
             .withStopOperatorNameKey(stopOperatorNameKeyField.getText())
             .withScheduleOptions(new GtfsOperatorProfile.ScheduleOptions(
                 ((Number) temporaryMaxDaysField.getValue()).intValue(),

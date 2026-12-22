@@ -22,7 +22,9 @@ public final class RouteStrip {
     /**
      * A stop drawn next to a row.
      *
+     * @param visit the trip's visit of the stop
      * @param visitIndex index into {@link Trip#visits()}
+     * @param row the index of the row the stop is drawn next to
      * @param fraction where along the row's way the stop lies, 0 = where the trip enters it, 1 = where it leaves
      */
     public record StopMark(StopVisit visit, int visitIndex, int row, double fraction) {
@@ -36,8 +38,11 @@ public final class RouteStrip {
     /**
      * A way of the trip.
      *
+     * @param index the index of the way in {@link Trip#ways()}
+     * @param way the way of the trip shown in this row
      * @param segmentStart whether a new bundle segment starts here (other lines join or leave)
      * @param gapBefore whether the way does not connect to the one before it
+     * @param stops the stops drawn next to this row
      */
     public record Row(int index, TripWay way, boolean segmentStart, boolean gapBefore, List<StopMark> stops) {
     }

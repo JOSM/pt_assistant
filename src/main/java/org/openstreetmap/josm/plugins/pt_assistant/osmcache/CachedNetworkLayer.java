@@ -85,8 +85,12 @@ public final class CachedNetworkLayer extends Layer {
     private final AtomicInteger generation = new AtomicInteger();
     private final Timer debounce = new Timer(300, e -> load());
     private volatile List<Drawn> drawn = List.of();
-    private final Consumer<String> cacheListener = s -> GuiHelper.runInEDT(this::cacheChanged);
+    private final Consumer<String> cacheListener;
     private MapView hookedView;
+
+    private void onCacheStatus(String status) {
+        GuiHelper.runInEDT(this::cacheChanged);
+    }
     private final MouseAdapter mouse = new MouseAdapter() {
         @Override
         public void mouseMoved(MouseEvent e) {
@@ -116,6 +120,7 @@ public final class CachedNetworkLayer extends Layer {
 
     public CachedNetworkLayer() {
         super(tr("PT network (OSM cache)"));
+        cacheListener = this::onCacheStatus;
         debounce.setRepeats(false);
     }
 

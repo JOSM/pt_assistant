@@ -32,6 +32,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.Leg;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.transportmode.ITransportMode;
+import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.transportmode.TransportModes;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.DialogUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
@@ -79,7 +80,7 @@ public class RouteExplorer implements DataSelectionListener {
             this.currentWayIndex = -1;
             this.currentSegmentIndex = -1;
             this.currentLegIndex = -1;
-            this.activeTransportMode = currentRelation.flatMap(relation -> ITransportMode.TRANSPORT_MODES.stream().filter(it -> it.canBeUsedForRelation(relation)).findFirst());
+            this.activeTransportMode = currentRelation.flatMap(relation -> TransportModes.ALL.stream().filter(it -> it.canBeUsedForRelation(relation)).findFirst());
             if (singleRelationSelection.isPresent()) {
                 routingHelperPanel.onRelationChange(singleRelationSelection.get(), activeTransportMode);
                 if (mapframe.getTopPanel(RouteExplorerPanel.class) == null) {

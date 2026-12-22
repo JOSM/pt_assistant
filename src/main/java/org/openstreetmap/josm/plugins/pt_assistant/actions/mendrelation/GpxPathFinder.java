@@ -56,7 +56,13 @@ final class GpxPathFinder {
         }
     }
 
-    /** What a step of the search has passed of the stops, besides where it is. */
+    /**
+     * What a step of the search has passed of the stops, besides where it is.
+     *
+     * @param node the node the step has reached
+     * @param way the way the step reached the node along
+     * @param stage how many of the stops that have to be passed have been passed
+     */
     private record GpxKey(Node node, Way way, int stage) {
     }
 

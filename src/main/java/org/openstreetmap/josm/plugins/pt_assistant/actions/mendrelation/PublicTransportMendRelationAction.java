@@ -937,23 +937,17 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (relation == null || relation.getDataSet() == null) {
             return new ArrayList<>();
         }
-        DataSet dataSet = relation.getDataSet();
-        String routeMode = relation.get("route");
         List<Way> seeded = new ArrayList<>();
         for (RelationMember member : relation.getMembers()) {
             if (!PTStop.isPTStop(member)) {
                 continue;
             }
-            Way chosen = findWayForStop(relation, dataSet, routeMode, member);
+            Way chosen = StopWayFinder.find(relation, member);
             if (chosen != null && (seeded.isEmpty() || !seeded.get(seeded.size() - 1).equals(chosen))) {
                 seeded.add(chosen);
             }
         }
         return seeded;
-    }
-
-    private static Way findWayForStop(Relation relation, DataSet dataSet, String routeMode, RelationMember stopMember) {
-        return StopWayFinder.find(relation, stopMember);
     }
 
     private static double distanceToWay(LatLon point, Way way) {
@@ -1295,6 +1289,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * Two ways of the route that do not join up, and the stops around them.
      *
      * @param from the index of the first of the two in the member list
+     * @param to the index of the second of the two in the member list
      * @param stopBefore the last stop of the route that lies on its ways up to {@code from}, or null
      * @param nextStop the stop that the relation lists after {@code stopBefore}, or null
      */
@@ -3491,16 +3486,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
-    private static double pathLength(List<Node> nodes) {
-        double length = 0;
-        for (int i = 1; i < nodes.size(); i++) {
-            if (nodes.get(i - 1).isLatLonKnown() && nodes.get(i).isLatLonKnown()) {
-                length += nodes.get(i - 1).getCoor().greatCircleDistance(nodes.get(i).getCoor());
-            }
-        }
-        return length;
-    }
-
     private static void addPoints(List<LatLon> points, List<Node> nodes) {
         for (Node n : nodes) {
             if (n.isLatLonKnown()) {
@@ -4645,7 +4630,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     removeKeyListenerAndTemporaryLayer(this);
                     return;
                 }
-                char typedKeyUpperCase = Character.toString(e.getKeyChar()).toUpperCase().toCharArray()[0];
+                char typedKeyUpperCase = Character.toUpperCase(e.getKeyChar());
                 Runnable keyAction = mapKeyActions().get(typedKeyUpperCase);
                 if (keyAction != null && !allowedCharacters.contains(typedKeyUpperCase)) {
                     e.consume();

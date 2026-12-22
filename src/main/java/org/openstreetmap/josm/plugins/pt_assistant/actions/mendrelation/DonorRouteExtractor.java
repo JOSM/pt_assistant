@@ -44,6 +44,8 @@ final class DonorRouteExtractor {
     /**
      * The ways another route takes across the gap.
      *
+     * @param path the ways the other route takes across the gap, in order
+     * @param from the other route relation the path was taken from
      * @param cut whether a loop that the other route makes for a stop of its own was left out of the path
      * @param foreign the name of a stop the other route serves on the path and this route does not, or null
      */

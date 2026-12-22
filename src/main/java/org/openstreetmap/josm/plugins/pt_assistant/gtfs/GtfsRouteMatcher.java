@@ -211,7 +211,7 @@ public final class GtfsRouteMatcher {
                 }
                 int mismatch = left.size() + right.size() - 2 * shared;
                 boolean routeIdMatch = !osmRouteIds[j].isEmpty() && osmRouteIds[j].equals(variantRouteId);
-                adj.get(i).add(new Candidate(mismatch, -shared, !routeIdMatch, i, j));
+                adj.get(i).add(new Candidate(mismatch, -shared, !routeIdMatch, j));
             }
             adj.get(i).sort(Comparator
                 .comparingInt((Candidate c) -> c.mismatch)
@@ -364,14 +364,12 @@ public final class GtfsRouteMatcher {
         final int mismatch;
         final int negShared;
         final boolean routeMismatch;
-        final int variantIdx;
         final int relationIdx;
 
-        Candidate(int mismatch, int negShared, boolean routeMismatch, int variantIdx, int relationIdx) {
+        Candidate(int mismatch, int negShared, boolean routeMismatch, int relationIdx) {
             this.mismatch = mismatch;
             this.negShared = negShared;
             this.routeMismatch = routeMismatch;
-            this.variantIdx = variantIdx;
             this.relationIdx = relationIdx;
         }
     }

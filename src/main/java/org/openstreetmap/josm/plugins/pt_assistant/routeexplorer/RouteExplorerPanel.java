@@ -356,6 +356,8 @@ public class RouteExplorerPanel extends JPanel {
         END(PTIcons.BUFFER_STOP, I18n.tr("first way in the relation"), I18n.tr("last way in the relation")),
         NOT_CONNECTED(PTIcons.STOP_SIGN, I18n.tr("not connected with previous way"), I18n.tr("not connected with next way"));
 
+        // an ImageIcon that nothing changes after it is made
+        @SuppressWarnings("ImmutableEnumChecker")
         final Icon icon;
         final String previousWayText;
         final String nextWayText;

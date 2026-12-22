@@ -661,7 +661,7 @@ public final class OsmCacheUpdater {
      */
     public static int refreshStale(String feedId, Collection<String> gtfsStopIds, Collection<String> gtfsRouteIds,
         Collection<String> lineRefs) throws SQLException, IOException {
-        java.time.LocalDate before = java.time.LocalDate.now().minusDays(REFRESH_AFTER.toDays());
+        java.time.LocalDate before = java.time.LocalDate.now(java.time.ZoneId.systemDefault()).minusDays(REFRESH_AFTER.toDays());
         List<OsmCacheDb.ObjRef> stale = OsmCacheDb.collect(feedId, gtfsStopIds, gtfsRouteIds, lineRefs).stream()
             .filter(o -> o.fetched().isBefore(before))
             .map(o -> new OsmCacheDb.ObjRef(o.type(), o.id())).toList();
@@ -1023,7 +1023,8 @@ public final class OsmCacheUpdater {
     /** Escapes a literal for an Overpass regex inside a double-quoted string. */
     static String escapeForOverpassRegex(String value) {
         StringBuilder sb = new StringBuilder();
-        for (char c : value.toCharArray()) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
             if ("\\.^$*+?()[]{}|".indexOf(c) >= 0) {
                 sb.append("\\\\"); // regex backslash, itself escaped for the query string
             } else if (c == '"') {

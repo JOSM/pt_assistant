@@ -17,7 +17,10 @@ public enum RouteFixVariant {
     REMOVE_CURRENT_EDGE(__ -> ColorPalette.WHITE, 'Q', '9', __ -> I18n.marktr("Remove current edge (white)"));
 
     private final char alphabeticCharacter;
+    // the functions are stateless lambdas, so the constants stay immutable
+    @SuppressWarnings("ImmutableEnumChecker")
     private final Function<? super AbstractMendRelation, Color> color;
+    @SuppressWarnings("ImmutableEnumChecker")
     private final Function<? super AbstractMendRelation, String> description;
     private final char numericCharacter;
 

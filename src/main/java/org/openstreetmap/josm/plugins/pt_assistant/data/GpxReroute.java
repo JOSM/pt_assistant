@@ -51,6 +51,7 @@ public final class GpxReroute {
     /**
      * A part of a way on the new path, in the direction of travel.
      *
+     * @param way the way the path follows for this step
      * @param fromIndex index of the node where the path enters the way
      * @param toIndex index of the node where it leaves it
      * @param forward whether the path runs in the way's direction (needed for a closed way passed its first node)

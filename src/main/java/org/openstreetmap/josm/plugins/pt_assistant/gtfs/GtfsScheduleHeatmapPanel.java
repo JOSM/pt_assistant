@@ -209,7 +209,7 @@ public class GtfsScheduleHeatmapPanel extends JPanel {
         @Override
         public Object getValueAt(int rowIndex, int columnIndex) {
             if (columnIndex == 0) {
-                return GtfsScheduleAnalyzer.DAY_NAMES[rowIndex];
+                return GtfsScheduleAnalyzer.DAY_NAMES.get(rowIndex);
             }
             return schedule.getGridAvg()[rowIndex][columnIndex - 1];
         }
@@ -255,7 +255,7 @@ public class GtfsScheduleHeatmapPanel extends JPanel {
                 setText("");
                 setBackground(Color.WHITE);
                 setForeground(Color.BLACK);
-                setToolTipText(String.format("%s %02d:00 — no trips", GtfsScheduleAnalyzer.DAY_NAMES[row], hour));
+                setToolTipText(String.format("%s %02d:00 — no trips", GtfsScheduleAnalyzer.DAY_NAMES.get(row), hour));
             } else {
                 double intensity = maxAvg > 0 ? Math.max(0.15, Math.min(1.0, avg / maxAvg)) : 0.5;
                 double alpha = 0.20 + 0.75 * intensity;
@@ -267,7 +267,7 @@ public class GtfsScheduleHeatmapPanel extends JPanel {
                 setForeground(alpha > 0.62 ? Color.WHITE : Color.BLACK);
                 setText(avg >= 1.0 ? String.valueOf(Math.round(avg)) : "·");
                 setToolTipText(String.format(Locale.ROOT, "%s %02d:00 — avg %.1f trips/day (%d dates)",
-                    GtfsScheduleAnalyzer.DAY_NAMES[row], hour, avg, days));
+                    GtfsScheduleAnalyzer.DAY_NAMES.get(row), hour, avg, days));
             }
             return this;
         }

@@ -110,7 +110,7 @@ final class StopHalos {
                 }
             }
             if (nearest != null) {
-                area.add(new Area(stroke(new Line2D.Double(at, nearestOnOutline(outline, at, platform)), radius)));
+                area.add(new Area(stroke(new Line2D.Double(at, nearestOnOutline(outline, at)), radius)));
             }
             Area reach = new Area(new Ellipse2D.Double(at.getX() - WAY_REACH * radius, at.getY() - WAY_REACH * radius,
                 2 * WAY_REACH * radius, 2 * WAY_REACH * radius));
@@ -132,7 +132,7 @@ final class StopHalos {
     }
 
     /** Returns the point of the outline of the platform nearest {@code at}: on a segment, not only at a node. */
-    private static Point2D nearestOnOutline(List<Point2D> outline, Point2D at, OsmPrimitive platform) {
+    private static Point2D nearestOnOutline(List<Point2D> outline, Point2D at) {
         Point2D best = outline.get(0);
         for (int i = 0; i + 1 < outline.size(); i++) {
             Line2D segment = new Line2D.Double(outline.get(i), outline.get(i + 1));

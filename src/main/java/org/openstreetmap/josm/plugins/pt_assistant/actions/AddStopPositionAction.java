@@ -149,7 +149,12 @@ public class AddStopPositionAction extends MapMode {
         }
     }
 
-    /** What a click does: the stop position, and the command that makes it, not yet executed. */
+    /**
+     * What a click does: the stop position, and the command that makes it, not yet executed.
+     *
+     * @param stopPosition the node that becomes the stop position, new or existing
+     * @param command the command that makes the stop position, to be executed by the caller
+     */
     record StopPositionEdit(Node stopPosition, Command command) { }
 
     /**

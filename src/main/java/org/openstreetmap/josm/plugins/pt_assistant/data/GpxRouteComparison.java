@@ -246,7 +246,12 @@ public final class GpxRouteComparison {
         }
     }
 
-    /** A route's line: its ways chained in member order, as the comparison sees it. */
+    /**
+     * A route's line: its ways chained in member order, as the comparison sees it.
+     *
+     * @param points the coordinates of the line, in order
+     * @param hasGaps whether consecutive ways of the route do not join up somewhere
+     */
     public record OsmShape(List<LatLon> points, boolean hasGaps) {
     }
 
