@@ -5726,7 +5726,39 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             .isPresent();
     }
 
+    /**
+     * Returns where the current way is among the members: at {@link #currentIndex}, or, when that has come to point
+     * at another member (a stop, after the members changed), the occurrence of the way nearest to it.
+     *
+     * @return the index of the current way, or -1 if it is no longer a member
+     */
+    int currentWayIndex() {
+        if (currentWay == null || members == null) {
+            return -1;
+        }
+        if (currentIndex >= 0 && currentIndex < members.size() && isRouteWayMember(members.get(currentIndex))
+                && members.get(currentIndex).getWay() == currentWay) {
+            return currentIndex;
+        }
+        int best = -1;
+        for (int i = 0; i < members.size(); i++) {
+            RelationMember m = members.get(i);
+            if (isRouteWayMember(m) && m.getWay() == currentWay
+                    && (best < 0 || Math.abs(i - currentIndex) < Math.abs(best - currentIndex))) {
+                best = i;
+            }
+        }
+        return best;
+    }
+
     void removeCurrentEdge() {
+        int start = currentWayIndex();
+        if (start < 0) {
+            new Notification(tr("The current way is no longer a member of the route: nothing was removed."))
+                .setIcon(JOptionPane.WARNING_MESSAGE).show();
+            return;
+        }
+        currentIndex = start;
         List<Integer> lst = new ArrayList<>();
         lst.add(currentIndex);
         int j = currentIndex;
