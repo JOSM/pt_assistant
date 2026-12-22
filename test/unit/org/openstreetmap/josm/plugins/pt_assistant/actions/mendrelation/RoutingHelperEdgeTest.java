@@ -14,6 +14,7 @@ import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.preferences.JosmUrls;
 import org.openstreetmap.josm.data.projection.ProjectionRegistry;
@@ -89,5 +90,21 @@ class RoutingHelperEdgeTest {
         sideRoad.put("highway", "residential");
         ds.addPrimitive(sideRoad);
         assertEquals(List.of(ways[3]), h.findCurrentEdge());
+    }
+
+    @Test
+    void theCurrentWayIsFoundWhenTheIndexHasComeToPointAtAStop() throws Exception {
+        RoutingHelperHarness h = helper();
+        Node stop = node(9);
+        stop.put("public_transport", "stop_position");
+        h.members.add(3, new RelationMember("stop", stop));
+        assertEquals(4, h.currentWayIndex());
+    }
+
+    @Test
+    void aCurrentWayThatIsNoLongerAMemberHasNoIndex() throws Exception {
+        RoutingHelperHarness h = helper();
+        h.members.remove(3);
+        assertEquals(-1, h.currentWayIndex());
     }
 }
