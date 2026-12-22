@@ -2585,6 +2585,58 @@ public final class OsmCacheDb {
         return out;
     }
 
+    /**
+     * A cached route of another operator that a stop is in.
+     *
+     * @param label the route's ref, or else its name
+     * @param ref the route's ref, or null
+     * @param operator the route's operator tag
+     */
+    public record OtherOperatorRoute(String label, String ref, String operator) {
+    }
+
+    /**
+     * Returns, for each cached OSM stop inside {@code bbox}, the cached routes of other operators that have it as a
+     * member: routes with an {@code operator} tag that does not contain {@code operator}. A route without an operator
+     * tag is not counted, as it may be the operator's own.
+     *
+     * @param bbox the area
+     * @param operator the operator of the feed; empty for none, then no route counts as another operator's
+     * @return the routes of other operators of each stop that is in one
+     * @throws SQLException if the cache cannot be read
+     */
+    public static Map<ObjRef, Set<OtherOperatorRoute>> loadOsmStopOtherOperatorRoutesInBbox(BBox bbox, String operator)
+        throws SQLException {
+        String op = operator == null ? "" : operator.trim();
+        Map<ObjRef, Set<OtherOperatorRoute>> out = new HashMap<>();
+        if (op.isEmpty()) {
+            return out;
+        }
+        String sql = "SELECT DISTINCT s.osm_type, s.osm_id, COALESCE(NULLIF(r.ref, ''), r.name), NULLIF(r.ref, ''), "
+            + "r.operator FROM osm_route_member m "
+            + "JOIN osm_stop s ON s.osm_type = m.member_type AND s.osm_id = m.member_id "
+            + "JOIN osm_route r ON r.osm_id = m.relation_id "
+            + "WHERE s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ? "
+            + "AND COALESCE(r.operator, '') <> '' AND r.operator NOT LIKE '%' || ? || '%'";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setDouble(1, bbox.minLat());
+                ps.setDouble(2, bbox.maxLat());
+                ps.setDouble(3, bbox.minLon());
+                ps.setDouble(4, bbox.maxLon());
+                ps.setString(5, op);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        String label = rs.getString(3);
+                        out.computeIfAbsent(new ObjRef(rs.getString(1), rs.getLong(2)), k -> new LinkedHashSet<>())
+                            .add(new OtherOperatorRoute(label == null ? "" : label, rs.getString(4), rs.getString(5)));
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     /** Collects specific cached stops (including way nodes for platform ways) for provisioning into JOSM. */
     public static List<CachedObject> collectStopsByRef(Collection<ObjRef> refs) throws SQLException {
         if (refs == null || refs.isEmpty()) {
