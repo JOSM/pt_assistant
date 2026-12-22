@@ -347,7 +347,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     /**
      * The legs between the stops, each in a colour of its own, the stretches that several legs run over in the mix of
      * their colours taking turns along it like a dashed line, with the stops and their visit numbers. Where a leg runs
-     * over a selected way it is twice as wide there.
+     * over a selected way it is twice as wide there. A stop without a stop_position is tied to its ways by triangles.
      */
     /** How long each colour is along a stretch that several legs share. */
     private static final float ALTERNATE_DASH_PIXELS = 9f;
@@ -390,6 +390,14 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             }
         }
         trip.ways().stream().map(tw -> tw.way().way()).distinct().forEach(this::drawWayOnewayTriangles);
+        if (showStops && haloAtThisScale() && g instanceof Graphics2D g2d) {
+            // a stop without a stop_position: which way or ways the model ties its platform to
+            for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
+                if (mark.placed()) {
+                    drawPlatformWayTriangles(mark, g2d);
+                }
+            }
+        }
         if (showStops) {
             Color stopColor = withOpacity(COLOR_LEG_STOP, Math.max(opacity, 60));
             for (NetworkLevelsPlanner.StopMark mark : plan.stops()) {
