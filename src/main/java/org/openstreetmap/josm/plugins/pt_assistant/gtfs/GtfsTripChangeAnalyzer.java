@@ -22,6 +22,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.BBox;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.SavedRoutes;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.CachedRouteRow;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.CachedRouteStopMember;
 
@@ -180,7 +181,9 @@ public final class GtfsTripChangeAnalyzer {
         String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile, BBox bbox
     ) throws SQLException {
         GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
-        List<CachedRouteRow> osmRoutes = OsmCacheDb.loadCachedRoutesInBbox(bbox);
+        // routes edited and saved to a file but not uploaded stand in for their server copies
+        List<CachedRouteRow> osmRoutes = SavedRoutes.overlay(OsmCacheDb.loadCachedRoutesInBbox(bbox),
+            OsmCacheDb.loadSavedRoutes(), bbox);
         Set<String> bboxRouteIds = GtfsTripVariantCache.routeIdsInBbox(feedId, feed, bbox);
         if (bboxRouteIds.isEmpty()) {
             return analyze(osmRoutes, List.of(), active);
@@ -438,7 +441,7 @@ public final class GtfsTripChangeAnalyzer {
             }
             if (competing != null) {
                 CachedRouteRow owner = ownerByVariant.get(competing);
-                String ownerDesc = owner != null ? "r" + owner.osmId() : "";
+                String ownerDesc = owner != null ? GtfsTripChangesDialog.osmLabel(owner) : "";
                 rows.add(new TripChangeRow(
                     ChangeKind.AMBIGUOUS, r, competing, List.of(),
                     false, false, false, false,
@@ -644,7 +647,8 @@ public final class GtfsTripChangeAnalyzer {
         if (start >= 0 && start + sv.stops().size() <= members.size()) {
             CachedRouteStopMember[] ends = {members.get(start), members.get(start + sv.stops().size() - 1)};
             for (int end = 0; end < 2; end++) {
-                ids[end] = ends[end].osmType() + ends[end].osmId();
+                // a new stop of a route saved in a file has an id of that file only: it means nothing in a tag
+                ids[end] = ends[end].osmId() > 0 ? ends[end].osmType() + ends[end].osmId() : "";
                 String name = firstNonEmpty(ends[end].tags().get("name"), ends[end].name());
                 if (!name.isEmpty()) {
                     names[end] = name;

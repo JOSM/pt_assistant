@@ -59,6 +59,10 @@ final class OsmCacheSchema {
             + "round(100 * h.gpx_share, 1) AS gpx_pct, COALESCE(h.gpx_share >= " + LearnedHops.TRUSTED_SHARE + ", FALSE) AS trusted, "
             + "h.learned_at FROM learned_hop h LEFT JOIN osm_route rt ON rt.osm_id = h.relation_id "
             + "ORDER BY h.learned_at DESC, h.relation_id, h.from_pos",
+        // route relations that were edited and saved to a file, not uploaded (SavedRoutes); version: the server
+        // version they were edited from, 0 for a new one (then osm_id is an id of that file only)
+        "CREATE TABLE IF NOT EXISTS saved_route (file VARCHAR, saved_at TIMESTAMP, osm_id BIGINT, version INTEGER, "
+            + "tags_json VARCHAR, master_id BIGINT, master_tags_json VARCHAR, stops_json VARCHAR)",
         "CREATE TABLE IF NOT EXISTS osm_path_way (way_id BIGINT, version INTEGER, shape VARCHAR, length_m DOUBLE, "
             + "min_lat DOUBLE, min_lon DOUBLE, max_lat DOUBLE, max_lon DOUBLE)",
         // ways found near stops, nearest first; chosen: the one or two a vehicle stopping there runs on

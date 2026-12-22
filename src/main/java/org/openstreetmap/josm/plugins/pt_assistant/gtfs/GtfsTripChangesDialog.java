@@ -351,8 +351,12 @@ public final class GtfsTripChangesDialog extends JDialog {
                     hiddenTemporaryCount = res.temporaryVariantsHidden();
                     updateHeaderInfo(snapshot);
                     applyFilters();
+                    long saved = allRows.stream().map(TripChangeRow::osmRoute)
+                        .filter(o -> o != null && o.isSaved()).map(OsmCacheDb.CachedRouteRow::osmId).distinct().count();
                     String summary = trn("Scanned {0} cached OSM route.", "Scanned {0} cached OSM routes.",
                         res.osmRoutesScanned(), res.osmRoutesScanned())
+                        + (saved == 0 ? "" : " " + trn("{0} of them was edited and saved in a file, but not uploaded.",
+                            "{0} of them were edited and saved in files, but not uploaded.", saved, saved))
                         + " " + trn("{0} GTFS variant.", "{0} GTFS variants.",
                         res.gtfsVariantsScanned(), res.gtfsVariantsScanned());
                     if (hiddenTemporaryCount > 0 && !showTemporaryBox.isSelected()) {
@@ -413,11 +417,38 @@ public final class GtfsTripChangesDialog extends JDialog {
         updateButtonStates();
     }
 
+    /**
+     * Returns how the table names an OSM route: its id, and for a route that was edited and saved in a file but not
+     * uploaded, that file; a new one has no id outside the file.
+     */
+    static String osmLabel(OsmCacheDb.CachedRouteRow route) {
+        if (route == null) {
+            return "";
+        }
+        if (!route.isSaved()) {
+            return "r" + route.osmId();
+        }
+        String file = new java.io.File(route.savedIn()).getName();
+        return route.osmId() > 0 ? tr("r{0} (not uploaded, saved in {1})", String.valueOf(route.osmId()), file)
+            : tr("new (not uploaded, saved in {0})", file);
+    }
+
+    /** Returns the relation of a route saved in a file if it is in the edit layer, edited as saved; else null. */
+    private static OsmPrimitive savedRelationInEditLayer(OsmCacheDb.CachedRouteRow route) {
+        OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
+        if (layer == null || route.osmId() <= 0) {
+            // a new route's id belongs to its file: another new relation of this session can have it too
+            return null;
+        }
+        OsmPrimitive p = layer.getDataSet().getPrimitiveById(route.osmId(), OsmPrimitiveType.RELATION);
+        return p != null && p.isModified() && !p.isDeleted() ? p : null;
+    }
+
     private static boolean matchesQuery(TripChangeRow r, String q) {
         return contains(r.lineRef(), q)
             || contains(r.fromTo(), q)
             || contains(r.note(), q)
-            || (r.osmRoute() != null && (String.valueOf(r.osmRoute().osmId()).contains(q)
+            || (r.osmRoute() != null && (contains(osmLabel(r.osmRoute()), q)
                 || contains(r.osmRoute().name(), q)))
             || (r.gtfsVariant() != null && contains(r.gtfsVariant().variantKey(), q));
     }
@@ -450,7 +481,11 @@ public final class GtfsTripChangesDialog extends JDialog {
             return;
         }
         TripChangeRow row = sel.get(0);
-        if (row.osmRoute() != null) {
+        if (row.osmRoute() != null && row.osmRoute().isSaved() && savedRelationInEditLayer(row.osmRoute()) == null) {
+            // showing it would download the server copy, which is not what the row is about
+            statusLabel.setText(tr("This route was edited and saved in {0}, but not uploaded: open that file to see it.",
+                row.osmRoute().savedIn()));
+        } else if (row.osmRoute() != null) {
             JosmJump.show(
                 ReportJump.of(List.of("osm_type", "osm_id"),
                     List.of("r", String.valueOf(row.osmRoute().osmId()))),
@@ -464,8 +499,17 @@ public final class GtfsTripChangesDialog extends JDialog {
     }
 
     private void applySelectedRows() {
-        List<TripChangeRow> sel = getSelectedRows().stream().filter(TripChangeRow::hasTagEdits).toList();
+        List<TripChangeRow> withEdits = getSelectedRows().stream().filter(TripChangeRow::hasTagEdits).toList();
+        // a route saved in a file but not uploaded can only be updated in that file's layer, as it was saved
+        List<TripChangeRow> sel = withEdits.stream()
+            .filter(r -> !r.osmRoute().isSaved() || savedRelationInEditLayer(r.osmRoute()) != null).toList();
+        int notOpen = withEdits.size() - sel.size();
         if (sel.isEmpty()) {
+            if (notOpen > 0) {
+                statusLabel.setText(trn("The route was edited and saved in a file, but not uploaded: open that file "
+                    + "to update it.", "The routes were edited and saved in files, but not uploaded: open those files "
+                    + "to update them.", notOpen));
+            }
             return;
         }
         OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
@@ -477,16 +521,24 @@ public final class GtfsTripChangesDialog extends JDialog {
         }
         final DataSet ds = layer.getDataSet();
         Set<Long> routeIds = new LinkedHashSet<>();
+        Set<Long> toProvision = new LinkedHashSet<>();
         for (TripChangeRow r : sel) {
             routeIds.add(r.osmRoute().osmId());
+            if (!r.osmRoute().isSaved()) {
+                // the cache only has the server copy of a saved route; the layer has it as saved
+                toProvision.add(r.osmRoute().osmId());
+            }
         }
 
+        String notOpenMessage = notOpen == 0 ? "" : " " + trn("{0} route edited and saved in a file, but not uploaded, "
+            + "was left alone: open its file to update it.", "{0} routes edited and saved in files, but not uploaded, "
+            + "were left alone: open their files to update them.", notOpen, notOpen);
         applyBtn.setEnabled(false);
         statusLabel.setText(tr("Provisioning selected routes from cache and applying tag updates…"));
         new SwingWorker<List<OsmCacheDb.CachedObject>, Void>() {
             @Override
             protected List<OsmCacheDb.CachedObject> doInBackground() throws Exception {
-                return OsmCacheDb.collectRoutesByIds(routeIds);
+                return OsmCacheDb.collectRoutesByIds(toProvision);
             }
 
             @Override
@@ -507,11 +559,11 @@ public final class GtfsTripChangesDialog extends JDialog {
                         ds.setSelected(updated);
                         String msg = trn("Applied tag updates to {0} route relation.",
                             "Applied tag updates to {0} route relations.", res.updatedCount(), res.updatedCount());
-                        statusLabel.setText(msg + skippedMessage(res));
+                        statusLabel.setText(msg + skippedMessage(res) + notOpenMessage);
                     } else if (res.skippedStale() > 0 || res.skippedConflict() > 0) {
-                        statusLabel.setText(skippedMessage(res).trim());
+                        statusLabel.setText((skippedMessage(res) + notOpenMessage).trim());
                     } else {
-                        statusLabel.setText(tr("Selected routes already match the proposed tags."));
+                        statusLabel.setText(tr("Selected routes already match the proposed tags.") + notOpenMessage);
                     }
                 } catch (Exception e) {
                     Logging.warn(e);
@@ -584,7 +636,7 @@ public final class GtfsTripChangesDialog extends JDialog {
             return switch (col) {
                 case 0 -> formatKind(r.kind(), r.temporary());
                 case 1 -> r.lineRef();
-                case 2 -> r.osmRoute() != null ? "r" + r.osmRoute().osmId() : "";
+                case 2 -> osmLabel(r.osmRoute());
                 case 3 -> r.gtfsVariant() != null ? r.gtfsVariant().variantKey() : "";
                 case 4 -> r.fromTo();
                 case 5 -> r.osmStopCount() + " / " + r.gtfsStopCount();
