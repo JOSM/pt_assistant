@@ -160,7 +160,7 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.platformWordsField.setToolTipText(tr("The words before a platform number in the stop names, "
             + "abbreviations too (perron, perr., p.), comma-separated"));
         this.stopOperatorNameKeyField = new JTextField(profile.getConfiguredStopOperatorNameKey(), 25);
-        this.stopOperatorNameKeyField.setToolTipText(tr("The key that holds the operator's stop name where it differs "
+        this.stopOperatorNameKeyField.setToolTipText(tr("The key that holds the operator''s stop name where it differs "
             + "from name. Leave empty to derive it from the operator ref key: ref:X gives name:X."));
         this.disappearedFixmeField = new JTextField(profile.getConfiguredDisappearedFixme(), 40);
         this.disappearedFixmeField.setToolTipText(tr("The fixme put on a stop that the GTFS feed no longer has, for a "

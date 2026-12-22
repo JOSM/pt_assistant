@@ -535,7 +535,7 @@ public final class GtfsReferenceLookup {
             super(access, org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION);
             putValue(NAME, tr("Update stops from GTFS"));
             putValue(SHORT_DESCRIPTION,
-                tr("Fetch the stops of the matching GTFS variant and update this route's stop order"));
+                tr("Fetch the stops of the matching GTFS variant and update this route''s stop order"));
             new ImageProvider("dialogs/relation", "gpx_select.svg").getResource().attachImageIcon(this, true);
             updateEnabledState();
         }
