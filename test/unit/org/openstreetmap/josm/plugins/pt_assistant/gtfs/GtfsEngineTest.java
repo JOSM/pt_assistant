@@ -182,7 +182,8 @@ class GtfsEngineTest {
             new PlatformKey(OsmPrimitiveType.NODE, 1001),
             new PlatformKey(OsmPrimitiveType.NODE, 1002)
         );
-        int[] matches = GtfsRouteMatcher.matchRoutes(List.of(variant), List.of(keys), List.of(existing));
+        int[] matches = GtfsRouteMatcher.matchRoutes(List.of(variant), List.of(keys), List.of(existing),
+            Map.of("r1", route), GtfsOperatorProfile.GENERIC);
         assertEquals(0, matches[0]);
 
         Command cmd = GtfsOsmIntegrator.buildApplyVariantCommand(ds, route, variant, null, stops, existing, true);
@@ -565,7 +566,8 @@ class GtfsEngineTest {
             new PlatformKey(OsmPrimitiveType.NODE, 4001),
             new PlatformKey(OsmPrimitiveType.NODE, 4002)
         );
-        int[] matches = GtfsRouteMatcher.matchRoutes(List.of(variant), List.of(keys), List.of(otherLine));
+        int[] matches = GtfsRouteMatcher.matchRoutes(List.of(variant), List.of(keys), List.of(otherLine),
+            Map.of(), GtfsOperatorProfile.GENERIC);
         assertEquals(-1, matches[0]);
 
         Map<String, List<org.openstreetmap.josm.data.osm.OsmPrimitive>> idx =
@@ -672,7 +674,8 @@ class GtfsEngineTest {
             new PlatformKey(OsmPrimitiveType.NODE, 5002)
         );
         int[] modeMismatch = GtfsRouteMatcher.matchRoutes(
-            List.of(busVar), List.of(k12), List.of(railRel), Map.of("r_bus", "bus"));
+            List.of(busVar), List.of(k12), List.of(railRel),
+            Map.of("r_bus", new GtfsRoute("r_bus", "1", "", 3, "")), GtfsOperatorProfile.GENERIC);
         assertEquals(-1, modeMismatch[0]);
 
         // Bipartite augmenting-path check: v0 can match rel0 (perfect) or rel1 (1 extra stop);
@@ -696,7 +699,9 @@ class GtfsEngineTest {
         GtfsVariant v1 = new GtfsVariant("r1", List.of("s1", "s2"), 5, "", "B");
         rel1.put("gtfs:route_id", "r0"); // restrict rel1 to r0 so v1 can only match rel0
         int[] bipartite = GtfsRouteMatcher.matchRoutes(
-            List.of(v0, v1), List.of(k12, k12), List.of(rel0, rel1), Map.of("r0", "bus", "r1", "bus"));
+            List.of(v0, v1), List.of(k12, k12), List.of(rel0, rel1),
+            Map.of("r0", new GtfsRoute("r0", "1", "", 3, ""), "r1", new GtfsRoute("r1", "2", "", 3, "")),
+            GtfsOperatorProfile.GENERIC);
         assertEquals(1, bipartite[0]);
         assertEquals(0, bipartite[1]);
 

@@ -693,31 +693,11 @@ public final class GtfsTripChangeAnalyzer {
         if (!compatibleModes(osm.route(), gtfs.route().getOsmRouteType())) {
             return false;
         }
-        String gRouteId = safe(gtfs.route().getRouteId());
-        String oRouteId = safe(osm.gtfsRouteId());
-        if (!oRouteId.isEmpty() && !gRouteId.isEmpty()) {
-            return oRouteId.equals(gRouteId);
-        }
         String opRefKey = profile.getOperatorRefKey();
-        if (!opRefKey.isEmpty()) {
-            String gLineId = profile.resolveLineId(gRouteId);
-            String oLineId = firstNonEmpty(osm.tags().get(opRefKey), osm.masterTags().get(opRefKey));
-            if (!gLineId.isEmpty() && !oLineId.isEmpty()) {
-                return gLineId.equals(oLineId);
-            }
-        }
-        String gRef = safe(gtfs.route().getShortName());
-        String oRef = effectiveLineRef(osm);
-        if (gRef.isEmpty() || oRef.isEmpty() || !gRef.equalsIgnoreCase(oRef)) {
-            return false;
-        }
-        // If both sides declare an operator, require them to agree
-        String profOp = safe(profile.getOperatorTag());
-        String oOp = firstNonEmpty(osm.operator(), osm.masterTags().get("operator"));
-        if (!profOp.isEmpty() && !oOp.isEmpty() && !profOp.equalsIgnoreCase(oOp)) {
-            return false;
-        }
-        return true;
+        return GtfsLineIdentity.compare(osm.gtfsRouteId(),
+            opRefKey.isEmpty() ? "" : firstNonEmpty(osm.tags().get(opRefKey), osm.masterTags().get(opRefKey)),
+            effectiveLineRef(osm), firstNonEmpty(osm.operator(), osm.masterTags().get("operator")),
+            gtfs.route().getRouteId(), gtfs.route().getShortName(), profile) == GtfsLineIdentity.Verdict.SAME;
     }
 
     /** Modes that feeds and mappers use for the same service; see {@link #compatibleModes}. */
@@ -730,7 +710,7 @@ public final class GtfsTripChangeAnalyzer {
      * Returns whether an OSM {@code route=} value and the mode of a GTFS route can be the same service: equal, or in
      * one group (a trolleybus mapped as a bus route, light rail as tram or train). An empty side is no evidence.
      */
-    static boolean compatibleModes(String osmMode, String gtfsMode) {
+    public static boolean compatibleModes(String osmMode, String gtfsMode) {
         String o = safe(osmMode).toLowerCase(Locale.ROOT);
         String g = safe(gtfsMode).toLowerCase(Locale.ROOT);
         if (o.isEmpty() || g.isEmpty() || o.equals(g)) {

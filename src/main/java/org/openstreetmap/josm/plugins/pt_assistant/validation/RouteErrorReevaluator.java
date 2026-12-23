@@ -105,7 +105,11 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         // a stop area without a stop position or a platform, told by their code
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_STOPS,
                 PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_PLATFORM),
-            TestError::getCode, RouteErrorReevaluator::stopAreaErrors));
+            TestError::getCode, RouteErrorReevaluator::stopAreaErrors),
+        // a route in the route_master of another line, told by the two; the relation is either of them
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_ROUTE_MASTER_MEMBER),
+            error -> new HashSet<Object>(error.getPrimitives()),
+            relation -> RouteMasterChecker.check(new PTAssistantValidatorTest(), relation)));
 
     /** The relations that changed, by data set. Only used on the event dispatch thread. */
     private final Map<DataSet, Set<Relation>> pending = new LinkedHashMap<>();
@@ -535,7 +539,8 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
     public void tagsChanged(TagsChangedEvent event) {
         OsmPrimitive primitive = event.getPrimitive();
         if (primitive instanceof Relation relation
-                && changesKeys(event.getOriginalKeys(), relation.getKeys(), ROUTE_KEYS)) {
+                && (changesKeys(event.getOriginalKeys(), relation.getKeys(), ROUTE_KEYS)
+                    || changesKeys(event.getOriginalKeys(), relation.getKeys(), operatorRefKeys(event)))) {
             schedule(event.getDataset(), List.of(relation));
         } else if (primitive != null && !(primitive instanceof Relation)) {
             // the type of a road, whether it is under construction or oneway; the tags of a stop decide whether it
@@ -566,7 +571,17 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
 
     /** The tags of a route that change which errors it has. */
     private static final Set<String> ROUTE_KEYS = Set.of("type", "route", "public_transport:version",
-        "fixme:relation", "from", "to", "public_transport");
+        "fixme:relation", "from", "to", "public_transport", "route_master", "ref");
+
+    /** Returns the ref:* keys of a primitive before and after a change of its tags. */
+    private static Set<String> operatorRefKeys(TagsChangedEvent event) {
+        Set<String> keys = new HashSet<>(event.getPrimitive().getKeys().keySet());
+        if (event.getOriginalKeys() != null) {
+            keys.addAll(event.getOriginalKeys().keySet());
+        }
+        keys.removeIf(key -> !key.startsWith("ref:"));
+        return keys;
+    }
 
     private static boolean changesKeys(Map<String, String> oldKeys, Map<String, String> newKeys, Set<String> keys) {
         for (String key : keys) {
