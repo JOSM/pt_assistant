@@ -177,21 +177,41 @@ public final class OsmCacheUpdater {
      * ({@link StopAdjacency}).
      */
     static void storeAdjacency(DataSet answer) throws SQLException {
-        storeAdjacency(answer, stop -> true);
+        OsmCacheDb.storeStopAdjacency(adjacency(answer, stop -> true));
     }
 
-    /** Does the same for those stops of a download that {@code which} accepts. */
-    static void storeAdjacency(DataSet answer, java.util.function.Predicate<OsmPrimitive> which) throws SQLException {
-        List<StopAdjacency.Result> results;
+    /**
+     * Does the same for a download that has routes with their ways, but not every road next to the stops: only for
+     * the stops for which a way was found.
+     *
+     * @param answer the download
+     * @param known the stops to leave as they are
+     * @return the stops whose ways were stored
+     */
+    static Set<OsmCacheDb.ObjRef> storeAdjacencyFound(DataSet answer, Set<OsmCacheDb.ObjRef> known)
+        throws SQLException {
+        List<StopAdjacency.Result> found = adjacency(answer, stop -> !known.contains(ref(stop))).stream()
+            .filter(r -> !r.chosen().isEmpty()).toList();
+        OsmCacheDb.storeStopAdjacency(found);
+        Set<OsmCacheDb.ObjRef> stops = new HashSet<>();
+        found.forEach(r -> stops.add(ref(r.stop())));
+        return stops;
+    }
+
+    private static OsmCacheDb.ObjRef ref(OsmPrimitive p) {
+        return new OsmCacheDb.ObjRef(OsmCacheDb.typeCode(p), p.getUniqueId());
+    }
+
+    private static List<StopAdjacency.Result> adjacency(DataSet answer,
+        java.util.function.Predicate<OsmPrimitive> which) {
         answer.getReadLock().lock();
         try {
-            results = StopAdjacency.of(answer.allPrimitives().stream()
+            return StopAdjacency.of(answer.allPrimitives().stream()
                 .filter(p -> !p.isNew() && !p.isIncomplete() && p.isVisible() && OsmCacheDb.isStop(p)
                     && which.test(p)).toList());
         } finally {
             answer.getReadLock().unlock();
         }
-        OsmCacheDb.storeStopAdjacency(results);
     }
 
     /** Runs a job on the cache thread, after the jobs submitted before it. Failures are logged and shown. */

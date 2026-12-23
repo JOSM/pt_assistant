@@ -438,7 +438,7 @@ public class GtfsBrowserDialog extends JFrame {
                             view.getMinLat(), view.getMinLon(), view.getMaxLat(), view.getMaxLon());
                     }
                 }
-                new GtfsTripChangesDialog(GtfsBrowserDialog.this, feedId, feed, profile, initialBox)
+                new GtfsTripChangesDialog(GtfsBrowserDialog.this, feedId, feed, profile, initialBox, osmModes(allRoutes))
                     .setVisible(true);
             }
         }.execute();
@@ -613,11 +613,11 @@ public class GtfsBrowserDialog extends JFrame {
         boolean running = OsmCacheSeeder.isRunning();
         updateCacheBtn.setText(running ? tr("Stop cache update") : tr("Update OSM cache…"));
         updateCacheBtn.setToolTipText(running ? tr("Stop downloading. What has arrived stays in the cache.")
-            : tr("Download all public transport in the area of this feed again, for its modes of transport"));
+            : tr("Download the public transport in the area of this feed again, for its modes of transport"));
     }
 
     /**
-     * Asks whether to download all public transport in the area of the feed into the OSM cache, and starts it.
+     * Asks whether to download the public transport in the area of the feed into the OSM cache, and starts it.
      *
      * @param requested true if the user asked for it; false to propose it only if the feed is opened for the first
      *     time and its area was not downloaded yet
@@ -667,13 +667,13 @@ public class GtfsBrowserDialog extends JFrame {
         int tiles = OsmCacheSeeder.tileCount(area);
         List<String> lines = new ArrayList<>();
         lines.add(last == null
-            ? tr("Download all public transport in the area of this feed into the OSM cache?")
-            : tr("Download all public transport in the area of this feed again, to bring the OSM cache up to date?"));
+            ? tr("Download the public transport in the area of this feed into the OSM cache?")
+            : tr("Download the public transport in the area of this feed again, to bring the OSM cache up to date?"));
         lines.add(tr("The stops, stop areas and routes are then at hand for all lines, and need not be fetched per line."));
         lines.add(" ");
         lines.add(tr("Area: the stops of the feed and {0} m around them, about {1} km²",
             Math.round(OsmCacheSeeder.MARGIN_METRES), Math.round(OsmStopBboxFetcher.estimateAreaKm2(area))));
-        lines.add(tr("Routes with their ways: {0}", String.join(", ", modes)));
+        lines.add(tr("All stops, and the routes with their ways of: {0}", String.join(", ", modes)));
         lines.add(trn("{0} request to {1} for the area, then more for the ways of the routes",
             "{0} requests to {1} for the area, then more for the ways of the routes", tiles, tiles,
             OverpassServer.name()));

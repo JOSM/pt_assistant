@@ -22,7 +22,6 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
-import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -33,12 +32,12 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.tools.Logging;
 
 /**
- * Fills the OSM cache with all public transport in the area of a GTFS feed, or brings it up to date as a whole. Start
- * it only after the user agreed: for a large feed this takes many requests to Overpass.
+ * Fills the OSM cache with the public transport in the area of a GTFS feed, for its modes of transport, or brings it
+ * up to date as a whole. Start it only after the user agreed: for a large feed this takes many requests to Overpass.
  *
- * <p>First the area is downloaded in tiles: the stops, stop areas, routes and route_masters, and the roads and rails
- * next to the stops. Then the ways of the routes are downloaded, for the modes of the feed only, some routes at a
- * time. When all of it arrived, what is in the cache but not in OSM any more is removed.
+ * <p>First the area is downloaded in tiles: the stops and stop areas, and the routes of these modes with their
+ * route_masters. Then the ways of the routes are downloaded, some routes at a time; they also tell which ways the
+ * stops are on. When all of it arrived, what is in the cache but not in OSM any more is removed.
  *
  * <p>Each request is a job of its own on the cache thread, so that other work with the cache goes on in between. A
  * busy server is asked again later; a request that is too much for it is split. What arrived is kept, also if the
@@ -53,8 +52,6 @@ public final class OsmCacheSeeder {
     /** How many times the sides of a tile may be halved when a request is too much for the server. */
     static final int MAX_SPLITS = 3;
     static final int ROUTES_PER_REQUEST = 40;
-    /** How far around a tile is downloaded, so that what lies next to a stop on its edge comes with it. */
-    private static final double TILE_MARGIN_DEG = 0.001;
     /** How often a busy server is asked for the same. */
     static final int MAX_BUSY_ATTEMPTS = 7;
     /** How often a server that may be busy, or may find the request too much, is asked before splitting it. */
@@ -64,10 +61,6 @@ public final class OsmCacheSeeder {
     private static final int PAUSE_SECONDS = 1;
     private static final int FIRST_WAIT_SECONDS = 15;
     private static final int LONGEST_WAIT_SECONDS = 300;
-    /** All modes whose routes are recorded; the area then counts as downloaded for the trip changes of any feed. */
-    private static final Set<String> ALL_MODES = Set.of("bus", "tram", "trolleybus", "train", "light_rail", "subway",
-        "ferry", "coach", "share_taxi", "monorail", "funicular", "aerialway");
-
     private static volatile OsmCacheSeeder current;
 
     /** Sends a query to Overpass. */
@@ -122,6 +115,8 @@ public final class OsmCacheSeeder {
     private final Set<ObjRef> routes = new HashSet<>();
     /** The routes whose ways are to be downloaded, those of one line together: they share most of their ways. */
     private final Map<String, Long> routesByLine = new TreeMap<>();
+    /** The stops whose ways are known, from before or from the routes downloaded so far. */
+    private final Set<ObjRef> linked = new HashSet<>();
     private boolean waysPhase;
     private int done;
     private boolean ended;
@@ -154,7 +149,7 @@ public final class OsmCacheSeeder {
             (seconds, job) -> CompletableFuture.delayedExecutor(seconds, TimeUnit.SECONDS)
                 .execute(() -> OsmCacheUpdater.submit(job)));
         OsmCacheUpdater.submit(current::next);
-        OsmCacheStatus.set(tr("OSM cache: downloading all public transport in the area of the feed…"));
+        OsmCacheStatus.set(tr("OSM cache: downloading the public transport in the area of the feed…"));
         return true;
     }
 
@@ -206,6 +201,7 @@ public final class OsmCacheSeeder {
             }
             if (todo.isEmpty() && !waysPhase) {
                 waysPhase = true;
+                linked.addAll(OsmCacheDb.linkedStops());
                 List<Long> ids = new ArrayList<>(routesByLine.values());
                 for (int i = 0; i < ids.size(); i += ROUTES_PER_REQUEST) {
                     todo.add(Step.ofRoutes(ids.subList(i, Math.min(ids.size(), i + ROUTES_PER_REQUEST))));
@@ -226,7 +222,7 @@ public final class OsmCacheSeeder {
     }
 
     private void run(Step step) throws SQLException {
-        String query = step.tile() == null ? routesQuery(step.routes()) : tileQuery(step.tile());
+        String query = step.tile() == null ? routesQuery(step.routes()) : tileQuery(step.tile(), modes);
         Logging.debug(query);
         boolean busy = false;
         String error;
@@ -237,7 +233,9 @@ public final class OsmCacheSeeder {
             OsmCacheDb.ingest(result.dataSet().allPrimitives());
             if (error == null) {
                 if (step.tile() != null) {
-                    tileArrived(step.tile(), result.dataSet());
+                    tileArrived(result.dataSet());
+                } else {
+                    linked.addAll(OsmCacheUpdater.storeAdjacencyFound(result.dataSet(), linked));
                 }
                 done++;
                 scheduler.later(PAUSE_SECONDS, this::next);
@@ -273,7 +271,7 @@ public final class OsmCacheSeeder {
         scheduler.later(wait, this::next);
     }
 
-    private void tileArrived(BBox tile, DataSet answer) throws SQLException {
+    private void tileArrived(DataSet answer) {
         for (OsmPrimitive p : answer.allNonDeletedPrimitives()) {
             if (p.isIncomplete() || p.isNew()) {
                 continue;
@@ -281,28 +279,21 @@ public final class OsmCacheSeeder {
             if (OsmCacheDb.isStop(p)) {
                 stops.add(new ObjRef(OsmCacheDb.typeCode(p), p.getUniqueId()));
             } else if (p instanceof Relation r && r.hasTag("type", "route")
-                    && routes.add(new ObjRef("r", r.getUniqueId())) && modes.contains(r.get("route"))) {
+                    && routes.add(new ObjRef("r", r.getUniqueId()))) {
                 routesByLine.put(String.join("|", r.get("route"), String.valueOf(r.get("operator")),
                     String.valueOf(r.get("ref")), String.valueOf(r.getUniqueId())), r.getUniqueId());
             }
         }
-        // the roads next to a stop in the margin may be missing; that stop is for the tile it lies in
-        OsmCacheUpdater.storeAdjacency(answer, p -> {
-            LatLon at = p.getBBox().getCenter();
-            return at != null && at.lat() >= tile.minLat() && at.lat() <= tile.maxLat()
-                && at.lon() >= tile.minLon() && at.lon() <= tile.maxLon();
-        });
     }
 
     /** Everything arrived: what the area has in the cache but not in OSM is gone. */
     private void finish() throws SQLException {
         // what the cache stored since then (an upload, say) may be missing from the answers without being gone
         Instant storedBefore = started.minus(OsmCacheDb.OVERPASS_LAG);
-        int removed = OsmCacheDb.reconcileRoutesInBbox(bbox, routes, storedBefore)
+        int removed = OsmCacheDb.reconcileRoutesInBbox(bbox, routes, storedBefore, modes)
             + OsmCacheDb.reconcileStopsInBbox(bbox, stops, storedBefore);
         OsmCacheDb.recordStopBboxFetch(bbox, stops.size());
-        OsmCacheDb.recordRouteBboxFetch(bbox, routes.size());
-        OsmCacheDb.recordAreaFetch(feedId, bbox, modes);
+        OsmCacheDb.recordAreaFetch(feedId, bbox, modes, routes.size());
         end(tr("OSM cache: the area of the feed is complete.")
             + " " + trn("{0} stop.", "{0} stops.", stops.size(), stops.size())
             + " " + trn("{0} route.", "{0} routes.", routes.size(), routes.size())
@@ -353,20 +344,17 @@ public final class OsmCacheSeeder {
      * Builds the query for a tile. The box is given to each selector, not to the whole query: a route_master is never
      * in a box, since it has no members with a position.
      */
-    static String tileQuery(BBox tile) {
-        BBox b = tile.grow(TILE_MARGIN_DEG);
+    static String tileQuery(BBox tile, Collection<String> modes) {
+        // a hair more, so that rounding leaves no gap between the tiles
+        BBox b = tile.grow(1e-6);
         String box = String.format(Locale.ROOT, "(%.6f,%.6f,%.6f,%.6f)", b.minLat(), b.minLon(), b.maxLat(), b.maxLon());
         return "[out:xml][timeout:180];\n(\n" + OsmStopBboxFetcher.stopSelectors(box) + ")->.stops;\n"
             + "(rel(bn.stops)[\"public_transport\"=\"stop_area\"];"
             + " rel(bw.stops)[\"public_transport\"=\"stop_area\"];)->.areas;\n"
-            + "rel[\"type\"=\"route\"][\"route\"~\"^(" + String.join("|", new TreeSet<>(ALL_MODES)) + ")$\"]" + box
+            + "rel[\"type\"=\"route\"][\"route\"~\"^(" + String.join("|", new TreeSet<>(modes)) + ")$\"]" + box
             + "->.routes;\n"
             + "rel(br.routes)[\"type\"=\"route_master\"]->.masters;\n"
-            + String.format(Locale.ROOT, "way(around.stops:%.0f)[highway][highway!~\"^(%s)$\"]->.roads;%n",
-                StopAdjacency.WAY_RADIUS_METRES, OsmCacheUpdater.NOT_FOR_VEHICLES)
-            + String.format(Locale.ROOT, "way(around.stops:%.0f)[railway~\"^(tram|rail|light_rail|subway|monorail)$\"]"
-                + "->.rails;%n", StopAdjacency.WAY_RADIUS_METRES)
-            + "(.stops; .areas; .routes; .masters; .roads; .rails;)->.all;\n"
+            + "(.stops; .areas; .routes; .masters;)->.all;\n"
             + ".all out meta;\nway.all->.ways;\nnode(w.ways);\nout meta qt;\n";
     }
 

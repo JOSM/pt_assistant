@@ -102,7 +102,7 @@ class OsmCacheSeederTest {
         return r;
     }
 
-    /** Returns two stops, a bus and a tram route for a tile; for the ways of routes, the bus route with its way. */
+    /** Returns two stops and a bus route for a tile; for the ways of routes, the bus route with its way. */
     private static OverpassResult answer(String query) {
         DataSet ds = new DataSet();
         Node a = stop(ds, 1, 4.65);
@@ -116,7 +116,6 @@ class OsmCacheSeederTest {
         ds.addPrimitive(to);
         Way w = new Way(31, 1);
         if (isTile(query)) {
-            route(ds, 12, "tram", a, b);
             // not downloaded with the tile
             w = new Way(31);
             ds.addPrimitive(w);
@@ -132,9 +131,16 @@ class OsmCacheSeederTest {
     @Test
     void downloadsTheAreaThenTheWaysOfTheRoutesOfTheFeedsModes() throws Exception {
         assertNull(OsmCacheDb.latestAreaFetch(ONE_TILE, BUS));
+        // of a mode that is not asked for: it is not in the answer, but that does not mean it is gone
+        DataSet old = new DataSet();
+        route(old, 12, "tram", stop(old, 1, 4.65), stop(old, 2, 4.70));
+        route(old, 13, "bus", old.getNodes().toArray(new Node[0]));
+        OsmCacheDb.ingestSnapshots(old.allPrimitives().stream().map(OsmCacheDb::snapshot).toList(),
+            Instant.now().minus(Duration.ofDays(30)), false);
         run(OsmCacheSeederTest::answer);
 
         assertEquals(2, queries.size());
+        assertTrue(queries.get(0).contains("\"^(bus)$\""), queries.get(0));
         assertTrue(isTile(queries.get(0)));
         assertTrue(queries.get(1).contains("rel(id:11)"), queries.get(1));
         assertEquals(Set.of(11L, 12L), Set.copyOf(OsmCacheDb.loadCachedRoutesInBbox(ONE_TILE).stream()
@@ -142,7 +148,12 @@ class OsmCacheSeederTest {
         assertEquals(List.of(List.of("11")),
             OsmCacheDb.select("SELECT osm_id FROM osm_route WHERE shape IS NOT NULL").rows());
         assertNotNull(OsmCacheDb.latestCoveringStopBboxFetch(ONE_TILE));
-        assertNotNull(OsmCacheDb.latestCoveringRouteBboxFetch(ONE_TILE));
+        // the ways next to the stops are known from the route
+        assertEquals(2, OsmCacheDb.linkedStops().size());
+        // enough for the trips of a feed with buses, not for one with trams
+        assertEquals(1, OsmCacheDb.latestCoveringRouteBboxFetch(ONE_TILE, BUS).routeCount());
+        assertNull(OsmCacheDb.latestCoveringRouteBboxFetch(ONE_TILE, Set.of("bus", "tram")));
+        assertNull(OsmCacheDb.latestCoveringRouteBboxFetch(ONE_TILE));
     }
 
     @Test
