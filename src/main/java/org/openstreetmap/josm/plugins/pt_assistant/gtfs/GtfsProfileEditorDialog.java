@@ -439,9 +439,15 @@ public class GtfsProfileEditorDialog extends JDialog {
         resetBtn.setEnabled(GtfsOperatorProfile.hasUserOverride(initialProfile.getId()));
         resetBtn.addActionListener(e -> resetProfile());
         JButton exportBtn = new JButton(tr("Export JSON..."));
+        exportBtn.setToolTipText(tr("Save this profile as a file, to share it with other mappers"));
         exportBtn.addActionListener(e -> exportJson());
+        JButton importBtn = new JButton(tr("Import JSON..."));
+        importBtn.setToolTipText(tr("Use a profile that another mapper exported, so that a community works with the "
+            + "same rules"));
+        importBtn.addActionListener(e -> importJson());
         leftBtns.add(resetBtn);
         leftBtns.add(exportBtn);
+        leftBtns.add(importBtn);
 
         JPanel rightBtns = new JPanel(new FlowLayout(FlowLayout.RIGHT, 6, 0));
         JButton saveBtn = new JButton(tr("Save"));
@@ -591,6 +597,35 @@ public class GtfsProfileEditorDialog extends JDialog {
             JOptionPane.showMessageDialog(this,
                 tr("Could not export profile:\n{0}", ex.getMessage()),
                 tr("Export Error"), JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void importJson() {
+        JFileChooser chooser = new JFileChooser();
+        chooser.setFileFilter(new FileNameExtensionFilter(tr("JSON files (*.json)"), "json"));
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) {
+            return;
+        }
+        try {
+            GtfsOperatorProfile imported = GtfsOperatorProfile.readProfileFile(chooser.getSelectedFile().toPath());
+            boolean exists = GtfsOperatorProfile.loadAllProfiles().stream()
+                .anyMatch(p -> p.getId().equals(imported.getId()));
+            String question = exists
+                ? tr("Replace the profile ''{0}'' with the imported ''{1}''? Your own edits of it are lost; "
+                    + "\"Reset to Built-in Default\" brings back the built-in one.", imported.getId(), imported.getName())
+                : tr("Add the imported profile ''{0}'' ({1})?", imported.getName(), imported.getId());
+            if (JOptionPane.showConfirmDialog(this, question, tr("Import Profile"), JOptionPane.OK_CANCEL_OPTION)
+                != JOptionPane.OK_OPTION) {
+                return;
+            }
+            GtfsOperatorProfile.saveToUserDirectory(imported);
+            selectedProfileId = imported.getId();
+            savedOrReset = true;
+            dispose();
+        } catch (Exception ex) {
+            JOptionPane.showMessageDialog(this,
+                tr("Could not import profile:\n{0}", ex.getMessage()),
+                tr("Import Error"), JOptionPane.ERROR_MESSAGE);
         }
     }
 

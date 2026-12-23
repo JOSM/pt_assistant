@@ -1,6 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringWriter;
@@ -1019,6 +1020,34 @@ public final class GtfsOperatorProfile {
         Files.createDirectories(file.getParent());
         Files.writeString(file, profile.toJsonString() + "\n", StandardCharsets.UTF_8);
         return file;
+    }
+
+    /**
+     * Reads a profile file that a mapper exported, with the settings it predates taken from the built-in profile of
+     * the same id, as for the user's own copies.
+     *
+     * @param file the profile file
+     * @return the profile
+     * @throws IOException if the file cannot be read or is no profile
+     */
+    public static GtfsOperatorProfile readProfileFile(Path file) throws IOException {
+        String json = Files.readString(file, StandardCharsets.UTF_8);
+        GtfsOperatorProfile profile;
+        try (InputStream in = new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8))) {
+            profile = fromJson(in);
+        }
+        GtfsOperatorProfile builtin = null;
+        for (String resource : BUILTIN_PROFILES) {
+            try (InputStream in = GtfsOperatorProfile.class.getResourceAsStream(resource)) {
+                if (in != null) {
+                    GtfsOperatorProfile b = fromJson(in);
+                    if (b.getId().equals(profile.getId())) {
+                        builtin = b;
+                    }
+                }
+            }
+        }
+        return inheritNewSettings(profile, json, builtin);
     }
 
     public static boolean deleteUserOverride(String profileId) throws IOException {
