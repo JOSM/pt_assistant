@@ -52,6 +52,15 @@ public final class PluginInstaller {
         }
     }
 
+    /**
+     * Installs and enables the plugin, without asking. Call on the event dispatch thread.
+     *
+     * @param name the plugin's name
+     */
+    public static void install(String name) {
+        MainApplication.worker.submit(new InstallTask(name, () -> isLoaded(name), () -> { }));
+    }
+
     /** Returns a copy of the list of enabled plugins with {@code name} added, if it is not there yet. */
     public static List<String> withPlugin(List<String> enabled, String name) {
         List<String> plugins = new ArrayList<>(enabled);

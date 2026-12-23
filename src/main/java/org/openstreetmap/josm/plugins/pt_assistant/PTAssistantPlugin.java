@@ -101,7 +101,6 @@ public class PTAssistantPlugin extends Plugin {
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("focusedWindow", PTAssistantLayerManager.PTLM);
         MainApplication.getLayerManager().addLayerChangeListener(new OnewayValidationReevaluator());
         MainApplication.getLayerManager().addAndFireLayerChangeListener(new RouteErrorReevaluator());
-        initialiseWizard();
         initialiseShortcutsForCreatePlatformNode();
         addButtonsToRelationEditor();
     }
@@ -119,6 +118,7 @@ public class PTAssistantPlugin extends Plugin {
             newFrame.addMapMode(new IconToggleButton(new AddStopPositionAction()));
             newFrame.addMapMode(new IconToggleButton(new EdgeSelectionAction()));
             newFrame.addMapMode(new IconToggleButton(new DoubleSplitAction()));
+            org.openstreetmap.josm.plugins.pt_assistant.wizard.PTWizard.offerOnce();
         } else if (newFrame == null) {
             clearHighlightedRelations();
         }
@@ -214,12 +214,6 @@ public class PTAssistantPlugin extends Plugin {
             }
         });
         return viewModeMenu;
-    }
-
-    private static void initialiseWizard() {
-        PTWizardAction wizard = new PTWizardAction();
-        wizard.noDialogBox = true;
-        wizard.actionPerformed(null);
     }
 
     private static void initialiseShortcutsForCreatePlatformNode() {

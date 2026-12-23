@@ -18,7 +18,9 @@ public class GtfsBrowserAction extends JosmAction {
             "gtfs",
             tr("Browse GTFS Parquet/CSV feeds, inspect schedules, load GPX shapes, and integrate into OSM"),
             null,
-            false
+            true,
+            "pt_assistant/gtfsbrowser",
+            true
         );
     }
 
