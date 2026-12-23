@@ -2962,20 +2962,6 @@ public final class OsmCacheDb {
         return all == null || (some != null && some.fetchedAt().isAfter(all.fetchedAt())) ? some : all;
     }
 
-    /** Returns the stops of which it is known which ways they are next to, or that there are none. */
-    static Set<ObjRef> linkedStops() throws SQLException {
-        Set<ObjRef> out = new HashSet<>();
-        synchronized (LOCK) {
-            try (Connection conn = open(); Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(
-                    "SELECT stop_type, stop_id FROM osm_stop_link WHERE ways_from IS NOT NULL")) {
-                while (rs.next()) {
-                    out.add(new ObjRef(rs.getString(1), rs.getLong(2)));
-                }
-            }
-        }
-        return out;
-    }
-
     /**
      * Returns the most recent cached route-bbox snapshot that completely covers {@code bbox}, or {@code null} if none.
      */
