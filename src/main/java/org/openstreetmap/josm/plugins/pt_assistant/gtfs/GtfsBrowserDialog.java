@@ -37,6 +37,7 @@ import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
+import javax.swing.JList;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -746,13 +747,13 @@ public class GtfsBrowserDialog extends JFrame {
         for (GtfsVariant v : variants) {
             variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, currentStops, platformsByRef, activeDs));
         }
-        Map<String, String> routeModes = new HashMap<>();
+        Map<String, GtfsRoute> routes = new HashMap<>();
         for (VariantRow r : currentRows) {
             if (r.route != null) {
-                routeModes.put(r.variant.getRouteId(), r.route.getOsmRouteType());
+                routes.put(r.variant.getRouteId(), r.route);
             }
         }
-        int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations, routeModes);
+        int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations, routes, profile);
         List<VariantRow> rematched = new ArrayList<>(currentRows.size());
         for (int i = 0; i < currentRows.size(); i++) {
             VariantRow old = currentRows.get(i);
@@ -940,14 +941,8 @@ public class GtfsBrowserDialog extends JFrame {
                 for (GtfsVariant v : variants) {
                     variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, stops, platformsByRef, activeDs));
                 }
-                Map<String, String> routeModes = new HashMap<>();
-                for (GtfsVariant v : variants) {
-                    GtfsRoute r = routeByIdSnapshot.get(v.getRouteId());
-                    if (r != null) {
-                        routeModes.put(v.getRouteId(), r.getOsmRouteType());
-                    }
-                }
-                int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations, routeModes);
+                int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations,
+                    routeByIdSnapshot, profileSnapshot);
 
                 List<VariantRow> rows = new ArrayList<>(variants.size());
                 for (int i = 0; i < variants.size(); i++) {
@@ -1314,18 +1309,16 @@ public class GtfsBrowserDialog extends JFrame {
                 .collect(Collectors.toList());
             Continuation applyAndSelect = new Continuation(() -> {
                 try {
-                    boolean ok = true;
-                    if (choices.applyOsm()) {
-                        ok = applyVariantsToOsm(rows);
-                    }
+                    List<VariantRow> done = choices.applyOsm() ? applyVariantsToOsm(rows) : rows;
+                    boolean ok = !done.isEmpty();
                     if (ok && choices.selectOsm()) {
-                        int count = selectMatchedRelations(rows, false);
+                        int count = selectMatchedRelations(done, false);
                         statusLabel.setText(trn("Done for {0} variant.", "Done for {0} variants.",
-                            rows.size(), rows.size())
+                            done.size(), done.size())
                             + " " + trn("{0} relation selected.", "{0} relations selected.", count, count));
                     } else if (ok) {
                         statusLabel.setText(trn("Done for {0} variant.", "Done for {0} variants.",
-                            rows.size(), rows.size()));
+                            done.size(), done.size()));
                     }
                 } finally {
                     finished.run();
@@ -1370,16 +1363,49 @@ public class GtfsBrowserDialog extends JFrame {
         }
     }
 
-    /** Returns whether the variants were applied. */
-    private boolean applyVariantsToOsm(List<VariantRow> selected) {
+    /**
+     * Asks what to do with the variants whose matched route has changes of the mapper that are not uploaded yet.
+     *
+     * @return the variants to apply; empty if none is to be applied
+     */
+    private List<VariantRow> confirmUnsavedRoutes(List<VariantRow> rows) {
+        List<VariantRow> unsaved = rows.stream().filter(r -> GtfsUnsavedRoutes.hasOtherChanges(r.matchedRelation))
+            .collect(Collectors.toList());
+        if (unsaved.isEmpty()) {
+            return rows;
+        }
+        JList<String> list = new JList<>(unsaved.stream()
+            .map(r -> r.number + ": " + VariantTableModel.describe(r.matchedRelation)).toArray(String[]::new));
+        list.setVisibleRowCount(Math.min(unsaved.size(), 10));
+        JPanel panel = new JPanel(new BorderLayout(0, 6));
+        panel.add(new JLabel(trn(
+            "This route has changes that are not uploaded yet. Its tags and stops would be overwritten from GTFS:",
+            "These {0} routes have changes that are not uploaded yet. Their tags and stops would be overwritten from GTFS:",
+            unsaved.size(), unsaved.size())), BorderLayout.NORTH);
+        panel.add(new JScrollPane(list), BorderLayout.CENTER);
+        String overwrite = tr("Overwrite");
+        String leaveOut = tr("Leave out");
+        String cancel = tr("Cancel");
+        int choice = JOptionPane.showOptionDialog(this, panel, tr("Routes with unsaved changes"),
+            JOptionPane.DEFAULT_OPTION, JOptionPane.WARNING_MESSAGE, null,
+            new String[] {overwrite, leaveOut, cancel}, leaveOut);
+        return switch (choice) {
+            case 0 -> rows;
+            case 1 -> rows.stream().filter(r -> !unsaved.contains(r)).collect(Collectors.toList());
+            default -> List.of();
+        };
+    }
+
+    /** Applies the variants and returns those that were applied. */
+    private List<VariantRow> applyVariantsToOsm(List<VariantRow> requested) {
         OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
         if (activeLayer == null) {
             JOptionPane.showMessageDialog(this, tr("Please open or create an OSM data layer first."));
-            return false;
+            return List.of();
         }
-        if (selected.isEmpty()) {
+        if (requested.isEmpty()) {
             JOptionPane.showMessageDialog(this, tr("Select one or more route variants in the table first."));
-            return false;
+            return List.of();
         }
         DataSet ds = activeLayer.getDataSet();
         if (inspectedDataSet != null && inspectedDataSet != ds) {
@@ -1389,7 +1415,12 @@ public class GtfsBrowserDialog extends JFrame {
                 tr("Active OSM Layer Changed"), JOptionPane.WARNING_MESSAGE);
             rematchCurrentRowsWithActiveProfile();
             applyTableFilter();
-            return false;
+            return List.of();
+        }
+        List<VariantRow> selected = confirmUnsavedRoutes(requested);
+        if (selected.isEmpty()) {
+            statusLabel.setText(tr("No route variant was applied."));
+            return selected;
         }
         boolean createMissing = createMissingStopsBox.isSelected();
         GtfsOperatorProfile profile = selectedProfile();
@@ -1429,6 +1460,7 @@ public class GtfsBrowserDialog extends JFrame {
             colorChanges.addAll(res.getColourChangeNotes());
             touched.addAll(res.getCommand().getParticipatingPrimitives());
         }
+        GtfsUnsavedRoutes.remember(ds, touched);
         GtfsFixmeTodo.offerLater(activeLayer, touched);
         if (!colorChanges.isEmpty()) {
             new Notification(tr("GTFS color overrode existing OSM color:\n{0}", String.join("\n", colorChanges)))
@@ -1442,7 +1474,7 @@ public class GtfsBrowserDialog extends JFrame {
         rematchCurrentRowsWithActiveProfile();
         applyTableFilter();
         loadSelectedRoutesAsync();
-        return true;
+        return selected;
     }
 
     /** Returns all the lines of the feed that call at the stops that are about to be created, by stop_id. */
@@ -1600,6 +1632,11 @@ public class GtfsBrowserDialog extends JFrame {
             if (rel == null) {
                 return trc("adjective: there is no OSM route for this variant yet, one will be created", "new");
             }
+            return GtfsUnsavedRoutes.isUnsaved(rel) ? tr("{0}, modified", describe(rel)) : describe(rel);
+        }
+
+        /** Returns the id and the name of a route. */
+        static String describe(Relation rel) {
             String name = rel.get("name");
             return rel.getUniqueId() + (name != null ? " (" + name + ")" : "");
         }

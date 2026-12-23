@@ -6,8 +6,10 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map.Entry;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 
 import javax.swing.JOptionPane;
@@ -79,10 +81,13 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_GTFS_EXTRA_STOPS = 37_074;
     public static final int ERROR_CODE_GTFS_STOP_ORDER = 37_075;
     public static final int ERROR_CODE_STUB_GAP = 37_076;
+    public static final int ERROR_CODE_ROUTE_MASTER_MEMBER = 37_077;
 
     private List<org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry> loadedGpxTracks =
         List.of();
     private List<GtfsReferenceChecker.Reference> loadedGtfsReferences = List.of();
+    /** The route_masters and routes reported in this run, since both of a pair can be visited. */
+    private final Set<Set<OsmPrimitive>> checkedRouteMasterMembers = new HashSet<>();
 
     public PTAssistantValidatorTest() {
         super(tr("Public Transport Assistant tests"),
@@ -136,6 +141,14 @@ public class PTAssistantValidatorTest extends Test {
             boolean downloadSuccessful = this.downloadIncompleteMembers();
             if (!downloadSuccessful) {
                 return;
+            }
+        }
+
+        // Needs only the tags of the routes, not their members. A route is checked with its route_masters too: when
+        // it changes to another line, the route_master it should leave has no changes, so an upload does not check it.
+        for (TestError error : RouteMasterChecker.check(this, r)) {
+            if (checkedRouteMasterMembers.add(Set.copyOf(error.getPrimitives()))) {
+                this.errors.add(error);
             }
         }
 
@@ -296,6 +309,7 @@ public class PTAssistantValidatorTest extends Test {
 
         // reset the static collections in SegmentChecker:
         SegmentChecker.reset();
+        checkedRouteMasterMembers.clear();
         loadedGpxTracks = GpxItineraryChecker.collectLoadedGpxTracks();
         loadedGtfsReferences = GtfsReferenceChecker.collectLoadedReferences();
     }

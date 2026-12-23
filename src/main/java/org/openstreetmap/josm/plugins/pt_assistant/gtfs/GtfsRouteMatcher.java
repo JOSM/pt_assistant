@@ -12,6 +12,8 @@ import java.util.Set;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsLineIdentity.Verdict;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 
 /**
@@ -19,7 +21,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
  *
  * <p>Exact {@code gtfs:shape_id} matches take precedence (using mutual-best scoring).
  * Remaining variants are matched by minimizing stop mismatch relative to the longest
- * common ordered platform subsequence (LCS).
+ * common ordered platform subsequence (LCS). Lines share long stretches of stops, so shared stops
+ * alone do not make a match: the tags must not name another line.
  */
 public final class GtfsRouteMatcher {
 
@@ -27,7 +30,14 @@ public final class GtfsRouteMatcher {
         "platform", "platform_entry_only", "platform_exit_only"
     );
 
+    /** The part of the stops of the longer one that a variant and a route share, if no tag tells the route's line. */
+    private static final double MIN_SHARED_UNKNOWN_LINE = 0.8;
+
     private GtfsRouteMatcher() {
+    }
+
+    private static String modeOf(GtfsRoute route) {
+        return route == null ? "" : route.getOsmRouteType();
     }
 
     public static final class PlatformKey {
@@ -100,26 +110,23 @@ public final class GtfsRouteMatcher {
 
     /**
      * Returns an array of matched OSM {@link Relation} indices (or {@code -1} if unmatched)
-     * for each GTFS variant in {@code variants}.
-     */
-    public static int[] matchRoutes(
-        List<GtfsVariant> variants,
-        List<List<PlatformKey>> variantPlatforms,
-        List<Relation> relations
-    ) {
-        return matchRoutes(variants, variantPlatforms, relations, Map.of());
-    }
-
-    /**
-     * Returns an array of matched OSM {@link Relation} indices (or {@code -1} if unmatched)
-     * for each GTFS variant in {@code variants}, enforcing transport-mode compatibility when
-     * {@code routeModeByRouteId} maps a variant's {@code route_id} to an OSM {@code route=*} mode.
+     * for each GTFS variant in {@code variants}. A relation of another transport mode or another line
+     * ({@link GtfsLineIdentity}) is never matched; one whose tags do not tell its line has to have nearly the same
+     * stops.
+     *
+     * @param variants the GTFS variants
+     * @param variantPlatforms the platforms of each variant
+     * @param relations the OSM route relations to choose from
+     * @param routesById the GTFS routes of the variants, by route_id
+     * @param profile the operator profile, or null for the generic one
+     * @return the index in {@code relations} for each variant, or -1
      */
     public static int[] matchRoutes(
         List<GtfsVariant> variants,
         List<List<PlatformKey>> variantPlatforms,
         List<Relation> relations,
-        Map<String, String> routeModeByRouteId
+        Map<String, GtfsRoute> routesById,
+        GtfsOperatorProfile profile
     ) {
         if (variants.size() != variantPlatforms.size()) {
             throw new IllegalArgumentException("Expected a platform list for each GTFS variant");
@@ -133,7 +140,7 @@ public final class GtfsRouteMatcher {
         if (n == 0 || m == 0) {
             return matches;
         }
-        Map<String, String> modes = routeModeByRouteId != null ? routeModeByRouteId : Map.of();
+        GtfsOperatorProfile activeProfile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
 
         List<List<PlatformKey>> osmRefs = new ArrayList<>(m);
         boolean[] uniqueRel = new boolean[m];
@@ -152,16 +159,25 @@ public final class GtfsRouteMatcher {
             osmModes[j] = rel.get("route") == null ? "" : rel.get("route").trim().toLowerCase(java.util.Locale.ROOT);
         }
 
+        Verdict[][] lines = new Verdict[n][m];
+        for (int i = 0; i < n; i++) {
+            String routeId = variants.get(i).getRouteId();
+            GtfsRoute route = routesById.get(routeId);
+            for (int j = 0; j < m; j++) {
+                lines[i][j] = GtfsLineIdentity.compare(relations.get(j), routeId,
+                    route == null ? null : route.getShortName(), activeProfile);
+            }
+        }
+
         // Phase 1: exact gtfs:shape_id mutual-best matches.
         Integer[][] exactScores = new Integer[n][m];
         for (int i = 0; i < n; i++) {
             GtfsVariant v = variants.get(i);
-            String expectedMode = modes.getOrDefault(v.getRouteId(), "");
+            String expectedMode = modeOf(routesById.get(v.getRouteId()));
             for (int j = 0; j < m; j++) {
                 boolean modeCompat = expectedMode.isEmpty() || osmModes[j].isEmpty()
                     || expectedMode.equalsIgnoreCase(osmModes[j]);
-                boolean routeCompat = osmRouteIds[j].isEmpty() || osmRouteIds[j].equals(v.getRouteId());
-                if (uniqueRel[j] && modeCompat && routeCompat && !osmShapeIds[j].isEmpty()
+                if (uniqueRel[j] && modeCompat && lines[i][j] != Verdict.DIFFERENT && !osmShapeIds[j].isEmpty()
                     && osmShapeIds[j].equals(v.getShapeId())) {
                     exactScores[i][j] = osmRouteIds[j].isEmpty() ? 0 : 1;
                 }
@@ -190,7 +206,7 @@ public final class GtfsRouteMatcher {
                 continue;
             }
             String variantRouteId = variants.get(i).getRouteId();
-            String expectedMode = modes.getOrDefault(variantRouteId, "");
+            String expectedMode = modeOf(routesById.get(variantRouteId));
             for (int j = 0; j < m; j++) {
                 if (!uniqueRel[j] || matchedRelations.contains(j)) {
                     continue;
@@ -198,7 +214,7 @@ public final class GtfsRouteMatcher {
                 if (!expectedMode.isEmpty() && !osmModes[j].isEmpty() && !expectedMode.equalsIgnoreCase(osmModes[j])) {
                     continue;
                 }
-                if (!osmRouteIds[j].isEmpty() && !osmRouteIds[j].equals(variantRouteId)) {
+                if (lines[i][j] == Verdict.DIFFERENT) {
                     continue;
                 }
                 List<PlatformKey> right = osmRefs.get(j);
@@ -209,14 +225,18 @@ public final class GtfsRouteMatcher {
                 if (shared < 2 || 2 * shared < Math.min(left.size(), right.size())) {
                     continue;
                 }
+                if (lines[i][j] == Verdict.UNKNOWN
+                    && shared < MIN_SHARED_UNKNOWN_LINE * Math.max(left.size(), right.size())) {
+                    continue;
+                }
                 int mismatch = left.size() + right.size() - 2 * shared;
-                boolean routeIdMatch = !osmRouteIds[j].isEmpty() && osmRouteIds[j].equals(variantRouteId);
-                adj.get(i).add(new Candidate(mismatch, -shared, !routeIdMatch, j));
+                int lineDoubt = lines[i][j] == Verdict.UNKNOWN ? 2 : osmRouteIds[j].isEmpty() ? 1 : 0;
+                adj.get(i).add(new Candidate(mismatch, -shared, lineDoubt, j));
             }
             adj.get(i).sort(Comparator
                 .comparingInt((Candidate c) -> c.mismatch)
                 .thenComparingInt(c -> c.negShared)
-                .thenComparing(c -> c.routeMismatch)
+                .thenComparingInt(c -> c.lineDoubt)
                 .thenComparingInt(c -> c.relationIdx));
         }
 
@@ -226,14 +246,14 @@ public final class GtfsRouteMatcher {
 
     private static void assignMaxCardinalityMinCost(int[] matches, List<List<Candidate>> adj, int n, int m) {
         // Successive shortest augmenting path (Bellman-Ford / SPFA) on the sparse bipartite graph:
-        // maximizes number of matched variants first, then minimizes total (mismatch, -shared, routeMismatch).
+        // maximizes number of matched variants first, then minimizes total (mismatch, -shared, lineDoubt).
         int[] matchR = new int[m];
         java.util.Arrays.fill(matchR, -1);
         long[][] edgeCost = new long[n][m];
         boolean[][] hasEdge = new boolean[n][m];
         for (int i = 0; i < n; i++) {
             for (Candidate c : adj.get(i)) {
-                long cost = c.mismatch * 1_000_000L + c.negShared * 100L + (c.routeMismatch ? 10L : 0L);
+                long cost = c.mismatch * 1_000_000L + c.negShared * 100L + c.lineDoubt * 10L;
                 edgeCost[i][c.relationIdx] = cost;
                 hasEdge[i][c.relationIdx] = true;
             }
@@ -363,13 +383,14 @@ public final class GtfsRouteMatcher {
     private static final class Candidate {
         final int mismatch;
         final int negShared;
-        final boolean routeMismatch;
+        /** 0 if gtfs:route_id tells that the line is the same, 1 if other tags do, 2 if none does. */
+        final int lineDoubt;
         final int relationIdx;
 
-        Candidate(int mismatch, int negShared, boolean routeMismatch, int relationIdx) {
+        Candidate(int mismatch, int negShared, int lineDoubt, int relationIdx) {
             this.mismatch = mismatch;
             this.negShared = negShared;
-            this.routeMismatch = routeMismatch;
+            this.lineDoubt = lineDoubt;
             this.relationIdx = relationIdx;
         }
     }
