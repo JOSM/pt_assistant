@@ -740,9 +740,10 @@ public class GtfsBrowserDialog extends JFrame {
         OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
         DataSet activeDs = activeLayer != null ? activeLayer.getDataSet() : null;
         GtfsOperatorProfile profile = selectedProfile();
-        List<GtfsVariant> variants = currentRows.stream().map(r -> r.variant).collect(Collectors.toList());
         List<Relation> osmRelations = GtfsOsmIntegrator.findCandidateRouteRelations(activeDs);
         Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(activeDs, profile);
+        List<GtfsVariant> variants = currentRows.stream().map(r -> GtfsOsmIntegrator.atBayOfRoute(r.variant,
+            osmRelations, currentStops, platformsByRef, activeDs, profile)).collect(Collectors.toList());
         List<List<PlatformKey>> variantPlatforms = new ArrayList<>(variants.size());
         for (GtfsVariant v : variants) {
             variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, currentStops, platformsByRef, activeDs));
@@ -758,8 +759,8 @@ public class GtfsBrowserDialog extends JFrame {
         for (int i = 0; i < currentRows.size(); i++) {
             VariantRow old = currentRows.get(i);
             Relation matchedRel = matches[i] >= 0 ? osmRelations.get(matches[i]) : null;
-            rematched.add(new VariantRow(old.number, old.route, GtfsOsmIntegrator.atBayOfRoute(old.variant,
-                matchedRel, currentStops, platformsByRef, activeDs, profile), old.schedule, matchedRel));
+            rematched.add(new VariantRow(old.number, old.route, GtfsOsmIntegrator.atBayOfRoute(variants.get(i),
+                asList(matchedRel), currentStops, platformsByRef, activeDs, profile), old.schedule, matchedRel));
         }
         currentRows = rematched;
         inspectedDataSet = activeDs;
@@ -918,7 +919,7 @@ public class GtfsBrowserDialog extends JFrame {
         new SwingWorker<LoadedRouteData, Void>() {
             @Override
             protected LoadedRouteData doInBackground() throws Exception {
-                List<GtfsVariant> variants = feedSnapshot.loadRouteVariants(routeIds, dropShorter);
+                List<GtfsVariant> variants = new ArrayList<>(feedSnapshot.loadRouteVariants(routeIds, dropShorter));
                 Set<String> neededStops = new HashSet<>();
                 for (GtfsVariant v : variants) {
                     neededStops.addAll(v.getAllStopIds());
@@ -939,6 +940,8 @@ public class GtfsBrowserDialog extends JFrame {
                 Map<String, List<OsmPrimitive>> platformsByRef =
                     GtfsOsmIntegrator.indexPlatformsByRef(activeDs, profileSnapshot);
                 List<List<PlatformKey>> variantPlatforms = new ArrayList<>(variants.size());
+                variants.replaceAll(v -> GtfsOsmIntegrator.atBayOfRoute(v, osmRelations, stops, platformsByRef, activeDs,
+                    profileSnapshot));
                 for (GtfsVariant v : variants) {
                     variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, stops, platformsByRef, activeDs));
                 }
@@ -951,7 +954,7 @@ public class GtfsBrowserDialog extends JFrame {
                     GtfsVariantSchedule sched = i < schedules.size() ? schedules.get(i) : null;
                     Relation matchedRel = matches[i] >= 0 ? osmRelations.get(matches[i]) : null;
                     rows.add(new VariantRow(i + 1, routeByIdSnapshot.get(v.getRouteId()),
-                        GtfsOsmIntegrator.atBayOfRoute(v, matchedRel, stops, platformsByRef, activeDs, profileSnapshot),
+                        GtfsOsmIntegrator.atBayOfRoute(v, asList(matchedRel), stops, platformsByRef, activeDs, profileSnapshot),
                         sched, matchedRel));
                 }
                 return new LoadedRouteData(rows, stops, activeDs, shorterHours);
@@ -1043,6 +1046,10 @@ public class GtfsBrowserDialog extends JFrame {
     }
 
     /** Returns what tells a trip pattern from the others, also after the list was loaded again. */
+    private static List<Relation> asList(Relation relation) {
+        return relation == null ? List.of() : List.of(relation);
+    }
+
     /** Returns what identifies the variant of a row, whichever of its terminus bays is used. */
     private static String variantKey(VariantRow row) {
         return row.variant.getRouteId() + '\u001f' + String.join("\u001f",

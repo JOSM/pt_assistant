@@ -365,20 +365,25 @@ public final class GtfsOsmIntegrator {
     }
 
     /**
-     * Returns {@code variant} at the bay where {@code relation} starts and ends, if it stands for variants that differ
-     * only in that: the route then keeps its bay. Without such a bay it stays at the busiest one.
+     * Returns {@code variant} at the bay where one of {@code routes} starts and ends, if it stands for variants that
+     * differ only in that: the route that shares most platforms decides, and keeps its bay. Without such a bay the
+     * variant is at the busiest one.
      */
-    static GtfsVariant atBayOfRoute(GtfsVariant variant, Relation relation, Map<String, GtfsStop> stops,
+    static GtfsVariant atBayOfRoute(GtfsVariant variant, List<Relation> routes, Map<String, GtfsStop> stops,
         Map<String, List<OsmPrimitive>> platformsByRef, DataSet dataSet, GtfsOperatorProfile profile) {
-        if (relation == null || variant.getBayVariants().isEmpty()) {
+        if (routes.isEmpty() || variant.getBayVariants().isEmpty()) {
             return variant;
         }
-        Set<PlatformKey> ofRoute = new HashSet<>(GtfsRouteMatcher.platformSequence(relation));
+        List<Set<PlatformKey>> platformsOfRoutes = new ArrayList<>(routes.size());
+        for (Relation route : routes) {
+            platformsOfRoutes.add(new HashSet<>(GtfsRouteMatcher.platformSequence(route)));
+        }
         GtfsVariant best = variant;
         long most = -1;
         for (GtfsVariant bay : variant.getBayVariants()) {
-            long shared = resolveVariantPlatformKeys(bay, stops, platformsByRef, dataSet, profile).stream()
-                .filter(ofRoute::contains).count();
+            List<PlatformKey> platforms = resolveVariantPlatformKeys(bay, stops, platformsByRef, dataSet, profile);
+            long shared = platformsOfRoutes.stream()
+                .mapToLong(ofRoute -> platforms.stream().filter(ofRoute::contains).count()).max().orElse(0);
             if (shared > most) {
                 most = shared;
                 best = bay;

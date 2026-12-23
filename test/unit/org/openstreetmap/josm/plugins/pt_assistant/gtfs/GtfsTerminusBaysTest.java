@@ -95,11 +95,11 @@ class GtfsTerminusBaysTest {
         GtfsVariant folded = GtfsTerminusBays.fold(List.of(busy, rare), STOPS).get(0);
         assertEquals(busy.getStopIds(), folded.getStopIds(), "a new route gets the busiest bay");
         var index = GtfsOsmIntegrator.indexPlatformsByRef(ds, GtfsOperatorProfile.GENERIC);
-        GtfsVariant kept = GtfsOsmIntegrator.atBayOfRoute(folded, route, STOPS, index, ds, GtfsOperatorProfile.GENERIC);
+        GtfsVariant kept = GtfsOsmIntegrator.atBayOfRoute(folded, List.of(route), STOPS, index, ds, GtfsOperatorProfile.GENERIC);
         assertEquals(rare.getStopIds(), kept.getStopIds());
         assertEquals("sh2", kept.getShapeId());
         assertEquals(9, kept.getTripCount());
-        assertSame(folded, GtfsOsmIntegrator.atBayOfRoute(folded, null, STOPS, index, ds, GtfsOperatorProfile.GENERIC));
+        assertSame(folded, GtfsOsmIntegrator.atBayOfRoute(folded, List.of(), STOPS, index, ds, GtfsOperatorProfile.GENERIC));
     }
 
     @Test
