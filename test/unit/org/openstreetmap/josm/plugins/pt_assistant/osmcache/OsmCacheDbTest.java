@@ -437,6 +437,58 @@ class OsmCacheDbTest {
         assertTrue(near.get(1).holders().isEmpty(), "304182 is not on any OSM stop: it is free");
     }
 
+    /** Where no OSM stop has a reference of the feed, a line's routes are found by its number and the places. */
+    @Test
+    void routesAreFoundThroughStopsCloseByWhenNoneHasAReference() throws Exception {
+        syncFeed();
+        DataSet ds = new DataSet();
+        Node near = stop(ds, 1, 1, 51.0001, 4.0, "name", "One");
+        Node far = stop(ds, 2, 1, 51.0016, 4.001, "name", "67 m from s2");
+        Relation line = new Relation(10, 1);
+        line.put("type", "route");
+        line.put("route", "bus");
+        line.put("ref", "205");
+        line.addMember(new RelationMember("platform", near));
+        ds.addPrimitive(line);
+        Relation away = new Relation(11, 1);
+        away.put("type", "route");
+        away.put("route", "bus");
+        away.put("ref", "205");
+        away.addMember(new RelationMember("platform", stop(ds, 3, 1, 51.02, 4.0)));
+        ds.addPrimitive(away);
+        Relation otherLine = new Relation(12, 1);
+        otherLine.put("type", "route");
+        otherLine.put("route", "bus");
+        otherLine.put("ref", "20");
+        otherLine.addMember(new RelationMember("platform", near));
+        ds.addPrimitive(otherLine);
+        OsmCacheDb.ingest(ds.allPrimitives());
+        assertEquals(Set.of("n1", "r10"), collected(List.of("s1", "s2")));
+
+        // once a stop has the reference, that decides
+        far.put("gtfs:stop_id", "s1");
+        far.setOsmId(2, 2);
+        OsmCacheDb.ingest(ds.allPrimitives());
+        assertEquals(Set.of("n2"), collected(List.of("s1", "s2")));
+    }
+
+    private static Set<String> collected(List<String> stopIds) throws Exception {
+        return OsmCacheDb.collect(FEED, stopIds, List.of("L205D2"), List.of("205")).stream()
+            .map(o -> o.type() + o.id()).collect(Collectors.toSet());
+    }
+
+    @Test
+    void theQueryForALineOfAnUnknownOperatorAsksForItsNumber() {
+        OsmCacheDb.BBox box = new OsmCacheDb.BBox(48, 16, 49, 17);
+        java.util.Map<String, Set<String>> stops = java.util.Map.of("gtfs:stop_id", Set.of("1"));
+        String byNumber = "][\"ref\"~\"(^|;) *(205) *(;|$)\",i];";
+        String unknown = OsmCacheUpdater.buildQuery(box, stops, List.of("L205D2"), List.of("205"), false, "");
+        assertTrue(unknown.contains("[\"route\"~\"^(bus|") && unknown.contains(")$\"" + byNumber), unknown);
+        String known = OsmCacheUpdater.buildQuery(box, stops, List.of("L205D2"), List.of("205"), false, "ARRIVA");
+        assertTrue(known.contains("[\"operator\"=\"ARRIVA\"" + byNumber), known);
+        assertFalse(known.contains("[\"route\"~"), known);
+    }
+
     /**
      * Real feeds: GTFS stop_id "gs:delijn:304181" is ref:De_Lijn=304181 in OSM, and OSM routes carry the public line
      * number in ref but no gtfs:route_id. The cache must still find both.

@@ -1932,8 +1932,13 @@ public final class OsmCacheDb {
         return collect(feedId, gtfsStopIds, gtfsRouteIds, List.of());
     }
 
+    /** How far an OSM stop may be from a GTFS stop that no OSM stop refers to. */
+    private static final double NEAR_STOP_METRES = 50;
+    private static final double NEAR_STOP_LAT_DEG = 0.0005;
+
     /**
-     * Collects the cached objects of a feed, including routes found by line number.
+     * Collects the cached objects of a feed, including routes found by line number. For a GTFS stop that no OSM stop
+     * refers to, the OSM stops close to it are taken.
      *
      * @param lineRefs public line numbers (GTFS route_short_name): OSM routes that serve one of the stops and have
      * one of these as {@code ref} are collected too, since few OSM routes carry {@code gtfs:route_id}
@@ -1953,6 +1958,14 @@ public final class OsmCacheDb {
                 // stops by GTFS id
                 execute(conn, "INSERT INTO sel_stop SELECT DISTINCT fr.osm_type, fr.osm_id FROM v_feed_stop_ref fr "
                     + "JOIN want_stop w ON w.v = fr.ref_value WHERE fr.feed_id = ?", feedId);
+                // a GTFS stop that no OSM stop refers to: the OSM stops close to it, as the matching does later
+                execute(conn, "INSERT INTO sel_stop SELECT DISTINCT s.osm_type, s.osm_id FROM gtfs_stop g "
+                    + "JOIN want_stop w ON w.v = g.stop_id JOIN osm_stop s "
+                    + "ON s.lat BETWEEN g.lat - " + NEAR_STOP_LAT_DEG + " AND g.lat + " + NEAR_STOP_LAT_DEG
+                    + " AND haversine_m(s.lat, s.lon, g.lat, g.lon) <= " + NEAR_STOP_METRES
+                    + " WHERE g.feed_id = ? AND s.lifecycle IS NULL AND NOT EXISTS (SELECT 1 FROM v_feed_stop_ref fr "
+                    + "WHERE fr.feed_id = g.feed_id AND fr.ref_value = g.stop_id) "
+                    + "EXCEPT SELECT osm_type, osm_id FROM sel_stop", feedId);
                 // routes: by gtfs:route_id, or serving one of those stops under the line's public number
                 execute(conn, "INSERT INTO sel_route SELECT DISTINCT rt.osm_id FROM osm_route rt "
                     + "JOIN v_route_in_feed rf ON rf.relation_id = rt.osm_id AND rf.feed_id = ? "
