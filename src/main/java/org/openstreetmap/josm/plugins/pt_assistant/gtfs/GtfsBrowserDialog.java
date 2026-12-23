@@ -493,7 +493,7 @@ public class GtfsBrowserDialog extends JFrame {
         Set<String> stopIds = new HashSet<>();
         Set<String> routeIds = new HashSet<>();
         for (GtfsVariant v : variants) {
-            stopIds.addAll(v.getStopIds());
+            stopIds.addAll(v.getAllStopIds());
             routeIds.add(v.getRouteId());
         }
         cacheStatusLabel.setText(trn("OSM cache: getting the OSM data of {0} variant (cache, Overpass or OSM API)…",
@@ -915,9 +915,10 @@ public class GtfsBrowserDialog extends JFrame {
         OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
         DataSet activeDs = activeLayer != null ? activeLayer.getDataSet() : null;
         GtfsOperatorProfile profile = selectedProfile();
-        List<GtfsVariant> variants = currentRows.stream().map(r -> r.variant).collect(Collectors.toList());
         List<Relation> osmRelations = GtfsOsmIntegrator.findCandidateRouteRelations(activeDs);
         Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(activeDs, profile);
+        List<GtfsVariant> variants = currentRows.stream().map(r -> GtfsOsmIntegrator.atBayOfRoute(r.variant,
+            osmRelations, currentStops, platformsByRef, activeDs, profile)).collect(Collectors.toList());
         List<List<PlatformKey>> variantPlatforms = new ArrayList<>(variants.size());
         for (GtfsVariant v : variants) {
             variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, currentStops, platformsByRef, activeDs));
@@ -933,7 +934,8 @@ public class GtfsBrowserDialog extends JFrame {
         for (int i = 0; i < currentRows.size(); i++) {
             VariantRow old = currentRows.get(i);
             Relation matchedRel = matches[i] >= 0 ? osmRelations.get(matches[i]) : null;
-            rematched.add(new VariantRow(old.number, old.route, old.variant, old.schedule, matchedRel));
+            rematched.add(new VariantRow(old.number, old.route, GtfsOsmIntegrator.atBayOfRoute(variants.get(i),
+                asList(matchedRel), currentStops, platformsByRef, activeDs, profile), old.schedule, matchedRel));
         }
         currentRows = rematched;
         inspectedDataSet = activeDs;
@@ -1093,10 +1095,10 @@ public class GtfsBrowserDialog extends JFrame {
         new SwingWorker<LoadedRouteData, Void>() {
             @Override
             protected LoadedRouteData doInBackground() throws Exception {
-                List<GtfsVariant> variants = feedSnapshot.loadStopPatterns(routeIds, dropShorter, 1);
+                List<GtfsVariant> variants = new ArrayList<>(feedSnapshot.loadRouteVariants(routeIds, dropShorter));
                 Set<String> neededStops = new HashSet<>();
                 for (GtfsVariant v : variants) {
-                    neededStops.addAll(v.getStopIds());
+                    neededStops.addAll(v.getAllStopIds());
                 }
                 Map<String, GtfsStop> stops = feedSnapshot.loadStops(neededStops);
                 List<GtfsVariantSchedule> schedules = feedSnapshot.loadSchedules(routeIds, variants);
@@ -1114,6 +1116,8 @@ public class GtfsBrowserDialog extends JFrame {
                 Map<String, List<OsmPrimitive>> platformsByRef =
                     GtfsOsmIntegrator.indexPlatformsByRef(activeDs, profileSnapshot);
                 List<List<PlatformKey>> variantPlatforms = new ArrayList<>(variants.size());
+                variants.replaceAll(v -> GtfsOsmIntegrator.atBayOfRoute(v, osmRelations, stops, platformsByRef, activeDs,
+                    profileSnapshot));
                 for (GtfsVariant v : variants) {
                     variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, stops, platformsByRef, activeDs));
                 }
@@ -1125,7 +1129,9 @@ public class GtfsBrowserDialog extends JFrame {
                     GtfsVariant v = variants.get(i);
                     GtfsVariantSchedule sched = i < schedules.size() ? schedules.get(i) : null;
                     Relation matchedRel = matches[i] >= 0 ? osmRelations.get(matches[i]) : null;
-                    rows.add(new VariantRow(i + 1, routeByIdSnapshot.get(v.getRouteId()), v, sched, matchedRel));
+                    rows.add(new VariantRow(i + 1, routeByIdSnapshot.get(v.getRouteId()),
+                        GtfsOsmIntegrator.atBayOfRoute(v, asList(matchedRel), stops, platformsByRef, activeDs, profileSnapshot),
+                        sched, matchedRel));
                 }
                 return new LoadedRouteData(rows, stops, activeDs, shorterHours);
             }
@@ -1216,8 +1222,14 @@ public class GtfsBrowserDialog extends JFrame {
     }
 
     /** Returns what tells a trip pattern from the others, also after the list was loaded again. */
+    private static List<Relation> asList(Relation relation) {
+        return relation == null ? List.of() : List.of(relation);
+    }
+
+    /** Returns what identifies the variant of a row, whichever of its terminus bays is used. */
     private static String variantKey(VariantRow row) {
-        return row.variant.getRouteId() + '\u001f' + String.join("\u001f", row.variant.getStopIds());
+        return row.variant.getRouteId() + '\u001f' + String.join("\u001f",
+            row.variant.bayVariantsOrSelf().get(0).getStopIds());
     }
 
     private void autoSizeVariantTableColumns() {
@@ -1447,10 +1459,9 @@ public class GtfsBrowserDialog extends JFrame {
             return 0;
         }
         DataSet activeDs = activeLayer.getDataSet();
-        Set<GtfsVariant> variants = Collections.newSetFromMap(new IdentityHashMap<>());
-        rows.forEach(r -> variants.add(r.variant));
+        Set<String> variants = rows.stream().map(GtfsBrowserDialog::variantKey).collect(Collectors.toSet());
         List<Relation> toSelect = currentRows.stream()
-            .filter(r -> variants.contains(r.variant))
+            .filter(r -> variants.contains(variantKey(r)))
             .map(r -> r.matchedRelation)
             .filter(r -> r != null && r.getDataSet() == activeDs && !r.isDeleted())
             .distinct()
@@ -1773,11 +1784,21 @@ public class GtfsBrowserDialog extends JFrame {
                 case 6 -> r.schedule != null ? r.schedule.getDuration() : "";
                 case 7 -> r.schedule != null ? r.schedule.getFormattedDistanceKm() : "";
                 case 8 -> r.schedule != null ? r.schedule.getOpeningHours() : "";
-                case 9 -> r.schedule != null ? String.join("; ", r.schedule.getNotes()) : "";
+                case 9 -> formatNotes(r);
                 case 10 -> formatMatch(r.matchedRelation);
                 case 11 -> formatLifespan(r.schedule);
                 default -> "";
             };
+        }
+
+        private static String formatNotes(VariantRow r) {
+            List<String> notes = new ArrayList<>(r.schedule != null ? r.schedule.getNotes() : List.of());
+            int otherBays = r.variant.getBayVariants().size() - 1;
+            if (otherBays > 0) {
+                notes.add(trn("also uses {0} other bay at the terminus", "also uses {0} other bays at the terminus",
+                    otherBays, otherBays));
+            }
+            return String.join("; ", notes);
         }
 
         private String formatFromTo(VariantRow r) {

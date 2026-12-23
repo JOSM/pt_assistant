@@ -34,7 +34,7 @@ public final class OsmCacheGtfsSync {
             Set<String> stopIds = new LinkedHashSet<>();
             Set<String> routeIds = new LinkedHashSet<>();
             for (GtfsVariant v : variants) {
-                stopIds.addAll(v.getStopIds());
+                stopIds.addAll(v.getAllStopIds());
                 routeIds.add(v.getRouteId());
             }
             OsmCacheUpdater.refreshStale(feedId, stopIds, routeIds, lineRefs);
@@ -56,7 +56,7 @@ public final class OsmCacheGtfsSync {
         Set<String> stopIds = new LinkedHashSet<>();
         Set<String> routeIds = new LinkedHashSet<>();
         for (GtfsVariant v : variants) {
-            stopIds.addAll(v.getStopIds());
+            stopIds.addAll(v.getAllStopIds());
             routeIds.add(v.getRouteId());
         }
         if (SYNCED_FEEDS.add(feedId) || !OsmCacheDb.hasStopRefRule(feedId, profile)) {
@@ -71,7 +71,10 @@ public final class OsmCacheGtfsSync {
             // the profile (and so the stop keys) may have been changed in the dialog
             OsmCacheDb.setFeedStopKeys(feedId, stopKeys);
         }
-        OsmCacheDb.syncGtfsVariants(feedId, variants);
+        // a variant that stands for several bays of a terminus is stored as each of them
+        OsmCacheDb.syncGtfsVariants(feedId, variants.stream()
+            .flatMap(v -> v.getBayVariants().isEmpty() ? java.util.stream.Stream.of(v) : v.getBayVariants().stream())
+            .toList());
         // same thread: the layers are stored before deciding what is missing
         OsmCacheUpdater.rescanLayers();
         // for editing: first what OSM has for the line now, found by its tags in the box around its stops

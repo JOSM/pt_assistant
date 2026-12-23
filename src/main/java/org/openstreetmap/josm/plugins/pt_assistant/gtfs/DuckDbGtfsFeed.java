@@ -256,36 +256,79 @@ public class DuckDbGtfsFeed {
             .thenComparing(Comparator.comparingInt(GtfsVariant::getTripCount).reversed())
             .thenComparing(GtfsVariant::getShapeId));
 
-        if (dropShorter) {
-            Map<String, List<GtfsVariant>> byRoute = new LinkedHashMap<>();
-            for (GtfsVariant row : patterns) {
-                byRoute.computeIfAbsent(row.getRouteId(), k -> new ArrayList<>()).add(row);
-            }
-            List<GtfsVariant> kept = new ArrayList<>();
-            // a shorter variant goes with the longest variant it is a part of; of equally long ones the busiest
-            IdentityHashMap<GtfsVariant, List<GtfsVariant>> shorter = new IdentityHashMap<>();
-            for (GtfsVariant row : patterns) {
-                GtfsVariant container = null;
-                for (GtfsVariant other : byRoute.get(row.getRouteId())) {
-                    if (other != row && isContiguousPart(row.getStopIds(), other.getStopIds())
-                        && (container == null || other.getStopIds().size() > container.getStopIds().size())) {
-                        container = other;
-                    }
-                }
-                if (container == null) {
-                    kept.add(row);
-                } else {
-                    shorter.computeIfAbsent(container, k -> new ArrayList<>()).add(row);
-                }
-            }
-            List<GtfsVariant> filtered = new ArrayList<>(kept.size());
-            for (GtfsVariant row : kept) {
-                List<GtfsVariant> parts = shorter.get(row);
-                filtered.add(parts == null ? row : row.withSubVariants(parts));
-            }
-            return filtered;
+        return dropShorter ? dropShorter(patterns) : patterns;
+    }
+
+    /**
+     * Returns the variants of the routes for making OSM routes of them: those that differ only in the bay of a
+     * terminus are one variant ({@link GtfsVariant#getBayVariants()}).
+     *
+     * @param routeIds the GTFS routes
+     * @param dropShorter whether a variant that runs over a part of another one goes with that one
+     * @return the variants, per route the one with most trips first
+     * @throws SQLException if the feed cannot be read
+     */
+    public List<GtfsVariant> loadRouteVariants(Collection<String> routeIds, boolean dropShorter) throws SQLException {
+        List<GtfsVariant> variants = foldTerminusBays(loadStopPatterns(routeIds, false, 1));
+        return dropShorter ? dropShorter(variants) : variants;
+    }
+
+    /** Returns the variants, with those that differ only in the bay of a terminus as one. */
+    List<GtfsVariant> foldTerminusBays(List<GtfsVariant> variants) throws SQLException {
+        List<GtfsVariant> folded = new ArrayList<>(
+            GtfsTerminusBays.fold(variants, loadStops(GtfsTerminusBays.terminusIds(variants))));
+        // together they may have more trips than one that came before them
+        folded.sort(Comparator.comparing(GtfsVariant::getRouteId)
+            .thenComparing(Comparator.comparingInt(GtfsVariant::getTripCount).reversed()));
+        return folded;
+    }
+
+    private static List<GtfsVariant> dropShorter(List<GtfsVariant> patterns) {
+        Map<String, List<GtfsVariant>> byRoute = new LinkedHashMap<>();
+        for (GtfsVariant row : patterns) {
+            byRoute.computeIfAbsent(row.getRouteId(), k -> new ArrayList<>()).add(row);
         }
-        return patterns;
+        List<GtfsVariant> kept = new ArrayList<>();
+        // a shorter variant goes with the longest variant it is a part of; of equally long ones the busiest
+        IdentityHashMap<GtfsVariant, List<GtfsVariant>> shorter = new IdentityHashMap<>();
+        for (GtfsVariant row : patterns) {
+            GtfsVariant container = null;
+            GtfsVariant part = null;
+            for (GtfsVariant other : byRoute.get(row.getRouteId())) {
+                if (other == row || container != null
+                    && other.getStopIds().size() <= container.getStopIds().size()) {
+                    continue;
+                }
+                GtfsVariant bay = bayThatIsPartOf(row, other);
+                if (bay != null) {
+                    container = other;
+                    part = row.atBay(bay);
+                }
+            }
+            if (container == null) {
+                kept.add(row);
+            } else {
+                shorter.computeIfAbsent(container, k -> new ArrayList<>()).add(part);
+            }
+        }
+        List<GtfsVariant> filtered = new ArrayList<>(kept.size());
+        for (GtfsVariant row : kept) {
+            List<GtfsVariant> parts = shorter.get(row);
+            filtered.add(parts == null ? row : row.withSubVariants(parts));
+        }
+        return filtered;
+    }
+
+    /** Returns which of the variants {@code row} stands for runs over a part of {@code other}, or null. */
+    private static GtfsVariant bayThatIsPartOf(GtfsVariant row, GtfsVariant other) {
+        for (GtfsVariant bay : row.bayVariantsOrSelf()) {
+            for (GtfsVariant longer : other.bayVariantsOrSelf()) {
+                if (isContiguousPart(bay.getStopIds(), longer.getStopIds())) {
+                    return bay;
+                }
+            }
+        }
+        return null;
     }
 
     public Map<String, GtfsStop> loadStops(Collection<String> stopIds) throws SQLException {
@@ -299,9 +342,11 @@ public class DuckDbGtfsFeed {
             String codeExpr = cols.contains("stop_code") ? "COALESCE(CAST(stop_code AS VARCHAR), '')" : "''";
             String nameExpr = cols.contains("stop_name") ? "COALESCE(CAST(stop_name AS VARCHAR), '')" : "''";
             String zoneExpr = cols.contains("zone_id") ? "COALESCE(CAST(zone_id AS VARCHAR), '')" : "''";
+            String parentExpr = cols.contains("parent_station")
+                ? "COALESCE(CAST(parent_station AS VARCHAR), '')" : "''";
             String sql = "SELECT CAST(stop_id AS VARCHAR) AS sid, " + codeExpr + " AS scode, "
                 + nameExpr + " AS sname, TRY_CAST(stop_lat AS DOUBLE) AS slat, TRY_CAST(stop_lon AS DOUBLE) AS slon, "
-                + zoneExpr + " AS szone "
+                + zoneExpr + " AS szone, " + parentExpr + " AS sparent "
                 + "FROM " + tableExpr("stops")
                 + " WHERE CAST(stop_id AS VARCHAR) IN (" + inClause + ")";
             try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
@@ -317,7 +362,8 @@ public class DuckDbGtfsFeed {
                         rs.getString("sname"),
                         latNull ? Double.NaN : lat,
                         lonNull ? Double.NaN : lon,
-                        rs.getString("szone")
+                        rs.getString("szone"),
+                        rs.getString("sparent")
                     ));
                 }
             }
@@ -381,7 +427,10 @@ public class DuckDbGtfsFeed {
         Map<VariantKey, Integer> patternIndex = new HashMap<>();
         for (int i = 0; i < variants.size(); i++) {
             GtfsVariant v = variants.get(i);
-            patternIndex.put(new VariantKey(v.getRouteId(), v.getStopIds()), i);
+            // the trips of all the bays count
+            for (GtfsVariant bay : v.bayVariantsOrSelf()) {
+                patternIndex.put(new VariantKey(bay.getRouteId(), bay.getStopIds()), i);
+            }
         }
 
         int n = variants.size();

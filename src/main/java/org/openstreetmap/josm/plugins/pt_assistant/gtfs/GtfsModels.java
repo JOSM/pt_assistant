@@ -239,18 +239,30 @@ public final class GtfsModels {
         private final double lat;
         private final double lon;
         private final String zoneId;
+        private final String parentStation;
 
         public GtfsStop(String stopId, String stopCode, String stopName, double lat, double lon) {
             this(stopId, stopCode, stopName, lat, lon, "");
         }
 
         public GtfsStop(String stopId, String stopCode, String stopName, double lat, double lon, String zoneId) {
+            this(stopId, stopCode, stopName, lat, lon, zoneId, "");
+        }
+
+        GtfsStop(String stopId, String stopCode, String stopName, double lat, double lon, String zoneId,
+            String parentStation) {
+            this.parentStation = safe(parentStation);
             this.stopId = safe(stopId);
             this.stopCode = safe(stopCode);
             this.stopName = stopName == null ? "" : stopName;
             this.lat = lat;
             this.lon = lon;
             this.zoneId = safe(zoneId);
+        }
+
+        /** Returns the stop_id of the station this stop is a part of, or an empty string. */
+        public String getParentStation() {
+            return parentStation;
         }
 
         public String getZoneId() {
@@ -303,6 +315,7 @@ public final class GtfsModels {
         private final String shapeId;
         private final String headsign;
         private final List<GtfsVariant> subVariants;
+        private final List<GtfsVariant> bayVariants;
 
         public GtfsVariant(String routeId, List<String> stopIds, int tripCount, String shapeId, String headsign) {
             this(routeId, stopIds, tripCount, shapeId, headsign, List.of());
@@ -310,11 +323,11 @@ public final class GtfsModels {
 
         GtfsVariant(String routeId, List<String> stopIds, int tripCount, String shapeId, String headsign,
             List<String> tripIds) {
-            this(routeId, stopIds, tripCount, shapeId, headsign, tripIds, List.of());
+            this(routeId, stopIds, tripCount, shapeId, headsign, tripIds, List.of(), List.of());
         }
 
         private GtfsVariant(String routeId, List<String> stopIds, int tripCount, String shapeId, String headsign,
-            List<String> tripIds, List<GtfsVariant> subVariants) {
+            List<String> tripIds, List<GtfsVariant> subVariants, List<GtfsVariant> bayVariants) {
             this.routeId = safe(routeId);
             this.stopIds = List.copyOf(stopIds);
             this.tripCount = tripCount;
@@ -322,6 +335,7 @@ public final class GtfsModels {
             this.shapeId = safe(shapeId);
             this.headsign = safe(headsign);
             this.subVariants = List.copyOf(subVariants);
+            this.bayVariants = List.copyOf(bayVariants);
         }
 
         /**
@@ -334,7 +348,41 @@ public final class GtfsModels {
 
         /** Returns this variant, with the shorter variants that it stands for. */
         public GtfsVariant withSubVariants(List<GtfsVariant> shorter) {
-            return new GtfsVariant(routeId, stopIds, tripCount, shapeId, headsign, tripIds, shorter);
+            return new GtfsVariant(routeId, stopIds, tripCount, shapeId, headsign, tripIds, shorter, bayVariants);
+        }
+
+        /**
+         * Returns the variants this one stands for because they differ only in the bay where they start or end, most
+         * trips first; empty if it stands for itself only.
+         */
+        public List<GtfsVariant> getBayVariants() {
+            return bayVariants;
+        }
+
+        /** Returns {@link #getBayVariants()}, or this variant if there are none. */
+        List<GtfsVariant> bayVariantsOrSelf() {
+            return bayVariants.isEmpty() ? List.of(this) : bayVariants;
+        }
+
+        /** Returns the ids of the stops of this variant and of those it stands for. */
+        public Set<String> getAllStopIds() {
+            Set<String> ids = new LinkedHashSet<>(stopIds);
+            bayVariants.forEach(v -> ids.addAll(v.stopIds));
+            return ids;
+        }
+
+        /** Returns this variant with the trips of all of {@code bays}, which differ only in the bay of a terminus. */
+        GtfsVariant withBayVariants(List<GtfsVariant> bays) {
+            List<String> trips = new ArrayList<>();
+            bays.forEach(v -> trips.addAll(v.tripIds));
+            return new GtfsVariant(routeId, stopIds, bays.stream().mapToInt(GtfsVariant::getTripCount).sum(), shapeId,
+                headsign, trips, subVariants, bays);
+        }
+
+        /** Returns this variant with the stops and the shape of {@code bay}, one of {@link #getBayVariants()}. */
+        GtfsVariant atBay(GtfsVariant bay) {
+            return bay == this || bay.stopIds.equals(stopIds) ? this : new GtfsVariant(routeId, bay.stopIds, tripCount,
+                bay.shapeId, bay.headsign, tripIds, subVariants, bayVariants);
         }
 
         public String getRouteId() {

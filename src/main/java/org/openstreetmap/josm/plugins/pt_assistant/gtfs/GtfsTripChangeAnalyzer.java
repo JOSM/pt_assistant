@@ -73,14 +73,27 @@ public final class GtfsTripChangeAnalyzer {
      * @param stops the keys of the variant's stops, in order
      * @param temporary whether the variant only runs for a short time
      * @param openingHours when the variant runs, as for the opening_hours tag; may be empty
+     * @param bayGroup the same for the variants that differ only in the bay of a terminus, which are one route; an
+     *     empty string for a variant that has no such others
      */
     public record GtfsVariantInput(
         GtfsRoute route,
         GtfsVariant variant,
         List<GtfsStopKey> stops,
         boolean temporary,
-        String openingHours
+        String openingHours,
+        String bayGroup
     ) {
+        public GtfsVariantInput(GtfsRoute route, GtfsVariant variant, List<GtfsStopKey> stops, boolean temporary,
+            String openingHours) {
+            this(route, variant, stops, temporary, openingHours, "");
+        }
+
+        /** Returns whether the two are one route: they differ at most in the bay of a terminus. */
+        boolean sameRouteAs(GtfsVariantInput other) {
+            return this == other || !bayGroup.isEmpty() && bayGroup.equals(other.bayGroup);
+        }
+
         public String fromName() {
             return stops.isEmpty() ? "" : stops.get(0).normalizedName();
         }
@@ -204,6 +217,12 @@ public final class GtfsTripChangeAnalyzer {
             stopIds.addAll(cv.variant().getStopIds());
         }
         Map<String, GtfsStop> stopsById = feed.loadStops(stopIds);
+        Map<GtfsVariant, String> bayGroups = new java.util.IdentityHashMap<>();
+        for (GtfsVariant folded : GtfsTerminusBays.fold(
+            variants.stream().map(GtfsTripVariantCache.CachedVariant::variant).toList(), stopsById)) {
+            String group = folded.getRouteId() + '\u001f' + String.join("\u001f", folded.getStopIds());
+            folded.getBayVariants().forEach(v -> bayGroups.put(v, group));
+        }
         int tempMaxDays = active.getScheduleOptions().temporaryMaxDays();
 
         List<GtfsVariantInput> inputs = new ArrayList<>(variants.size());
@@ -223,7 +242,8 @@ public final class GtfsTripChangeAnalyzer {
             }
             boolean temp = cv.isShortLived(tempMaxDays);
             String hours = safe(cv.openingHours());
-            GtfsVariantInput input = new GtfsVariantInput(route, v, List.copyOf(stopKeys), temp, hours);
+            GtfsVariantInput input = new GtfsVariantInput(route, v, List.copyOf(stopKeys), temp, hours,
+                bayGroups.getOrDefault(v, ""));
             inputs.add(input);
             // a variant of a line that passes through the box may itself stay outside it. It still takes part in
             // the matching (it can be a sub-variant of a route in the box), but if unmatched it is not reported:
@@ -329,7 +349,7 @@ public final class GtfsTripChangeAnalyzer {
                     if (!primaryByOsm.containsKey(r.osmId())) {
                         primaryByOsm.put(r.osmId(), v);
                         matchRatioByOsm.put(r.osmId(), 1.0);
-                    } else {
+                    } else if (!v.sameRouteAs(primaryByOsm.get(r.osmId()))) {
                         // Dedicated OSM relation reused for another variant with the exact same stop sequence
                         coveredByOsm.computeIfAbsent(r.osmId(), k -> new ArrayList<>()).add(v);
                     }
@@ -338,6 +358,8 @@ public final class GtfsTripChangeAnalyzer {
                 }
             }
         }
+
+        claimOtherBays(sortedActive, claimedVariants, ownerByVariant);
 
         // Pass 2: Optimal 1-to-1 primary variant matching via ordered LCS
         List<CandidateScore> candidates = new ArrayList<>();
@@ -373,6 +395,7 @@ public final class GtfsTripChangeAnalyzer {
             matchRatioByOsm.put(c.osm().osmId(), c.ratio());
             claimedVariants.add(c.gtfs());
             ownerByVariant.put(c.gtfs(), c.osm());
+            claimOtherBays(sortedActive, claimedVariants, ownerByVariant);
         }
 
         // Pass 3: Shorter sub-variant rollup (contiguous subsequence of a matched OSM route)
@@ -402,6 +425,8 @@ public final class GtfsTripChangeAnalyzer {
             }
         }
 
+        claimOtherBays(sortedActive, claimedVariants, ownerByVariant);
+
         // Pass 4: Build TripChangeRow list
         List<TripChangeRow> rows = new ArrayList<>();
 
@@ -412,7 +437,7 @@ public final class GtfsTripChangeAnalyzer {
                 continue;
             }
             List<OsmStopKeys> oStops = osmStopKeysById.get(r.osmId());
-            List<GtfsVariantInput> subs = coveredByOsm.getOrDefault(r.osmId(), List.of());
+            List<GtfsVariantInput> subs = onePerRoute(coveredByOsm.getOrDefault(r.osmId(), List.of()));
             double ratio = matchRatioByOsm.getOrDefault(r.osmId(), 1.0);
             TripChangeRow row = buildMatchedRow(r, oStops, primary, subs, ratio, active);
             if (row != null) {
@@ -463,10 +488,9 @@ public final class GtfsTripChangeAnalyzer {
         }
 
         // 4c. Unmatched active GTFS variants -> UNMAPPED_VARIANT
-        for (GtfsVariantInput v : sortedActive) {
-            if (claimedVariants.contains(v) || outsideBox.contains(v)) {
-                continue;
-            }
+        for (GtfsVariantInput v : onePerRoute(sortedActive.stream()
+            .filter(v -> !claimedVariants.contains(v) && !outsideBox.contains(v)).toList())) {
+            int trips = tripsOfAllBays(v, sortedActive);
             rows.add(new TripChangeRow(
                 ChangeKind.UNMAPPED_VARIANT, null, v, List.of(),
                 false, false, false, false,
@@ -474,22 +498,21 @@ public final class GtfsTripChangeAnalyzer {
                 0, v.stops().size(), v.stops().size(), 0, 0, 0.0,
                 Map.of(), Set.of(),
                 trn("{0} trip; not matched or covered by any OSM route",
-                    "{0} trips; not matched or covered by any OSM route",
-                    v.variant().getTripCount(), v.variant().getTripCount())
+                    "{0} trips; not matched or covered by any OSM route", trips, trips)
             ));
         }
 
         // 4d. Temporary GTFS variants (flagged temporary=true so UI hides them by default)
         List<GtfsVariantInput> tempInBox = tempVariants.stream().filter(v -> !outsideBox.contains(v)).toList();
-        for (GtfsVariantInput v : tempInBox) {
+        for (GtfsVariantInput v : onePerRoute(tempInBox)) {
+            int trips = tripsOfAllBays(v, tempVariants);
             rows.add(new TripChangeRow(
                 ChangeKind.UNMAPPED_VARIANT, null, v, List.of(),
                 false, false, false, true,
                 safe(v.route().getShortName()), formatFromTo(v.fromName(), v.toName()),
                 0, v.stops().size(), v.stops().size(), 0, 0, 0.0,
                 Map.of(), Set.of(),
-                trn("Temporary variant ({0} trip)", "Temporary variant ({0} trips)",
-                    v.variant().getTripCount(), v.variant().getTripCount())
+                trn("Temporary variant ({0} trip)", "Temporary variant ({0} trips)", trips, trips)
             ));
         }
 
@@ -499,6 +522,32 @@ public final class GtfsTripChangeAnalyzer {
             .thenComparing(TripChangeRow::lineRef, String.CASE_INSENSITIVE_ORDER));
 
         return new AnalysisResult(rows, osmRoutes.size(), gtfsVariants.size() - outsideBox.size(), tempInBox.size());
+    }
+
+    /** The variants that differ from a claimed one only in the bay of a terminus are mapped by the same route. */
+    private static void claimOtherBays(List<GtfsVariantInput> variants, Set<GtfsVariantInput> claimed,
+        Map<GtfsVariantInput, CachedRouteRow> ownerByVariant) {
+        Map<String, CachedRouteRow> ownerByGroup = new HashMap<>();
+        for (GtfsVariantInput v : variants) {
+            if (!v.bayGroup().isEmpty() && claimed.contains(v)) {
+                ownerByGroup.putIfAbsent(v.bayGroup(), ownerByVariant.get(v));
+            }
+        }
+        for (GtfsVariantInput v : variants) {
+            if (ownerByGroup.containsKey(v.bayGroup()) && claimed.add(v)) {
+                ownerByVariant.put(v, ownerByGroup.get(v.bayGroup()));
+            }
+        }
+    }
+
+    /** Returns the variants, of those that differ only in the bay of a terminus the first one. */
+    private static List<GtfsVariantInput> onePerRoute(List<GtfsVariantInput> variants) {
+        Set<String> groups = new HashSet<>();
+        return variants.stream().filter(v -> v.bayGroup().isEmpty() || groups.add(v.bayGroup())).toList();
+    }
+
+    private static int tripsOfAllBays(GtfsVariantInput variant, List<GtfsVariantInput> variants) {
+        return variants.stream().filter(variant::sameRouteAs).mapToInt(v -> v.variant().getTripCount()).sum();
     }
 
     private static int sortOrder(ChangeKind k) {
