@@ -136,6 +136,12 @@ class OsmCacheDbTest {
             deLijn);
         assertEquals(Set.of("12", "71"), OsmCacheDb.loadOsmStopRouteRefsInBbox(box, "")
             .get(new OsmCacheDb.ObjRef("n", 1)));
+        // the routes of other operators: a stop in one is not gone
+        assertEquals(Map.of(new OsmCacheDb.ObjRef("n", 1),
+            Set.of(new OsmCacheDb.OtherOperatorRoute("71", "71", "STIB/MIVB"))),
+            OsmCacheDb.loadOsmStopOtherOperatorRoutesInBbox(box, "De Lijn"));
+        // without an operator there are no others
+        assertTrue(OsmCacheDb.loadOsmStopOtherOperatorRoutesInBbox(box, "").isEmpty());
     }
 
     @Test

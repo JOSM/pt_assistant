@@ -676,6 +676,34 @@ class GtfsStopChangeAnalyzerTest {
             disappeared(res, 3).tagsToSet());
     }
 
+    @Test
+    void aStopThatRoutesOfOtherOperatorsStillHaveIsNotGone() {
+        GtfsOperatorProfile dl = deLijnProfile();
+        // other operators' routes have it, and so does the operator's own route_ref: only that changes
+        CachedStopRow shared = osmPlatform(1, 50.88, 4.70, Map.of("name", "Station", "ref:De_Lijn", "399990",
+            "route_ref:De_Lijn", "12;E"));
+        // other operators' routes have it, and nothing of the operator is on it: not listed
+        CachedStopRow theirs = osmPlatform(2, 50.89, 4.70, Map.of("name", "Markt", "ref:De_Lijn", "399991"));
+        // nobody else's: gone
+        CachedStopRow gone = osmPlatform(3, 50.90, 4.70, Map.of("name", "Veld", "ref:De_Lijn", "399992"));
+        OsmCacheDb.OtherOperatorRoute tecE = new OsmCacheDb.OtherOperatorRoute("E", "E", "TEC");
+        Map<ObjRef, Set<OsmCacheDb.OtherOperatorRoute>> others = Map.of(
+            new ObjRef("n", 1), Set.of(tecE),
+            new ObjRef("n", 2), Set.of(new OsmCacheDb.OtherOperatorRoute("Flixbus Brussel - Parijs", null,
+                "Flixbus")));
+
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(shared, theirs, gone), List.of(), Map.of(),
+            Map.of(), Map.of(), others, dl, 100.0);
+
+        StopChangeRow r1 = res.rows().stream().filter(r -> r.osmStop().osmId() == 1).findFirst().orElseThrow();
+        assertEquals(ChangeKind.TAG_CHANGE, r1.kind());
+        // the other operator's line stays, and there is no fixme asking to remove the stop
+        assertEquals(Map.of("route_ref:De_Lijn", "E"), r1.tagsToSet());
+        assertTrue(r1.note().contains("E (TEC)"), r1.note());
+        assertTrue(res.rows().stream().noneMatch(r -> r.osmStop().osmId() == 2), res.rows().toString());
+        assertTrue(disappeared(res, 3).tagsToSet().containsKey("fixme"));
+    }
+
     private static StopChangeRow disappeared(AnalysisResult res, long osmId) {
         return res.rows().stream().filter(r -> r.osmStop().osmId() == osmId && r.kind() == ChangeKind.DISAPPEARED)
             .findFirst().orElseThrow();
