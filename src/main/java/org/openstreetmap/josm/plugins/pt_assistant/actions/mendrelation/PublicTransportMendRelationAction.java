@@ -76,6 +76,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.MapView;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
@@ -177,6 +178,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     HashMap<Way, Character> wayColoring;
     HashMap<Character, List<Way>> wayListColoring;
     AbstractMapViewPaintable temporaryLayer = null;
+    /** The listener for the keys of the choices that are shown, or that were shown last. */
+    private KeyListener choiceKeys;
+    /** Whether the relation editor was closed: from then on the helper shows nothing any more. */
+    private boolean editorClosed;
     String notice = null;
     List<Node> backNodes = new ArrayList<>();
     private final Set<Node> downloadedFrontiers = new HashSet<>();
@@ -750,7 +755,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     });
             }
         };
-        mapView.addKeyListener(holder[0]);
+        listenForChoice(holder[0]);
         RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(
             tr("Which road does the route use at the stop {0}? {1}", stopName(stop), doubtText(doubt)),
             variants, actions, journal(), ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND));
@@ -4510,6 +4515,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
+    private void listenForChoice(KeyListener keyListener) {
+        choiceKeys = keyListener;
+        MainApplication.getMap().mapView.addKeyListener(keyListener);
+    }
+
     private void removeKeyListenerAndTemporaryLayer(KeyListener keyListener) {
         MainApplication.getMap().mapView.removeKeyListener(keyListener);
         MainApplication.getMap().mapView.removeTemporaryLayer(temporaryLayer);
@@ -4759,7 +4769,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(infoText, variantOptions, actionOptions,
             journal()));
         MainApplication.getMap().mapView.requestFocus();
-        MainApplication.getMap().mapView.addKeyListener(keyListener);
+        listenForChoice(keyListener);
         return keyListener;
     }
 
@@ -5027,7 +5037,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(infoText, Collections.emptyList(), actionOptions,
             journal()));
         MainApplication.getMap().mapView.requestFocus();
-        MainApplication.getMap().mapView.addKeyListener(keyListener);
+        listenForChoice(keyListener);
     }
 
     private void acceptRemovalChoice(List<Integer> wayIndices, char choiceKey, KeyListener listener) {
@@ -5805,13 +5815,46 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void removeTemporarylayers() {
+        if (editorClosed) {
+            // the helper of another route may be at work on the map: only what is of this one goes
+            removeOwnTraces();
+            return;
+        }
         GuidedZoom.cancel();
         if (MainApplication.getMap() != null) {
             for (final MapViewPaintable tempLayer : MainApplication.getMap().mapView.getTemporaryLayers()) {
-                MainApplication.getMap().mapView.removeTemporaryLayer(tempLayer);
+                if (tempLayer instanceof MendRelationOverlay.Drawing) {
+                    MainApplication.getMap().mapView.removeTemporaryLayer(tempLayer);
+                }
             }
         }
         hideChoices();
+    }
+
+    /** Takes everything this helper put on the map away: the ways it drew, the keys it listens to and its panel. */
+    private void removeOwnTraces() {
+        MapFrame map = MainApplication.getMap();
+        if (map != null) {
+            if (temporaryLayer != null && map.mapView.removeTemporaryLayer(temporaryLayer)) {
+                GuidedZoom.cancel();
+            }
+            map.mapView.removeKeyListener(choiceKeys);
+        }
+        temporaryLayer = null;
+        choiceKeys = null;
+        RoutingHelperChoicePanel.hideFromMap(journal(), relation);
+    }
+
+    /**
+     * Ends the helper because its relation editor was closed, in whichever way: with OK, Cancel, the button of the
+     * window, or together with the data layer.
+     */
+    void editorClosed() {
+        editorClosed = true;
+        defaultStates();
+        nextIndex = false;
+        abort = true;
+        removeOwnTraces();
     }
 
     /**
@@ -5819,6 +5862,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * mapper can read it while a download runs or the next step is worked out.
      */
     private void hideChoices() {
+        if (editorClosed) {
+            RoutingHelperChoicePanel.hideFromMap(journal(), relation);
+            return;
+        }
         HelperJournal j = journal();
         if (j.verbosity() == HelperJournal.Verbosity.OFF || j.entries().isEmpty()) {
             RoutingHelperChoicePanel.hideFromMap();
@@ -5852,7 +5899,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
         }
         j.finish(reason);
-        if (j.verbosity() != HelperJournal.Verbosity.OFF) {
+        if (!editorClosed && j.verbosity() != HelperJournal.Verbosity.OFF) {
             RoutingHelperChoicePanel.showLogOnly(j);
         }
     }
@@ -5879,10 +5926,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     class WindowEventHandler extends WindowAdapter {
         @Override
-        public void windowClosing(WindowEvent e) {
-            editor.cancel();
-            Logging.debug("close");
-            stop();
+        public void windowClosed(WindowEvent e) {
+            // not windowClosing: that is only sent for the button of the window, not for OK and Cancel, and the
+            // mapper can still decide to keep the editor open then
+            editorClosed();
         }
     }
 

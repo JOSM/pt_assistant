@@ -154,7 +154,7 @@ final class EndStopWayChecker {
         }
 
         private void show() {
-            HelperJournal journal = new HelperJournal();
+            HelperJournal journal = new HelperJournal().withRoute(relation);
             String route = relation.hasKey("name") ? relation.get("name") : String.valueOf(relation.getUniqueId());
             String stop = plan.stop().hasKey("name") ? plan.stop().get("name")
                 : String.valueOf(plan.stop().getUniqueId());
