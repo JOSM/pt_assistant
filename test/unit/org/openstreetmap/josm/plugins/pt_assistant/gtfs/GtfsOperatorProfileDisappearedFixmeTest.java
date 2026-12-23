@@ -3,14 +3,19 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.List;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.openstreetmap.josm.data.Preferences;
 import org.openstreetmap.josm.spi.preferences.Config;
 
@@ -58,5 +63,18 @@ class GtfsOperatorProfileDisappearedFixmeTest {
         GtfsOperatorProfile user = parse(cleared);
         assertSame(user, GtfsOperatorProfile.inheritNewSettings(user, cleared, builtin));
         assertSame(user, GtfsOperatorProfile.inheritNewSettings(user, oldCopy, null));
+    }
+
+    @Test
+    void anExportedProfileIsReadBackWithTheSettingsItPredates(@TempDir Path dir) throws Exception {
+        Path exported = dir.resolve("be-delijn.json");
+        GtfsOperatorProfile shared = parse("{\"id\":\"x\",\"operatorTag\":\"X\"}").withDisappearedFixme("Nog daar?");
+        Files.writeString(exported, shared.toJsonString(), StandardCharsets.UTF_8);
+        assertEquals("Nog daar?", GtfsOperatorProfile.readProfileFile(exported).getDisappearedFixme());
+        // an old export of a built-in profile takes the built-in text
+        Files.writeString(exported, "{\"id\":\"be-delijn\",\"operatorTag\":\"De Lijn\"}", StandardCharsets.UTF_8);
+        assertTrue(GtfsOperatorProfile.readProfileFile(exported).getDisappearedFixme().startsWith("Deze halte"));
+        Files.writeString(exported, "no profile", StandardCharsets.UTF_8);
+        assertThrows(java.io.IOException.class, () -> GtfsOperatorProfile.readProfileFile(exported));
     }
 }
