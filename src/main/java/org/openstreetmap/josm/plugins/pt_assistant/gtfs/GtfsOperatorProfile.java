@@ -945,6 +945,20 @@ public final class GtfsOperatorProfile {
         return nameConverter;
     }
 
+    /**
+     * Returns a copy of this profile that makes the names of the stops so.
+     *
+     * @param converter the rules for the names
+     * @return a copy of this profile with those rules
+     */
+    public GtfsOperatorProfile withNameConverter(GtfsNameConverter converter) {
+        return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, converter, stopMatchDistanceMeters, stopRouteRefKey,
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
+            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
+            stopRefRule);
+    }
+
     public String normalizeStopName(String rawName) {
         return nameConverter.convert(rawName);
     }
@@ -1224,6 +1238,20 @@ public final class GtfsOperatorProfile {
             out = out.withPlatformInName(builtin.getPlatformInName());
         }
         return out;
+    }
+
+    /**
+     * Returns the profile for a feed: the one the mapper used for it before, else the one that knows its route ids.
+     *
+     * @param profiles the profiles there are
+     * @param agencies the names of the agencies in the feed
+     * @param routes the routes of the feed
+     * @return the profile
+     */
+    static GtfsOperatorProfile forFeed(List<GtfsOperatorProfile> profiles, List<String> agencies,
+        List<GtfsRoute> routes) {
+        GtfsOperatorProfile known = GtfsFeedProfiles.find(profiles, agencies);
+        return known != null ? known : autoDetect(profiles, routes);
     }
 
     public static GtfsOperatorProfile autoDetect(List<GtfsOperatorProfile> profiles, List<GtfsRoute> routes) {

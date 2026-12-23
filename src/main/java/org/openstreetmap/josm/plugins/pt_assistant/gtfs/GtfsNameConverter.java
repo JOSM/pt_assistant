@@ -161,6 +161,16 @@ public final class GtfsNameConverter {
         this.cityOmissions = Collections.unmodifiableList(new ArrayList<>(cityOmissions));
     }
 
+    /**
+     * Returns a copy with other rules, and the same settings for the city names.
+     *
+     * @param newRules the rules, which are applied by priority and, where that is the same, in this order
+     * @return the copy
+     */
+    GtfsNameConverter withRules(List<Rule> newRules) {
+        return new GtfsNameConverter(newRules, leaveCityNamePattern, keepCityZones, keepCitySubstrings, cityOmissions);
+    }
+
     public String convert(String rawName) {
         return convert(rawName, "");
     }
