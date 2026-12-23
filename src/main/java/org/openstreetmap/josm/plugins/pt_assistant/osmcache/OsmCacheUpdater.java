@@ -72,6 +72,9 @@ public final class OsmCacheUpdater {
 
     /** Above this many missing stop ids, all tagged stops in the feed's box are fetched instead of a long regex. */
     static final int MAX_LISTED_STOPS = 2000;
+    /** The route values of public transport. */
+    private static final String PT_MODES = "bus|coach|trolleybus|share_taxi|tram|light_rail|subway|train|monorail|ferry|"
+        + "funicular|aerialway";
     /** The highway values no bus stops on, left out of the ways downloaded next to the stops. */
     static final String NOT_FOR_VEHICLES = "footway|path|cycleway|steps|pedestrian|bridleway|corridor|elevator|"
         + "platform|proposed|construction|abandoned|razed|via_ferrata";
@@ -535,7 +538,8 @@ public final class OsmCacheUpdater {
      * masters and ways, and the roads next to the stops. Only inside the box around the stops of the line. The
      * answer goes to the layer ({@link #keepDownloaded}) and into the cache. Call on the cache thread.
      *
-     * @param operator the value of the operator tag of the routes, or null
+     * @param operator the value of the operator tag of the routes; if empty, the routes of any operator with the
+     *     number of the line are asked for; null to look only by ids and stops
      * @return the answer, or null if Overpass is not available or gave no usable answer: then nothing changed
      */
     public static DataSet refreshLine(String feedId, List<String> stopKeys, Collection<String> gtfsStopIds,
@@ -978,6 +982,12 @@ public final class OsmCacheUpdater {
                 for (String re : regexChunks(refs)) {
                     q.append("  rel[\"type\"=\"route\"][\"operator\"=\"").append(escapeForOverpassString(operator))
                         .append("\"][\"ref\"~\"(^|;) *(").append(re).append(") *(;|$)\",i];\n");
+                }
+            } else if (operator != null) {
+                // the operator is not known, and maybe no stop has an id of the feed: any line of that number here
+                for (String re : regexChunks(refs)) {
+                    q.append("  rel[\"type\"=\"route\"][\"route\"~\"^(").append(PT_MODES).append(")$\"][\"ref\"~\"(^|;) *(")
+                        .append(re).append(") *(;|$)\",i];\n");
                 }
             }
             q.append(")->.routes;\n");
