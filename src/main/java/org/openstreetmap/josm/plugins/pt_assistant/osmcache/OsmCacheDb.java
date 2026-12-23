@@ -1373,6 +1373,106 @@ public final class OsmCacheDb {
     }
 
     /** Returns everything stored by {@link #storeLearnedHops}, by route. */
+    /**
+     * Replaces the routes kept for a saved file ({@link SavedRoutes}) with {@code rows}; an empty list forgets them.
+     *
+     * @param file the absolute path of the file
+     * @param savedAt when it was saved
+     * @param rows the routes of the file that are new or modified
+     */
+    public static void storeSavedRoutes(String file, Instant savedAt, List<CachedRouteRow> rows) throws SQLException {
+        synchronized (LOCK) {
+            withTransaction(conn -> {
+                try (PreparedStatement del = conn.prepareStatement("DELETE FROM saved_route WHERE file = ?")) {
+                    del.setString(1, file);
+                    del.executeUpdate();
+                }
+                try (PreparedStatement ins = conn.prepareStatement("INSERT INTO saved_route VALUES (?,?,?,?,?,?,?,?)")) {
+                    for (CachedRouteRow r : rows) {
+                        ins.setString(1, file);
+                        ins.setTimestamp(2, Timestamp.from(savedAt));
+                        ins.setLong(3, r.osmId());
+                        ins.setInt(4, r.version());
+                        ins.setString(5, tagsJson(r.tags()));
+                        if (r.routeMasterId() == null) {
+                            ins.setNull(6, java.sql.Types.BIGINT);
+                        } else {
+                            ins.setLong(6, r.routeMasterId());
+                        }
+                        ins.setString(7, tagsJson(r.masterTags()));
+                        ins.setString(8, stopsJson(r.stopMembers()));
+                        ins.addBatch();
+                    }
+                    ins.executeBatch();
+                }
+            });
+        }
+    }
+
+    /** Returns all routes kept for saved files, oldest save first; see {@link SavedRoutes#overlay}. */
+    public static List<SavedRoutes.Saved> loadSavedRoutes() throws SQLException {
+        List<SavedRoutes.Saved> out = new ArrayList<>();
+        synchronized (LOCK) {
+            try (Connection conn = open(); Statement st = conn.createStatement();
+                 ResultSet rs = st.executeQuery("SELECT file, saved_at, osm_id, version, tags_json, master_id, "
+                     + "master_tags_json, stops_json FROM saved_route ORDER BY saved_at, file, osm_id")) {
+                while (rs.next()) {
+                    Timestamp ts = rs.getTimestamp(2);
+                    Instant at = ts == null ? Instant.EPOCH : ts.toInstant();
+                    Map<String, String> t = parseTags(rs.getString(5));
+                    long mid = rs.getLong(6);
+                    Long masterId = rs.wasNull() ? null : mid;
+                    String file = rs.getString(1);
+                    out.add(new SavedRoutes.Saved(file, at, new CachedRouteRow(rs.getLong(3), rs.getInt(4),
+                        t.get("name"), t.get("ref"), t.get("route"), t.get("from"), t.get("to"), t.get("operator"),
+                        t.get("network"), t.get("gtfs:route_id"), t.get("gtfs:shape_id"), t, at, masterId,
+                        parseTags(rs.getString(7)), parseStops(rs.getString(8)), file)));
+                }
+            }
+        }
+        return out;
+    }
+
+    private static String stopsJson(List<CachedRouteStopMember> stops) {
+        jakarta.json.JsonArrayBuilder a = JsonFactories.BUILDER.createArrayBuilder();
+        for (CachedRouteStopMember m : stops) {
+            JsonObjectBuilder b = JsonFactories.BUILDER.createObjectBuilder()
+                .add("seq", m.seq()).add("type", m.osmType()).add("id", m.osmId()).add("role", m.role());
+            if (m.name() != null) {
+                b.add("name", m.name());
+            }
+            if (!Double.isNaN(m.lat()) && !Double.isNaN(m.lon())) {
+                b.add("lat", m.lat()).add("lon", m.lon());
+            }
+            JsonObjectBuilder tags = JsonFactories.BUILDER.createObjectBuilder();
+            m.tags().forEach(tags::add);
+            a.add(b.add("tags", tags));
+        }
+        return a.build().toString();
+    }
+
+    private static List<CachedRouteStopMember> parseStops(String json) {
+        List<CachedRouteStopMember> out = new ArrayList<>();
+        if (json == null) {
+            return out;
+        }
+        try (jakarta.json.JsonReader reader = JsonFactories.READER.createReader(new java.io.StringReader(json))) {
+            for (jakarta.json.JsonValue v : reader.readArray()) {
+                jakarta.json.JsonObject o = v.asJsonObject();
+                Map<String, String> tags = new LinkedHashMap<>();
+                jakarta.json.JsonObject t = o.getJsonObject("tags");
+                if (t != null) {
+                    t.forEach((k, x) -> tags.put(k, t.getString(k)));
+                }
+                out.add(new CachedRouteStopMember(o.getInt("seq"), o.getString("type"),
+                    o.getJsonNumber("id").longValue(), o.getString("role"), o.getString("name", null),
+                    o.containsKey("lat") ? o.getJsonNumber("lat").doubleValue() : Double.NaN,
+                    o.containsKey("lon") ? o.getJsonNumber("lon").doubleValue() : Double.NaN, tags));
+            }
+        }
+        return out;
+    }
+
     public static Map<Long, List<LearnedHops.Hop>> loadLearnedHops() throws SQLException {
         Map<Long, List<LearnedHops.Hop>> out = new LinkedHashMap<>();
         synchronized (LOCK) {
@@ -2562,13 +2662,48 @@ public final class OsmCacheDb {
         double lon, Map<String, String> tags) {
     }
 
-    /** Cached OSM PT route relation with its parent {@code route_master} tags and ordered stop members. */
+    /**
+     * Cached OSM PT route relation with its parent {@code route_master} tags and ordered stop members.
+     *
+     * @param version the server version; for a route saved in a file ({@code savedIn}), the version it was edited
+     *        from, 0 if it is new
+     * @param fetchedAt when it was fetched, or saved
+     * @param savedIn null for a server copy; the file a route that was edited but not uploaded was saved in
+     *        ({@link SavedRoutes}). Its {@code osmId} is negative if the route is new: an id of that file only.
+     */
     public record CachedRouteRow(long osmId, int version, String name, String ref, String route, String fromTag,
         String toTag, String operator, String network, String gtfsRouteId, String gtfsShapeId,
         Map<String, String> tags, Instant fetchedAt, Long routeMasterId, Map<String, String> masterTags,
-        List<CachedRouteStopMember> stopMembers) {
+        List<CachedRouteStopMember> stopMembers, String savedIn) {
+
+        /** A server copy. */
+        public CachedRouteRow(long osmId, int version, String name, String ref, String route, String fromTag,
+            String toTag, String operator, String network, String gtfsRouteId, String gtfsShapeId,
+            Map<String, String> tags, Instant fetchedAt, Long routeMasterId, Map<String, String> masterTags,
+            List<CachedRouteStopMember> stopMembers) {
+            this(osmId, version, name, ref, route, fromTag, toTag, operator, network, gtfsRouteId, gtfsShapeId, tags,
+                fetchedAt, routeMasterId, masterTags, stopMembers, null);
+        }
+
         public ObjRef objRef() {
             return new ObjRef("r", osmId);
+        }
+
+        /** Returns whether this is a route that was edited and saved in a file, but not uploaded. */
+        public boolean isSaved() {
+            return savedIn != null;
+        }
+
+        /** Returns this route under another id. */
+        CachedRouteRow withId(long id) {
+            return new CachedRouteRow(id, version, name, ref, route, fromTag, toTag, operator, network, gtfsRouteId,
+                gtfsShapeId, tags, fetchedAt, routeMasterId, masterTags, stopMembers, savedIn);
+        }
+
+        /** Returns this route as saved in {@code file} at {@code savedAt}. */
+        CachedRouteRow withSavedIn(String file, Instant savedAt) {
+            return new CachedRouteRow(osmId, version, name, ref, route, fromTag, toTag, operator, network, gtfsRouteId,
+                gtfsShapeId, tags, savedAt, routeMasterId, masterTags, stopMembers, file);
         }
     }
 

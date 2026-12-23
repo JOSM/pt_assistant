@@ -240,6 +240,7 @@ public final class OsmCacheUpdater {
             }
         });
         org.openstreetmap.josm.actions.UploadAction.registerUploadHook(new UploadWatch(), true);
+        org.openstreetmap.josm.gui.util.GuiHelper.runInEDT(SavedRoutes::register);
         submit(() -> LearnedHops.learn(OsmCacheDb.loadLearnedHops()));
         scheduleRescan();
     }
@@ -247,7 +248,10 @@ public final class OsmCacheUpdater {
     private static void onDataEvent(AbstractDatasetChangedEvent event) {
         if (event instanceof DataChangedEvent dce && dce.getEvents() == null) {
             // (consolidated) bulk change, e.g. a download merged into a layer, or the end of an upload
-            UploadWatch.dataSetChanged(event.getDataset());
+            if (UploadWatch.dataSetChanged(event.getDataset())) {
+                // what was uploaded no longer counts as edits kept for the layer's file
+                SavedRoutes.uploaded(event.getDataset());
+            }
             scheduleRescan();
             return;
         }
