@@ -103,7 +103,7 @@ import org.openstreetmap.josm.tools.Utils;
  */
 public class GtfsBrowserDialog extends JFrame {
 
-    private static final String PREF_LAST_DIR = "pt_assistant.gtfs.last_dir";
+    static final String PREF_LAST_DIR = "pt_assistant.gtfs.last_dir";
     /** The feeds, by id and by file, for which the download of their area was proposed. */
     private static final String PREF_AREA_OFFERED = "pt_assistant.gtfs.area_download_offered";
     private static final String PREF_LAST_FILTER = "pt_assistant.gtfs.last_filter";
@@ -144,6 +144,7 @@ public class GtfsBrowserDialog extends JFrame {
     private long feedGeneration;
     private long inspectionGeneration;
     private String currentFeedId;
+    private List<String> currentAgencies = List.of();
     private Path currentFeedSource;
     private boolean suppressProfileEvent;
 
@@ -212,6 +213,7 @@ public class GtfsBrowserDialog extends JFrame {
             if (suppressProfileEvent) {
                 return;
             }
+            GtfsFeedProfiles.remember(currentAgencies, selectedProfile().getId());
             rebuildLines();
             rematchCurrentRowsWithActiveProfile();
             applyTableFilter();
@@ -741,6 +743,19 @@ public class GtfsBrowserDialog extends JFrame {
         }
     }
 
+    /**
+     * Uses a profile that was changed outside this window.
+     *
+     * @param oldId the profile that was used for the feed
+     * @param newId the profile that was saved
+     * @param agencies the agencies of the feed it is for
+     */
+    void profileSaved(String oldId, String newId, List<String> agencies) {
+        String current = selectedProfile().getId();
+        boolean sameFeed = currentFeed != null && currentAgencies.equals(agencies) && current.equals(oldId);
+        reloadProfiles(sameFeed ? newId : current);
+    }
+
     /** Reads the profiles again after one was saved, selects the one with {@code id} and matches again with it. */
     private void reloadProfiles(String id) {
         availableProfiles = GtfsOperatorProfile.loadAllProfiles();
@@ -759,6 +774,9 @@ public class GtfsBrowserDialog extends JFrame {
             }
         } finally {
             suppressProfileEvent = false;
+        }
+        if (currentFeed != null) {
+            GtfsFeedProfiles.remember(currentAgencies, selectedProfile().getId());
         }
         rebuildLines();
         rematchCurrentRowsWithActiveProfile();
@@ -966,7 +984,7 @@ public class GtfsBrowserDialog extends JFrame {
                 DuckDbGtfsFeed feed = DuckDbGtfsFeed.open(source);
                 List<GtfsRoute> routes = feed.loadRoutes();
                 String feedId = GtfsParquetCache.referenceFeedId(source, feed.getDirectory());
-                return new LoadedFeedData(feed, routes, feedId);
+                return new LoadedFeedData(feed, routes, feedId, feed.loadAgencyNames());
             }
 
             @Override
@@ -978,6 +996,7 @@ public class GtfsBrowserDialog extends JFrame {
                     LoadedFeedData loaded = get();
                     currentFeed = loaded.feed;
                     currentFeedId = loaded.feedId;
+                    currentAgencies = loaded.agencies;
                     currentFeedSource = source.toAbsolutePath().normalize();
                     allRoutes = loaded.routes;
                     Map<String, GtfsRoute> map = new HashMap<>();
@@ -985,7 +1004,8 @@ public class GtfsBrowserDialog extends JFrame {
                         map.put(r.getRouteId(), r);
                     }
                     routeById = map;
-                    GtfsOperatorProfile detected = GtfsOperatorProfile.autoDetect(availableProfiles, allRoutes);
+                    GtfsOperatorProfile detected = GtfsOperatorProfile.forFeed(availableProfiles,
+                        currentAgencies, allRoutes);
                     suppressProfileEvent = true;
                     try {
                         profileCombo.setSelectedItem(detected);
@@ -1693,8 +1713,10 @@ public class GtfsBrowserDialog extends JFrame {
         final DuckDbGtfsFeed feed;
         final List<GtfsRoute> routes;
         final String feedId;
+        final List<String> agencies;
 
-        LoadedFeedData(DuckDbGtfsFeed feed, List<GtfsRoute> routes, String feedId) {
+        LoadedFeedData(DuckDbGtfsFeed feed, List<GtfsRoute> routes, String feedId, List<String> agencies) {
+            this.agencies = agencies;
             this.feed = feed;
             this.routes = routes;
             this.feedId = feedId;

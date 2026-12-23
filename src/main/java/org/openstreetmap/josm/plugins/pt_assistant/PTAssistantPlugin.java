@@ -180,6 +180,7 @@ public class PTAssistantPlugin extends Plugin {
         MainMenu.add(menu, new CompareRoutesWithGpxAction());
         MainMenu.add(menu, new GtfsBrowserAction());
         MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopRefLookupAction());
+        MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameRuleAction());
         MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedNetworkLayer.ShowAction());
         menu.add(createViewModeMenu());
         menu.addSeparator();

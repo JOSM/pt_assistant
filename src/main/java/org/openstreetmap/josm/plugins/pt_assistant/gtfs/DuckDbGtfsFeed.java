@@ -336,7 +336,42 @@ public class DuckDbGtfsFeed {
         if (stopIds == null || stopIds.isEmpty()) {
             return result;
         }
-        String inClause = sqlStringInClause(stopIds);
+        return loadStopsWhere(" WHERE CAST(stop_id AS VARCHAR) IN (" + sqlStringInClause(stopIds) + ")");
+    }
+
+    /**
+     * Reads all the stops of the feed.
+     *
+     * @return the stops by stop_id
+     * @throws SQLException if the feed cannot be read
+     */
+    public Map<String, GtfsStop> loadAllStops() throws SQLException {
+        return loadStopsWhere("");
+    }
+
+    /**
+     * Reads the names of the agencies in the feed.
+     *
+     * @return the names, sorted; empty if the feed has none
+     * @throws SQLException if the feed cannot be read
+     */
+    public List<String> loadAgencyNames() throws SQLException {
+        List<String> names = new ArrayList<>();
+        if (!hasTable("agency") || !hasColumn("agency", "agency_name")) {
+            return names;
+        }
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement();
+            ResultSet rs = stmt.executeQuery("SELECT DISTINCT TRIM(CAST(agency_name AS VARCHAR)) AS aname FROM "
+                + tableExpr("agency") + " WHERE agency_name IS NOT NULL ORDER BY 1")) {
+            while (rs.next()) {
+                names.add(rs.getString(1));
+            }
+        }
+        return names;
+    }
+
+    private Map<String, GtfsStop> loadStopsWhere(String where) throws SQLException {
+        Map<String, GtfsStop> result = new LinkedHashMap<>();
         try (Connection conn = DuckDbBridge.openConnection()) {
             Set<String> cols = tableColumns(conn, "stops");
             String codeExpr = cols.contains("stop_code") ? "COALESCE(CAST(stop_code AS VARCHAR), '')" : "''";
@@ -347,8 +382,7 @@ public class DuckDbGtfsFeed {
             String sql = "SELECT CAST(stop_id AS VARCHAR) AS sid, " + codeExpr + " AS scode, "
                 + nameExpr + " AS sname, TRY_CAST(stop_lat AS DOUBLE) AS slat, TRY_CAST(stop_lon AS DOUBLE) AS slon, "
                 + zoneExpr + " AS szone, " + parentExpr + " AS sparent "
-                + "FROM " + tableExpr("stops")
-                + " WHERE CAST(stop_id AS VARCHAR) IN (" + inClause + ")";
+                + "FROM " + tableExpr("stops") + where;
             try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
                 while (rs.next()) {
                     String sid = GtfsModels.safe(rs.getString("sid"));
