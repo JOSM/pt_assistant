@@ -338,6 +338,9 @@ public final class GtfsOsmIntegrator {
             n.put(activeProfile.getStopRouteRefKey(), routeRef.trim());
         }
         n.put("gtfs:stop_id", stop.getStopId());
+        if (GtfsOperatorProfile.isStopIdRedundant(n.getKeys())) {
+            n.remove("gtfs:stop_id");
+        }
         // a tag that the profile takes off the stops it updates is not put on a new one either
         activeProfile.stopTagsToRemoveAmong(n.keySet()).forEach(n::remove);
         return n;
