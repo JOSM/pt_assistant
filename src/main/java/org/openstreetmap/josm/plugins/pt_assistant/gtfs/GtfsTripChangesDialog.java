@@ -106,12 +106,16 @@ public final class GtfsTripChangesDialog extends JDialog {
     private final AtomicBoolean activeCancel = new AtomicBoolean(false);
     private final AtomicLong recomputeSeq = new AtomicLong();
 
+    /** The OSM route values that the routes of the feed can have. */
+    private final java.util.Set<String> modes;
+
     public GtfsTripChangesDialog(
         Window owner,
         String feedId,
         DuckDbGtfsFeed feed,
         GtfsOperatorProfile profile,
-        BBox initialBbox
+        BBox initialBbox,
+        java.util.Set<String> modes
     ) {
         super(owner, tr("GTFS Trip / Route Changes — {0}", profile != null ? profile.getName() : feedId),
             ModalityType.MODELESS);
@@ -119,6 +123,7 @@ public final class GtfsTripChangesDialog extends JDialog {
         this.feed = feed;
         this.profile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
         this.activeBbox = initialBbox;
+        this.modes = java.util.Set.copyOf(modes);
 
         setLayout(new BorderLayout(6, 6));
 
@@ -220,7 +225,7 @@ public final class GtfsTripChangesDialog extends JDialog {
             return;
         }
         try {
-            OsmCacheDb.RouteBboxFetch cached = OsmCacheDb.latestCoveringRouteBboxFetch(activeBbox);
+            OsmCacheDb.RouteBboxFetch cached = OsmCacheDb.latestCoveringRouteBboxFetch(activeBbox, modes);
             updateHeaderInfo(cached);
             if (cached == null) {
                 requestDownloadOrSelectBbox();
@@ -280,7 +285,7 @@ public final class GtfsTripChangesDialog extends JDialog {
                 tr("Trip / Route Changes"), JOptionPane.WARNING_MESSAGE);
             return;
         }
-        StopBboxDownloadDialog.Choice choice = RouteBboxDownloadDialog.showDialog(this, options);
+        StopBboxDownloadDialog.Choice choice = RouteBboxDownloadDialog.showDialog(this, options, modes);
         if (choice.action() == StopBboxDownloadDialog.Action.CANCEL || choice.bbox() == null) {
             return;
         }
@@ -335,7 +340,7 @@ public final class GtfsTripChangesDialog extends JDialog {
                 if (OsmCacheDb.feedBBox(feedId) == null) {
                     OsmCacheDb.syncGtfsStops(feedId, feed, profile);
                 }
-                snapshot = OsmCacheDb.latestCoveringRouteBboxFetch(bbox);
+                snapshot = OsmCacheDb.latestCoveringRouteBboxFetch(bbox, modes);
                 return GtfsTripChangeAnalyzer.analyzeFromCache(feedId, feed, profile, bbox);
             }
 

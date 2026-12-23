@@ -2759,6 +2759,62 @@ public final class OsmCacheDb {
         }
     }
 
+    /** How much a box may stick out of a downloaded area and still count as covered, in degrees. */
+    private static final double AREA_TOLERANCE_DEG = 0.02;
+
+    /** Records that the public transport of these modes in {@code bbox} was downloaded ({@link OsmCacheSeeder}). */
+    public static void recordAreaFetch(String feedId, BBox bbox, Collection<String> modes, int routeCount)
+        throws SQLException {
+        withTransaction(conn -> {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO osm_area_fetch (feed_id, min_lat, min_lon, max_lat, max_lon, modes, fetched_at, "
+                        + "route_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) {
+                ps.setString(1, feedId);
+                ps.setDouble(2, bbox.minLat());
+                ps.setDouble(3, bbox.minLon());
+                ps.setDouble(4, bbox.maxLat());
+                ps.setDouble(5, bbox.maxLon());
+                ps.setString(6, String.join(";", new java.util.TreeSet<>(modes)));
+                ps.setTimestamp(7, Timestamp.from(Instant.now()));
+                ps.setInt(8, routeCount);
+                ps.executeUpdate();
+            }
+        });
+    }
+
+    /**
+     * Returns when all public transport of these modes in {@code bbox} was last downloaded, or null if never. The
+     * download may have been for another feed, or an earlier version of the same one with slightly other stops.
+     */
+    public static Instant latestAreaFetch(BBox bbox, Collection<String> modes) throws SQLException {
+        RouteBboxFetch found = latestAreaFetch(bbox, modes, AREA_TOLERANCE_DEG);
+        return found == null ? null : found.fetchedAt();
+    }
+
+    private static RouteBboxFetch latestAreaFetch(BBox bbox, Collection<String> modes, double toleranceDeg)
+        throws SQLException {
+        String sql = "SELECT modes, fetched_at, min_lat, min_lon, max_lat, max_lon, COALESCE(route_count, 0) "
+            + "FROM osm_area_fetch WHERE min_lat <= ? AND min_lon <= ? "
+            + "AND max_lat >= ? AND max_lon >= ? ORDER BY fetched_at DESC";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setDouble(1, bbox.minLat() + toleranceDeg);
+                ps.setDouble(2, bbox.minLon() + toleranceDeg);
+                ps.setDouble(3, bbox.maxLat() - toleranceDeg);
+                ps.setDouble(4, bbox.maxLon() - toleranceDeg);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (Set.of(rs.getString(1).split(";")).containsAll(modes)) {
+                            return new RouteBboxFetch(rs.getDouble(3), rs.getDouble(4), rs.getDouble(5),
+                                rs.getDouble(6), rs.getTimestamp(2).toInstant(), rs.getInt(7));
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     /** Records a completed Overpass route download covering {@code bbox}. */
     public static void recordRouteBboxFetch(BBox bbox, int routeCount) throws SQLException {
         if (bbox == null) {
@@ -2777,6 +2833,31 @@ public final class OsmCacheDb {
                 }
             });
         }
+    }
+
+    /**
+     * Returns the most recent download that has all routes of these modes in {@code bbox}, or null if none. It may
+     * have been a download of the routes of all modes.
+     */
+    public static RouteBboxFetch latestCoveringRouteBboxFetch(BBox bbox, Collection<String> modes)
+        throws SQLException {
+        RouteBboxFetch all = latestCoveringRouteBboxFetch(bbox);
+        RouteBboxFetch some = bbox == null || modes.isEmpty() ? null : latestAreaFetch(bbox, modes, 1e-6);
+        return all == null || (some != null && some.fetchedAt().isAfter(all.fetchedAt())) ? some : all;
+    }
+
+    /** Returns the stops of which it is known which ways they are next to, or that there are none. */
+    static Set<ObjRef> linkedStops() throws SQLException {
+        Set<ObjRef> out = new HashSet<>();
+        synchronized (LOCK) {
+            try (Connection conn = open(); Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(
+                    "SELECT stop_type, stop_id FROM osm_stop_link WHERE ways_from IS NOT NULL")) {
+                while (rs.next()) {
+                    out.add(new ObjRef(rs.getString(1), rs.getLong(2)));
+                }
+            }
+        }
+        return out;
     }
 
     /**
@@ -2816,12 +2897,22 @@ public final class OsmCacheDb {
      */
     public static int reconcileRoutesInBbox(BBox bbox, Collection<ObjRef> presentRoutes, Instant storedBefore)
         throws SQLException {
+        return reconcileRoutesInBbox(bbox, presentRoutes, storedBefore, null);
+    }
+
+    /**
+     * Does the same after a download of the routes of some modes only.
+     *
+     * @param modes the {@code route} values that were downloaded: other routes are kept; null for all
+     */
+    static int reconcileRoutesInBbox(BBox bbox, Collection<ObjRef> presentRoutes, Instant storedBefore,
+        Set<String> modes) throws SQLException {
         if (bbox == null) {
             return 0;
         }
         Set<ObjRef> present = new HashSet<>(presentRoutes);
         List<ObjRef> stale = new ArrayList<>();
-        String sql = "SELECT DISTINCT rt.osm_id FROM osm_route rt "
+        String sql = "SELECT DISTINCT rt.osm_id, rt.route FROM osm_route rt "
             + "WHERE rt.fetched_at < ? AND EXISTS (SELECT 1 FROM osm_route_member m JOIN osm_stop s "
             + "  ON s.osm_type = m.member_type AND s.osm_id = m.member_id "
             + "  WHERE m.relation_id = rt.osm_id AND s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ?) "
@@ -2842,7 +2933,8 @@ public final class OsmCacheDb {
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         ObjRef ref = new ObjRef("r", rs.getLong(1));
-                        if (!present.contains(ref)) {
+                        String mode = rs.getString(2);
+                        if (!present.contains(ref) && (modes == null || (mode != null && modes.contains(mode)))) {
                             stale.add(ref);
                         }
                     }

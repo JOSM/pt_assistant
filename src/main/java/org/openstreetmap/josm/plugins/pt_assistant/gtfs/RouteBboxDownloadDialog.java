@@ -50,10 +50,12 @@ public final class RouteBboxDownloadDialog extends JDialog {
     private final JButton useCacheBtn = new JButton(tr("Use Cached Routes"));
     private final JButton downloadBtn = new JButton(tr("Download from Overpass"));
 
+    private final java.util.Set<String> modes;
     private Action chosenAction = Action.CANCEL;
 
-    private RouteBboxDownloadDialog(Window owner, List<BBoxOption> options) {
+    private RouteBboxDownloadDialog(Window owner, List<BBoxOption> options, java.util.Set<String> modes) {
         super(owner, tr("Download Routes for Bounding Box (Overpass)"), ModalityType.APPLICATION_MODAL);
+        this.modes = modes;
         this.bboxCombo = new JComboBox<>(options.toArray(new BBoxOption[0]));
 
         setLayout(new BorderLayout(10, 10));
@@ -160,7 +162,7 @@ public final class RouteBboxDownloadDialog extends JDialog {
         areaLabel.setText(String.format(Locale.ROOT, "~%.1f km²", areaKm2));
 
         try {
-            OsmCacheDb.RouteBboxFetch cached = OsmCacheDb.latestCoveringRouteBboxFetch(b);
+            OsmCacheDb.RouteBboxFetch cached = OsmCacheDb.latestCoveringRouteBboxFetch(b, modes);
             if (cached != null) {
                 cacheLabel.setForeground(new Color(22, 101, 52));
                 cacheLabel.setText(trn(
@@ -180,12 +182,12 @@ public final class RouteBboxDownloadDialog extends JDialog {
         }
     }
 
-    /** Shows the modal permission dialog and returns the user's choice. */
-    public static Choice showDialog(Window owner, List<BBoxOption> options) {
+    /** Shows the modal permission dialog for a feed with routes of these modes and returns the user's choice. */
+    public static Choice showDialog(Window owner, List<BBoxOption> options, java.util.Set<String> modes) {
         if (options == null || options.isEmpty()) {
             return new Choice(Action.CANCEL, null);
         }
-        RouteBboxDownloadDialog dlg = new RouteBboxDownloadDialog(owner, new ArrayList<>(options));
+        RouteBboxDownloadDialog dlg = new RouteBboxDownloadDialog(owner, new ArrayList<>(options), modes);
         dlg.setVisible(true);
         BBoxOption opt = (BBoxOption) dlg.bboxCombo.getSelectedItem();
         return new Choice(dlg.chosenAction, opt == null ? null : opt.bbox());

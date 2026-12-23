@@ -17,6 +17,7 @@ import java.awt.event.MouseEvent;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -87,8 +88,11 @@ import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheGtfsSync;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheProvisioner;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheReportDialog;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheSeeder;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheStatus;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheUpdater;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmStopBboxFetcher;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.tools.Logging;
 import org.openstreetmap.josm.tools.Utils;
 
@@ -100,6 +104,8 @@ import org.openstreetmap.josm.tools.Utils;
 public class GtfsBrowserDialog extends JFrame {
 
     private static final String PREF_LAST_DIR = "pt_assistant.gtfs.last_dir";
+    /** The feeds, by id and by file, for which the download of their area was proposed. */
+    private static final String PREF_AREA_OFFERED = "pt_assistant.gtfs.area_download_offered";
     private static final String PREF_LAST_FILTER = "pt_assistant.gtfs.last_filter";
 
     private final JTextField dirField = new JTextField(36);
@@ -319,15 +325,24 @@ public class GtfsBrowserDialog extends JFrame {
         cacheBtn.setToolTipText(tr("Stops and routes that are out of date or differ from the GTFS data"));
         cacheBtn.addActionListener(e -> new OsmCacheReportDialog(this).setVisible(true));
 
+        updateCacheBtn.addActionListener(e -> {
+            if (OsmCacheSeeder.isRunning()) {
+                OsmCacheSeeder.stop();
+            } else {
+                offerAreaDownload(true);
+            }
+        });
+        showCacheStatus(OsmCacheStatus.get());
+
         JButton closeBtn = new JButton(tr("Close"));
         closeBtn.addActionListener(e -> dispose());
 
         buttons.add(loadApplyBtn);
+        buttons.add(updateCacheBtn);
         buttons.add(cacheBtn);
         buttons.add(closeBtn);
 
         // the cache reports on its own line, so that it does not overwrite the browser's messages
-        cacheStatusLabel.setText(OsmCacheStatus.get());
         OsmCacheStatus.addListener(cacheStatusListener);
         JPanel labels = new JPanel(new GridLayout(2, 1));
         labels.add(statusLabel);
@@ -424,7 +439,7 @@ public class GtfsBrowserDialog extends JFrame {
                             view.getMinLat(), view.getMinLon(), view.getMaxLat(), view.getMaxLon());
                     }
                 }
-                new GtfsTripChangesDialog(GtfsBrowserDialog.this, feedId, feed, profile, initialBox)
+                new GtfsTripChangesDialog(GtfsBrowserDialog.this, feedId, feed, profile, initialBox, osmModes(allRoutes))
                     .setVisible(true);
             }
         }.execute();
@@ -591,7 +606,112 @@ public class GtfsBrowserDialog extends JFrame {
     }
 
     private final JLabel cacheStatusLabel = new JLabel(" ");
-    private final java.util.function.Consumer<String> cacheStatusListener = cacheStatusLabel::setText;
+    private final java.util.function.Consumer<String> cacheStatusListener = this::showCacheStatus;
+    private final JButton updateCacheBtn = new JButton();
+
+    private void showCacheStatus(String message) {
+        cacheStatusLabel.setText(message);
+        boolean running = OsmCacheSeeder.isRunning();
+        updateCacheBtn.setText(running ? tr("Stop cache update") : tr("Update OSM cache…"));
+        updateCacheBtn.setToolTipText(running ? tr("Stop downloading. What has arrived stays in the cache.")
+            : tr("Download the public transport in the area of this feed again, for its modes of transport"));
+    }
+
+    /**
+     * Asks whether to download the public transport in the area of the feed into the OSM cache, and starts it.
+     *
+     * @param requested true if the user asked for it; false to propose it only if the feed is opened for the first
+     *     time and its area was not downloaded yet
+     */
+    private void offerAreaDownload(boolean requested) {
+        if (currentFeed == null || currentFeedId == null) {
+            if (requested) {
+                JOptionPane.showMessageDialog(this, tr("Please load a GTFS feed first."));
+            }
+            return;
+        }
+        if (!DuckDbBridge.isAvailable()) {
+            return;
+        }
+        final long generation = feedGeneration;
+        final String feedId = currentFeedId;
+        final DuckDbGtfsFeed feed = currentFeed;
+        final GtfsOperatorProfile profile = selectedProfile();
+        final String source = currentFeedSource.toString();
+        if (!requested && (OsmCacheSeeder.isRunning()
+                || Config.getPref().getList(PREF_AREA_OFFERED).stream().anyMatch(s -> s.equals(feedId) || s.equals(source)))) {
+            return;
+        }
+        final Set<String> modes = osmModes(allRoutes);
+        OsmCacheUpdater.submit(() -> {
+            OsmCacheDb.BBox stops = OsmCacheDb.feedBBox(feedId);
+            if (stops == null) {
+                stops = OsmCacheDb.syncGtfsStops(feedId, feed, profile);
+            }
+            final OsmCacheDb.BBox area = stops == null ? null : OsmCacheSeeder.area(stops);
+            final java.time.Instant last = area == null ? null : OsmCacheDb.latestAreaFetch(area, modes);
+            SwingUtilities.invokeLater(() -> {
+                if (generation != feedGeneration || !isShowing() || (!requested && last != null)) {
+                    return;
+                }
+                if (area != null) {
+                    askAreaDownload(feedId, source, area, modes, last);
+                } else if (requested) {
+                    JOptionPane.showMessageDialog(this, tr("The GTFS feed has no stops with coordinates."));
+                }
+            });
+        });
+    }
+
+    private void askAreaDownload(String feedId, String source, OsmCacheDb.BBox area, Set<String> modes,
+            java.time.Instant last) {
+        int tiles = OsmCacheSeeder.tileCount(area);
+        List<String> lines = new ArrayList<>();
+        lines.add(last == null
+            ? tr("Download the public transport in the area of this feed into the OSM cache?")
+            : tr("Download the public transport in the area of this feed again, to bring the OSM cache up to date?"));
+        lines.add(tr("The stops, stop areas and routes are then at hand for all lines, and need not be fetched per line."));
+        lines.add(" ");
+        lines.add(tr("Area: the stops of the feed and {0} m around them, about {1} km²",
+            Math.round(OsmCacheSeeder.MARGIN_METRES), Math.round(OsmStopBboxFetcher.estimateAreaKm2(area))));
+        lines.add(tr("All stops, and the routes with their ways of: {0}", String.join(", ", modes)));
+        lines.add(trn("{0} request to {1} for the area, then more for the ways of the routes",
+            "{0} requests to {1} for the area, then more for the ways of the routes", tiles, tiles,
+            OverpassServer.name()));
+        if (last != null) {
+            lines.add(tr("Last complete download: {0}", java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
+                .withZone(java.time.ZoneId.systemDefault()).format(last)));
+        }
+        lines.add(" ");
+        lines.add(tr("It runs in the background and can take long for a large area. You can go on working, and stop it at any time."));
+        lines.add(tr("''Update OSM cache…'' at the bottom of this window does the same later."));
+        int answer = JOptionPane.showConfirmDialog(this, lines.toArray(), tr("Fill the OSM cache"),
+            JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        // whatever the answer, this feed is not proposed again
+        Set<String> offered = new java.util.LinkedHashSet<>(Config.getPref().getList(PREF_AREA_OFFERED));
+        offered.add(feedId);
+        offered.add(source);
+        Config.getPref().putList(PREF_AREA_OFFERED, new ArrayList<>(offered));
+        if (answer == JOptionPane.YES_OPTION) {
+            OsmCacheSeeder.start(feedId, area, modes);
+        }
+    }
+
+    /** Returns the OSM route values that routes of a feed can have: a GTFS bus can be a trolleybus in OSM. */
+    static Set<String> osmModes(Collection<GtfsRoute> routes) {
+        Set<String> modes = new java.util.TreeSet<>();
+        for (GtfsRoute route : routes) {
+            String mode = route.getOsmRouteType();
+            modes.add(mode);
+            for (String other : List.of("bus", "trolleybus", "coach", "share_taxi", "tram", "light_rail", "subway",
+                    "train", "monorail")) {
+                if (GtfsTripChangeAnalyzer.compatibleModes(other, mode)) {
+                    modes.add(other);
+                }
+            }
+        }
+        return modes;
+    }
 
     @Override
     public void dispose() {
@@ -820,6 +940,7 @@ public class GtfsBrowserDialog extends JFrame {
                     statusLabel.setText(trn("Loaded {0} line ({1} GTFS routes, profile: {2}). Select line and click Inspect.",
                         "Loaded {0} lines ({1} GTFS routes, profile: {2}). Select lines and click Inspect.",
                         allLines.size(), allLines.size(), allRoutes.size(), detected.getName()));
+                    offerAreaDownload(false);
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Failed to load GTFS feed."));
