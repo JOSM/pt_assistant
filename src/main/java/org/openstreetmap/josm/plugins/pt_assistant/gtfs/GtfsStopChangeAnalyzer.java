@@ -562,16 +562,27 @@ public final class GtfsStopChangeAnalyzer {
      * with the GTFS name. Whether {@code name:<Op>} then comes off is left to
      * {@link GtfsOperatorProfile#completeStopEdit}.
      */
-    private static void nameEdit(Map<String, String> tags, String opNameKey, String gtfsName,
-                                 Map<String, String> edits) {
+    static void nameEdit(Map<String, String> tags, String opNameKey, String gtfsName, PlatformInName platform,
+                         Map<String, String> edits) {
         if (gtfsName.isEmpty()) {
             return;
         }
         String osmName = safe(tags.get("name"));
         String osmOpName = opNameKey.isEmpty() ? "" : safe(tags.get(opNameKey));
+        // a stop mapped with the platform number in its name, or in local_ref, stays so; the profile only decides
+        // which way a name goes that changes anyway
+        PlatformInName.Split split = platform.split(gtfsName);
+        String name = gtfsName;
+        if (split != null && !osmName.equalsIgnoreCase(gtfsName)
+            && (platform.toLocalRef() || osmName.equalsIgnoreCase(split.name()))) {
+            name = split.name();
+            if (!split.platform().equalsIgnoreCase(safe(tags.get("local_ref")))) {
+                edits.put("local_ref", split.platform());
+            }
+        }
         boolean ownOpName = !osmOpName.isEmpty() && !osmOpName.equals(osmName);
-        if (!ownOpName || shouldUpdateBaseName(osmName, osmOpName, gtfsName)) {
-            edits.put("name", gtfsName);
+        if (!ownOpName || shouldUpdateBaseName(osmName, osmOpName, name)) {
+            edits.put("name", name);
         }
         if (!osmOpName.isEmpty()) {
             edits.put(opNameKey, gtfsName);
@@ -752,7 +763,7 @@ public final class GtfsStopChangeAnalyzer {
         Map<String, String> edits = new LinkedHashMap<>();
 
         // 1. name & name:<Op>
-        nameEdit(tags, opNameKey, safe(gtfs.normalizedName()), edits);
+        nameEdit(tags, opNameKey, safe(gtfs.normalizedName()), profile.getPlatformInName(), edits);
 
         // 2. route_ref:<Op> / route_ref
         String osmRouteRef = readOsmRouteRef(osm, routeRefKey);
@@ -787,6 +798,9 @@ public final class GtfsStopChangeAnalyzer {
         }
         if (!shown.proposedName().equals(shown.osmName())) {
             notes.add(tr("name changed"));
+        }
+        if (edits.containsKey("local_ref")) {
+            notes.add(tr("platform number {0} in local_ref", safe(edits.get("local_ref"))));
         }
         if (routeRefChanged) {
             notes.add(tr("{0} changed", routeRefKey));
@@ -1145,7 +1159,7 @@ public final class GtfsStopChangeAnalyzer {
 
         if (proposesEdits) {
             // the stop takes over the GTFS stop's name too
-            nameEdit(tags, opNameKey, safe(gtfs.normalizedName()), edits);
+            nameEdit(tags, opNameKey, safe(gtfs.normalizedName()), profile.getPlatformInName(), edits);
             String refKeyToWrite = !opRefKey.isEmpty() ? opRefKey : "ref";
             if (!newRef.isEmpty()) {
                 proposedRef = replaceRefTokens(safe(tags.get(refKeyToWrite)), newRef, activeRefs);

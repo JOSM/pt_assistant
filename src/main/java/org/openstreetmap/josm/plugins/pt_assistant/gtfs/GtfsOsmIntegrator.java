@@ -317,7 +317,17 @@ public final class GtfsOsmIntegrator {
             n.put("operator", activeProfile.getOperatorTag());
         }
         String normalizedName = activeProfile.normalizeStopName(stop);
-        if (!normalizedName.isEmpty()) {
+        PlatformInName.Split platform = activeProfile.getPlatformInName().toLocalRef()
+            ? activeProfile.getPlatformInName().split(normalizedName) : null;
+        if (platform != null) {
+            // the platform number goes to local_ref; the operator's own name keeps it
+            n.put("name", platform.name());
+            n.put("local_ref", platform.platform());
+            String opNameKey = activeProfile.getStopOperatorNameKey();
+            if (!opNameKey.isEmpty()) {
+                n.put(opNameKey, normalizedName);
+            }
+        } else if (!normalizedName.isEmpty()) {
             n.put("name", normalizedName);
         }
         if (!stop.getEffectiveRef().isEmpty()) {
