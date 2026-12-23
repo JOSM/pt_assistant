@@ -783,7 +783,7 @@ public final class GtfsOperatorProfile {
      * Completes {@code edits} (see {@link TagEdits}) for a stop with {@code tags}, the one place that decides which
      * tags come off a stop: it drops the edits that change nothing, removes {@link #getStopOperatorNameKey()} where it
      * would equal {@code name}, and, if the stop changes at all, removes the tags of
-     * {@link #stopTagsToRemoveAmong}.
+     * {@link #stopTagsToRemoveAmong} and a {@code gtfs:stop_id} that repeats a reference ({@link #isStopIdRedundant}).
      *
      * @param tags the stop's current tags
      * @param edits the edits so far, completed in place
@@ -804,8 +804,35 @@ public final class GtfsOperatorProfile {
             for (String k : stopTagsToRemoveAmong(tags.keySet())) {
                 edits.putIfAbsent(k, null);
             }
+            Map<String, String> after = new LinkedHashMap<>(tags);
+            edits.forEach((k, v) -> {
+                if (v == null) {
+                    after.remove(k);
+                } else {
+                    after.put(k, v);
+                }
+            });
+            if (isStopIdRedundant(after)) {
+                edits.put("gtfs:stop_id", null);
+                // the stop may not have had the tag before
+                TagEdits.dropNoOps(tags, edits);
+            }
         }
         return redundantOpName;
+    }
+
+    /**
+     * Returns whether the {@code gtfs:stop_id} of a stop only repeats its {@code ref} or one of its
+     * {@code ref:<operator>} tags. Such a stop needs only the reference.
+     *
+     * @param tags the tags of the stop
+     * @return whether {@code gtfs:stop_id} can be left out
+     */
+    static boolean isStopIdRedundant(Map<String, String> tags) {
+        String stopId = GtfsModels.safe(tags.get("gtfs:stop_id"));
+        return !stopId.isEmpty() && tags.entrySet().stream()
+            .anyMatch(e -> ("ref".equals(e.getKey()) || e.getKey().startsWith("ref:"))
+                && stopId.equals(GtfsModels.safe(e.getValue())));
     }
 
     public String getId() {
