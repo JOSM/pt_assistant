@@ -21,7 +21,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.TripLinker;
 /**
  * Links OSM trips with the variants of a GTFS feed: a variant runs along a trip when its stops are consecutive stops
  * of the trip. A stop matches by {@code gtfs:stop_id}, or by the operator's reference key holding the stop's
- * {@link GtfsStop#getEffectiveRef() effective ref}, as everywhere else in the plugin.
+ * {@link GtfsOperatorProfile#stopRef reference}, as everywhere else in the plugin.
  */
 public final class GtfsTripLinker implements TripLinker {
 
@@ -32,13 +32,14 @@ public final class GtfsTripLinker implements TripLinker {
     /**
      * Creates a linker for the variants of a feed, with the stops they call at.
      *
+     * @param variants the variants
      * @param stops the feed's stops by stop_id (at least those of the variants)
-     * @param operatorRefKey the operator's stop reference key, e.g. {@code ref:De_Lijn}; may be empty
+     * @param profile the operator profile of the feed: its stop reference key and how the references are made
      */
-    public GtfsTripLinker(Collection<GtfsVariant> variants, Map<String, GtfsStop> stops, String operatorRefKey) {
+    public GtfsTripLinker(Collection<GtfsVariant> variants, Map<String, GtfsStop> stops, GtfsOperatorProfile profile) {
         this.variants = List.copyOf(variants);
-        stops.forEach((id, stop) -> refByStopId.put(id, stop.getEffectiveRef()));
-        this.operatorRefKey = operatorRefKey == null ? "" : operatorRefKey.trim();
+        stops.forEach((id, stop) -> refByStopId.put(id, profile.stopRef(stop)));
+        this.operatorRefKey = profile.getOperatorRefKey();
     }
 
     @Override

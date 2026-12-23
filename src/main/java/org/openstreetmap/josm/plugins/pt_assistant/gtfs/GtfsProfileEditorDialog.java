@@ -99,6 +99,8 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JCheckBox openingHoursBox;
     private final JCheckBox shorterOpeningHoursBox;
     private final JTextField stopRefKeysField;
+    private final JTextField stopRefPatternField;
+    private final JTextField stopRefReplacementField;
     private final JTextField lineIdRegexField;
     private final JTextField networkMapField;
     private final JTextField stopTagsToRemoveField;
@@ -181,6 +183,12 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.shorterOpeningHoursBox.setToolTipText(tr("Say when each of the shorter trip patterns that a route stands "
             + "for runs, in the tags that note them"));
         this.stopRefKeysField = new JTextField(String.join(", ", profile.getStopRefKeys()), 40);
+        GtfsStopRefRule refRule = profile.getStopRefRule();
+        this.stopRefPatternField = new JTextField(refRule == null ? "" : refRule.getPattern(), 25);
+        this.stopRefPatternField.setToolTipText(tr("A regular expression for the whole stop_id, with the part that OSM "
+            + "has as reference in parentheses. Empty: the reference is the stop_code, or the digits at the end of the stop_id."));
+        this.stopRefReplacementField = new JTextField(refRule == null ? "" : refRule.getReplacement(), 12);
+        this.stopRefReplacementField.setToolTipText(tr("The reference in OSM; $1 stands for the part in parentheses"));
         this.lineIdRegexField = new JTextField(profile.getLineIdRegex(), 35);
         this.networkMapField = new JTextField(
             profile.getNetworkByLinePrefix().entrySet().stream()
@@ -416,6 +424,13 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("Stop ref keys (comma-separated):")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopRefKeysField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
 
+        panel.add(new JLabel(tr("Stop ref from stop_id (regex, replacement):")), GBC.std().insets(4, 4, 8, 4));
+        JPanel refRuleRow = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0));
+        refRuleRow.add(stopRefPatternField);
+        refRuleRow.add(new JLabel(" → "));
+        refRuleRow.add(stopRefReplacementField);
+        panel.add(refRuleRow, GBC.eol().insets(0, 4, 4, 4));
+
         panel.add(new JLabel(tr("Line ID regex:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(lineIdRegexField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
 
@@ -543,6 +558,7 @@ public class GtfsProfileEditorDialog extends JDialog {
             .withStopOperatorNameKey(stopOperatorNameKeyField.getText())
             .withDisappearedFixme(disappearedFixmeField.getText())
             .withPlatformInName(platformSetting())
+            .withStopRefRule(GtfsStopRefRule.of(stopRefPatternField.getText(), stopRefReplacementField.getText()))
             .withScheduleOptions(new GtfsOperatorProfile.ScheduleOptions(
                 ((Number) temporaryMaxDaysField.getValue()).intValue(),
                 openingHoursBox.isSelected(), shorterOpeningHoursBox.isSelected()));

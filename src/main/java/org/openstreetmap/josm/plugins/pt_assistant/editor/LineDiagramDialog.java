@@ -298,7 +298,7 @@ public final class LineDiagramDialog extends JDialog {
         for (GtfsLineVariants.Found f : found) {
             for (GtfsVariant variant : f.variants()) {
                 GtfsLineVariants.Found single = new GtfsLineVariants.Found(f.feedId(), f.line(), List.of(variant),
-                    f.stops(), f.operatorRefKey());
+                    f.stops(), f.profile());
                 boolean whole = false;
                 Trip partOf = null;
                 GtfsVariantRef part = null;
