@@ -141,6 +141,7 @@ public final class OsmCacheDb {
                     }
                 }
             }
+            readTripVariantsAgainOnce(conn);
             schemaReady = true;
             return conn;
         } catch (SQLException | RuntimeException | Error e) {
@@ -229,6 +230,22 @@ public final class OsmCacheDb {
                 }
                 pause = Math.min(1000, pause * 2);
             }
+        }
+    }
+
+    /**
+     * Has the GTFS variants read from the feed again if they were stored when each terminus bay still had opening
+     * hours of its own.
+     */
+    private static void readTripVariantsAgainOnce(Connection conn) throws SQLException {
+        try (Statement st = conn.createStatement()) {
+            try (ResultSet rs = st.executeQuery("SELECT 1 FROM cache_meta WHERE key = 'trip_variant_bays'")) {
+                if (rs.next()) {
+                    return;
+                }
+            }
+            st.execute("DELETE FROM gtfs_trip_variant_route");
+            st.execute("INSERT INTO cache_meta VALUES ('trip_variant_bays', '1')");
         }
     }
 

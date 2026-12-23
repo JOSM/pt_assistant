@@ -365,6 +365,29 @@ public final class GtfsOsmIntegrator {
     }
 
     /**
+     * Returns {@code variant} at the bay where {@code relation} starts and ends, if it stands for variants that differ
+     * only in that: the route then keeps its bay. Without such a bay it stays at the busiest one.
+     */
+    static GtfsVariant atBayOfRoute(GtfsVariant variant, Relation relation, Map<String, GtfsStop> stops,
+        Map<String, List<OsmPrimitive>> platformsByRef, DataSet dataSet, GtfsOperatorProfile profile) {
+        if (relation == null || variant.getBayVariants().isEmpty()) {
+            return variant;
+        }
+        Set<PlatformKey> ofRoute = new HashSet<>(GtfsRouteMatcher.platformSequence(relation));
+        GtfsVariant best = variant;
+        long most = -1;
+        for (GtfsVariant bay : variant.getBayVariants()) {
+            long shared = resolveVariantPlatformKeys(bay, stops, platformsByRef, dataSet, profile).stream()
+                .filter(ofRoute::contains).count();
+            if (shared > most) {
+                most = shared;
+                best = bay;
+            }
+        }
+        return variant.atBay(best);
+    }
+
+    /**
      * Returns what the tag of a shorter variant says: its GTFS reference (the shape, else its first trip), the OSM
      * id of its first and of its last stop (type and number, {@code n123}; empty if the stop is not on the server),
      * the names of those two stops and when it runs, separated by semicolons without spaces, cut to the longest

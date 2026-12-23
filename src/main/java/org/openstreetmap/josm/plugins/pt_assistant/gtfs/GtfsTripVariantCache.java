@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -84,9 +85,18 @@ final class GtfsTripVariantCache {
     static List<GtfsTripVariantRow> readFromFeed(DuckDbGtfsFeed feed, Collection<String> routeIds)
         throws SQLException {
         List<GtfsVariant> variants = feed.loadStopPatterns(routeIds, false, 1);
+        // variants that differ only in the bay of a terminus are one route: each has the schedule of all of them
+        List<GtfsVariant> folded = feed.foldTerminusBays(variants);
+        Map<GtfsVariant, GtfsVariantSchedule> schedules = new IdentityHashMap<>();
+        for (GtfsVariantSchedule s : feed.loadSchedules(routeIds, folded)) {
+            folded.get(s.getVariantIndex()).bayVariantsOrSelf().forEach(v -> schedules.put(v, s));
+        }
         Map<Integer, GtfsVariantSchedule> schedByIndex = new HashMap<>();
-        for (GtfsVariantSchedule s : feed.loadSchedules(routeIds, variants)) {
-            schedByIndex.put(s.getVariantIndex(), s);
+        for (int i = 0; i < variants.size(); i++) {
+            GtfsVariantSchedule s = schedules.get(variants.get(i));
+            if (s != null) {
+                schedByIndex.put(i, s);
+            }
         }
         return toRows(variants, schedByIndex);
     }

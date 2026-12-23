@@ -83,6 +83,29 @@ class GtfsTripChangeAnalyzerTest {
         return new GtfsVariantInput(r, v, keys, temporary, "");
     }
 
+    private static GtfsVariantInput atBay(String shapeId, int trips, List<String> stopRefs) {
+        GtfsVariantInput v = gtfsVariant("gr:delijn:3001", "2", shapeId, trips, false, stopRefs);
+        return new GtfsVariantInput(v.route(), v.variant(), v.stops(), false, "", "to the bus station");
+    }
+
+    @Test
+    void variantsThatDifferOnlyInTheTerminusBayAreOneRoute() {
+        GtfsVariantInput busy = atBay("sh-a", 40, List.of("1", "2", "3", "91"));
+        GtfsVariantInput rare = atBay("sh-b", 1, List.of("1", "2", "3", "92"));
+
+        // the OSM route ends at the bay that is used least: that is the variant it is compared with
+        CachedRouteRow osm = osmRoute(10, "2", "De Lijn", "sh-b", List.of("1", "2", "3", "92"));
+        List<GtfsTripChangeAnalyzer.TripChangeRow> rows =
+            GtfsTripChangeAnalyzer.analyze(List.of(osm), List.of(busy, rare), deLijn()).rows();
+        assertTrue(rows.stream().noneMatch(r -> r.stopsChanged() || r.subVariantsChanged()
+            || r.kind() == GtfsTripChangeAnalyzer.ChangeKind.UNMAPPED_VARIANT), rows.toString());
+
+        // without an OSM route they are reported once
+        rows = GtfsTripChangeAnalyzer.analyze(List.of(), List.of(busy, rare), deLijn()).rows();
+        assertEquals(1, rows.size());
+        assertTrue(rows.get(0).note().startsWith("41 "), rows.get(0).note());
+    }
+
     @Test
     void reusesDedicatedShorterOsmRelationAcrossVariantsWithSameStopSequence() {
         GtfsOperatorProfile dl = deLijn();
