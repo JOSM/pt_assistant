@@ -217,7 +217,7 @@ public final class GtfsTripChangeAnalyzer {
             List<GtfsStopKey> stopKeys = new ArrayList<>(v.getStopIds().size());
             for (String sid : v.getStopIds()) {
                 GtfsStop st = stopsById.get(sid);
-                String ref = st != null ? st.getEffectiveRef() : "";
+                String ref = st != null ? active.stopRef(st) : "";
                 String name = st != null ? active.normalizeStopName(st) : "";
                 stopKeys.add(new GtfsStopKey(sid, ref, name));
             }

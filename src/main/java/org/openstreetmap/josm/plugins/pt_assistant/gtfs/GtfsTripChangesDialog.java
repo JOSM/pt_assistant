@@ -332,9 +332,7 @@ public final class GtfsTripChangesDialog extends JDialog {
 
             @Override
             protected AnalysisResult doInBackground() throws Exception {
-                if (OsmCacheDb.feedBBox(feedId) == null) {
-                    OsmCacheDb.syncGtfsStops(feedId, feed, profile);
-                }
+                OsmCacheDb.ensureGtfsStops(feedId, feed, profile);
                 snapshot = OsmCacheDb.latestCoveringRouteBboxFetch(bbox);
                 return GtfsTripChangeAnalyzer.analyzeFromCache(feedId, feed, profile, bbox);
             }

@@ -115,8 +115,9 @@ final class GtfsReferenceChecker {
         Map<String, Set<String>> aliases = new HashMap<>();
         snapshot.stops().values().forEach(stop -> {
             aliases.computeIfAbsent(stop.getStopId(), key -> new HashSet<>()).add(stop.getStopId());
-            if (!stop.getEffectiveRef().isEmpty()) {
-                aliases.computeIfAbsent(stop.getEffectiveRef(), key -> new HashSet<>()).add(stop.getStopId());
+            String ref = snapshot.profile().stopRef(stop);
+            if (!ref.isEmpty()) {
+                aliases.computeIfAbsent(ref, key -> new HashSet<>()).add(stop.getStopId());
             }
         });
 

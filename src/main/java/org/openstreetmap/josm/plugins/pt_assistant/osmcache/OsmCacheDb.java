@@ -39,6 +39,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbGtfsFeed;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopRefRule;
 import org.openstreetmap.josm.spi.preferences.Config;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.JsonFactories;
 
@@ -345,6 +346,11 @@ public final class OsmCacheDb {
         }
         if (!keys.contains("gtfs:stop_id")) {
             keys.add("gtfs:stop_id");
+        }
+        // other operators use ref too, but with a rule it is known to hold the stops of this feed
+        if (keys.size() == 1 && profile != null && profile.getStopRefRule() != null
+                && profile.getStopRefKeys().contains("ref")) {
+            keys.add("ref");
         }
         return keys;
     }
@@ -1264,15 +1270,94 @@ public final class OsmCacheDb {
             ? "COALESCE(NULLIF(trim(CAST(stop_code AS VARCHAR)), ''), " + digits + ")" : digits;
         return syncGtfsStops(feedId, "SELECT CAST(stop_id AS VARCHAR), CAST(stop_name AS VARCHAR), "
             + "TRY_CAST(stop_lat AS DOUBLE), TRY_CAST(stop_lon AS DOUBLE), " + ref + " FROM " + src,
-            feedStopKeys(profile));
+            feedStopKeys(profile), profile == null ? null : profile.getStopRefRule());
+    }
+
+    /**
+     * Copies the stops of a feed to the cache if they are not there yet, or if the profile makes their references
+     * by another rule than when they were copied.
+     *
+     * @param feedId the feed
+     * @param feed the feed's data
+     * @param profile the operator profile in use
+     * @return the feed's bounding box, or null if it has no stops with valid coordinates
+     * @throws SQLException if the feed or the cache cannot be read
+     */
+    public static BBox ensureGtfsStops(String feedId, DuckDbGtfsFeed feed, GtfsOperatorProfile profile)
+        throws SQLException {
+        BBox box = feedBBox(feedId);
+        return box != null && hasStopRefRule(feedId, profile) ? box : syncGtfsStops(feedId, feed, profile);
+    }
+
+    private static String ruleText(GtfsStopRefRule rule) {
+        return rule == null ? "" : rule.getPattern() + '\n' + rule.getReplacement();
+    }
+
+    /** Returns whether the references of the feed's stops in the cache were made by the rule of this profile. */
+    static boolean hasStopRefRule(String feedId, GtfsOperatorProfile profile) throws SQLException {
+        synchronized (LOCK) {
+            try (Connection conn = open();
+                 PreparedStatement ps = conn.prepareStatement("SELECT value FROM cache_meta WHERE key = ?")) {
+                ps.setString(1, STOP_REF_RULE_KEY + feedId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return ruleText(profile == null ? null : profile.getStopRefRule())
+                        .equals(rs.next() ? rs.getString(1) : "");
+                }
+            }
+        }
+    }
+
+    private static final String STOP_REF_RULE_KEY = "stop_ref_rule:";
+
+    /** Sets the stop_ref of the feed's stops that the rule applies to, and notes the rule. */
+    private static void applyStopRefRule(Connection conn, String feedId, GtfsStopRefRule rule) throws SQLException {
+        execute(conn, "DELETE FROM cache_meta WHERE key = ?", STOP_REF_RULE_KEY + feedId);
+        if (rule == null) {
+            return;
+        }
+        execute(conn, "INSERT INTO cache_meta VALUES (?, ?)", STOP_REF_RULE_KEY + feedId, ruleText(rule));
+        // here and not in SQL: the regular expressions of DuckDB differ from those of Java
+        Map<String, String> refs = new HashMap<>();
+        try (PreparedStatement ps = conn.prepareStatement("SELECT stop_id FROM gtfs_stop WHERE feed_id = ?")) {
+            ps.setString(1, feedId);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String ref = rule.apply(rs.getString(1));
+                    if (!ref.isEmpty()) {
+                        refs.put(rs.getString(1), ref);
+                    }
+                }
+            }
+        }
+        execute(conn, "CREATE OR REPLACE TEMP TABLE rule_ref (stop_id VARCHAR, ref VARCHAR)");
+        try (PreparedStatement ins = conn.prepareStatement("INSERT INTO rule_ref VALUES (?, ?)")) {
+            for (Map.Entry<String, String> e : refs.entrySet()) {
+                ins.setString(1, e.getKey());
+                ins.setString(2, e.getValue());
+                ins.addBatch();
+            }
+            if (!refs.isEmpty()) {
+                ins.executeBatch();
+            }
+        }
+        execute(conn, "UPDATE gtfs_stop SET stop_ref = r.ref FROM rule_ref r "
+            + "WHERE gtfs_stop.feed_id = ? AND gtfs_stop.stop_id = r.stop_id", feedId);
+        execute(conn, "DROP TABLE rule_ref");
+    }
+
+    /** Does the same without a rule for the stop_ref. */
+    static BBox syncGtfsStops(String feedId, String stopsSelect, List<String> stopKeys) throws SQLException {
+        return syncGtfsStops(feedId, stopsSelect, stopKeys, null);
     }
 
     /**
      * Replaces the GTFS stops of a feed in the cache with those that the query returns.
      *
      * @param stopsSelect a query returning (stop_id, stop_name, lat, lon, stop_ref)
+     * @param rule how the stop_ref follows from the stop_id instead, or null
      */
-    static BBox syncGtfsStops(String feedId, String stopsSelect, List<String> stopKeys) throws SQLException {
+    static BBox syncGtfsStops(String feedId, String stopsSelect, List<String> stopKeys, GtfsStopRefRule rule)
+        throws SQLException {
         return callInTransaction(conn -> {
             execute(conn, "DELETE FROM gtfs_stop WHERE feed_id = ?", feedId);
             // stopsSelect is built by this plugin from the feed's own file path (DuckDbGtfsFeed)
@@ -1282,6 +1367,7 @@ public final class OsmCacheDb {
             execute(conn, "INSERT INTO gtfs_feed SELECT ?, min(lat), min(lon), max(lat), max(lon), now() "
                 + "FROM gtfs_stop WHERE feed_id = ? AND lat BETWEEN -90 AND 90 AND lon BETWEEN -180 AND 180 "
                 + "AND NOT (abs(lat) < 1e-6 AND abs(lon) < 1e-6)", feedId, feedId);
+            applyStopRefRule(conn, feedId, rule);
             writeFeedKeys(conn, feedId, stopKeys);
             return feedBBox(conn, feedId);
         });

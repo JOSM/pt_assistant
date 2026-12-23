@@ -363,10 +363,7 @@ public final class GtfsStopChangesDialog extends JDialog {
                 // Ensure GTFS stops are in OsmCacheDb
                 progress.step(1, steps, tr("GTFS stops in the cache"));
                 progress.detail(tr("Checking"), 0, 0);
-                if (OsmCacheDb.feedBBox(feedId) == null) {
-                    progress.detail(tr("Copying the stops of the GTFS feed"), 0, 0);
-                    OsmCacheDb.syncGtfsStops(feedId, feed, profile);
-                }
+                OsmCacheDb.ensureGtfsStops(feedId, feed, profile);
                 // keyed by the profile's settings: after an edit of the profile it is computed again
                 String metaKey = GtfsStopChangeAnalyzer.metaProfileKey(profile);
                 // Enrich the GTFS stops that the analysis compares (the box plus a margin) missing metadata

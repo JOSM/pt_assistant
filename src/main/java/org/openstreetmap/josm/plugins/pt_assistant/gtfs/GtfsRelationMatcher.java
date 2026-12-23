@@ -300,7 +300,7 @@ final class GtfsRelationMatcher {
             boolean sameRef = profile.getStopRefKeys().stream()
                 .map(platform.tags()::get)
                 .anyMatch(ref -> ref != null && !ref.isBlank()
-                    && (ref.trim().equals(gtfsStop.getStopId()) || ref.trim().equals(gtfsStop.getEffectiveRef())));
+                    && (ref.trim().equals(gtfsStop.getStopId()) || ref.trim().equals(profile.stopRef(gtfsStop))));
             ILatLon platformLocation = platform.location();
             double distance = location != null && platformLocation != null
                 ? location.greatCircleDistance(platformLocation) : Double.NaN;

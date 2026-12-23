@@ -24,14 +24,14 @@ public final class GtfsLineVariants {
      * @param line the GTFS line
      * @param variants the line's variants
      * @param stops the stops of the variants, by GTFS stop id
-     * @param operatorRefKey the profile's key for operator stop references, for {@link GtfsTripLinker}
+     * @param profile the operator profile of the feed, for {@link GtfsTripLinker}
      */
     public record Found(String feedId, GtfsLine line, List<GtfsVariant> variants, Map<String, GtfsStop> stops,
-            String operatorRefKey) {
+            GtfsOperatorProfile profile) {
 
         /** Returns a linker for these variants. */
         public GtfsTripLinker linker() {
-            return new GtfsTripLinker(variants, stops, operatorRefKey);
+            return new GtfsTripLinker(variants, stops, profile);
         }
     }
 
@@ -54,7 +54,7 @@ public final class GtfsLineVariants {
                     Set<String> stopIds = new LinkedHashSet<>();
                     variants.forEach(v -> stopIds.addAll(v.getStopIds()));
                     Map<String, GtfsStop> stops = feed.data().loadStops(stopIds);
-                    found.add(new Found(feed.id(), gtfsLine, variants, stops, feed.profile().getOperatorRefKey()));
+                    found.add(new Found(feed.id(), gtfsLine, variants, stops, feed.profile()));
                 }
             }
             return found;

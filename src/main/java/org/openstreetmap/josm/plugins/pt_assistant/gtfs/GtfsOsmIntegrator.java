@@ -208,7 +208,7 @@ public final class GtfsOsmIntegrator {
                 candidates.addAll(byId);
             }
         }
-        String ref = stop.getEffectiveRef();
+        String ref = profile != null ? profile.stopRef(stop) : stop.getEffectiveRef();
         if (!ref.isEmpty()) {
             List<OsmPrimitive> byRef = platformsByRef.get(ref);
             if (byRef != null) {
@@ -268,6 +268,7 @@ public final class GtfsOsmIntegrator {
     /** Returns whether the platform has a stop reference, and none of them is the one of {@code stop}. */
     private static boolean refersToOtherStop(OsmPrimitive platform, GtfsStop stop, GtfsOperatorProfile profile) {
         List<String> keys = profile != null ? profile.getStopRefKeys() : List.of(STOP_REF_KEYS);
+        String own = profile != null ? profile.stopRef(stop) : stop.getEffectiveRef();
         boolean any = false;
         for (String key : keys) {
             String raw = platform.get(key);
@@ -280,7 +281,7 @@ public final class GtfsOsmIntegrator {
                     continue;
                 }
                 any = true;
-                if (ref.equals(stop.getStopId()) || ref.equals(stop.getEffectiveRef())) {
+                if (ref.equals(stop.getStopId()) || ref.equals(own)) {
                     return false;
                 }
             }
@@ -330,9 +331,9 @@ public final class GtfsOsmIntegrator {
         } else if (!normalizedName.isEmpty()) {
             n.put("name", normalizedName);
         }
-        if (!stop.getEffectiveRef().isEmpty()) {
+        if (!activeProfile.stopRef(stop).isEmpty()) {
             n.put(activeProfile.getOperatorRefKey().isEmpty() ? "ref" : activeProfile.getOperatorRefKey(),
-                stop.getEffectiveRef());
+                activeProfile.stopRef(stop));
         }
         if (routeRef != null && !routeRef.isBlank()) {
             n.put(activeProfile.getStopRouteRefKey(), routeRef.trim());

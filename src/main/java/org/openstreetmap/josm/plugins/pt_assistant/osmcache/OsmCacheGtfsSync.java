@@ -59,7 +59,7 @@ public final class OsmCacheGtfsSync {
             stopIds.addAll(v.getStopIds());
             routeIds.add(v.getRouteId());
         }
-        if (SYNCED_FEEDS.add(feedId)) {
+        if (SYNCED_FEEDS.add(feedId) || !OsmCacheDb.hasStopRefRule(feedId, profile)) {
             OsmCacheStatus.set(tr("OSM cache: copying GTFS stops…"));
             try {
                 OsmCacheDb.syncGtfsStops(feedId, feed, profile);

@@ -89,6 +89,8 @@ public final class GtfsOperatorProfile {
     private final String disappearedFixme;
     /** What becomes of the platform number in a stop name. */
     private final PlatformInName platformInName;
+    /** How the reference that OSM has for a stop follows from its stop_id; null if it is not made from that. */
+    private final GtfsStopRefRule stopRefRule;
 
     /**
      * What a feed's schedules are used for.
@@ -450,6 +452,38 @@ public final class GtfsOperatorProfile {
         String disappearedFixme,
         PlatformInName platformInName
     ) {
+        this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys, lineIdPattern,
+            networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey, stopDefaultTags,
+            excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, stopMembers,
+            scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName, null);
+    }
+
+    private GtfsOperatorProfile(
+        String id,
+        String name,
+        String autoDetectRouteIdPrefix,
+        String operatorTag,
+        String operatorRefKey,
+        List<String> stopRefKeys,
+        Pattern lineIdPattern,
+        Map<String, String> networkByLinePrefix,
+        GtfsNameConverter nameConverter,
+        double stopMatchDistanceMeters,
+        String stopRouteRefKey,
+        Map<String, String> stopDefaultTags,
+        String excludeRouteRefRegexes,
+        Map<String, String> networkDisplayNames,
+        List<String> stopTagsToRemove,
+        boolean leftHandTraffic,
+        StopMembers stopMembers,
+        ScheduleOptions scheduleOptions,
+        StopUpdateTarget stopUpdateTarget,
+        String stopOperatorNameKey,
+        String disappearedFixme,
+        PlatformInName platformInName,
+        GtfsStopRefRule stopRefRule
+    ) {
+        this.stopRefRule = stopRefRule;
         this.disappearedFixme = disappearedFixme == null ? "" : disappearedFixme.trim();
         this.platformInName = platformInName == null ? PlatformInName.DEFAULT : platformInName;
         this.scheduleOptions = scheduleOptions == null ? ScheduleOptions.DEFAULT : scheduleOptions;
@@ -512,7 +546,8 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left, stopMembers,
-            scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName);
+            scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
+            stopRefRule);
     }
 
     /** Returns what the feed's schedules are used for. */
@@ -528,7 +563,8 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, options, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName);
+            stopMembers, options, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
+            stopRefRule);
     }
 
     /** Returns which stops a route relation created from GTFS lists; the platforms unless the profile says else. */
@@ -544,7 +580,8 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, members,
-            scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName);
+            scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
+            stopRefRule);
     }
 
     /** Returns which stop primitives receive tag checks and updates from GTFS. */
@@ -561,7 +598,8 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, scheduleOptions, effective, stopOperatorNameKey, disappearedFixme, platformInName);
+            stopMembers, scheduleOptions, effective, stopOperatorNameKey, disappearedFixme, platformInName,
+            stopRefRule);
     }
 
     /**
@@ -614,7 +652,39 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, effective);
+            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, effective,
+            stopRefRule);
+    }
+
+    /** Returns how the reference that OSM has for a stop follows from its stop_id, or null if there is no rule. */
+    public GtfsStopRefRule getStopRefRule() {
+        return stopRefRule;
+    }
+
+    /**
+     * Returns a copy of this profile that makes the reference of a stop so.
+     *
+     * @param rule how the reference follows from the stop_id, or null for the stop_code or the digits at the end
+     * @return a copy of this profile with that rule
+     */
+    public GtfsOperatorProfile withStopRefRule(GtfsStopRefRule rule) {
+        return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
+            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
+            rule);
+    }
+
+    /**
+     * Returns the reference that OSM has for a stop.
+     *
+     * @param stop a GTFS stop
+     * @return what the rule of this profile makes of its stop_id; without a rule, or if that does not apply to this
+     *     stop, {@link GtfsModels.GtfsStop#getEffectiveRef}
+     */
+    public String stopRef(GtfsModels.GtfsStop stop) {
+        String ref = stopRefRule == null ? "" : stopRefRule.apply(stop.getStopId());
+        return ref.isEmpty() ? stop.getEffectiveRef() : ref;
     }
 
     /** Returns the configured fixme for a stop the feed no longer has, or empty for the default text. */
@@ -636,7 +706,8 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, normalized, platformInName);
+            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, normalized, platformInName,
+            stopRefRule);
     }
 
     /** Returns the explicitly configured operator stop name key, or empty if derived automatically. */
@@ -653,7 +724,8 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, scheduleOptions, stopUpdateTarget, normalized, disappearedFixme, platformInName);
+            stopMembers, scheduleOptions, stopUpdateTarget, normalized, disappearedFixme, platformInName,
+            stopRefRule);
     }
 
     /**
@@ -666,7 +738,8 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, keys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName);
+            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
+            stopRefRule);
     }
 
     /**
@@ -681,7 +754,8 @@ public final class GtfsOperatorProfile {
         return new GtfsOperatorProfile(newId, newName, routeIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName);
+            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
+            stopRefRule);
     }
 
     /**
@@ -979,6 +1053,8 @@ public final class GtfsOperatorProfile {
             .add("stopDefaultTags", stopTagsObj)
             .add("stopTagsToRemove", stopTagsToRemoveArr)
             .add("stopRefKeys", stopRefs)
+            .add("stopRefPattern", stopRefRule == null ? "" : stopRefRule.getPattern())
+            .add("stopRefReplacement", stopRefRule == null ? "" : stopRefRule.getReplacement())
             .add("lineIdRegex", getLineIdRegex())
             .add("networkByLinePrefix", netMap)
             .add("networkDisplayNames", netDisplayObj)
@@ -1198,7 +1274,8 @@ public final class GtfsOperatorProfile {
                 new PlatformInName(obj.getBoolean("platformToLocalRef", false),
                     obj.containsKey("platformWords") ? readStringList(obj.getJsonArray("platformWords"))
                         : PlatformInName.DEFAULT_WORDS)
-            );
+            ).withStopRefRule(GtfsStopRefRule.of(obj.getString("stopRefPattern", ""),
+                obj.getString("stopRefReplacement", "")));
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);
         }

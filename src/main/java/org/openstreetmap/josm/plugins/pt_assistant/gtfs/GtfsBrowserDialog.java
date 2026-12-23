@@ -355,8 +355,7 @@ public class GtfsBrowserDialog extends JFrame {
         new SwingWorker<OsmCacheDb.BBox, Void>() {
             @Override
             protected OsmCacheDb.BBox doInBackground() throws Exception {
-                OsmCacheDb.BBox feedBox = OsmCacheDb.feedBBox(feedId);
-                return feedBox != null ? feedBox : OsmCacheDb.syncGtfsStops(feedId, feed, profile);
+                return OsmCacheDb.ensureGtfsStops(feedId, feed, profile);
             }
 
             @Override
@@ -401,8 +400,7 @@ public class GtfsBrowserDialog extends JFrame {
         new SwingWorker<OsmCacheDb.BBox, Void>() {
             @Override
             protected OsmCacheDb.BBox doInBackground() throws Exception {
-                OsmCacheDb.BBox feedBox = OsmCacheDb.feedBBox(feedId);
-                return feedBox != null ? feedBox : OsmCacheDb.syncGtfsStops(feedId, feed, profile);
+                return OsmCacheDb.ensureGtfsStops(feedId, feed, profile);
             }
 
             @Override
@@ -662,7 +660,11 @@ public class GtfsBrowserDialog extends JFrame {
         }
         GtfsOperatorProfile profile = selectedProfile();
         GtfsStopKeyDetector.Finding found = GtfsStopKeyDetector.propose(layer.getDataSet(), currentStops.values(), profile);
-        if (found == null || !stopKeyProposals.add(currentFeedId + "|" + profile.getId() + "|" + found.key())) {
+        if (found == null) {
+            proposeStopRefRule(layer.getDataSet(), profile);
+            return;
+        }
+        if (!stopKeyProposals.add(currentFeedId + "|" + profile.getId() + "|" + found.key())) {
             return;
         }
         List<String> keys = new ArrayList<>();
@@ -680,22 +682,75 @@ public class GtfsBrowserDialog extends JFrame {
             + "<br>" + tr("Without it the stops are matched by distance only, which goes wrong where stops are close together.")
             + (generic ? "<br><br>" + tr("''{0}'' is used for every feed without a profile of its own.",
                 Utils.escapeReservedCharactersHTML(profile.getName())) : "") + "</html>";
-        String add = tr("Add the tag to ''{0}''", profile.getName());
+        offerProfileChange(message, tr("Tag of the GTFS stops"), tr("Add the tag to ''{0}''", profile.getName()),
+            profile, p -> p.withStopRefKeys(keys),
+            tr("Added the tag ''{0}'' to the profile ''{1}''.", found.key(), profile.getName()));
+    }
+
+    /**
+     * Looks whether a tag of the platforms in the edit layer holds a part of the stop_id of the inspected stops, or
+     * the stop_id with something around it. If so, proposes a rule for the profile that turns the one into the other.
+     */
+    private void proposeStopRefRule(DataSet data, GtfsOperatorProfile profile) {
+        GtfsStopRefRuleDetector.Finding found = GtfsStopRefRuleDetector.propose(data, currentStops.values(), profile);
+        if (found == null
+                || !stopKeyProposals.add(currentFeedId + "|" + profile.getId() + "|" + found.key() + "|" + found.rule())) {
+            return;
+        }
+        List<String> keys = new ArrayList<>(profile.getStopRefKeys());
+        if (!keys.contains(found.key())) {
+            keys.add(0, found.key());
+        }
+        boolean generic = GtfsOperatorProfile.GENERIC.getId().equals(profile.getId());
+        String message = "<html>" + trn(
+            "The tag <b>{1}</b> of {0} stop in the OSM data and the stop_id of this feed contain one another, but are not the same.",
+            "The tag <b>{1}</b> of {0} stops in the OSM data and the stop_id of this feed contain one another, but are not the same.",
+            found.matches(), found.matches(), Utils.escapeReservedCharactersHTML(found.key()))
+            + "<br>" + tr("For example: stop_id <b>{0}</b>, {1} <b>{2}</b>.",
+                Utils.escapeReservedCharactersHTML(found.stopId()), Utils.escapeReservedCharactersHTML(found.key()),
+                Utils.escapeReservedCharactersHTML(found.ref()))
+            + "<br><br>" + tr("A rule in the operator profile can turn the stop_id into that value:")
+            + "<br>" + tr("stop_id like <b>{0}</b> becomes <b>{1}</b>",
+                Utils.escapeReservedCharactersHTML(found.rule().getPattern()),
+                Utils.escapeReservedCharactersHTML(found.rule().getReplacement()))
+            + "<br>" + tr("It fits {0} of the {1} platforms that have the tag and are close to a stop of the feed.",
+                found.matches(), found.platforms())
+            + "<br>" + tr("The stops are then matched by it, and new stops get their reference from it.")
+            + (generic ? "<br><br>" + tr("''{0}'' is used for every feed without a profile of its own.",
+                Utils.escapeReservedCharactersHTML(profile.getName())) : "") + "</html>";
+        offerProfileChange(message, tr("Reference of the GTFS stops"), tr("Add the rule to ''{0}''", profile.getName()),
+            profile, p -> p.withStopRefKeys(keys).withStopRefRule(found.rule()),
+            tr("Added a rule for the stop references to the profile ''{0}''.", profile.getName()));
+    }
+
+    /**
+     * Asks whether to change the profile, and does it: at once, in the editor, or in a new profile for this feed.
+     *
+     * @param message what was found
+     * @param title the title of the question
+     * @param add the label of the button that changes the profile at once
+     * @param profile the profile in use
+     * @param change makes the changed profile
+     * @param done the status text after changing it at once
+     */
+    private void offerProfileChange(String message, String title, String add, GtfsOperatorProfile profile,
+            java.util.function.UnaryOperator<GtfsOperatorProfile> change, String done) {
+        boolean generic = GtfsOperatorProfile.GENERIC.getId().equals(profile.getId());
         String create = tr("Create a profile for this feed...");
         String edit = tr("Edit the profile...");
         String later = tr("Not now");
         Object[] options = generic ? new Object[] {create, add, later} : new Object[] {add, edit, later};
-        int choice = JOptionPane.showOptionDialog(this, message, tr("Tag of the GTFS stops"),
+        int choice = JOptionPane.showOptionDialog(this, message, title,
             JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
         if (choice < 0 || options[choice] == later) {
             return;
         }
         if (options[choice] == add) {
             try {
-                GtfsOperatorProfile updated = profile.withStopRefKeys(keys);
+                GtfsOperatorProfile updated = change.apply(profile);
                 GtfsOperatorProfile.saveToUserDirectory(updated);
                 reloadProfiles(updated.getId());
-                statusLabel.setText(tr("Added the tag ''{0}'' to the profile ''{1}''.", found.key(), updated.getName()));
+                statusLabel.setText(done);
             } catch (java.io.IOException e) {
                 Logging.warn(e);
                 JOptionPane.showMessageDialog(this, tr("Could not save the profile:\n{0}", e.getMessage()),
@@ -706,9 +761,9 @@ public class GtfsBrowserDialog extends JFrame {
             String id = feedName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
             String prefix = GtfsOperatorProfile.commonRouteIdPrefix(
                 allRoutes.stream().map(GtfsRoute::getRouteId).collect(Collectors.toList()));
-            openProfileEditor(profile.asProfileFor(id.isEmpty() ? "feed" : id, feedName, prefix).withStopRefKeys(keys));
+            openProfileEditor(change.apply(profile.asProfileFor(id.isEmpty() ? "feed" : id, feedName, prefix)));
         } else {
-            openProfileEditor(profile.withStopRefKeys(keys));
+            openProfileEditor(change.apply(profile));
         }
     }
 

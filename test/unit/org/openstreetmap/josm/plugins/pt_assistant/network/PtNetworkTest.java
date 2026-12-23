@@ -265,7 +265,8 @@ class PtNetworkTest {
             "shFull", "C");
         GtfsVariant shorter = new GtfsVariant("gr:1", List.of("gs:delijn:102", "gs:delijn:103"), 4, "shShort", "C");
         GtfsVariant other = new GtfsVariant("gr:1", List.of("gs:delijn:103", "gs:delijn:101"), 4, "shBack", "A");
-        List<GtfsVariantRef> links = new GtfsTripLinker(List.of(shorter, full, other), stops, "ref:De_Lijn").link(t);
+        List<GtfsVariantRef> links = new GtfsTripLinker(List.of(shorter, full, other), stops, new org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile("t", "t", "", "", "ref:De_Lijn",
+            List.of("ref:De_Lijn"), null, Map.of(), null)).link(t);
         assertEquals(List.of("shFull", "shShort"), links.stream().map(GtfsVariantRef::shapeId).toList());
         assertTrue(links.get(0).whole(t));
         assertFalse(links.get(1).whole(t));
