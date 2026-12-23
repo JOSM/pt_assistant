@@ -177,11 +177,17 @@ public final class OsmCacheUpdater {
      * ({@link StopAdjacency}).
      */
     static void storeAdjacency(DataSet answer) throws SQLException {
+        storeAdjacency(answer, stop -> true);
+    }
+
+    /** Does the same for those stops of a download that {@code which} accepts. */
+    static void storeAdjacency(DataSet answer, java.util.function.Predicate<OsmPrimitive> which) throws SQLException {
         List<StopAdjacency.Result> results;
         answer.getReadLock().lock();
         try {
             results = StopAdjacency.of(answer.allPrimitives().stream()
-                .filter(p -> !p.isNew() && !p.isIncomplete() && p.isVisible() && OsmCacheDb.isStop(p)).toList());
+                .filter(p -> !p.isNew() && !p.isIncomplete() && p.isVisible() && OsmCacheDb.isStop(p)
+                    && which.test(p)).toList());
         } finally {
             answer.getReadLock().unlock();
         }
@@ -848,7 +854,29 @@ public final class OsmCacheUpdater {
         }
     }
 
-    private static OverpassResult runOverpassNow(String query) throws IOException, IllegalDataException {
+    /** Overpass answered with an HTTP error. */
+    static final class HttpStatusException extends IOException {
+        private static final long serialVersionUID = 1L;
+        private final int code;
+
+        HttpStatusException(int code, String message) {
+            super(message);
+            this.code = code;
+        }
+
+        /** Returns whether the server has no room for the query now, but may have later. */
+        boolean isServerBusy() {
+            return code == 429 || code == 502 || code == 503 || code == 504;
+        }
+
+        /** Returns whether the query itself may be too much for the server; it cannot be told from being busy. */
+        boolean isMaybeTooSlow() {
+            return code == 504;
+        }
+    }
+
+    /** Runs the query on Overpass, whether or not it failed before, and without recording a failure. */
+    static OverpassResult runOverpassNow(String query) throws IOException, IllegalDataException {
         HttpClient client = HttpClient.create(new URL(OverpassServer.url() + "interpreter"), "POST")
             .setHeader("Content-Type", "application/x-www-form-urlencoded")
             .setRequestBody(("data=" + URLEncoder.encode(query, StandardCharsets.UTF_8))
@@ -865,7 +893,7 @@ public final class OsmCacheUpdater {
             if (code != 200) {
                 String hint = code == 429 ? tr("too many requests, try again later")
                     : code == 504 ? tr("server busy or query too slow") : response.getResponseMessage();
-                throw new IOException(tr("HTTP {0}: {1}", code, hint));
+                throw new HttpStatusException(code, tr("HTTP {0}: {1}", code, hint));
             }
             try (InputStream in = response.getContent()) {
                 body = in.readAllBytes();

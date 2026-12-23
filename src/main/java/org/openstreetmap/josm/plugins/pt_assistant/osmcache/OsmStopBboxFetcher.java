@@ -48,17 +48,29 @@ public final class OsmStopBboxFetcher {
         return String.format(Locale.ROOT, """
             [out:xml][timeout:%d][bbox:%.6f,%.6f,%.6f,%.6f];
             (
-              node["public_transport"="stop_position"];
-              nw["public_transport"="platform"];
-              nw["highway"="bus_stop"];
-              nw["highway"="platform"];
-              nw["railway"~"^(tram_stop|platform|halt|stop)$"];
-              nw[~"^(disused|abandoned|was|razed|removed):(public_transport|highway|railway)$"~"."];
-            )->.stops;
+            %s)->.stops;
             (.stops; node(w.stops););
             out meta qt;
             """,
-            QUERY_TIMEOUT_SECONDS, down(bbox.minLat()), down(bbox.minLon()), up(bbox.maxLat()), up(bbox.maxLon()));
+            QUERY_TIMEOUT_SECONDS, down(bbox.minLat()), down(bbox.minLon()), up(bbox.maxLat()), up(bbox.maxLon()),
+            stopSelectors(""));
+    }
+
+    /**
+     * Returns the Overpass QL statements that select all stops.
+     *
+     * @param box the box of each statement, {@code (south,west,north,east)}; empty if the query has one
+     * @return the statements, one per line
+     */
+    static String stopSelectors(String box) {
+        return """
+              node["public_transport"="stop_position"]%1$s;
+              nw["public_transport"="platform"]%1$s;
+              nw["highway"="bus_stop"]%1$s;
+              nw["highway"="platform"]%1$s;
+              nw["railway"~"^(tram_stop|platform|halt|stop)$"]%1$s;
+              nw[~"^(disused|abandoned|was|razed|removed):(public_transport|highway|railway)$"~"."]%1$s;
+            """.replace("%1$s", box);
     }
 
     private static double down(double deg) {

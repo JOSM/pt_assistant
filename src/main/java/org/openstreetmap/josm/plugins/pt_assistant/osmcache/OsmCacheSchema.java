@@ -105,6 +105,9 @@ final class OsmCacheSchema {
         // complete Overpass route snapshots downloaded for a bounding box (used by trip-change checks)
         "CREATE TABLE IF NOT EXISTS osm_route_bbox_fetch (min_lat DOUBLE, min_lon DOUBLE, max_lat DOUBLE, "
             + "max_lon DOUBLE, fetched_at TIMESTAMP, route_count INTEGER)",
+        // complete downloads of the area of a feed (OsmCacheSeeder); modes: the OSM route values, joined with ;
+        "CREATE TABLE IF NOT EXISTS osm_area_fetch (feed_id VARCHAR, min_lat DOUBLE, min_lon DOUBLE, max_lat DOUBLE, "
+            + "max_lon DOUBLE, modes VARCHAR, fetched_at TIMESTAMP)",
         // profile-dependent GTFS stop metadata: normalized name, route_ref, trip count, travel bearing, neighbors
         "CREATE TABLE IF NOT EXISTS gtfs_stop_meta (feed_id VARCHAR, profile_id VARCHAR, stop_id VARCHAR, "
             + "normalized_name VARCHAR, route_ref VARCHAR, trip_count INTEGER, bearing_deg DOUBLE, "

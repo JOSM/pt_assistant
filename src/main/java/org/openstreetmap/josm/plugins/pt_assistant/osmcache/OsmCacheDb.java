@@ -2759,6 +2759,51 @@ public final class OsmCacheDb {
         }
     }
 
+    /** How much a box may stick out of a downloaded area and still count as covered, in degrees. */
+    private static final double AREA_TOLERANCE_DEG = 0.02;
+
+    /** Records that all public transport in {@code bbox} was downloaded ({@link OsmCacheSeeder}). */
+    public static void recordAreaFetch(String feedId, BBox bbox, Collection<String> modes) throws SQLException {
+        withTransaction(conn -> {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO osm_area_fetch VALUES (?, ?, ?, ?, ?, ?, ?)")) {
+                ps.setString(1, feedId);
+                ps.setDouble(2, bbox.minLat());
+                ps.setDouble(3, bbox.minLon());
+                ps.setDouble(4, bbox.maxLat());
+                ps.setDouble(5, bbox.maxLon());
+                ps.setString(6, String.join(";", new java.util.TreeSet<>(modes)));
+                ps.setTimestamp(7, Timestamp.from(Instant.now()));
+                ps.executeUpdate();
+            }
+        });
+    }
+
+    /**
+     * Returns when all public transport of these modes in {@code bbox} was last downloaded, or null if never. The
+     * download may have been for another feed, or an earlier version of the same one with slightly other stops.
+     */
+    public static Instant latestAreaFetch(BBox bbox, Collection<String> modes) throws SQLException {
+        String sql = "SELECT modes, fetched_at FROM osm_area_fetch WHERE min_lat <= ? AND min_lon <= ? "
+            + "AND max_lat >= ? AND max_lon >= ? ORDER BY fetched_at DESC";
+        synchronized (LOCK) {
+            try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
+                ps.setDouble(1, bbox.minLat() + AREA_TOLERANCE_DEG);
+                ps.setDouble(2, bbox.minLon() + AREA_TOLERANCE_DEG);
+                ps.setDouble(3, bbox.maxLat() - AREA_TOLERANCE_DEG);
+                ps.setDouble(4, bbox.maxLon() - AREA_TOLERANCE_DEG);
+                try (ResultSet rs = ps.executeQuery()) {
+                    while (rs.next()) {
+                        if (Set.of(rs.getString(1).split(";")).containsAll(modes)) {
+                            return rs.getTimestamp(2).toInstant();
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
     /** Records a completed Overpass route download covering {@code bbox}. */
     public static void recordRouteBboxFetch(BBox bbox, int routeCount) throws SQLException {
         if (bbox == null) {
