@@ -114,22 +114,6 @@ public final class PTProperties {
     public static final BooleanProperty TRANSFER_PLATFORMWAY_TAG =
         new BooleanProperty("pt_assistant.transfer-platformway-tag", true);
 
-    /**
-     * Options for the wizard
-     */
-    public static final StringProperty WIZARD_PAGES =
-        new StringProperty("pt_assistant.wizard.pages", "");
-    public static final StringProperty WIZARD_INFORMATION =
-        new StringProperty("pt_assistant.wizard.0.information", "");
-    public static final IntegerProperty WIZARD_1_SUGGESTION =
-        new IntegerProperty("pt_assistant.wizard.1.suggestion", 12);
-    public static List<List<String>> getWizardSuggestions(final int i) {
-        if (i < 2) {
-            throw new IllegalArgumentException("Only wizard suggestions > 1 are lists of lists!");
-        }
-        return Preferences.main().getListOfLists(String.format("pt_assistant.wizard.%d.suggestion", i));
-    }
-
     private PTProperties() {
         // Private constructor to avoid instantiation
     }
