@@ -82,6 +82,8 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JTextField leaveCityRegexField;
     private final JTextField keepZonesField;
     private final JTextField keepSubstringsField;
+    private final JCheckBox platformToLocalRefBox;
+    private final JTextField platformWordsField;
 
     private final JTextField idField;
     private final JTextField nameField;
@@ -133,6 +135,15 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.autoPrefixField = new JTextField(profile.getAutoDetectRouteIdPrefix(), 25);
         this.operatorTagField = new JTextField(profile.getOperatorTag(), 25);
         this.operatorRefKeyField = new JTextField(profile.getOperatorRefKey(), 25);
+        PlatformInName platform = profile.getPlatformInName();
+        this.platformToLocalRefBox = new JCheckBox(tr("Put the platform number in local_ref, not in the name"),
+            platform.toLocalRef());
+        this.platformToLocalRefBox.setToolTipText(tr("\"Oostende Station perron 4\" becomes name=Oostende Station and "
+            + "local_ref=4, and the operator''s stop name keeps it whole. Off: the name stays as the rules make it. "
+            + "Stops already mapped either way are left so."));
+        this.platformWordsField = new JTextField(String.join(", ", platform.words()), 40);
+        this.platformWordsField.setToolTipText(tr("The words before a platform number in the stop names, "
+            + "abbreviations too (perron, perr., p.), comma-separated"));
         this.stopOperatorNameKeyField = new JTextField(profile.getConfiguredStopOperatorNameKey(), 25);
         this.stopOperatorNameKeyField.setToolTipText(tr("The key that holds the operator's stop name where it differs "
             + "from name. Leave empty to derive it from the operator ref key: ref:X gives name:X."));
@@ -191,6 +202,8 @@ public class GtfsProfileEditorDialog extends JDialog {
         addDocListener(leaveCityRegexField, this::updateLiveTest);
         addDocListener(keepZonesField, this::updateLiveTest);
         addDocListener(keepSubstringsField, this::updateLiveTest);
+        addDocListener(platformWordsField, this::updateLiveTest);
+        platformToLocalRefBox.addActionListener(e -> updateLiveTest());
 
         updateLiveTest();
         pack();
@@ -245,7 +258,14 @@ public class GtfsProfileEditorDialog extends JDialog {
         JPanel topBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         topBar.add(new JLabel(tr("Filter rules:")));
         topBar.add(ruleFilterField);
-        panel.add(topBar, BorderLayout.NORTH);
+        JPanel platformBar = new JPanel(new GridBagLayout());
+        platformBar.add(platformToLocalRefBox, GBC.eol().insets(0, 0, 4, 2));
+        platformBar.add(new JLabel(tr("Platform words:")), GBC.std().insets(4, 0, 6, 4));
+        platformBar.add(platformWordsField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 0, 4, 4));
+        JPanel north = new JPanel(new BorderLayout());
+        north.add(platformBar, BorderLayout.NORTH);
+        north.add(topBar, BorderLayout.SOUTH);
+        panel.add(north, BorderLayout.NORTH);
 
         ruleTable = new JTable(ruleTableModel);
         ruleTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
@@ -443,7 +463,10 @@ public class GtfsProfileEditorDialog extends JDialog {
             GtfsNameConverter converter = buildConverter();
             ConversionTrace trace = converter.convertWithTrace(raw, "");
             testerResultLabel.setForeground(new Color(22, 101, 52));
-            testerResultLabel.setText(trace.getResult());
+            PlatformInName.Split split = platformSetting().toLocalRef()
+                ? platformSetting().split(trace.getResult()) : null;
+            testerResultLabel.setText(split == null ? trace.getResult()
+                : tr("{0}   (local_ref={1})", split.name(), split.platform()));
             testerTraceLabel.setForeground(Color.DARK_GRAY);
             testerTraceLabel.setText(trace.getMatchedSteps().isEmpty()
                 ? tr("(no rules modified this name)")
@@ -453,6 +476,10 @@ public class GtfsProfileEditorDialog extends JDialog {
             testerResultLabel.setText(tr("Invalid regex: {0}", ex.getDescription()));
             testerTraceLabel.setText(ex.getPattern());
         }
+    }
+
+    private PlatformInName platformSetting() {
+        return new PlatformInName(platformToLocalRefBox.isSelected(), splitCsv(platformWordsField.getText()));
     }
 
     private GtfsNameConverter buildConverter() {
@@ -509,6 +536,7 @@ public class GtfsProfileEditorDialog extends JDialog {
             .withStopUpdateTarget(STOP_UPDATE_TARGETS.get(stopUpdateTargetField.getSelectedIndex()))
             .withStopOperatorNameKey(stopOperatorNameKeyField.getText())
             .withDisappearedFixme(disappearedFixmeField.getText())
+            .withPlatformInName(platformSetting())
             .withScheduleOptions(new GtfsOperatorProfile.ScheduleOptions(
                 ((Number) temporaryMaxDaysField.getValue()).intValue(),
                 openingHoursBox.isSelected(), shorterOpeningHoursBox.isSelected()));

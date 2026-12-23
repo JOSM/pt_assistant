@@ -7,6 +7,14 @@
   "stopRouteRefKey": "route_ref:De_Lijn",
   "excludeRouteRefRegexes": "F\\d+;Flex",
   "disappearedFixme": "Deze halte wordt niet meer bediend door De Lijn, staat er nog een haltepaal? Of mag deze worden verwijderd?",
+  "platformToLocalRef": true,
+  "platformWords": [
+    "perron",
+    "tramperron",
+    "perr.",
+    "p.",
+    "quai"
+  ],
   "stopDefaultTags": {
     "highway": "bus_stop",
     "public_transport": "platform",
