@@ -22,6 +22,7 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.datatransfer.ClipboardUtils;
@@ -347,6 +348,21 @@ public class RoutingHelperChoicePanel extends JPanel {
         MapFrame map = MainApplication.getMap();
         if (map != null) {
             map.removeTopPanel(RoutingHelperChoicePanel.class);
+        }
+    }
+
+    /**
+     * Takes the panel off the map if it is about this run or this route; the panel of another route stays.
+     *
+     * @param journal the journal of the run
+     * @param route the route, or null
+     */
+    public static void hideFromMap(HelperJournal journal, Relation route) {
+        MapFrame map = MainApplication.getMap();
+        RoutingHelperChoicePanel shown = map == null ? null : map.getTopPanel(RoutingHelperChoicePanel.class);
+        if (shown != null && shown.journal != null
+            && (shown.journal == journal || route != null && shown.journal.route() == route)) {
+            hideFromMap();
         }
     }
 

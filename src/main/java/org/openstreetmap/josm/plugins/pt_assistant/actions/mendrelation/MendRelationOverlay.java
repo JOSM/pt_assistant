@@ -31,11 +31,15 @@ final class MendRelationOverlay {
     private MendRelationOverlay() {
     }
 
+    /** What a routing helper draws; JOSM and other actions have temporary layers too, such as the map grid. */
+    abstract static class Drawing extends AbstractMapViewPaintable {
+    }
+
     static AbstractMapViewPaintable stopWayLayer(
         Supplier<Map<Way, Color>> stopWayColors,
         Supplier<LatLon> askedStopAt
     ) {
-        return new AbstractMapViewPaintable() {
+        return new Drawing() {
             @Override
             public void paint(Graphics2D g, MapView mv, Bounds bbox) {
                 new MendRelationPaintVisitor(g, mv).drawWays(stopWayColors.get());
@@ -60,7 +64,7 @@ final class MendRelationOverlay {
         Color currentWayColor,
         Color nextWayColor
     ) {
-        return new AbstractMapViewPaintable() {
+        return new Drawing() {
             @Override
             public void paint(Graphics2D g, MapView mv, Bounds bbox) {
                 new MendRelationPaintVisitor(g, mv).drawFixVariantsWithParallelLines(
@@ -78,7 +82,7 @@ final class MendRelationOverlay {
         Color currentWayColor,
         Color nextWayColor
     ) {
-        return new AbstractMapViewPaintable() {
+        return new Drawing() {
             @Override
             public void paint(Graphics2D g, MapView mv, Bounds bbox) {
                 new MendRelationPaintVisitor(g, mv).drawFixVariantsWithParallelLines(
@@ -97,7 +101,7 @@ final class MendRelationOverlay {
         Color currentWayColor,
         Color nextWayColor
     ) {
-        return new AbstractMapViewPaintable() {
+        return new Drawing() {
             @Override
             public void paint(Graphics2D g, MapView mv, Bounds bbox) {
                 new MendRelationPaintVisitor(g, mv).drawMultipleVariants(

@@ -17,6 +17,7 @@ import java.util.function.Supplier;
 
 import javax.swing.JOptionPane;
 
+import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.preferences.EnumProperty;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.util.GuiHelper;
@@ -129,6 +130,18 @@ public final class HelperJournal {
     private String batchLabel;
     private final Map<Kind, Integer> batchCounts = new EnumMap<>(Kind.class);
     private boolean finished;
+    private Relation route;
+
+    /** Sets the route this journal is about, so that its panel goes when the editor of that route is closed. */
+    public HelperJournal withRoute(Relation about) {
+        route = about;
+        return this;
+    }
+
+    /** Returns the route this journal is about, or null if that was not told. */
+    public Relation route() {
+        return route;
+    }
 
     /** Returns the level in use right now. */
     public Verbosity verbosity() {
