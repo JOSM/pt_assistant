@@ -39,13 +39,11 @@ public final class DrivingSide {
             return null;
         }
         for (GtfsOperatorProfile profile : profiles()) {
-            String tag = profile.getOperatorTag();
-            if (tag.isEmpty()) {
-                continue;
-            }
-            for (String value : operator.split(";")) {
-                if (value.trim().toLowerCase(Locale.ROOT).equals(tag.trim().toLowerCase(Locale.ROOT))) {
-                    return profile.isLeftHandTraffic();
+            for (String tag : profile.getOperatorTags()) {
+                for (String value : operator.split(";")) {
+                    if (value.trim().toLowerCase(Locale.ROOT).equals(tag.toLowerCase(Locale.ROOT))) {
+                        return profile.isLeftHandTraffic();
+                    }
                 }
             }
         }

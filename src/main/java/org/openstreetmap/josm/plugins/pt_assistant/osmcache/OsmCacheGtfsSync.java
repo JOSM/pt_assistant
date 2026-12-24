@@ -79,11 +79,22 @@ public final class OsmCacheGtfsSync {
         OsmCacheUpdater.rescanLayers();
         // for editing: first what OSM has for the line now, found by its tags in the box around its stops
         org.openstreetmap.josm.data.osm.DataSet line = fresh ? OsmCacheUpdater.refreshLine(feedId, stopKeys, stopIds,
-            routeIds, lineRefs, profile == null ? null : profile.getOperatorTag()) : null;
+            routeIds, lineRefs, operatorOf(feed, profile, routeIds)) : null;
         OsmCacheUpdater.fetchMissing(feedId, stopKeys, stopIds, routeIds, lineRefs);
         if (fresh) {
             // and what the cache knows for it that did not come with that
             OsmCacheUpdater.freshen(feedId, stopIds, routeIds, lineRefs, line);
         }
+    }
+
+    /** Returns the operator of these routes; empty if they have several or it is not known, null without a profile. */
+    private static String operatorOf(DuckDbGtfsFeed feed, GtfsOperatorProfile profile, Set<String> routeIds)
+        throws java.sql.SQLException {
+        if (profile == null || profile.getAgencies().isEmpty()) {
+            return profile == null ? null : profile.getOperatorTag();
+        }
+        List<String> operators = feed.loadRoutes().stream().filter(r -> routeIds.contains(r.getRouteId()))
+            .map(r -> profile.forRoute(r).getOperatorTag()).distinct().toList();
+        return operators.size() == 1 ? operators.get(0) : "";
     }
 }

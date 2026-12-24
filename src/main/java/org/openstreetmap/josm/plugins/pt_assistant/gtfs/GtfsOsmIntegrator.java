@@ -299,7 +299,24 @@ public final class GtfsOsmIntegrator {
      * @return a new platform node for that stop, with the tags of the profile; it is in no data set yet
      */
     public static Node newStopNode(GtfsStop stop, String mode, GtfsOperatorProfile profile, String routeRef) {
+        return newStopNode(stop, mode, profile, routeRef, "");
+    }
+
+    /**
+     * As {@link #newStopNode(GtfsStop, String, GtfsOperatorProfile, String)}, for a stop on a route of an agency. A
+     * stop where several operators call gets the reference of each.
+     *
+     * @param stop a GTFS stop with usable coordinates
+     * @param mode the OSM route type of the line that calls there
+     * @param profile the operator profile that says how its stops are tagged
+     * @param routeRef the lines that call there, separated by semicolons; may be empty
+     * @param agencyId the agency_id of that route, for when it is not known who else calls there; may be empty
+     * @return a new platform node for that stop
+     */
+    public static Node newStopNode(GtfsStop stop, String mode, GtfsOperatorProfile profile, String routeRef,
+            String agencyId) {
         GtfsOperatorProfile activeProfile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
+        List<GtfsOperatorProfile> operators = activeProfile.forStop(stop.getStopId(), agencyId, Map.of());
         boolean bus = mode == null || mode.isBlank() || "bus".equals(mode);
         Node n = new Node(new LatLon(stop.getLat(), stop.getLon()));
         n.put("public_transport", "platform");
@@ -314,8 +331,10 @@ public final class GtfsOsmIntegrator {
         if (mode != null && !mode.isBlank()) {
             n.put(mode, "yes");
         }
-        if (!activeProfile.getOperatorTag().isEmpty() && !n.hasKey("operator")) {
-            n.put("operator", activeProfile.getOperatorTag());
+        String operator = operators.stream().map(GtfsOperatorProfile::getOperatorTag).filter(t -> !t.isEmpty())
+            .distinct().collect(java.util.stream.Collectors.joining(";"));
+        if (!operator.isEmpty() && !n.hasKey("operator")) {
+            n.put("operator", operator);
         }
         String normalizedName = activeProfile.normalizeStopName(stop);
         PlatformInName.Split platform = activeProfile.getPlatformInName().toLocalRef()
@@ -324,16 +343,18 @@ public final class GtfsOsmIntegrator {
             // the platform number goes to local_ref; the operator's own name keeps it
             n.put("name", platform.name());
             n.put("local_ref", platform.platform());
-            String opNameKey = activeProfile.getStopOperatorNameKey();
-            if (!opNameKey.isEmpty()) {
-                n.put(opNameKey, normalizedName);
+            for (GtfsOperatorProfile p : operators) {
+                if (!p.getStopOperatorNameKey().isEmpty()) {
+                    n.put(p.getStopOperatorNameKey(), normalizedName);
+                }
             }
         } else if (!normalizedName.isEmpty()) {
             n.put("name", normalizedName);
         }
         if (!activeProfile.stopRef(stop).isEmpty()) {
-            n.put(activeProfile.getOperatorRefKey().isEmpty() ? "ref" : activeProfile.getOperatorRefKey(),
-                activeProfile.stopRef(stop));
+            for (GtfsOperatorProfile p : operators) {
+                n.put(p.getOperatorRefKey().isEmpty() ? "ref" : p.getOperatorRefKey(), activeProfile.stopRef(stop));
+            }
         }
         if (routeRef != null && !routeRef.isBlank()) {
             n.put(activeProfile.getStopRouteRefKey(), routeRef.trim());
@@ -569,7 +590,8 @@ public final class GtfsOsmIntegrator {
             OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, activeProfile);
             if (platform == null && createMissingStopNodes && stop != null && stop.hasValidCoords()) {
                 Node placeholder = placeholders.computeIfAbsent(stopId, k -> {
-                    Node n = newStopNode(stop, mode, activeProfile, placeholderRouteRef.apply(stopId));
+                    Node n = newStopNode(stop, mode, activeProfile, placeholderRouteRef.apply(stopId),
+                        route.getAgencyId());
                     n.put("fixme", GtfsFixmeTodo.FIXME_POSITION);
                     commands.add(new AddCommand(dataSet, n));
                     return n;
@@ -608,12 +630,13 @@ public final class GtfsOsmIntegrator {
         target.put("type", "route");
         target.put("route", mode);
         target.put("public_transport:version", "2");
-        if (!activeProfile.getOperatorTag().isEmpty()) {
-            target.put("operator", activeProfile.getOperatorTag());
+        GtfsOperatorProfile routeProfile = activeProfile.forRoute(route);
+        if (!routeProfile.getOperatorTag().isEmpty()) {
+            target.put("operator", routeProfile.getOperatorTag());
         }
         String lineId = activeProfile.resolveLineId(variant.getRouteId());
-        if (!lineId.isEmpty() && !activeProfile.getOperatorRefKey().isEmpty()) {
-            target.put(activeProfile.getOperatorRefKey(), lineId);
+        if (!lineId.isEmpty() && !routeProfile.getOperatorRefKey().isEmpty()) {
+            target.put(routeProfile.getOperatorRefKey(), lineId);
         }
         String network = activeProfile.resolveNetwork(lineId);
         if (!network.isEmpty() && (target.get("network") == null || target.get("network").isBlank())) {
@@ -710,9 +733,9 @@ public final class GtfsOsmIntegrator {
         if (dataSet == null || line == null) {
             return null;
         }
-        GtfsOperatorProfile activeProfile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
+        GtfsOperatorProfile activeProfile = (profile != null ? profile : GtfsOperatorProfile.GENERIC).forLine(line);
         String opRefKey = activeProfile.getOperatorRefKey();
-        String expectedLineId = line.getLineId();
+        String expectedLineId = activeProfile.operatorLineId(line);
         String expectedRef = line.getShortName();
         String expectedNet = line.getNetwork();
         String expectedOp = activeProfile.getOperatorTag();
@@ -863,8 +886,9 @@ public final class GtfsOsmIntegrator {
                 ? specs.get(0).getRoute().getOsmRouteType() : line.getOsmRouteType();
             masterTarget.put("type", "route_master");
             masterTarget.put("route_master", masterMode);
-            if (!activeProfile.getOperatorTag().isEmpty()) {
-                masterTarget.put("operator", activeProfile.getOperatorTag());
+            GtfsOperatorProfile lineProfile = activeProfile.forLine(line);
+            if (!lineProfile.getOperatorTag().isEmpty()) {
+                masterTarget.put("operator", lineProfile.getOperatorTag());
             }
             if (!line.getNetwork().isEmpty()
                 && (masterTarget.get("network") == null || masterTarget.get("network").isBlank())) {
@@ -873,8 +897,8 @@ public final class GtfsOsmIntegrator {
             if (!line.getShortName().isEmpty()) {
                 masterTarget.put("ref", line.getShortName());
             }
-            if (!activeProfile.getOperatorRefKey().isEmpty() && !line.getLineId().isEmpty()) {
-                masterTarget.put(activeProfile.getOperatorRefKey(), line.getLineId());
+            if (!lineProfile.getOperatorRefKey().isEmpty() && !lineProfile.operatorLineId(line).isEmpty()) {
+                masterTarget.put(lineProfile.getOperatorRefKey(), lineProfile.operatorLineId(line));
             }
             String refLabel = !line.getShortName().isEmpty() ? line.getShortName() : line.getLineId();
             String masterName = line.getLongName().isEmpty()

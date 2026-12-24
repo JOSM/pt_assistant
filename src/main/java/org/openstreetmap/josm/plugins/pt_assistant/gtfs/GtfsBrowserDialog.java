@@ -145,6 +145,14 @@ public class GtfsBrowserDialog extends JFrame {
     private long inspectionGeneration;
     private String currentFeedId;
     private List<String> currentAgencies = List.of();
+    /** The names of the agencies of the current feed, by agency_id. */
+    private Map<String, String> currentAgencyNames = Map.of();
+    /** The agencies that call at each stop of the current feed, by stop_id; empty if it has only one. */
+    private Map<String, Set<String>> currentStopAgencies = Map.of();
+    /** The chosen profile with the agencies of the stops, and what it was made from. */
+    private GtfsOperatorProfile profileInUse;
+    private GtfsOperatorProfile profileInUseOf;
+    private Map<String, Set<String>> profileInUseStops;
     private Path currentFeedSource;
     private boolean suppressProfileEvent;
 
@@ -720,11 +728,50 @@ public class GtfsBrowserDialog extends JFrame {
 
     private GtfsOperatorProfile selectedProfile() {
         GtfsOperatorProfile p = (GtfsOperatorProfile) profileCombo.getSelectedItem();
-        return p != null ? p : GtfsOperatorProfile.GENERIC;
+        GtfsOperatorProfile chosen = p != null ? p : GtfsOperatorProfile.GENERIC;
+        if (chosen != profileInUseOf || currentStopAgencies != profileInUseStops) {
+            profileInUseOf = chosen;
+            profileInUseStops = currentStopAgencies;
+            profileInUse = chosen.withStopAgencies(currentStopAgencies);
+        }
+        return profileInUse;
     }
 
     private void openProfileEditor() {
-        openProfileEditor(selectedProfile());
+        GtfsOperatorProfile profile = selectedProfile();
+        if (!isGeneric(profile) || currentAgencyNames.size() < 2) {
+            openProfileEditor(profile);
+            return;
+        }
+        // the ids of agencies are only unique within a feed, so they do not belong in the profile for all feeds
+        String create = tr("Create a profile for this feed...");
+        String edit = tr("Edit ''{0}''...", profile.getName());
+        Object[] options = {create, edit, tr("Cancel")};
+        int choice = JOptionPane.showOptionDialog(this, "<html>" + trn(
+            "This feed has {0} agency. In a profile of its own it can have its own operator and reference key.",
+            "This feed has {0} agencies. In a profile of its own each can have its own operator and reference key.",
+            currentAgencyNames.size(), currentAgencyNames.size())
+            + "<br>" + tr("''{0}'' is used for every feed without a profile of its own.",
+                Utils.escapeReservedCharactersHTML(profile.getName())) + "</html>",
+            tr("Edit Profile..."), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, create);
+        if (choice == 0) {
+            openProfileEditor(draftForFeed(profile));
+        } else if (choice == 1) {
+            openProfileEditor(profile);
+        }
+    }
+
+    private static boolean isGeneric(GtfsOperatorProfile profile) {
+        return GtfsOperatorProfile.GENERIC.getId().equals(profile.getId());
+    }
+
+    /** Returns a copy of a profile as the start of one for the current feed only. */
+    private GtfsOperatorProfile draftForFeed(GtfsOperatorProfile profile) {
+        String feedName = currentFeedSource == null ? currentFeedId : currentFeedSource.getFileName().toString();
+        String id = feedName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        String prefix = GtfsOperatorProfile.commonRouteIdPrefix(
+            allRoutes.stream().map(GtfsRoute::getRouteId).collect(Collectors.toList()));
+        return profile.asProfileFor(id.isEmpty() ? "feed" : id, feedName, prefix);
     }
 
     /** Opens the profile editor on {@code profile}, which may be a draft that is not saved yet. */
@@ -735,7 +782,8 @@ public class GtfsBrowserDialog extends JFrame {
             .distinct()
             .sorted()
             .collect(Collectors.toList());
-        GtfsProfileEditorDialog editor = new GtfsProfileEditorDialog(this, profile, samples);
+        GtfsProfileEditorDialog editor = new GtfsProfileEditorDialog(this, profile, samples,
+            isGeneric(profile) ? Map.of() : currentAgencyNames);
         editor.setVisible(true);
         if (editor.isSavedOrReset()) {
             reloadProfiles(editor.getSelectedProfileId());
@@ -806,7 +854,7 @@ public class GtfsBrowserDialog extends JFrame {
         }
         List<String> keys = new ArrayList<>();
         keys.add(found.key());
-        keys.addAll(profile.getStopRefKeys());
+        keys.addAll(profile.getConfiguredStopRefKeys());
         boolean generic = GtfsOperatorProfile.GENERIC.getId().equals(profile.getId());
         String message = "<html>" + trn(
             "{0} stop in the OSM data carries a stop of this feed in the tag <b>{1}</b>",
@@ -834,7 +882,7 @@ public class GtfsBrowserDialog extends JFrame {
                 || !stopKeyProposals.add(currentFeedId + "|" + profile.getId() + "|" + found.key() + "|" + found.rule())) {
             return;
         }
-        List<String> keys = new ArrayList<>(profile.getStopRefKeys());
+        List<String> keys = new ArrayList<>(profile.getConfiguredStopRefKeys());
         if (!keys.contains(found.key())) {
             keys.add(0, found.key());
         }
@@ -894,11 +942,7 @@ public class GtfsBrowserDialog extends JFrame {
                     tr("Profile Save Error"), JOptionPane.ERROR_MESSAGE);
             }
         } else if (options[choice] == create) {
-            String feedName = currentFeedSource == null ? currentFeedId : currentFeedSource.getFileName().toString();
-            String id = feedName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
-            String prefix = GtfsOperatorProfile.commonRouteIdPrefix(
-                allRoutes.stream().map(GtfsRoute::getRouteId).collect(Collectors.toList()));
-            openProfileEditor(change.apply(profile.asProfileFor(id.isEmpty() ? "feed" : id, feedName, prefix)));
+            openProfileEditor(change.apply(draftForFeed(profile)));
         } else {
             openProfileEditor(change.apply(profile));
         }
@@ -983,7 +1027,9 @@ public class GtfsBrowserDialog extends JFrame {
                 DuckDbGtfsFeed feed = DuckDbGtfsFeed.open(source);
                 List<GtfsRoute> routes = feed.loadRoutes();
                 String feedId = GtfsParquetCache.referenceFeedId(source, feed.getDirectory());
-                return new LoadedFeedData(feed, routes, feedId, feed.loadAgencyNames());
+                Map<String, String> agencyNames = feed.loadAgencies();
+                return new LoadedFeedData(feed, routes, feedId, feed.loadAgencyNames(), agencyNames,
+                    agencyNames.size() > 1 ? feed.loadStopAgencies() : Map.of());
             }
 
             @Override
@@ -996,6 +1042,8 @@ public class GtfsBrowserDialog extends JFrame {
                     currentFeed = loaded.feed;
                     currentFeedId = loaded.feedId;
                     currentAgencies = loaded.agencies;
+                    currentAgencyNames = loaded.agencyNames;
+                    currentStopAgencies = loaded.stopAgencies;
                     currentFeedSource = source.toAbsolutePath().normalize();
                     allRoutes = loaded.routes;
                     Map<String, GtfsRoute> map = new HashMap<>();
@@ -1012,7 +1060,7 @@ public class GtfsBrowserDialog extends JFrame {
                         suppressProfileEvent = false;
                     }
                     rebuildLines();
-                    rawTablesPanel.setFeed(currentFeed);
+                    rawTablesPanel.setFeed(currentFeed, currentAgencyNames);
                     statusLabel.setText(trn("Loaded {0} line ({1} GTFS routes, profile: {2}). Select line and click Inspect.",
                         "Loaded {0} lines ({1} GTFS routes, profile: {2}). Select lines and click Inspect.",
                         allLines.size(), allLines.size(), allRoutes.size(), detected.getName()));
@@ -1713,8 +1761,13 @@ public class GtfsBrowserDialog extends JFrame {
         final List<GtfsRoute> routes;
         final String feedId;
         final List<String> agencies;
+        final Map<String, String> agencyNames;
+        final Map<String, Set<String>> stopAgencies;
 
-        LoadedFeedData(DuckDbGtfsFeed feed, List<GtfsRoute> routes, String feedId, List<String> agencies) {
+        LoadedFeedData(DuckDbGtfsFeed feed, List<GtfsRoute> routes, String feedId, List<String> agencies,
+                Map<String, String> agencyNames, Map<String, Set<String>> stopAgencies) {
+            this.agencyNames = agencyNames;
+            this.stopAgencies = stopAgencies;
             this.agencies = agencies;
             this.feed = feed;
             this.routes = routes;

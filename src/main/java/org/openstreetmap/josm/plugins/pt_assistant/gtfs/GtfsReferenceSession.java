@@ -136,7 +136,8 @@ public final class GtfsReferenceSession {
                 .add("longName", route.getLongName())
                 .add("type", route.getRouteType())
                 .add("color", route.getColor())
-                .add("textColor", route.getTextColor()));
+                .add("textColor", route.getTextColor())
+                .add("agency", route.getAgencyId()));
         }
         GtfsLine line = snapshot.line();
         JsonObjectBuilder lineObject = JsonFactories.BUILDER.createObjectBuilder()
@@ -199,7 +200,8 @@ public final class GtfsReferenceSession {
         Map<String, GtfsRoute> routes = new LinkedHashMap<>();
         for (JsonObject item : lineObject.getJsonArray("routes").getValuesAs(JsonObject.class)) {
             GtfsRoute route = new GtfsRoute(item.getString("id"), item.getString("shortName"),
-                item.getString("longName"), item.getInt("type"), item.getString("color"), item.getString("textColor"));
+                item.getString("longName"), item.getInt("type"), item.getString("color"), item.getString("textColor"),
+                item.getString("agency", ""));
             routes.put(route.getRouteId(), route);
         }
         GtfsLine line = new GtfsLine(lineObject.getString("id"), lineObject.getString("network"),

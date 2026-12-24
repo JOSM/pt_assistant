@@ -302,8 +302,8 @@ public final class GtfsTripChangeAnalyzer {
         Set<GtfsVariantInput> outsideBox
     ) {
         GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
-        String opRefKey = active.getOperatorRefKey();
-        String opTag = active.getOperatorTag();
+        List<String> opRefKeys = active.getOperatorRefKeys();
+        List<String> opTags = active.getOperatorTags();
 
         // Precompute stop keys per OSM route
         Map<Long, List<OsmStopKeys>> osmStopKeysById = new HashMap<>(osmRoutes.size());
@@ -439,7 +439,7 @@ public final class GtfsTripChangeAnalyzer {
             List<OsmStopKeys> oStops = osmStopKeysById.get(r.osmId());
             List<GtfsVariantInput> subs = onePerRoute(coveredByOsm.getOrDefault(r.osmId(), List.of()));
             double ratio = matchRatioByOsm.getOrDefault(r.osmId(), 1.0);
-            TripChangeRow row = buildMatchedRow(r, oStops, primary, subs, ratio, active);
+            TripChangeRow row = buildMatchedRow(r, oStops, primary, subs, ratio, active.forRoute(primary.route()));
             if (row != null) {
                 rows.add(row);
             }
@@ -475,7 +475,7 @@ public final class GtfsTripChangeAnalyzer {
                     Map.of(), Set.of(),
                     tr("Competes with {0} for variant {1}", ownerDesc, competing.variantKey())
                 ));
-            } else if (belongsToFeedOperator(r, opRefKey, opTag, gtfsVariants, feedRouteIds)) {
+            } else if (belongsToFeedOperator(r, opRefKeys, opTags, gtfsVariants, feedRouteIds)) {
                 rows.add(new TripChangeRow(
                     ChangeKind.DISAPPEARED_ROUTE, r, null, List.of(),
                     false, false, false, false,
@@ -737,7 +737,8 @@ public final class GtfsTripChangeAnalyzer {
         return -1;
     }
 
-    private static boolean sameLine(CachedRouteRow osm, GtfsVariantInput gtfs, GtfsOperatorProfile profile) {
+    private static boolean sameLine(CachedRouteRow osm, GtfsVariantInput gtfs, GtfsOperatorProfile feedProfile) {
+        GtfsOperatorProfile profile = feedProfile.forRoute(gtfs.route());
         // a bus and a tram can share a ref and stops: never pair different modes
         if (!compatibleModes(osm.route(), gtfs.route().getOsmRouteType())) {
             return false;
@@ -769,7 +770,7 @@ public final class GtfsTripChangeAnalyzer {
     }
 
     private static boolean belongsToFeedOperator(
-        CachedRouteRow osm, String opRefKey, String opTag, List<GtfsVariantInput> gtfsVariants,
+        CachedRouteRow osm, List<String> opRefKeys, List<String> opTags, List<GtfsVariantInput> gtfsVariants,
         Set<String> feedRouteIds
     ) {
         // a gtfs:route_id alone says nothing about the feed it is from: only one of this feed counts
@@ -777,16 +778,16 @@ public final class GtfsTripChangeAnalyzer {
         if (!routeId.isEmpty() && feedRouteIds.contains(routeId)) {
             return true;
         }
-        if (!opRefKey.isEmpty() && !firstNonEmpty(osm.tags().get(opRefKey), osm.masterTags().get(opRefKey)).isEmpty()) {
+        if (opRefKeys.stream().anyMatch(k -> !firstNonEmpty(osm.tags().get(k), osm.masterTags().get(k)).isEmpty())) {
             return true;
         }
         String oOp = firstNonEmpty(osm.operator(), osm.masterTags().get("operator"));
-        if (!opTag.isEmpty() && !oOp.isEmpty()) {
-            return opTag.equalsIgnoreCase(oOp);
+        if (!opTags.isEmpty() && !oOp.isEmpty()) {
+            return opTags.stream().anyMatch(oOp::equalsIgnoreCase);
         }
         // Generic feed without operator tag: only flag routes whose ref appears in the feed
         String oRef = effectiveLineRef(osm);
-        if (opTag.isEmpty() && !oRef.isEmpty()) {
+        if (opTags.isEmpty() && !oRef.isEmpty()) {
             for (GtfsVariantInput v : gtfsVariants) {
                 if (oRef.equalsIgnoreCase(safe(v.route().getShortName()))) {
                     return true;

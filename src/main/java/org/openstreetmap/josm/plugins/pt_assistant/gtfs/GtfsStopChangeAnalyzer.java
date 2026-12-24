@@ -184,9 +184,9 @@ public final class GtfsStopChangeAnalyzer {
         progress.detail(tr("Neighbouring stops in the OSM routes"), 3, parts);
         Map<ObjRef, Set<String>> osmNeighbors = OsmCacheDb.loadOsmStopNeighborRefsInBbox(feedId, bbox);
         progress.detail(tr("The OSM routes of the stops"), 4, parts);
-        Map<ObjRef, Set<String>> osmRoutes = OsmCacheDb.loadOsmStopRouteRefsInBbox(bbox, active.getOperatorTag());
+        Map<ObjRef, Set<String>> osmRoutes = OsmCacheDb.loadOsmStopRouteRefsInBbox(bbox, active.getOperatorTags());
         Map<ObjRef, Set<OsmCacheDb.OtherOperatorRoute>> otherRoutes =
-            OsmCacheDb.loadOsmStopOtherOperatorRoutesInBbox(bbox, active.getOperatorTag());
+            OsmCacheDb.loadOsmStopOtherOperatorRoutesInBbox(bbox, active.getOperatorTags());
         progress.detail(trn("Comparing {0} OSM stop with {1} GTFS stops",
             "Comparing {0} OSM stops with {1} GTFS stops", osmStops.size(), osmStops.size(), gtfsStops.size()),
             5, parts);
@@ -252,10 +252,11 @@ public final class GtfsStopChangeAnalyzer {
         GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
         String opRefKey = active.getOperatorRefKey();
         String opNameKey = active.getStopOperatorNameKey();
+        List<String> opNameKeys = active.getStopOperatorNameKeys();
         String routeRefKey = active.getStopRouteRefKey();
         List<String> stopRefKeys = active.getStopRefKeys();
-        String primaryKey = !opRefKey.isEmpty() ? opRefKey
-            : (stopRefKeys.isEmpty() ? "ref" : stopRefKeys.get(0));
+        List<String> primaryKeys = !active.getOperatorRefKeys().isEmpty() ? active.getOperatorRefKeys()
+            : List.of(stopRefKeys.isEmpty() ? "ref" : stopRefKeys.get(0));
         StopUpdateTarget target = active.getStopUpdateTarget();
 
         List<CachedStopRow> eligibleOsm = filterByTarget(osmStops, target);
@@ -291,7 +292,7 @@ public final class GtfsStopChangeAnalyzer {
             if (match != null) {
                 matchedGtfsByOsm.put(o.objRef(), match);
                 mappedGtfsStopIds.add(match.stopId());
-            } else if (hasPrimaryRef(o, primaryKey)) {
+            } else if (hasPrimaryRef(o, primaryKeys)) {
                 unmatchedWithPrimaryRef.add(o);
             }
         }
@@ -311,7 +312,7 @@ public final class GtfsStopChangeAnalyzer {
                 // feed no longer has at all makes a stop disappeared (step 4)
                 continue;
             }
-            StopChangeRow diff = buildTagChangeRow(o, g, active, primaryKey, allGtfsRefs);
+            StopChangeRow diff = buildTagChangeRow(o, g, active, primaryKeyOf(o, primaryKeys), allGtfsRefs);
             if (diff != null) {
                 rows.add(diff);
             }
@@ -339,18 +340,18 @@ public final class GtfsStopChangeAnalyzer {
                 continue;
             }
             GtfsStopRow matched = matchedGtfsByOsm.get(o.objRef());
-            boolean oldRefDisappeared = matched == null && hasPrimaryRef(o, primaryKey);
+            boolean oldRefDisappeared = matched == null && hasPrimaryRef(o, primaryKeys);
             if (!oldRefDisappeared && matched == null) {
                 continue;
             }
-            String oRef = primaryRefValue(o, primaryKey, opRefKey);
+            String oRef = primaryRefValue(o, primaryKeyOf(o, primaryKeys));
             Set<String> osmNames = new LinkedHashSet<>();
             String n1 = normalizeNameForMatch(o.tags().get("name"));
             if (!n1.isEmpty()) {
                 osmNames.add(n1);
             }
-            if (!opNameKey.isEmpty()) {
-                String n2 = normalizeNameForMatch(o.tags().get(opNameKey));
+            for (String key : opNameKeys) {
+                String n2 = normalizeNameForMatch(o.tags().get(key));
                 if (!n2.isEmpty()) {
                     osmNames.add(n2);
                 }
@@ -426,14 +427,14 @@ public final class GtfsStopChangeAnalyzer {
             if (explainedDisappeared.contains(o.objRef())) {
                 continue;
             }
-            String oRef = primaryRefValue(o, primaryKey, opRefKey);
+            String oRef = primaryRefValue(o, primaryKeyOf(o, primaryKeys));
             if (!oRef.isEmpty() && allGtfsRefs.contains(oRef)) {
                 // Ref exists in GTFS (just >500 m away) — don't falsely call it disappeared
                 continue;
             }
-            StopChangeRow gone = buildDisappearedRow(o, active, oRef,
+            StopChangeRow gone = buildDisappearedRow(o, active.forStop("", "", o.tags()).get(0), oRef,
                 osmRoutes.getOrDefault(o.objRef(), Set.of()), otherRoutes.getOrDefault(o.objRef(), Set.of()),
-                tr("{0} not found in the GTFS feed", primaryKey));
+                tr("{0} not found in the GTFS feed", primaryKeyOf(o, primaryKeys)));
             if (gone != null) {
                 rows.add(gone);
             }
@@ -756,14 +757,17 @@ public final class GtfsStopChangeAnalyzer {
         String primaryKey,
         Set<String> activeRefs
     ) {
-        String opRefKey = profile.getOperatorRefKey();
-        String opNameKey = profile.getStopOperatorNameKey();
-        String routeRefKey = profile.getStopRouteRefKey();
+        // one for each operator that calls there
+        List<GtfsOperatorProfile> operators = profile.forStop(gtfs.stopId(), "", osm.tags());
         Map<String, String> tags = osm.tags();
+        String opNameKey = shownNameKey(tags, operators);
+        String routeRefKey = profile.getStopRouteRefKey();
         Map<String, String> edits = new LinkedHashMap<>();
 
         // 1. name & name:<Op>
-        nameEdit(tags, opNameKey, safe(gtfs.normalizedName()), profile.getPlatformInName(), edits);
+        for (GtfsOperatorProfile p : operators) {
+            nameEdit(tags, p.getStopOperatorNameKey(), safe(gtfs.normalizedName()), profile.getPlatformInName(), edits);
+        }
 
         // 2. route_ref:<Op> / route_ref
         String osmRouteRef = readOsmRouteRef(osm, routeRefKey);
@@ -776,17 +780,21 @@ public final class GtfsStopChangeAnalyzer {
 
         // 3. ref:<Op> / ref
         String gtfsRef = safe(gtfs.stopRef());
-        String osmRef = primaryRefValue(osm, primaryKey, opRefKey);
+        String osmRef = primaryRefValue(osm, primaryKey);
         String proposedRef = osmRef;
-        String refKey = !opRefKey.isEmpty() ? opRefKey : "ref";
-        boolean refChanged = !gtfsRef.isEmpty() && !containsToken(tags.get(refKey), gtfsRef);
-        if (refChanged) {
-            proposedRef = replaceRefTokens(safe(tags.get(refKey)), gtfsRef, activeRefs);
-            edits.put(refKey, proposedRef);
+        List<String> changedRefKeys = new ArrayList<>();
+        for (GtfsOperatorProfile p : operators) {
+            String refKey = refKeyToWrite(p);
+            if (!gtfsRef.isEmpty() && !containsToken(tags.get(refKey), gtfsRef)) {
+                proposedRef = replaceRefTokens(safe(tags.get(refKey)), gtfsRef, activeRefs);
+                edits.put(refKey, proposedRef);
+                changedRefKeys.add(refKey);
+            }
         }
+        boolean refChanged = !changedRefKeys.isEmpty();
 
         TagEdits.dropNoOps(tags, edits);
-        if (edits.isEmpty() && !hasRedundantOpName(tags, opNameKey)) {
+        if (edits.isEmpty() && operators.stream().noneMatch(p -> hasRedundantOpName(tags, p.getStopOperatorNameKey()))) {
             return null;
         }
         boolean removeRedundant = profile.completeStopEdit(tags, edits);
@@ -806,7 +814,7 @@ public final class GtfsStopChangeAnalyzer {
             notes.add(tr("{0} changed", routeRefKey));
         }
         if (refChanged) {
-            notes.add(tr("{0} changed", refKey));
+            notes.add(tr("{0} changed", String.join(", ", changedRefKeys)));
         }
 
         return new StopChangeRow(
@@ -1142,12 +1150,12 @@ public final class GtfsStopChangeAnalyzer {
 
     private static StopChangeRow buildRefChangeRow(RefCandidate c, GtfsOperatorProfile profile,
                                                    Set<String> activeRefs, String extraNote) {
-        String opRefKey = profile.getOperatorRefKey();
-        String opNameKey = profile.getStopOperatorNameKey();
         String routeRefKey = profile.getStopRouteRefKey();
         CachedStopRow osm = c.osm();
         GtfsStopRow gtfs = c.gtfs();
         Map<String, String> tags = osm.tags();
+        List<GtfsOperatorProfile> operators = profile.forStop(gtfs.stopId(), "", tags);
+        String opNameKey = shownNameKey(tags, operators);
         Map<String, String> edits = new LinkedHashMap<>();
         String newRef = safe(gtfs.stopRef());
         boolean proposesEdits = c.proposesEdits();
@@ -1159,12 +1167,14 @@ public final class GtfsStopChangeAnalyzer {
 
         if (proposesEdits) {
             // the stop takes over the GTFS stop's name too
-            nameEdit(tags, opNameKey, safe(gtfs.normalizedName()), profile.getPlatformInName(), edits);
-            String refKeyToWrite = !opRefKey.isEmpty() ? opRefKey : "ref";
-            if (!newRef.isEmpty()) {
-                proposedRef = replaceRefTokens(safe(tags.get(refKeyToWrite)), newRef, activeRefs);
-                edits.put(refKeyToWrite, proposedRef);
-                refChanged = true;
+            for (GtfsOperatorProfile p : operators) {
+                nameEdit(tags, p.getStopOperatorNameKey(), safe(gtfs.normalizedName()), profile.getPlatformInName(),
+                    edits);
+                if (!newRef.isEmpty()) {
+                    proposedRef = replaceRefTokens(safe(tags.get(refKeyToWrite(p))), newRef, activeRefs);
+                    edits.put(refKeyToWrite(p), proposedRef);
+                    refChanged = true;
+                }
             }
             if (tags.containsKey("gtfs:stop_id") && !safe(gtfs.stopId()).isEmpty()) {
                 edits.put("gtfs:stop_id", gtfs.stopId());
@@ -1223,21 +1233,31 @@ public final class GtfsStopChangeAnalyzer {
         );
     }
 
-    private static boolean hasPrimaryRef(CachedStopRow osm, String primaryKey) {
-        String v = osm.tags().get(primaryKey);
-        return v != null && !v.isBlank();
+    /** Returns the key that gets the operator's reference of a stop. */
+    private static String refKeyToWrite(GtfsOperatorProfile profile) {
+        return profile.getOperatorRefKey().isEmpty() ? "ref" : profile.getOperatorRefKey();
     }
 
-    private static String primaryRefValue(CachedStopRow osm, String primaryKey, String opRefKey) {
+    /** Returns the operator's name key to show for a stop: the first that it has, else the first there is. */
+    private static String shownNameKey(Map<String, String> tags, List<GtfsOperatorProfile> operators) {
+        return operators.stream().map(GtfsOperatorProfile::getStopOperatorNameKey)
+            .filter(k -> !safe(tags.get(k)).isEmpty()).findFirst().orElse(operators.get(0).getStopOperatorNameKey());
+    }
+
+    private static boolean hasPrimaryRef(CachedStopRow osm, List<String> primaryKeys) {
+        return primaryKeys.stream().anyMatch(k -> !safe(osm.tags().get(k)).isEmpty());
+    }
+
+    /** Returns the key with the stop's reference in this feed: the first that the stop has, else the first. */
+    private static String primaryKeyOf(CachedStopRow osm, List<String> primaryKeys) {
+        return primaryKeys.stream().filter(k -> !safe(osm.tags().get(k)).isEmpty()).findFirst()
+            .orElse(primaryKeys.get(0));
+    }
+
+    private static String primaryRefValue(CachedStopRow osm, String primaryKey) {
         String v = safe(osm.tags().get(primaryKey));
         if (!v.isEmpty()) {
             return v;
-        }
-        if (!opRefKey.isEmpty()) {
-            v = safe(osm.tags().get(opRefKey));
-            if (!v.isEmpty()) {
-                return v;
-            }
         }
         v = safe(osm.tags().get("ref"));
         if (!v.isEmpty()) {

@@ -91,6 +91,35 @@ public final class GtfsOperatorProfile {
     private final PlatformInName platformInName;
     /** How the reference that OSM has for a stop follows from its stop_id; null if it is not made from that. */
     private final GtfsStopRefRule stopRefRule;
+    /** The operators of a feed with several agencies, by agency_id; empty if the operator above runs all of it. */
+    private final Map<String, AgencyTags> agencies;
+    /** The agencies that call at each stop of the loaded feed, by stop_id. Not a setting: it is not saved. */
+    private final Map<String, Set<String>> stopAgencies;
+
+    /**
+     * How the routes and stops of one agency of a feed are tagged in OSM.
+     *
+     * @param name the name of the agency in the feed
+     * @param operator the value of {@code operator}; empty: that of the profile
+     * @param refKey the key of the operator's references, {@code ref:<operator>}; empty: that of the profile
+     */
+    public record AgencyTags(String name, String operator, String refKey) {
+        public AgencyTags {
+            name = GtfsModels.safe(name);
+            operator = GtfsModels.safe(operator);
+            refKey = GtfsModels.safe(refKey);
+        }
+
+        /** Returns the usual tags for an agency of this name: the name itself, and {@code ref:} with underscores. */
+        static AgencyTags proposedFor(String agencyName) {
+            String n = GtfsModels.safe(agencyName);
+            return new AgencyTags(n, n, n.isEmpty() ? "" : "ref:" + n.replaceAll("[\\s:=]+", "_"));
+        }
+
+        boolean isEmpty() {
+            return operator.isEmpty() && refKey.isEmpty();
+        }
+    }
 
     /**
      * What a feed's schedules are used for.
@@ -455,7 +484,8 @@ public final class GtfsOperatorProfile {
         this(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys, lineIdPattern,
             networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey, stopDefaultTags,
             excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, stopMembers,
-            scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName, null);
+            scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName, null,
+            Map.of(), Map.of());
     }
 
     private GtfsOperatorProfile(
@@ -481,8 +511,12 @@ public final class GtfsOperatorProfile {
         String stopOperatorNameKey,
         String disappearedFixme,
         PlatformInName platformInName,
-        GtfsStopRefRule stopRefRule
+        GtfsStopRefRule stopRefRule,
+        Map<String, AgencyTags> agencies,
+        Map<String, Set<String>> stopAgencies
     ) {
+        this.agencies = agencies;
+        this.stopAgencies = stopAgencies;
         this.stopRefRule = stopRefRule;
         this.disappearedFixme = disappearedFixme == null ? "" : disappearedFixme.trim();
         this.platformInName = platformInName == null ? PlatformInName.DEFAULT : platformInName;
@@ -547,7 +581,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left, stopMembers,
             scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule);
+            stopRefRule, agencies, stopAgencies);
     }
 
     /** Returns what the feed's schedules are used for. */
@@ -564,7 +598,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, options, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule);
+            stopRefRule, agencies, stopAgencies);
     }
 
     /** Returns which stops a route relation created from GTFS lists; the platforms unless the profile says else. */
@@ -581,7 +615,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, members,
             scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule);
+            stopRefRule, agencies, stopAgencies);
     }
 
     /** Returns which stop primitives receive tag checks and updates from GTFS. */
@@ -599,7 +633,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, effective, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule);
+            stopRefRule, agencies, stopAgencies);
     }
 
     /**
@@ -653,7 +687,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, effective,
-            stopRefRule);
+            stopRefRule, agencies, stopAgencies);
     }
 
     /** Returns how the reference that OSM has for a stop follows from its stop_id, or null if there is no rule. */
@@ -672,7 +706,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            rule);
+            rule, agencies, stopAgencies);
     }
 
     /**
@@ -707,7 +741,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, normalized, platformInName,
-            stopRefRule);
+            stopRefRule, agencies, stopAgencies);
     }
 
     /** Returns the explicitly configured operator stop name key, or empty if derived automatically. */
@@ -725,7 +759,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, normalized, disappearedFixme, platformInName,
-            stopRefRule);
+            stopRefRule, agencies, stopAgencies);
     }
 
     /**
@@ -739,7 +773,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule);
+            stopRefRule, agencies, stopAgencies);
     }
 
     /**
@@ -755,7 +789,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule);
+            stopRefRule, agencies, stopAgencies);
     }
 
     /**
@@ -866,8 +900,7 @@ public final class GtfsOperatorProfile {
     public boolean completeStopEdit(Map<String, String> tags, Map<String, String> edits) {
         TagEdits.dropNoOps(tags, edits);
         boolean redundantOpName = false;
-        String opNameKey = getStopOperatorNameKey();
-        if (!opNameKey.isEmpty()) {
+        for (String opNameKey : getStopOperatorNameKeys()) {
             String opName = TagEdits.after(tags, edits, opNameKey);
             if (!opName.isEmpty() && opName.equals(TagEdits.after(tags, edits, "name"))) {
                 edits.put(opNameKey, null);
@@ -925,11 +958,160 @@ public final class GtfsOperatorProfile {
         return operatorTag;
     }
 
+    /** Returns how the agencies of the feed are tagged, by agency_id; empty if one operator runs all of it. */
+    public Map<String, AgencyTags> getAgencies() {
+        return agencies;
+    }
+
+    /**
+     * Returns a copy of this profile for a feed with these agencies.
+     *
+     * @param tags how each agency is tagged, by agency_id; one without tags is left out
+     * @return a copy of this profile with those agencies
+     */
+    public GtfsOperatorProfile withAgencies(Map<String, AgencyTags> tags) {
+        Map<String, AgencyTags> set = new LinkedHashMap<>();
+        tags.forEach((agencyId, t) -> {
+            if (!agencyId.isBlank() && !t.isEmpty()) {
+                set.put(agencyId.trim(), t);
+            }
+        });
+        return copy(operatorTag, operatorRefKey, stopOperatorNameKey, Collections.unmodifiableMap(set), stopAgencies);
+    }
+
+    /**
+     * Returns a copy of this profile that knows which agencies call at the stops of the loaded feed.
+     *
+     * @param byStopId the agency_ids by stop_id
+     * @return a copy of this profile; the same one if it makes no difference between agencies
+     */
+    public GtfsOperatorProfile withStopAgencies(Map<String, Set<String>> byStopId) {
+        return agencies.isEmpty() ? this
+            : copy(operatorTag, operatorRefKey, stopOperatorNameKey, agencies, byStopId);
+    }
+
+    private GtfsOperatorProfile copy(String operator, String refKey, String nameKey, Map<String, AgencyTags> tags,
+            Map<String, Set<String>> byStopId) {
+        return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operator, refKey, stopRefKeys,
+            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
+            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
+            stopMembers, scheduleOptions, stopUpdateTarget, nameKey, disappearedFixme, platformInName,
+            stopRefRule, tags, byStopId);
+    }
+
+    /**
+     * Returns this profile with the operator and the reference key of one agency.
+     *
+     * @param agencyId the agency_id of a route
+     * @return the profile for that agency; this one if it has no tags of its own
+     */
+    public GtfsOperatorProfile forAgency(String agencyId) {
+        AgencyTags tags = agencies.get(GtfsModels.safe(agencyId));
+        if (tags == null) {
+            return this;
+        }
+        // name:<operator> follows from the agency's own key, not from the one of the profile
+        return copy(tags.operator().isEmpty() ? operatorTag : tags.operator(),
+            tags.refKey().isEmpty() ? operatorRefKey : tags.refKey(),
+            tags.refKey().isEmpty() ? stopOperatorNameKey : "", Map.of(), Map.of());
+    }
+
+    /** Returns this profile with the operator and the reference key of the agency that runs {@code route}. */
+    public GtfsOperatorProfile forRoute(GtfsModels.GtfsRoute route) {
+        return route == null ? this : forAgency(route.getAgencyId());
+    }
+
+    /**
+     * Returns the operator's own id of a line, as its reference key has it.
+     *
+     * @param line a line of the feed
+     * @return the id; empty if the line only has the route_id for want of a rule, which means nothing outside the feed
+     */
+    public String operatorLineId(GtfsModels.GtfsLine line) {
+        return resolveLineId(line.getLineId()).isEmpty() && line.getRouteIds().contains(line.getLineId())
+            ? "" : line.getLineId();
+    }
+
+    /** Returns this profile with the operator and the reference key of the agency that runs {@code line}. */
+    public GtfsOperatorProfile forLine(GtfsModels.GtfsLine line) {
+        return line == null || line.getRoutes().isEmpty() ? this : forRoute(line.getRoutes().get(0));
+    }
+
+    /**
+     * Returns the profiles for a stop: one for each operator that calls there, so that a shared stop gets the
+     * reference of each.
+     *
+     * @param stopId the stop_id
+     * @param agencyId the agency to take if it is not known who calls there; may be empty
+     * @param tags the tags the stop has in OSM: if nothing else is known, their reference keys tell the operators
+     * @return at least one profile
+     */
+    public List<GtfsOperatorProfile> forStop(String stopId, String agencyId, Map<String, String> tags) {
+        if (agencies.isEmpty()) {
+            return List.of(this);
+        }
+        Set<String> ids = stopAgencies.getOrDefault(GtfsModels.safe(stopId), Set.of());
+        if (ids.isEmpty() && agencies.containsKey(GtfsModels.safe(agencyId))) {
+            ids = Set.of(GtfsModels.safe(agencyId));
+        }
+        if (ids.isEmpty()) {
+            ids = new java.util.TreeSet<>();
+            for (Map.Entry<String, AgencyTags> e : agencies.entrySet()) {
+                if (!GtfsModels.safe(tags.get(e.getValue().refKey())).isEmpty()) {
+                    ids.add(e.getKey());
+                }
+            }
+        }
+        List<GtfsOperatorProfile> out = distinct(ids.stream().sorted().map(this::forAgency).toList());
+        return out.isEmpty() ? List.of(this) : out;
+    }
+
+    /** Returns the profiles for all operators of the feed; the first is this one. */
+    public List<GtfsOperatorProfile> forAllOperators() {
+        List<GtfsOperatorProfile> all = new ArrayList<>(List.of(this));
+        agencies.keySet().forEach(a -> all.add(forAgency(a)));
+        return distinct(all);
+    }
+
+    private static List<GtfsOperatorProfile> distinct(List<GtfsOperatorProfile> profiles) {
+        Map<List<String>, GtfsOperatorProfile> out = new LinkedHashMap<>();
+        profiles.forEach(p -> out.putIfAbsent(List.of(p.operatorTag, p.operatorRefKey), p));
+        return List.copyOf(out.values());
+    }
+
+    /** Returns the {@code operator} values of this feed: that of the profile and those of its agencies. */
+    public List<String> getOperatorTags() {
+        return forAllOperators().stream().map(p -> p.operatorTag).filter(t -> !t.isEmpty()).distinct().toList();
+    }
+
+    /** Returns the reference keys of the operators of this feed: that of the profile and those of its agencies. */
+    public List<String> getOperatorRefKeys() {
+        return forAllOperators().stream().map(p -> p.operatorRefKey).filter(k -> !k.isEmpty()).distinct().toList();
+    }
+
+    /** Returns the keys with the stop names of the operators of this feed; see {@link #getStopOperatorNameKey()}. */
+    public List<String> getStopOperatorNameKeys() {
+        return forAllOperators().stream().map(GtfsOperatorProfile::getStopOperatorNameKey).filter(k -> !k.isEmpty())
+            .distinct().toList();
+    }
+
     public String getOperatorRefKey() {
         return operatorRefKey;
     }
 
+    /** Returns the tags to look at for a stop's identifier: those of the agencies, then those that were set. */
     public List<String> getStopRefKeys() {
+        if (agencies.isEmpty()) {
+            return stopRefKeys;
+        }
+        Set<String> keys = new java.util.LinkedHashSet<>();
+        agencies.values().stream().map(AgencyTags::refKey).filter(k -> !k.isEmpty()).forEach(keys::add);
+        keys.addAll(stopRefKeys);
+        return List.copyOf(keys);
+    }
+
+    /** Returns the tags that were set to look at for a stop's identifier, without those of the agencies. */
+    public List<String> getConfiguredStopRefKeys() {
         return stopRefKeys;
     }
 
@@ -956,7 +1138,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, converter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule);
+            stopRefRule, agencies, stopAgencies);
     }
 
     public String normalizeStopName(String rawName) {
@@ -1072,7 +1254,7 @@ public final class GtfsOperatorProfile {
         JsonArrayBuilder platformWordsArr = Json.createArrayBuilder();
         platformInName.words().forEach(platformWordsArr::add);
 
-        JsonObject root = Json.createObjectBuilder()
+        JsonObjectBuilder root = Json.createObjectBuilder()
             .add("id", id)
             .add("name", name)
             .add("autoDetectRouteIdPrefix", autoDetectRouteIdPrefix)
@@ -1103,13 +1285,20 @@ public final class GtfsOperatorProfile {
             .add("keepCityZones", keepZones)
             .add("keepCitySubstrings", keepSubs)
             .add("cityNamesToOmit", omissions)
-            .add("nameRules", rulesArr)
-            .build();
+            .add("nameRules", rulesArr);
+        if (!agencies.isEmpty()) {
+            JsonObjectBuilder agenciesObj = Json.createObjectBuilder();
+            agencies.forEach((agencyId, t) -> agenciesObj.add(agencyId, Json.createObjectBuilder()
+                .add("name", t.name())
+                .add("operator", t.operator())
+                .add("refKey", t.refKey())));
+            root.add("agencies", agenciesObj);
+        }
 
         StringWriter sw = new StringWriter();
         JsonWriterFactory factory = Json.createWriterFactory(Map.of(JsonGenerator.PRETTY_PRINTING, Boolean.TRUE));
         try (JsonWriter writer = factory.createWriter(sw)) {
-            writer.writeObject(root);
+            writer.writeObject(root.build());
         }
         return sw.toString();
     }
@@ -1263,6 +1452,19 @@ public final class GtfsOperatorProfile {
         return profiles.isEmpty() ? GENERIC : profiles.get(0);
     }
 
+    private static Map<String, AgencyTags> readAgencies(JsonObject profile) {
+        Map<String, AgencyTags> out = new LinkedHashMap<>();
+        JsonObject all = profile.getJsonObject("agencies");
+        if (all != null) {
+            for (String agencyId : all.keySet()) {
+                JsonObject a = all.getJsonObject(agencyId);
+                out.put(agencyId, new AgencyTags(a.getString("name", ""), a.getString("operator", ""),
+                    a.getString("refKey", "")));
+            }
+        }
+        return out;
+    }
+
     public static GtfsOperatorProfile fromJson(InputStream in) throws IOException {
         try (JsonReader reader = Json.createReader(in)) {
             JsonObject obj = reader.readObject();
@@ -1330,7 +1532,7 @@ public final class GtfsOperatorProfile {
                     obj.containsKey("platformWords") ? readStringList(obj.getJsonArray("platformWords"))
                         : PlatformInName.DEFAULT_WORDS)
             ).withStopRefRule(GtfsStopRefRule.of(obj.getString("stopRefPattern", ""),
-                obj.getString("stopRefReplacement", "")));
+                obj.getString("stopRefReplacement", ""))).withAgencies(readAgencies(obj));
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);
         }

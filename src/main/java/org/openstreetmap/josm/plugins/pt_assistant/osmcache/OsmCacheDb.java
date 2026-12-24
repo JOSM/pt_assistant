@@ -357,9 +357,8 @@ public final class OsmCacheDb {
      */
     public static List<String> feedStopKeys(GtfsOperatorProfile profile) {
         List<String> keys = new ArrayList<>();
-        String op = profile == null ? "" : profile.getOperatorRefKey();
-        if (op != null && !op.isBlank()) {
-            keys.add(op.trim());
+        if (profile != null) {
+            keys.addAll(profile.getOperatorRefKeys());
         }
         if (!keys.contains("gtfs:stop_id")) {
             keys.add("gtfs:stop_id");
@@ -2679,18 +2678,19 @@ public final class OsmCacheDb {
      * have it as a member.
      *
      * @param bbox the area
-     * @param operator only the routes whose {@code operator} tag contains this; empty for all routes
+     * @param operators only the routes whose {@code operator} tag contains one of these; empty for all routes
      * @return the routes of each stop that is in a route
      * @throws SQLException if the cache cannot be read
      */
-    public static Map<ObjRef, Set<String>> loadOsmStopRouteRefsInBbox(BBox bbox, String operator)
+    public static Map<ObjRef, Set<String>> loadOsmStopRouteRefsInBbox(BBox bbox, Collection<String> operators)
         throws SQLException {
         String sql = "SELECT DISTINCT s.osm_type, s.osm_id, COALESCE(NULLIF(r.ref, ''), r.name) "
             + "FROM osm_route_member m JOIN osm_stop s ON s.osm_type = m.member_type AND s.osm_id = m.member_id "
             + "JOIN osm_route r ON r.osm_id = m.relation_id "
             + "WHERE s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ? "
-            + "AND (? = '' OR COALESCE(r.operator, '') LIKE '%' || ? || '%')";
-        String op = operator == null ? "" : operator.trim();
+            + "AND (? = '' OR EXISTS (SELECT 1 FROM (SELECT unnest(string_split(?, chr(31))) AS op) "
+            + "WHERE COALESCE(r.operator, '') LIKE '%' || op || '%'))";
+        String op = String.join(STOP_ID_SEPARATOR, operators);
         Map<ObjRef, Set<String>> out = new HashMap<>();
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -2729,13 +2729,14 @@ public final class OsmCacheDb {
      * tag is not counted, as it may be the operator's own.
      *
      * @param bbox the area
-     * @param operator the operator of the feed; empty for none, then no route counts as another operator's
+     * @param operators the operators of the feed; empty for none, then no route counts as another operator's
      * @return the routes of other operators of each stop that is in one
      * @throws SQLException if the cache cannot be read
      */
-    public static Map<ObjRef, Set<OtherOperatorRoute>> loadOsmStopOtherOperatorRoutesInBbox(BBox bbox, String operator)
+    public static Map<ObjRef, Set<OtherOperatorRoute>> loadOsmStopOtherOperatorRoutesInBbox(BBox bbox,
+        Collection<String> operators)
         throws SQLException {
-        String op = operator == null ? "" : operator.trim();
+        String op = String.join(STOP_ID_SEPARATOR, operators);
         Map<ObjRef, Set<OtherOperatorRoute>> out = new HashMap<>();
         if (op.isEmpty()) {
             return out;
@@ -2745,7 +2746,8 @@ public final class OsmCacheDb {
             + "JOIN osm_stop s ON s.osm_type = m.member_type AND s.osm_id = m.member_id "
             + "JOIN osm_route r ON r.osm_id = m.relation_id "
             + "WHERE s.lat BETWEEN ? AND ? AND s.lon BETWEEN ? AND ? "
-            + "AND COALESCE(r.operator, '') <> '' AND r.operator NOT LIKE '%' || ? || '%'";
+            + "AND COALESCE(r.operator, '') <> '' AND NOT EXISTS (SELECT 1 FROM "
+            + "(SELECT unnest(string_split(?, chr(31))) AS op) WHERE r.operator LIKE '%' || op || '%')";
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setDouble(1, bbox.minLat());

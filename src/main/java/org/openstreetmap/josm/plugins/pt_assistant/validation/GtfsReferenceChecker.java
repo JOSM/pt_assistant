@@ -98,7 +98,7 @@ final class GtfsReferenceChecker {
         }
 
         GtfsReferenceSnapshot snapshot = reference.snapshot();
-        String operator = snapshot.profile().getOperatorTag();
+        String operator = snapshot.profile().forLine(snapshot.line()).getOperatorTag();
         String network = snapshot.line().getNetwork();
         String networkName = snapshot.profile().getNetworkDisplayNames().get(network);
         return (operator.isBlank() || operator.equalsIgnoreCase(relation.get("operator")))
@@ -242,7 +242,7 @@ final class GtfsReferenceChecker {
                 return possible.iterator().next();
             }
             // Operator-specific identifiers are meaningful even for stops outside the snapshot.
-            if (key.equals(profile.getOperatorRefKey()) && refs.size() == 1) {
+            if (profile.getOperatorRefKeys().contains(key) && refs.size() == 1) {
                 return refs.iterator().next();
             }
         }
