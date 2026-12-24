@@ -11,6 +11,7 @@ import javax.swing.BoxLayout;
 import javax.swing.JCheckBox;
 import javax.swing.JComboBox;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JSpinner;
 import javax.swing.SpinnerNumberModel;
@@ -18,10 +19,12 @@ import javax.swing.SpinnerNumberModel;
 import org.openstreetmap.josm.data.preferences.BooleanProperty;
 import org.openstreetmap.josm.data.preferences.DoubleProperty;
 import org.openstreetmap.josm.data.preferences.IntegerProperty;
+import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.help.HelpUtil;
 import org.openstreetmap.josm.gui.preferences.DefaultTabPreferenceSetting;
 import org.openstreetmap.josm.gui.preferences.PreferenceTabbedPane;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.HelperJournal;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.tools.GBC;
 
@@ -49,6 +52,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     private final JCheckBox zoomOnGreen;
     private final JSpinner zoomOutSteps;
     private final JSpinner zoomOutSeconds;
+    private final JComboBox<String> overpassServer;
     public static final BooleanProperty TRANSFER_DETAILS = new BooleanProperty("pt_assistant.transfer-details-action", false);
     public static final BooleanProperty NUMERICAL_OPTIONS = new BooleanProperty("pt_assistant.keep-options-numerical-in-mend-action", false);
     public static final BooleanProperty COMPARE_FROM_TAG = new BooleanProperty("pt_assistant.compare-name-from-tag", false);
@@ -98,6 +102,15 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         helperExplains = new JComboBox<>(HelperJournal.Verbosity.values());
         helperExplains.setToolTipText(tr("Brief: what the helper changed on its own, and why. Detailed: also why ways are offered or left out. Your own choices are not listed."));
         // CHECKSTYLE.ON: LineLength
+        overpassServer = new JComboBox<>();
+        overpassServer.setEditable(true);
+        overpassServer.setToolTipText(tr("For the stops and routes that PT Assistant downloads itself. "
+            + "Choose a server or type the URL of its API, such as {0}", "https://overpass-api.de/api/"));
+    }
+
+    /** The entry that stands for no server of our own. */
+    private static String automatic() {
+        return tr("Automatic: NextGIS if its plugin has a key, otherwise the server of JOSM");
     }
 
     @Override
@@ -152,6 +165,14 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         mainPanel.add(splitWay2);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
+        mainPanel.add(new JLabel("<html><b>"+tr("Downloads:")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+        JPanel serverPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        serverPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
+        serverPanel.add(new JLabel(tr("Overpass server:") + " "));
+        serverPanel.add(overpassServer);
+        mainPanel.add(serverPanel);
+        mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+
         mainPanel.add(new JLabel("<html><b>"+tr("Visualization:")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
         JPanel labelScalePanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         labelScalePanel.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -188,11 +209,20 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         SPLITWAY_2.put(this.splitWay2.isSelected());
         PTProperties.HIDE_LABELS_ABOVE_SCALE.put(this.hideLabelsAboveScale.isSelected());
         PTProperties.LABEL_MAX_SCALE.put(((Number) this.labelMaxScaleSpinner.getValue()).doubleValue());
+        String server = String.valueOf(overpassServer.getEditor().getItem()).trim();
+        if (!OverpassServer.choose(server.equals(automatic()) ? "" : server)) {
+            new Notification(tr("''{0}'' is not the URL of an Overpass server. PT Assistant keeps using {1}.", server,
+                OverpassServer.name())).setIcon(JOptionPane.WARNING_MESSAGE).show();
+        }
 
         return false;
     }
 
     private void markCheckBoxes() {
+        overpassServer.removeAllItems();
+        overpassServer.addItem(automatic());
+        OverpassServer.known().forEach(overpassServer::addItem);
+        overpassServer.setSelectedItem(OverpassServer.chosen().isEmpty() ? automatic() : OverpassServer.chosen());
         downloadIncompleteMembers.setSelected(PTProperties.DOWNLOAD_INCOMPLETE.get());
         includeNonPTRoutes.setSelected(PTProperties.INCLUDE_NON_PT_ROUTES.get());
 
