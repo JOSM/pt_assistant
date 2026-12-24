@@ -1,0 +1,349 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<osm version="0.6" generator="JOSM">
+  <node id="26499470" timestamp="2018-02-13T18:42:34Z" visible="true" version="4" lat="48.2136858" lon="17.4083742" />
+  <node id="26499471" timestamp="2024-10-28T06:50:52Z" visible="true" version="4" lat="48.2141053" lon="17.4086568" />
+  <node id="26499472" timestamp="2020-08-09T23:18:26Z" visible="true" version="5" lat="48.214311" lon="17.4085856" />
+  <node id="28232812" timestamp="2013-11-28T13:44:01Z" visible="true" version="2" lat="48.2136668" lon="17.4094244" />
+  <node id="28232820" timestamp="2018-02-13T18:42:35Z" visible="true" version="2" lat="48.2134424" lon="17.4099784" />
+  <node id="28232835" timestamp="2018-02-13T18:42:35Z" visible="true" version="5" lat="48.2138377" lon="17.4134898" />
+  <node id="28232841" timestamp="2018-02-13T18:42:35Z" visible="true" version="4" lat="48.2139469" lon="17.4142493" />
+  <node id="28232854" timestamp="2020-08-09T23:18:26Z" visible="true" version="5" lat="48.2140667" lon="17.4142931" />
+  <node id="28232861" timestamp="2024-10-28T06:50:52Z" visible="true" version="5" lat="48.2140126" lon="17.4137494" />
+  <node id="28232870" timestamp="2018-02-13T18:42:35Z" visible="true" version="5" lat="48.2133948" lon="17.41041" />
+  <node id="28840285" timestamp="2020-08-09T23:18:26Z" visible="true" version="5" lat="48.2140974" lon="17.414057" />
+  <node id="1447802051" timestamp="2025-09-09T10:28:37Z" visible="true" version="8" lat="48.2134311" lon="17.4108956">
+    <tag k="bus" v="yes" />
+    <tag k="fare_zone" v="621" />
+    <tag k="local_ref" v="H" />
+    <tag k="name" v="Senec, Žel. stanica" />
+    <tag k="network" v="IDS BK" />
+    <tag k="public_transport" v="stop_position" />
+  </node>
+  <node id="1447802055" timestamp="2025-09-09T10:28:37Z" visible="true" version="12" lat="48.2134733" lon="17.4111543">
+    <tag k="bus" v="yes" />
+    <tag k="fare_zone" v="621" />
+    <tag k="local_ref" v="G" />
+    <tag k="name" v="Senec, Žel. stanica" />
+    <tag k="network" v="IDS BK" />
+    <tag k="public_transport" v="stop_position" />
+  </node>
+  <node id="1447802056" timestamp="2025-09-09T10:28:37Z" visible="true" version="11" lat="48.213508" lon="17.4113853">
+    <tag k="bus" v="yes" />
+    <tag k="fare_zone" v="621" />
+    <tag k="local_ref" v="F" />
+    <tag k="name" v="Senec, Žel. stanica" />
+    <tag k="network" v="IDS BK" />
+    <tag k="public_transport" v="stop_position" />
+  </node>
+  <node id="1447802058" timestamp="2025-09-09T10:28:37Z" visible="true" version="11" lat="48.2135463" lon="17.4116417">
+    <tag k="bus" v="yes" />
+    <tag k="fare_zone" v="621" />
+    <tag k="local_ref" v="E" />
+    <tag k="name" v="Senec, Žel. stanica" />
+    <tag k="network" v="IDS BK" />
+    <tag k="public_transport" v="stop_position" />
+  </node>
+  <node id="1447802062" timestamp="2025-09-09T10:28:37Z" visible="true" version="11" lat="48.2136022" lon="17.4119894">
+    <tag k="bus" v="yes" />
+    <tag k="fare_zone" v="621" />
+    <tag k="local_ref" v="D" />
+    <tag k="name" v="Senec, Žel. stanica" />
+    <tag k="network" v="IDS BK" />
+    <tag k="public_transport" v="stop_position" />
+  </node>
+  <node id="1447802063" timestamp="2025-09-09T10:28:37Z" visible="true" version="11" lat="48.2136407" lon="17.4122505">
+    <tag k="bus" v="yes" />
+    <tag k="fare_zone" v="621" />
+    <tag k="local_ref" v="C" />
+    <tag k="name" v="Senec, Žel. stanica" />
+    <tag k="network" v="IDS BK" />
+    <tag k="public_transport" v="stop_position" />
+  </node>
+  <node id="1447802066" timestamp="2025-09-09T10:28:37Z" visible="true" version="11" lat="48.2136784" lon="17.4125113">
+    <tag k="bus" v="yes" />
+    <tag k="fare_zone" v="621" />
+    <tag k="local_ref" v="B" />
+    <tag k="name" v="Senec, Žel. stanica" />
+    <tag k="network" v="IDS BK" />
+    <tag k="public_transport" v="stop_position" />
+  </node>
+  <node id="1447802070" timestamp="2025-09-09T10:28:37Z" visible="true" version="12" lat="48.2137209" lon="17.4127715">
+    <tag k="bus" v="yes" />
+    <tag k="fare_zone" v="621" />
+    <tag k="local_ref" v="A" />
+    <tag k="name" v="Senec, Žel. stanica" />
+    <tag k="network" v="IDS BK" />
+    <tag k="public_transport" v="stop_position" />
+  </node>
+  <node id="2555523884" timestamp="2018-02-13T18:42:37Z" visible="true" version="2" lat="48.2135193" lon="17.4097221" />
+  <node id="2556159434" timestamp="2020-08-09T23:18:26Z" visible="true" version="4" lat="48.21411" lon="17.4142291" />
+  <node id="3370434914" timestamp="2025-09-09T10:28:37Z" visible="true" version="7" lat="48.2138937" lon="17.4139576">
+    <tag k="bus" v="yes" />
+    <tag k="fare_zone" v="621" />
+    <tag k="local_ref" v="V" />
+    <tag k="name" v="Senec, Žel. stanica" />
+    <tag k="network" v="IDS BK" />
+    <tag k="public_transport" v="stop_position" />
+  </node>
+  <node id="3370434928" timestamp="2025-09-08T19:00:56Z" visible="true" version="5" lat="48.2138282" lon="17.4134313">
+    <tag k="crossing" v="uncontrolled" />
+    <tag k="crossing:island" v="no" />
+    <tag k="crossing:markings" v="zebra" />
+    <tag k="crossing_ref" v="zebra" />
+    <tag k="highway" v="crossing" />
+  </node>
+  <node id="3370434934" timestamp="2025-09-08T19:00:56Z" visible="true" version="5" lat="48.2139248" lon="17.4141741">
+    <tag k="crossing" v="uncontrolled" />
+    <tag k="crossing:island" v="no" />
+    <tag k="crossing:markings" v="zebra" />
+    <tag k="crossing_ref" v="zebra" />
+    <tag k="highway" v="crossing" />
+    <tag k="tactile_paving" v="yes" />
+  </node>
+  <node id="3370434943" timestamp="2020-08-09T23:18:26Z" visible="true" version="3" lat="48.2140097" lon="17.4143157" />
+  <node id="3370434949" timestamp="2025-09-08T19:00:56Z" visible="true" version="5" lat="48.214093" lon="17.4140195">
+    <tag k="crossing" v="uncontrolled" />
+    <tag k="crossing:island" v="no" />
+    <tag k="crossing:markings" v="zebra" />
+    <tag k="crossing_ref" v="zebra" />
+    <tag k="highway" v="crossing" />
+    <tag k="tactile_paving" v="yes" />
+  </node>
+  <node id="5410480471" timestamp="2020-08-09T23:18:26Z" visible="true" version="2" lat="48.2141145" lon="17.4141669" />
+  <node id="5410480472" timestamp="2020-08-09T23:18:26Z" visible="true" version="2" lat="48.2140966" lon="17.4142662" />
+  <node id="5410480473" timestamp="2020-08-09T23:18:26Z" visible="true" version="2" lat="48.2140492" lon="17.4143104" />
+  <node id="5410480474" timestamp="2020-08-09T23:18:26Z" visible="true" version="2" lat="48.213975" lon="17.4142997" />
+  <node id="5410480476" timestamp="2020-08-09T23:18:26Z" visible="true" version="2" lat="48.2140662" lon="17.4138316" />
+  <node id="5410480477" timestamp="2018-02-13T18:42:33Z" visible="true" version="1" lat="48.2133977" lon="17.4102375" />
+  <node id="5410480478" timestamp="2018-02-13T18:42:33Z" visible="true" version="1" lat="48.2134228" lon="17.4100685" />
+  <node id="5410480479" timestamp="2018-02-13T18:42:33Z" visible="true" version="1" lat="48.2133951" lon="17.4105205" />
+  <node id="5410480480" timestamp="2025-09-08T19:00:56Z" visible="true" version="4" lat="48.2134074" lon="17.4106771">
+    <tag k="crossing" v="uncontrolled" />
+    <tag k="crossing:island" v="no" />
+    <tag k="crossing:markings" v="zebra" />
+    <tag k="crossing_ref" v="zebra" />
+    <tag k="highway" v="crossing" />
+    <tag k="source" v="Ortofotomozaika SR" />
+  </node>
+  <node id="5410480481" timestamp="2018-02-13T18:42:33Z" visible="true" version="1" lat="48.2133942" lon="17.4103113" />
+  <node id="5410480482" timestamp="2018-02-13T18:42:33Z" visible="true" version="1" lat="48.213404" lon="17.4101852" />
+  <node id="5410480483" timestamp="2018-02-13T18:42:33Z" visible="true" version="1" lat="48.2134809" lon="17.4098271" />
+  <node id="5410480484" timestamp="2018-02-13T18:42:33Z" visible="true" version="1" lat="48.2135988" lon="17.4095468" />
+  <node id="7799523541" timestamp="2025-09-10T06:10:44Z" visible="true" version="3" lat="48.2138461" lon="17.4084789">
+    <tag k="crossing" v="uncontrolled" />
+    <tag k="crossing_ref" v="zebra" />
+    <tag k="highway" v="crossing" />
+    <tag k="source" v="Ortofotomozaika SR" />
+  </node>
+  <node id="11379117863" timestamp="2025-08-14T21:49:50Z" visible="true" version="3" lat="48.2139375" lon="17.4090462">
+    <tag k="crossing:island" v="no" />
+  </node>
+  <node id="12293307286" timestamp="2024-10-28T06:50:52Z" visible="true" version="1" lat="48.214049" lon="17.4137937" />
+  <node id="12293307287" timestamp="2024-10-28T06:50:52Z" visible="true" version="1" lat="48.2139138" lon="17.413642" />
+  <node id="12293307288" timestamp="2024-10-28T06:50:52Z" visible="true" version="1" lat="48.2138829" lon="17.4135925" />
+  <node id="12293307289" timestamp="2024-10-28T06:50:52Z" visible="true" version="1" lat="48.2139543" lon="17.4085624" />
+  <node id="12293307290" timestamp="2024-10-28T06:50:52Z" visible="true" version="1" lat="48.2140231" lon="17.408615" />
+  <node id="12293307291" timestamp="2024-10-28T06:50:52Z" visible="true" version="1" lat="48.2141701" lon="17.4086566" />
+  <node id="12293307292" timestamp="2024-10-28T06:50:52Z" visible="true" version="1" lat="48.2142303" lon="17.4086396" />
+  <node id="13071607933" timestamp="2025-09-10T06:10:44Z" visible="true" version="2" lat="48.2138711" lon="17.409139">
+    <tag k="crossing" v="uncontrolled" />
+    <tag k="crossing:island" v="no" />
+    <tag k="crossing:markings" v="zebra;dots" />
+    <tag k="highway" v="crossing" />
+  </node>
+  <node id="13128863674" timestamp="2025-09-08T19:00:56Z" visible="true" version="1" lat="48.2140367" lon="17.4137787" />
+  <node id="13128863691" timestamp="2025-09-08T19:00:56Z" visible="true" version="1" lat="48.2137795" lon="17.4134466">
+    <tag k="barrier" v="kerb" />
+    <tag k="kerb" v="lowered" />
+    <tag k="tactile_paving" v="yes" />
+  </node>
+  <node id="13128863692" timestamp="2025-09-08T19:00:56Z" visible="true" version="1" lat="48.2138663" lon="17.4134189">
+    <tag k="barrier" v="kerb" />
+    <tag k="kerb" v="lowered" />
+    <tag k="tactile_paving" v="yes" />
+  </node>
+  <way id="4539235" timestamp="2026-04-01T07:13:48Z" visible="true" version="18">
+    <nd ref="13071607933" />
+    <nd ref="28232812" />
+    <nd ref="5410480484" />
+    <nd ref="2555523884" />
+    <nd ref="5410480483" />
+    <nd ref="28232820" />
+    <nd ref="5410480478" />
+    <nd ref="5410480482" />
+    <nd ref="5410480477" />
+    <nd ref="5410480481" />
+    <nd ref="28232870" />
+    <tag k="highway" v="service" />
+    <tag k="lane_markings" v="no" />
+    <tag k="name" v="Železničná" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="330133819" timestamp="2025-09-08T19:00:56Z" visible="true" version="7">
+    <nd ref="3370434914" />
+    <nd ref="3370434934" />
+    <nd ref="28232841" />
+    <nd ref="5410480474" />
+    <nd ref="3370434943" />
+    <nd ref="5410480473" />
+    <nd ref="28232854" />
+    <nd ref="5410480472" />
+    <nd ref="2556159434" />
+    <nd ref="5410480471" />
+    <nd ref="28840285" />
+    <nd ref="3370434949" />
+    <nd ref="5410480476" />
+    <nd ref="12293307286" />
+    <nd ref="13128863674" />
+    <nd ref="28232861" />
+    <nd ref="12293307287" />
+    <nd ref="12293307288" />
+    <nd ref="28232835" />
+    <tag k="highway" v="service" />
+    <tag k="name" v="Železničná" />
+    <tag k="oneway" v="yes" />
+    <tag k="surface" v="paving_stones" />
+  </way>
+  <way id="330133822" timestamp="2024-10-28T06:50:52Z" visible="true" version="5">
+    <nd ref="28232835" />
+    <nd ref="3370434914" />
+    <tag k="highway" v="service" />
+    <tag k="name" v="Železničná" />
+    <tag k="oneway" v="yes" />
+    <tag k="surface" v="paving_stones" />
+  </way>
+  <way id="330133824" timestamp="2024-10-28T06:50:52Z" visible="true" version="4">
+    <nd ref="1447802070" />
+    <nd ref="3370434928" />
+    <nd ref="28232835" />
+    <tag k="highway" v="service" />
+    <tag k="name" v="Železničná" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="381491166" timestamp="2024-10-28T06:50:52Z" visible="true" version="7">
+    <nd ref="1447802051" />
+    <nd ref="1447802055" />
+    <tag k="highway" v="service" />
+    <tag k="lane_markings" v="no" />
+    <tag k="maxspeed:type" v="SK:urban" />
+    <tag k="name" v="Železničná" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="381491168" timestamp="2024-10-28T06:50:52Z" visible="true" version="6">
+    <nd ref="1447802055" />
+    <nd ref="1447802056" />
+    <tag k="highway" v="service" />
+    <tag k="lane_markings" v="no" />
+    <tag k="maxspeed:type" v="SK:urban" />
+    <tag k="name" v="Železničná" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="381491169" timestamp="2024-10-28T06:50:52Z" visible="true" version="5">
+    <nd ref="1447802066" />
+    <nd ref="1447802070" />
+    <tag k="highway" v="service" />
+    <tag k="lane_markings" v="no" />
+    <tag k="name" v="Železničná" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="381491170" timestamp="2024-10-28T06:50:52Z" visible="true" version="6">
+    <nd ref="1447802056" />
+    <nd ref="1447802058" />
+    <tag k="highway" v="service" />
+    <tag k="lane_markings" v="no" />
+    <tag k="maxspeed:type" v="SK:urban" />
+    <tag k="name" v="Železničná" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="381491171" timestamp="2024-10-28T06:50:52Z" visible="true" version="6">
+    <nd ref="1447802062" />
+    <nd ref="1447802063" />
+    <tag k="highway" v="service" />
+    <tag k="lane_markings" v="no" />
+    <tag k="maxspeed:type" v="SK:urban" />
+    <tag k="name" v="Železničná" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="381491172" timestamp="2024-10-28T06:50:52Z" visible="true" version="6">
+    <nd ref="1447802058" />
+    <nd ref="1447802062" />
+    <tag k="highway" v="service" />
+    <tag k="lane_markings" v="no" />
+    <tag k="maxspeed:type" v="SK:urban" />
+    <tag k="name" v="Železničná" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="381491173" timestamp="2024-10-28T06:50:52Z" visible="true" version="6">
+    <nd ref="1447802063" />
+    <nd ref="1447802066" />
+    <tag k="highway" v="service" />
+    <tag k="lane_markings" v="no" />
+    <tag k="maxspeed:type" v="SK:urban" />
+    <tag k="name" v="Železničná" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="426777226" timestamp="2025-09-10T06:10:44Z" visible="true" version="12">
+    <nd ref="26499471" />
+    <nd ref="12293307291" />
+    <nd ref="12293307292" />
+    <nd ref="26499472" />
+    <tag k="abutters" v="residential" />
+    <tag k="highway" v="secondary" />
+    <tag k="lanes" v="2" />
+    <tag k="maxspeed" v="50" />
+    <tag k="maxspeed:type" v="SK:urban" />
+    <tag k="name" v="Štúrova" />
+    <tag k="name:etymology:wikidata" v="Q315222" />
+    <tag k="ref" v="130" />
+    <tag k="sidewalk:left" v="separate" />
+    <tag k="sidewalk:right" v="no" />
+    <tag k="source:ref" v="www.ssc.sk" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="835605479" timestamp="2025-09-08T19:00:56Z" visible="true" version="2">
+    <nd ref="13128863692" />
+    <nd ref="3370434928" />
+    <nd ref="13128863691" />
+    <tag k="crossing" v="uncontrolled" />
+    <tag k="crossing:island" v="no" />
+    <tag k="crossing:markings" v="zebra" />
+    <tag k="footway" v="crossing" />
+    <tag k="highway" v="footway" />
+  </way>
+  <way id="1428449066" timestamp="2025-09-10T06:10:44Z" visible="true" version="1">
+    <nd ref="26499470" />
+    <nd ref="7799523541" />
+    <nd ref="12293307289" />
+    <nd ref="12293307290" />
+    <nd ref="26499471" />
+    <tag k="abutters" v="residential" />
+    <tag k="highway" v="secondary" />
+    <tag k="maxspeed" v="50" />
+    <tag k="maxspeed:type" v="SK:urban" />
+    <tag k="name" v="Železničná" />
+    <tag k="ref" v="130" />
+    <tag k="sidewalk:left" v="separate" />
+    <tag k="sidewalk:right" v="no" />
+    <tag k="source:ref" v="www.ssc.sk" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="1494939518" timestamp="2026-04-01T07:13:48Z" visible="true" version="1">
+    <nd ref="26499471" />
+    <nd ref="11379117863" />
+    <nd ref="13071607933" />
+    <tag k="highway" v="service" />
+    <tag k="lane_markings" v="no" />
+    <tag k="name" v="Železničná" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  <way id="1494939523" timestamp="2026-04-01T07:13:48Z" visible="true" version="1">
+    <nd ref="28232870" />
+    <nd ref="5410480479" />
+    <nd ref="5410480480" />
+    <nd ref="1447802051" />
+    <tag k="highway" v="service" />
+    <tag k="lane_markings" v="no" />
+    <tag k="name" v="Železničná" />
+    <tag k="surface" v="asphalt" />
+  </way>
+  </osm>

@@ -2214,6 +2214,32 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return added;
     }
 
+    /** Returns whether these are two ways between the same two nodes, such as the two halves of a loop. */
+    static boolean isTwinOf(Way way, Way other) {
+        return way != null && other != null && !way.equals(other) && !way.isClosed() && !other.isClosed()
+            && WayUtils.findNumberOfCommonFirstLastNodes(way, other) == 2;
+    }
+
+    /**
+     * Returns the node at which a route goes from a way to its twin ({@link #isTwinOf}).
+     *
+     * @param way the way
+     * @param next its twin
+     * @param exit the end at which the route leaves the first way, or null if that is not known
+     * @return that end, or else the one that follows from the oneway direction of the ways; null if both are possible
+     */
+    private static Node entryBetweenTwins(Way way, Way next, Node exit) {
+        if (exit != null && way.isFirstLastNode(exit)) {
+            return exit;
+        }
+        int direction = RouteUtils.isOnewayForPublicTransport(way);
+        if (direction != 0) {
+            return direction > 0 ? way.lastNode() : way.firstNode();
+        }
+        direction = RouteUtils.isOnewayForPublicTransport(next);
+        return direction == 0 ? null : direction > 0 ? next.firstNode() : next.lastNode();
+    }
+
     static Node inferExitNodeFromPrevious(List<RelationMember> members, int index, Way way) {
         if (way == null || way.isClosed() || members == null || index <= 0 || index >= members.size()) {
             return null;
@@ -2224,6 +2250,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 continue;
             }
             Way prev = prevMember.getWay();
+            if (isTwinOf(way, prev)) {
+                Node entry = entryBetweenTwins(prev, way, inferExitNodeFromPrevious(members, prevIdx, prev));
+                return entry == null ? null : WayUtils.getOtherNode(way, entry);
+            }
             if (prev == null || WayUtils.findNumberOfCommonFirstLastNodes(way, prev) != 1) {
                 return null;
             }
@@ -2528,9 +2558,24 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 // ways touch on end node of first way
                 node = commonEndNodes.getA();
             }
-//        } else {
-//            nextWayDelete = true;
-//            notice = "Multiple common nodes found between current and next way";
+        } else if (isTwinOf(way, wayToReachAfterGap)) {
+            node = entryBetweenTwins(way, wayToReachAfterGap, noLinkToPreviousWay ? null : currentNode);
+            if (node == null) {
+                // the start of the route: the way after the twin tells which way round it goes
+                int after = getNextWayIndex(nextWayIndex);
+                node = after < members.size() && members.get(after).getWay().isFirstLastNode(commonEndNodes.getA())
+                    ? commonEndNodes.getB() : commonEndNodes.getA();
+            }
+        } else if (wayToReachAfterGap.isClosed() && !WayUtils.isRoundabout(wayToReachAfterGap)
+                && !wayToReachAfterGap.equals(way)) {
+            // a loop that starts and ends where this way ends
+            node = commonEndNodes.getA();
+        }
+
+        if (node != null && !noLinkToPreviousWay && !node.equals(currentNode) && way.isFirstLastNode(currentNode)
+                && !way.isClosed() && RouteUtils.isOnewayForPublicTransport(way, relation) != 0) {
+            // the next way is joined to the start of this oneway, which the route has left behind: that is a gap
+            node = null;
         }
 
         // check if there is a restricted relation that doesn't allow both the ways together
@@ -3053,10 +3098,22 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return DonorRouteExtractor.searchWaySequence(r, current, next);
     }
 
+    /** Returns the node at which the path goes from {@code prevWay} to its twin; null if that is not known. */
+    private Node twinEntry(Way way, Way prevWay, List<Way> path) {
+        if (path.isEmpty()) {
+            return candidateEntries.get(way);
+        }
+        Way before = path.size() > 1 ? path.get(path.size() - 2) : currentWay;
+        Node entered = isTwinOf(before, prevWay) ? null
+            : WayUtils.findCommonFirstLastNode(prevWay, before).orElse(null);
+        return entryBetweenTwins(prevWay, way, entered == null ? null : getOtherNode(prevWay, entered));
+    }
+
     void goToNextWays(Way way, Way prevWay, List<Way> wayList) {
         List<List<Way>> lst = new ArrayList<>();
         previousWay = prevWay;
-        final Optional<Node> entranceNode = way.getNodes().stream()
+        Node twinEntry = isTwinOf(prevWay, way) ? twinEntry(way, prevWay, wayList) : null;
+        final Optional<Node> entranceNode = twinEntry != null ? Optional.of(twinEntry) : way.getNodes().stream()
             .filter(prevWay::containsNode)
             .findFirst();
 
@@ -3220,14 +3277,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         parentWays.removeAll(waysToBeRemoved);
         waysToBeRemoved.clear();
 
-        // check if both nodes of the ways are common, then remove
+        // the ways have to join at an end
         for (Way w : parentWays) {
             // a preview piece is cut out of a way that merely crosses this one: it touches the entry node
             // with its own end node, even though it shares no end node with the current way
             if (previewSources.containsKey(w) && w.isFirstLastNode(node)) {
                 continue;
             }
-            if (WayUtils.findNumberOfCommonFirstLastNodes(way, w) != 1 && !WayUtils.isRoundabout(w)) {
+            // the other half of a loop has both nodes in common, and so has the way out of a loop in one piece
+            if (WayUtils.findNumberOfCommonFirstLastNodes(way, w) != 1 && !WayUtils.isRoundabout(w)
+                    && !isTwinOf(way, w) && !(way.isClosed() && w.isFirstLastNode(node))) {
                 waysToBeRemoved.add(w);
             }
         }
@@ -3246,7 +3305,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             });
         }
 
-        parentWays.stream().filter(it -> it.equals(previousWay)).forEach(it -> {
+        // after a loop in one piece the way out can be the way in
+        boolean loop = way.isClosed() && !WayUtils.isRoundabout(way);
+        parentWays.stream().filter(it -> it.equals(previousWay) && !loop).forEach(it -> {
             noteExcluded(way, it, () -> tr("the route just came from it, and it does not turn around here"));
             waysToBeRemoved.add(it);
         });
@@ -3853,6 +3914,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     static boolean checkOneWaySatisfiability(Relation relation, Way way, Node node) {
+        if (way.isClosed()) {
+            // it starts and ends at the same node: from there it can be driven in its direction
+            return true;
+        }
         String[] acceptedTags = new String[] { "yes", "designated" };
 
         if (((way.hasTag("oneway:bus", acceptedTags) && RouteUtils.isBusRoute(relation))
@@ -4161,7 +4226,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 return null;
             }
             later = e;
-            if (earlier.isClosed() || WayUtils.isRoundabout(earlier)) {
+            // on the way back out of a spoon the next way is one the route came in on: no turn from it onto itself
+            if (earlier.isClosed() || WayUtils.isRoundabout(earlier) || earlier == target) {
                 continue;
             }
             Node connected = connectionToPreviousMember(e);
@@ -4214,7 +4280,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 break;
             }
             Node earlierEntry = connectionToPreviousMember(index);
-            if (!earlierExit.equals(earlierEntry)) {
+            if (earlier != target && !earlierExit.equals(earlierEntry)) {
                 bridge = findSplitBridge(earlier, earlierExit, target);
                 if (!bridge.isEmpty()) {
                     lookBackAnchors.put(bridge, index);
@@ -4413,8 +4479,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (prev < 0) {
             return null;
         }
-        return WayUtils.findCommonFirstLastNode(members.get(index).getWay(), members.get(prev).getWay(), null)
-                .orElse(null);
+        Way way = members.get(index).getWay();
+        if (isTwinOf(way, members.get(prev).getWay())) {
+            Node exit = inferExitNodeFromPrevious(members, index, way);
+            return exit == null ? null : getOtherNode(way, exit);
+        }
+        return WayUtils.findCommonFirstLastNode(way, members.get(prev).getWay(), null).orElse(null);
     }
 
     /** Whether the way can be driven from {@code from} to {@code to}. */
