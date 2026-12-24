@@ -52,7 +52,7 @@ public final class GtfsStopTagUpdater {
             return new UpdatePlan(null, 0, 0, 0);
         }
         GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
-        String opNameKey = active.getStopOperatorNameKey();
+        List<String> opNameKeys = active.getStopOperatorNameKeys();
 
         Map<ObjRef, List<StopChangeRow>> byStop = new LinkedHashMap<>();
         for (StopChangeRow row : rows) {
@@ -79,10 +79,12 @@ public final class GtfsStopTagUpdater {
             }
 
             Set<String> affected = new LinkedHashSet<>(edits.keySet());
-            if (!opNameKey.isEmpty() && (affected.contains("name") || affected.contains(opNameKey))) {
-                // whether name:<Op> is redundant depends on both
-                affected.add("name");
-                affected.add(opNameKey);
+            for (String opNameKey : opNameKeys) {
+                if (affected.contains("name") || affected.contains(opNameKey)) {
+                    // whether name:<Op> is redundant depends on both
+                    affected.add("name");
+                    affected.add(opNameKey);
+                }
             }
             Map<String, String> liveTags = existing.getKeys();
             if (!TagEdits.unchanged(liveTags, cached.tags(), affected)) {

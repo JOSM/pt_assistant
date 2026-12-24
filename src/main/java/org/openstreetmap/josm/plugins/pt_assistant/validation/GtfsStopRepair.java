@@ -158,7 +158,8 @@ final class GtfsStopRepair {
                             platform = created.computeIfAbsent(id, key -> {
                                 String ref = reference.entry().route().getShortName();
                                 Node node = GtfsOsmIntegrator.newStopNode(stop, relation.get("route"), snapshot.profile(),
-                                        snapshot.profile().isRouteRefExcluded(ref) ? "" : ref);
+                                        snapshot.profile().isRouteRefExcluded(ref) ? "" : ref,
+                                        reference.entry().route().getAgencyId());
                                 node.put("fixme", GtfsFixmeTodo.FIXME_POSITION);
                                 commands.add(new AddCommand(layer.data, node));
                                 return node;

@@ -82,6 +82,7 @@ public class GtfsRawTablesPanel extends JPanel {
     private final List<JTextField> columnFilterFields = new ArrayList<>();
     private Supplier<GtfsOperatorProfile> profileSupplier = () -> GtfsOperatorProfile.GENERIC;
 
+    private Map<String, String> agencies = Map.of();
     private DuckDbGtfsFeed feed;
     private String activeFilterCol;
     private String activeFilterVal;
@@ -194,6 +195,17 @@ public class GtfsRawTablesPanel extends JPanel {
     }
 
     public void setFeed(DuckDbGtfsFeed feed) {
+        setFeed(feed, Map.of());
+    }
+
+    /**
+     * Shows the tables of a feed.
+     *
+     * @param feed the feed, or null for none
+     * @param agencies the names of its agencies, by agency_id
+     */
+    void setFeed(DuckDbGtfsFeed feed, Map<String, String> agencies) {
+        this.agencies = agencies;
         this.feed = feed;
         this.activeFilterCol = null;
         this.activeFilterVal = null;
@@ -367,8 +379,6 @@ public class GtfsRawTablesPanel extends JPanel {
 
         Map<String, List<OsmPrimitive>> platformsByRef;
         String routeRefKey = profile.getStopRouteRefKey();
-        String opSuffix = profile.getOperatorRefKey().startsWith("ref:")
-            ? profile.getOperatorRefKey().substring(4) : "";
 
         List<List<String>> enrichedRows = new ArrayList<>(res.getRows().size());
         ds.getReadLock().lock();
@@ -388,10 +398,9 @@ public class GtfsRawTablesPanel extends JPanel {
                 String osmName = "";
                 String osmRouteRef = "";
                 if (matched != null) {
-                    String n = !opSuffix.isEmpty() ? matched.get("name:" + opSuffix) : null;
-                    if (n == null || n.isBlank()) {
-                        n = matched.get("name");
-                    }
+                    OsmPrimitive stop = matched;
+                    String n = profile.getStopOperatorNameKeys().stream().map(stop::get)
+                        .filter(v -> v != null && !v.isBlank()).findFirst().orElse(matched.get("name"));
                     osmName = n == null ? "" : n.trim();
 
                     String rr = matched.get(routeRefKey);
@@ -544,8 +553,10 @@ public class GtfsRawTablesPanel extends JPanel {
                 samples.add(raw);
             }
         }
+        GtfsOperatorProfile profile = profileSupplier.get();
         GtfsProfileEditorDialog editor = new GtfsProfileEditorDialog(
-            SwingUtilities.getWindowAncestor(this), profileSupplier.get(), samples);
+            SwingUtilities.getWindowAncestor(this), profile, samples,
+            GtfsOperatorProfile.GENERIC.getId().equals(profile.getId()) ? Map.of() : agencies);
         editor.setVisible(true);
     }
 

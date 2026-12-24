@@ -138,10 +138,11 @@ public class DuckDbGtfsFeed {
             String typeCol = cols.contains("route_type") ? "COALESCE(TRY_CAST(route_type AS INTEGER), 3)" : "3";
             String colorCol = cols.contains("route_color") ? "CAST(route_color AS VARCHAR)" : "''";
             String textColorCol = cols.contains("route_text_color") ? "CAST(route_text_color AS VARCHAR)" : "''";
+            String agencyCol = cols.contains("agency_id") ? "CAST(agency_id AS VARCHAR)" : "''";
 
             String sql = "SELECT CAST(route_id AS VARCHAR) AS rid, " + shortCol + " AS sname, "
                 + longCol + " AS lname, " + typeCol + " AS rtype, " + colorCol + " AS rcolor, "
-                + textColorCol + " AS rtcolor "
+                + textColorCol + " AS rtcolor, " + agencyCol + " AS ragency "
                 + "FROM " + tableExpr("routes")
                 + " ORDER BY sname, rid";
             try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
@@ -152,7 +153,8 @@ public class DuckDbGtfsFeed {
                         rs.getString("lname"),
                         rs.getInt("rtype"),
                         rs.getString("rcolor"),
-                        rs.getString("rtcolor")
+                        rs.getString("rtcolor"),
+                        rs.getString("ragency")
                     ));
                 }
             }
@@ -347,6 +349,52 @@ public class DuckDbGtfsFeed {
      */
     public Map<String, GtfsStop> loadAllStops() throws SQLException {
         return loadStopsWhere("");
+    }
+
+    /**
+     * Returns the agencies of the feed.
+     *
+     * @return the names by agency_id, in the order of the names; empty if the agencies have no id
+     * @throws SQLException if the feed cannot be read
+     */
+    public Map<String, String> loadAgencies() throws SQLException {
+        Map<String, String> agencies = new LinkedHashMap<>();
+        if (!hasTable("agency") || !hasColumn("agency", "agency_name") || !hasColumn("agency", "agency_id")) {
+            return agencies;
+        }
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement();
+            ResultSet rs = stmt.executeQuery("SELECT TRIM(CAST(agency_id AS VARCHAR)), "
+                + "TRIM(CAST(agency_name AS VARCHAR)) FROM " + tableExpr("agency")
+                + " WHERE agency_id IS NOT NULL ORDER BY 2, 1")) {
+            while (rs.next()) {
+                agencies.put(rs.getString(1), GtfsModels.safe(rs.getString(2)));
+            }
+        }
+        return agencies;
+    }
+
+    /**
+     * Returns which agencies call at each stop.
+     *
+     * @return the agency_ids by stop_id
+     * @throws SQLException if the feed cannot be read
+     */
+    public Map<String, Set<String>> loadStopAgencies() throws SQLException {
+        Map<String, Set<String>> agencies = new HashMap<>();
+        if (!hasTable("trips") || !hasTable("stop_times") || !hasColumn("routes", "agency_id")) {
+            return agencies;
+        }
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement();
+            ResultSet rs = stmt.executeQuery("SELECT DISTINCT CAST(st.stop_id AS VARCHAR), "
+                + "TRIM(CAST(r.agency_id AS VARCHAR)) FROM " + tableExpr("stop_times") + " st JOIN "
+                + tableExpr("trips") + " t ON CAST(t.trip_id AS VARCHAR) = CAST(st.trip_id AS VARCHAR) JOIN "
+                + tableExpr("routes") + " r ON CAST(r.route_id AS VARCHAR) = CAST(t.route_id AS VARCHAR) "
+                + "WHERE st.stop_id IS NOT NULL AND r.agency_id IS NOT NULL")) {
+            while (rs.next()) {
+                agencies.computeIfAbsent(rs.getString(1), k -> new HashSet<>()).add(rs.getString(2));
+            }
+        }
+        return agencies;
     }
 
     /**

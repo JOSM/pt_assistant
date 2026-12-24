@@ -131,17 +131,17 @@ class OsmCacheDbTest {
         OsmCacheDb.ingest(ds.allPrimitives());
         OsmCacheDb.BBox box = new OsmCacheDb.BBox(50.9, 3.9, 51.1, 4.1);
 
-        Map<OsmCacheDb.ObjRef, Set<String>> deLijn = OsmCacheDb.loadOsmStopRouteRefsInBbox(box, "De Lijn");
+        Map<OsmCacheDb.ObjRef, Set<String>> deLijn = OsmCacheDb.loadOsmStopRouteRefsInBbox(box, List.of("De Lijn"));
         assertEquals(Map.of(new OsmCacheDb.ObjRef("n", 1), Set.of("12"), new OsmCacheDb.ObjRef("n", 2), Set.of("12")),
             deLijn);
-        assertEquals(Set.of("12", "71"), OsmCacheDb.loadOsmStopRouteRefsInBbox(box, "")
+        assertEquals(Set.of("12", "71"), OsmCacheDb.loadOsmStopRouteRefsInBbox(box, List.of())
             .get(new OsmCacheDb.ObjRef("n", 1)));
         // the routes of other operators: a stop in one is not gone
         assertEquals(Map.of(new OsmCacheDb.ObjRef("n", 1),
             Set.of(new OsmCacheDb.OtherOperatorRoute("71", "71", "STIB/MIVB"))),
-            OsmCacheDb.loadOsmStopOtherOperatorRoutesInBbox(box, "De Lijn"));
+            OsmCacheDb.loadOsmStopOtherOperatorRoutesInBbox(box, List.of("De Lijn")));
         // without an operator there are no others
-        assertTrue(OsmCacheDb.loadOsmStopOtherOperatorRoutesInBbox(box, "").isEmpty());
+        assertTrue(OsmCacheDb.loadOsmStopOtherOperatorRoutesInBbox(box, List.of()).isEmpty());
     }
 
     @Test
