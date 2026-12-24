@@ -156,6 +156,22 @@ class OsmCacheSeederTest {
     }
 
     @Test
+    void theMembersAreStoredInOrderWithTheirRoles() throws Exception {
+        DataSet ds = new DataSet();
+        Relation bus = route(ds, 11, "bus", stop(ds, 1, 4.65), stop(ds, 2, 4.70));
+        Way w = new Way(31);
+        ds.addPrimitive(w);
+        bus.addMember(new RelationMember("", w));
+        bus.addMember(new RelationMember("it's, a role", w));
+        route(ds, 12, "bus");
+        OsmCacheDb.ingest(ds.allPrimitives());
+        assertEquals(List.of(List.of("11", "1", "n", "1", "platform"), List.of("11", "2", "n", "2", "platform"),
+            List.of("11", "3", "w", "31", ""), List.of("11", "4", "w", "31", "it's, a role")), OsmCacheDb.select(
+            "SELECT relation_id, seq, member_type, member_id, role FROM osm_route_member ORDER BY 1, 2").rows());
+        assertEquals(List.of(List.of("2")), OsmCacheDb.select("SELECT count(*) FROM osm_route").rows());
+    }
+
+    @Test
     void theAreaCountsAsDownloadedForItsModesAndSlightlyOtherStops() throws Exception {
         run(OsmCacheSeederTest::answer);
         assertNotNull(OsmCacheDb.latestAreaFetch(new BBox(50.79, 4.59, 50.91, 4.81), BUS));
