@@ -61,11 +61,18 @@ public final class GtfsLineVariants {
         };
     }
 
+    /** Tells whether a line can be of this operator; only a feed with several operators can rule that out. */
+    private static boolean sameOperator(String operator, GtfsOperatorProfile profile, GtfsLine line) {
+        String expected = profile.forLine(line).getOperatorTag();
+        return profile.getAgencies().isEmpty() || operator == null || operator.isBlank() || expected.isEmpty()
+            || java.util.Arrays.stream(operator.split(";")).anyMatch(o -> expected.equalsIgnoreCase(o.trim()));
+    }
+
     /** The feed's lines for an OSM line: by operator line id, by gtfs:route_id, else by a unique public number. */
     static List<GtfsLine> matching(GtfsRelationMatcher.Feed feed, LineInfo line) {
         List<GtfsLine> out = new ArrayList<>();
-        String refKey = feed.profile().getOperatorRefKey();
         for (GtfsLine l : feed.lines()) {
+            String refKey = feed.profile().forLine(l).getOperatorRefKey();
             boolean byOperatorRef = !refKey.isEmpty() && refKey.equals(line.operatorRefKey())
                 && line.operatorRef() != null && line.operatorRef().equals(l.getLineId());
             boolean byRouteId = line.gtfsRouteId() != null && l.getRouteIds().contains(line.gtfsRouteId());
@@ -78,6 +85,7 @@ public final class GtfsLineVariants {
         }
         String ref = line.ref().trim().toLowerCase(Locale.ROOT);
         List<GtfsLine> sameRef = feed.lines().stream()
+            .filter(l -> sameOperator(line.operator(), feed.profile(), l))
             .filter(l -> l.getShortName() != null && l.getShortName().trim().toLowerCase(Locale.ROOT).equals(ref))
             .toList();
         if (sameRef.size() == 1) {

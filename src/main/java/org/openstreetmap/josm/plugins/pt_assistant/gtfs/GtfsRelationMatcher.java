@@ -144,8 +144,9 @@ final class GtfsRelationMatcher {
             .anyMatch(variant -> variant.evidence().anchored());
     }
 
-    static List<Route> candidateRelations(Query query, GtfsLine line, GtfsOperatorProfile profile,
+    static List<Route> candidateRelations(Query query, GtfsLine line, GtfsOperatorProfile feedProfile,
         Map<String, Set<String>> routesByShape) {
+        GtfsOperatorProfile profile = feedProfile.forLine(line);
         if (query.line() != null && !compatibleLine(query.line(), line, profile)) {
             return List.of();
         }
@@ -167,7 +168,7 @@ final class GtfsRelationMatcher {
 
     private static boolean identifiesLine(Route relation, GtfsLine line, GtfsOperatorProfile profile) {
         String operatorRef = operatorRef(relation, profile);
-        return (!operatorRef.isEmpty() && operatorRef.equals(line.getLineId()))
+        return (!operatorRef.isEmpty() && operatorRef.equals(profile.operatorLineId(line)))
             || matchesLinePublicRef(relation.tag("ref"), line)
             || (!relation.tag("gtfs:route_id").isEmpty() && line.getRouteIds().contains(relation.tag("gtfs:route_id")));
     }
@@ -190,7 +191,7 @@ final class GtfsRelationMatcher {
         return compatible(mode, line.getOsmRouteType())
             && compatible(relation.tag("operator"), profile.getOperatorTag())
             && compatibleNetwork(relation.tag("network"), line.getNetwork(), profile)
-            && compatible(operatorRef(relation, profile), line.getLineId());
+            && compatible(operatorRef(relation, profile), profile.operatorLineId(line));
     }
 
     private static boolean compatibleNetwork(String network, String lineNetwork, GtfsOperatorProfile profile) {

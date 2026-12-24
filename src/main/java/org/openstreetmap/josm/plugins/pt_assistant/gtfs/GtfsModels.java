@@ -31,6 +31,7 @@ public final class GtfsModels {
         private final int routeType;
         private final String color;
         private final String textColor;
+        private final String agencyId;
 
         public GtfsRoute(String routeId, String shortName, String longName, int routeType, String color) {
             this(routeId, shortName, longName, routeType, color, "");
@@ -44,6 +45,30 @@ public final class GtfsModels {
             String color,
             String textColor
         ) {
+            this(routeId, shortName, longName, routeType, color, textColor, "");
+        }
+
+        /**
+         * Creates a route of a feed.
+         *
+         * @param routeId the route_id
+         * @param shortName the public number
+         * @param longName the long name
+         * @param routeType the GTFS route_type
+         * @param color the colour, without #
+         * @param textColor the colour of the text on it, without #
+         * @param agencyId the agency_id of who runs it; empty if the feed does not tell
+         */
+        public GtfsRoute(
+            String routeId,
+            String shortName,
+            String longName,
+            int routeType,
+            String color,
+            String textColor,
+            String agencyId
+        ) {
+            this.agencyId = safe(agencyId);
             this.routeId = safe(routeId);
             this.shortName = safe(shortName);
             this.longName = safe(longName);
@@ -74,6 +99,11 @@ public final class GtfsModels {
 
         public String getTextColor() {
             return textColor;
+        }
+
+        /** Returns the agency_id of who runs the route; empty if the feed does not tell. */
+        public String getAgencyId() {
+            return agencyId;
         }
 
         public String getOsmRouteType() {
@@ -175,18 +205,20 @@ public final class GtfsModels {
                 return List.of();
             }
             GtfsOperatorProfile active = profile != null ? profile : GtfsOperatorProfile.GENERIC;
-            Map<String, List<GtfsRoute>> grouped = new LinkedHashMap<>();
+            // two operators can have a line with the same id
+            Map<List<String>, List<GtfsRoute>> grouped = new LinkedHashMap<>();
             for (GtfsRoute r : routes) {
                 String lineKey = active.resolveLineId(r.getRouteId());
                 if (lineKey.isEmpty()) {
                     lineKey = r.getRouteId();
                 }
-                grouped.computeIfAbsent(lineKey, k -> new ArrayList<>()).add(r);
+                String agency = active.getAgencies().containsKey(r.getAgencyId()) ? r.getAgencyId() : "";
+                grouped.computeIfAbsent(List.of(lineKey, agency), k -> new ArrayList<>()).add(r);
             }
 
             List<GtfsLine> lines = new ArrayList<>(grouped.size());
-            for (Map.Entry<String, List<GtfsRoute>> entry : grouped.entrySet()) {
-                String lid = entry.getKey();
+            for (Map.Entry<List<String>, List<GtfsRoute>> entry : grouped.entrySet()) {
+                String lid = entry.getKey().get(0);
                 List<GtfsRoute> members = entry.getValue();
                 Set<String> shortNames = new LinkedHashSet<>();
                 Set<String> longNames = new LinkedHashSet<>();

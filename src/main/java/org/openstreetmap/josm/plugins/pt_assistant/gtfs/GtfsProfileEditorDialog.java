@@ -85,6 +85,9 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JCheckBox platformToLocalRefBox;
     private final JTextField platformWordsField;
 
+    private final AgencyTableModel agencyTableModel;
+    private JTable agencyTable;
+
     private final JTextField idField;
     private final JTextField nameField;
     private final JTextField autoPrefixField;
@@ -108,13 +111,23 @@ public class GtfsProfileEditorDialog extends JDialog {
     private boolean savedOrReset;
     private String selectedProfileId;
 
-    public GtfsProfileEditorDialog(Window owner, GtfsOperatorProfile profile, List<String> sampleStopNames) {
+    /**
+     * Creates the editor.
+     *
+     * @param owner the window it belongs to
+     * @param profile the profile to edit; it need not be saved yet
+     * @param sampleStopNames stop names to try the rules on
+     * @param feedAgencies the names of the agencies of the feed in use, by agency_id
+     */
+    public GtfsProfileEditorDialog(Window owner, GtfsOperatorProfile profile, List<String> sampleStopNames,
+            Map<String, String> feedAgencies) {
         super(owner, tr("Edit GTFS Operator Profile: {0}", profile.getName()), ModalityType.APPLICATION_MODAL);
         this.initialProfile = profile;
         this.selectedProfileId = profile.getId();
 
         this.ruleTableModel = new RuleTableModel(profile.getNameConverter().getRules());
         this.cityTableModel = new CityTableModel(profile.getNameConverter().getCityOmissions());
+        this.agencyTableModel = new AgencyTableModel(profile.getAgencies(), feedAgencies);
 
         List<String> samples = new ArrayList<>();
         if (sampleStopNames != null) {
@@ -182,7 +195,7 @@ public class GtfsProfileEditorDialog extends JDialog {
             schedule.shorterVariantOpeningHours());
         this.shorterOpeningHoursBox.setToolTipText(tr("Say when each of the shorter trip patterns that a route stands "
             + "for runs, in the tags that note them"));
-        this.stopRefKeysField = new JTextField(String.join(", ", profile.getStopRefKeys()), 40);
+        this.stopRefKeysField = new JTextField(String.join(", ", profile.getConfiguredStopRefKeys()), 40);
         GtfsStopRefRule refRule = profile.getStopRefRule();
         this.stopRefPatternField = new JTextField(refRule == null ? "" : refRule.getPattern(), 25);
         this.stopRefPatternField.setToolTipText(tr("A regular expression for the whole stop_id, with the part that OSM "
@@ -256,6 +269,9 @@ public class GtfsProfileEditorDialog extends JDialog {
         tabs.addTab(tr("Name Rules ({0})", ruleTableModel.getRowCount()), buildRulesTab());
         tabs.addTab(tr("City Omissions"), buildCitiesTab());
         tabs.addTab(tr("Operator Metadata"), buildMetadataTab());
+        if (agencyTableModel.getRowCount() > 1 || !initialProfile.getAgencies().isEmpty()) {
+            tabs.addTab(tr("Agencies ({0})", agencyTableModel.getRowCount()), buildAgenciesTab());
+        }
         return tabs;
     }
 
@@ -375,6 +391,26 @@ public class GtfsProfileEditorDialog extends JDialog {
         btnBar.add(addBtn);
         btnBar.add(delBtn);
         panel.add(btnBar, BorderLayout.SOUTH);
+        return panel;
+    }
+
+    private JPanel buildAgenciesTab() {
+        JPanel panel = new JPanel(new BorderLayout(6, 6));
+        panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+        panel.add(new JLabel("<html>" + tr("The routes of each agency get its operator and its reference key; a stop "
+            + "where several agencies call gets the reference key of each. An empty cell stands for what the tab "
+            + "''Operator Metadata'' has.") + "</html>"), BorderLayout.NORTH);
+        agencyTable = new JTable(agencyTableModel);
+        agencyTable.getColumnModel().getColumn(0).setMaxWidth(140);
+        panel.add(new JScrollPane(agencyTable), BorderLayout.CENTER);
+        JButton fill = new JButton(tr("Fill empty cells from the names"));
+        fill.addActionListener(e -> {
+            stopEditing();
+            agencyTableModel.fillFromNames();
+        });
+        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        buttons.add(fill);
+        panel.add(buttons, BorderLayout.SOUTH);
         return panel;
     }
 
@@ -561,7 +597,8 @@ public class GtfsProfileEditorDialog extends JDialog {
             .withStopRefRule(GtfsStopRefRule.of(stopRefPatternField.getText(), stopRefReplacementField.getText()))
             .withScheduleOptions(new GtfsOperatorProfile.ScheduleOptions(
                 ((Number) temporaryMaxDaysField.getValue()).intValue(),
-                openingHoursBox.isSelected(), shorterOpeningHoursBox.isSelected()));
+                openingHoursBox.isSelected(), shorterOpeningHoursBox.isSelected()))
+            .withAgencies(agencyTableModel.agencies());
     }
 
     private void saveProfile() {
@@ -670,6 +707,9 @@ public class GtfsProfileEditorDialog extends JDialog {
         }
         if (cityTable != null && cityTable.isEditing()) {
             cityTable.getCellEditor().stopCellEditing();
+        }
+        if (agencyTable != null && agencyTable.isEditing()) {
+            agencyTable.getCellEditor().stopCellEditing();
         }
     }
 
@@ -829,6 +869,88 @@ public class GtfsProfileEditorDialog extends JDialog {
         EditableCity(String city, String replacement) {
             this.city = city;
             this.replacement = replacement;
+        }
+    }
+
+    /** The agencies of the profile and of the feed in use, with the operator and the reference key of each. */
+    static final class AgencyTableModel extends AbstractTableModel {
+        private final List<String> ids = new ArrayList<>();
+        private final List<GtfsOperatorProfile.AgencyTags> tags = new ArrayList<>();
+
+        AgencyTableModel(Map<String, GtfsOperatorProfile.AgencyTags> known, Map<String, String> feedAgencies) {
+            Map<String, GtfsOperatorProfile.AgencyTags> all = new LinkedHashMap<>();
+            feedAgencies.forEach((id, name) -> {
+                GtfsOperatorProfile.AgencyTags t = known.get(id);
+                all.put(id, new GtfsOperatorProfile.AgencyTags(name, t == null ? "" : t.operator(),
+                    t == null ? "" : t.refKey()));
+            });
+            known.forEach(all::putIfAbsent);
+            ids.addAll(all.keySet());
+            tags.addAll(all.values());
+        }
+
+        Map<String, GtfsOperatorProfile.AgencyTags> agencies() {
+            Map<String, GtfsOperatorProfile.AgencyTags> out = new LinkedHashMap<>();
+            for (int i = 0; i < ids.size(); i++) {
+                out.put(ids.get(i), tags.get(i));
+            }
+            return out;
+        }
+
+        void fillFromNames() {
+            for (int i = 0; i < tags.size(); i++) {
+                GtfsOperatorProfile.AgencyTags t = tags.get(i);
+                GtfsOperatorProfile.AgencyTags proposed = GtfsOperatorProfile.AgencyTags.proposedFor(t.name());
+                tags.set(i, new GtfsOperatorProfile.AgencyTags(t.name(),
+                    t.operator().isEmpty() ? proposed.operator() : t.operator(),
+                    t.refKey().isEmpty() ? proposed.refKey() : t.refKey()));
+            }
+            fireTableDataChanged();
+        }
+
+        @Override
+        public int getRowCount() {
+            return ids.size();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return 4;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            return switch (column) {
+                case 0 -> "agency_id";
+                case 1 -> tr("Agency");
+                case 2 -> "operator";
+                default -> tr("Reference key");
+            };
+        }
+
+        @Override
+        public boolean isCellEditable(int rowIndex, int columnIndex) {
+            return columnIndex >= 2;
+        }
+
+        @Override
+        public Object getValueAt(int rowIndex, int columnIndex) {
+            GtfsOperatorProfile.AgencyTags t = tags.get(rowIndex);
+            return switch (columnIndex) {
+                case 0 -> ids.get(rowIndex);
+                case 1 -> t.name();
+                case 2 -> t.operator();
+                default -> t.refKey();
+            };
+        }
+
+        @Override
+        public void setValueAt(Object value, int rowIndex, int columnIndex) {
+            GtfsOperatorProfile.AgencyTags t = tags.get(rowIndex);
+            tags.set(rowIndex, columnIndex == 2
+                ? new GtfsOperatorProfile.AgencyTags(t.name(), value == null ? "" : value.toString(), t.refKey())
+                : new GtfsOperatorProfile.AgencyTags(t.name(), t.operator(), value == null ? "" : value.toString()));
+            fireTableCellUpdated(rowIndex, columnIndex);
         }
     }
 

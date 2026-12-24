@@ -356,37 +356,12 @@ public final class GtfsStopAligner {
 
         // Also include any unmatched OSM route relations belonging to the same line.
         if (hasOsm && !routeById.isEmpty()) {
-            Set<String> lineIds = new HashSet<>();
-            Set<String> refs = new HashSet<>();
-            Set<String> modes = new HashSet<>();
-            for (GtfsRoute r : routeById.values()) {
-                String lid = activeProfile.resolveLineId(r.getRouteId());
-                if (!lid.isEmpty()) {
-                    lineIds.add(lid);
-                }
-                if (!r.getShortName().isEmpty()) {
-                    refs.add(r.getShortName());
-                }
-                if (!r.getOsmRouteType().isEmpty()) {
-                    modes.add(r.getOsmRouteType());
-                }
-            }
-            String opRefKey = activeProfile.getOperatorRefKey();
-            String opTag = activeProfile.getOperatorTag();
             for (Relation rel : GtfsOsmIntegrator.findCandidateRouteRelations(dataSet)) {
                 if (matchedByOsm.containsKey(rel)) {
                     continue;
                 }
-                String relGtfsRouteId = rel.get("gtfs:route_id");
-                String relOpRef = opRefKey.isEmpty() ? null : rel.get(opRefKey);
-                String relRef = rel.get("ref");
-                String relMode = rel.get("route");
-                String relOp = rel.get("operator");
-                boolean sameLine = (relGtfsRouteId != null && routeById.containsKey(relGtfsRouteId))
-                    || (relOpRef != null && lineIds.contains(relOpRef.trim()))
-                    || (relRef != null && refs.contains(relRef.trim())
-                        && (modes.isEmpty() || (relMode != null && modes.contains(relMode)))
-                        && (opTag.isEmpty() || relOp == null || relOp.isBlank() || opTag.equalsIgnoreCase(relOp.trim())));
+                boolean sameLine = routeById.containsKey(GtfsModels.safe(rel.get("gtfs:route_id")))
+                    || routeById.values().stream().anyMatch(r -> isSameLine(rel, r, activeProfile.forRoute(r)));
                 if (sameLine) {
                     units.add(List.of(buildOsmColumn(rel, -1, activeProfile)));
                 }
@@ -464,5 +439,19 @@ public final class GtfsStopAligner {
         String title = "OSM " + rel.getUniqueId();
         String meta = matchedGtfsIdx < 0 ? "unmatched" : String.format("<-> GTFS #%02d", matchedGtfsIdx + 1);
         return new StopColumn(ColumnKind.OSM, title, subtitle, meta, rel, seq, null);
+    }
+
+    /** Returns whether a relation has the operator's id of the line, or its public number, mode and operator. */
+    private static boolean isSameLine(Relation rel, GtfsRoute route, GtfsOperatorProfile profile) {
+        String lineId = profile.resolveLineId(route.getRouteId());
+        if (!lineId.isEmpty() && !profile.getOperatorRefKey().isEmpty()
+                && lineId.equals(GtfsModels.safe(rel.get(profile.getOperatorRefKey())))) {
+            return true;
+        }
+        String operator = GtfsModels.safe(rel.get("operator"));
+        return !route.getShortName().isEmpty() && route.getShortName().equals(GtfsModels.safe(rel.get("ref")))
+            && (route.getOsmRouteType().isEmpty() || route.getOsmRouteType().equals(rel.get("route")))
+            && (profile.getOperatorTag().isEmpty() || operator.isEmpty()
+                || profile.getOperatorTag().equalsIgnoreCase(operator));
     }
 }

@@ -240,7 +240,7 @@ public final class GtfsReferenceLookup {
         String network = safeTag(relation, "network");
         return all.stream().filter(reference -> {
             GtfsReferenceSnapshot snapshot = reference.snapshot();
-            String operatorRefKey = snapshot.profile().getOperatorRefKey();
+            String operatorRefKey = snapshot.profile().forLine(snapshot.line()).getOperatorRefKey();
             String operatorRef = operatorRefKey.isEmpty() ? "" : safeTag(relation, operatorRefKey);
             boolean lineMatch = (!operatorRef.isEmpty() && operatorRef.equals(snapshot.line().getLineId()))
                 || (!ref.isEmpty() && (ref.equals(snapshot.line().getShortName())

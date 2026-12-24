@@ -27,7 +27,7 @@ public final class GtfsTripLinker implements TripLinker {
 
     private final List<GtfsVariant> variants;
     private final Map<String, String> refByStopId = new HashMap<>();
-    private final String operatorRefKey;
+    private final List<String> operatorRefKeys;
 
     /**
      * Creates a linker for the variants of a feed, with the stops they call at.
@@ -39,7 +39,7 @@ public final class GtfsTripLinker implements TripLinker {
     public GtfsTripLinker(Collection<GtfsVariant> variants, Map<String, GtfsStop> stops, GtfsOperatorProfile profile) {
         this.variants = List.copyOf(variants);
         stops.forEach((id, stop) -> refByStopId.put(id, profile.stopRef(stop)));
-        this.operatorRefKey = profile.getOperatorRefKey();
+        this.operatorRefKeys = profile.getOperatorRefKeys();
     }
 
     @Override
@@ -87,8 +87,8 @@ public final class GtfsTripLinker implements TripLinker {
             return;
         }
         addValues(keys, "id:", p.get("gtfs:stop_id"));
-        if (!operatorRefKey.isEmpty()) {
-            addValues(keys, "ref:", p.get(operatorRefKey));
+        for (String key : operatorRefKeys) {
+            addValues(keys, "ref:", p.get(key));
         }
     }
 
