@@ -9,6 +9,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.util.List;
 import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Set;
@@ -63,14 +64,20 @@ public final class OsmStopBboxFetcher {
      * @return the statements, one per line
      */
     static String stopSelectors(String box) {
-        return """
+        StringBuilder q = new StringBuilder("""
               node["public_transport"="stop_position"]%1$s;
               nw["public_transport"="platform"]%1$s;
               nw["highway"="bus_stop"]%1$s;
               nw["highway"="platform"]%1$s;
               nw["railway"~"^(tram_stop|platform|halt|stop)$"]%1$s;
-              nw[~"^(disused|abandoned|was|razed|removed):(public_transport|highway|railway)$"~"."]%1$s;
-            """.replace("%1$s", box);
+            """.replace("%1$s", box));
+        // each key by itself: the server looks those up, but goes through all keys for a pattern
+        for (String prefix : List.of("disused", "abandoned", "was", "razed", "removed")) {
+            for (String key : List.of("public_transport", "highway", "railway")) {
+                q.append("  nw[\"").append(prefix).append(':').append(key).append("\"]").append(box).append(";\n");
+            }
+        }
+        return q.toString();
     }
 
     private static double down(double deg) {

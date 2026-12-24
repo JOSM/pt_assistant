@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -39,7 +40,7 @@ import org.openstreetmap.josm.spi.preferences.Config;
 
 /** Tests the download of all public transport in the area of a feed, with a stand-in for Overpass. */
 class OsmCacheSeederTest {
-    private static final BBox ONE_TILE = new BBox(50.80, 4.60, 50.90, 4.80);
+    private static final BBox AREA = new BBox(50.80, 4.60, 50.90, 4.80);
     private static final Set<String> BUS = Set.of("bus");
 
     @TempDir
@@ -67,7 +68,7 @@ class OsmCacheSeederTest {
     }
 
     private void run(OsmCacheSeeder.Source source) throws Exception {
-        new OsmCacheSeeder("feed", ONE_TILE, BUS, query -> {
+        new OsmCacheSeeder("feed", AREA, BUS, query -> {
             queries.add(query);
             return source.get(query);
         }, (seconds, job) -> {
@@ -77,10 +78,6 @@ class OsmCacheSeederTest {
         for (OsmCacheUpdater.Job job = jobs.poll(); job != null; job = jobs.poll()) {
             job.run();
         }
-    }
-
-    private static boolean isTile(String query) {
-        return query.contains("->.stops");
     }
 
     private static Node stop(DataSet ds, long id, double lon) {
@@ -102,35 +99,19 @@ class OsmCacheSeederTest {
         return r;
     }
 
-    /** Returns two stops and a bus route for a tile; for the ways of routes, the bus route with its way. */
+    /** Returns two stops and a bus route, whose way is not downloaded. */
     private static OverpassResult answer(String query) {
         DataSet ds = new DataSet();
-        Node a = stop(ds, 1, 4.65);
-        Node b = stop(ds, 2, 4.70);
-        Relation bus = route(ds, 11, "bus", a, b);
-        Node from = new Node(21, 1);
-        from.setCoor(new LatLon(50.8501, 4.65));
-        Node to = new Node(22, 1);
-        to.setCoor(new LatLon(50.8501, 4.70));
-        ds.addPrimitive(from);
-        ds.addPrimitive(to);
-        Way w = new Way(31, 1);
-        if (isTile(query)) {
-            // not downloaded with the tile
-            w = new Way(31);
-            ds.addPrimitive(w);
-        } else {
-            w.put("highway", "residential");
-            w.setNodes(List.of(from, to));
-            ds.addPrimitive(w);
-        }
+        Relation bus = route(ds, 11, "bus", stop(ds, 1, 4.65), stop(ds, 2, 4.70));
+        Way w = new Way(31);
+        ds.addPrimitive(w);
         bus.addMember(new RelationMember("", w));
         return new OverpassResult(ds, null);
     }
 
     @Test
-    void downloadsTheAreaThenTheWaysOfTheRoutesOfTheFeedsModes() throws Exception {
-        assertNull(OsmCacheDb.latestAreaFetch(ONE_TILE, BUS));
+    void downloadsTheAreaInOneRequestWithoutTheWaysOfTheRoutes() throws Exception {
+        assertNull(OsmCacheDb.latestAreaFetch(AREA, BUS));
         // of a mode that is not asked for: it is not in the answer, but that does not mean it is gone
         DataSet old = new DataSet();
         route(old, 12, "tram", stop(old, 1, 4.65), stop(old, 2, 4.70));
@@ -139,21 +120,55 @@ class OsmCacheSeederTest {
             Instant.now().minus(Duration.ofDays(30)), false);
         run(OsmCacheSeederTest::answer);
 
-        assertEquals(2, queries.size());
+        assertEquals(1, queries.size());
         assertTrue(queries.get(0).contains("\"^(bus)$\""), queries.get(0));
-        assertTrue(isTile(queries.get(0)));
-        assertTrue(queries.get(1).contains("rel(id:11)"), queries.get(1));
-        assertEquals(Set.of(11L, 12L), Set.copyOf(OsmCacheDb.loadCachedRoutesInBbox(ONE_TILE).stream()
+        assertFalse(queries.get(0).contains("way(r.routes)"), queries.get(0));
+        assertEquals(Set.of(11L, 12L), Set.copyOf(OsmCacheDb.loadCachedRoutesInBbox(AREA).stream()
             .map(OsmCacheDb.CachedRouteRow::osmId).toList()));
-        assertEquals(List.of(List.of("11")),
-            OsmCacheDb.select("SELECT osm_id FROM osm_route WHERE shape IS NOT NULL").rows());
-        assertNotNull(OsmCacheDb.latestCoveringStopBboxFetch(ONE_TILE));
-        // the ways next to the stops are known from the route
-        assertEquals(2, OsmCacheDb.linkedStops().size());
+        assertNotNull(OsmCacheDb.latestCoveringStopBboxFetch(AREA));
         // enough for the trips of a feed with buses, not for one with trams
-        assertEquals(1, OsmCacheDb.latestCoveringRouteBboxFetch(ONE_TILE, BUS).routeCount());
-        assertNull(OsmCacheDb.latestCoveringRouteBboxFetch(ONE_TILE, Set.of("bus", "tram")));
-        assertNull(OsmCacheDb.latestCoveringRouteBboxFetch(ONE_TILE));
+        assertEquals(1, OsmCacheDb.latestCoveringRouteBboxFetch(AREA, BUS).routeCount());
+        assertNull(OsmCacheDb.latestCoveringRouteBboxFetch(AREA, Set.of("bus", "tram")));
+        assertNull(OsmCacheDb.latestCoveringRouteBboxFetch(AREA));
+    }
+
+    @Test
+    void thePathOfARouteThatDidNotChangeStays() throws Exception {
+        DataSet ds = new DataSet();
+        Relation bus = route(ds, 11, "bus", stop(ds, 1, 4.65), stop(ds, 2, 4.70));
+        Node from = new Node(21, 1);
+        from.setCoor(new LatLon(50.8501, 4.65));
+        Node to = new Node(22, 1);
+        to.setCoor(new LatLon(50.8501, 4.70));
+        ds.addPrimitive(from);
+        ds.addPrimitive(to);
+        Way w = new Way(31, 1);
+        w.put("highway", "residential");
+        w.setNodes(List.of(from, to));
+        ds.addPrimitive(w);
+        bus.addMember(new RelationMember("", w));
+        OsmCacheDb.ingest(ds.allPrimitives());
+        String paths = "SELECT (SELECT count(*) FROM osm_route WHERE shape IS NOT NULL), "
+            + "(SELECT count(*) FROM osm_trip_way), (SELECT count(*) FROM osm_path_way)";
+        assertEquals(List.of(List.of("1", "1", "1")), OsmCacheDb.select(paths).rows());
+        run(OsmCacheSeederTest::answer);
+        assertEquals(List.of(List.of("1", "1", "1")), OsmCacheDb.select(paths).rows());
+    }
+
+    @Test
+    void theMembersAreStoredInOrderWithTheirRoles() throws Exception {
+        DataSet ds = new DataSet();
+        Relation bus = route(ds, 11, "bus", stop(ds, 1, 4.65), stop(ds, 2, 4.70));
+        Way w = new Way(31);
+        ds.addPrimitive(w);
+        bus.addMember(new RelationMember("", w));
+        bus.addMember(new RelationMember("it's, a role", w));
+        route(ds, 12, "bus");
+        OsmCacheDb.ingest(ds.allPrimitives());
+        assertEquals(List.of(List.of("11", "1", "n", "1", "platform"), List.of("11", "2", "n", "2", "platform"),
+            List.of("11", "3", "w", "31", ""), List.of("11", "4", "w", "31", "it's, a role")), OsmCacheDb.select(
+            "SELECT relation_id, seq, member_type, member_id, role FROM osm_route_member ORDER BY 1, 2").rows());
+        assertEquals(List.of(List.of("2")), OsmCacheDb.select("SELECT count(*) FROM osm_route").rows());
     }
 
     @Test
@@ -161,7 +176,7 @@ class OsmCacheSeederTest {
         run(OsmCacheSeederTest::answer);
         assertNotNull(OsmCacheDb.latestAreaFetch(new BBox(50.79, 4.59, 50.91, 4.81), BUS));
         assertNull(OsmCacheDb.latestAreaFetch(new BBox(50.70, 4.59, 50.91, 4.81), BUS));
-        assertNull(OsmCacheDb.latestAreaFetch(ONE_TILE, Set.of("bus", "tram")));
+        assertNull(OsmCacheDb.latestAreaFetch(AREA, Set.of("bus", "tram")));
     }
 
     @Test
@@ -170,17 +185,20 @@ class OsmCacheSeederTest {
         stop(old, 99, 4.75);
         OsmCacheDb.ingestSnapshots(old.allPrimitives().stream().map(OsmCacheDb::snapshot).toList(),
             Instant.now().minus(Duration.ofDays(30)), false);
+        // the first half arrives, the other does not
         run(query -> {
-            if (isTile(query)) {
+            if (queries.size() == 1) {
+                return new OverpassResult(new DataSet(), "runtime error: Query timed out");
+            } else if (queries.size() == 2) {
                 return answer(query);
             }
             throw new IOException("offline");
         });
-        assertEquals(3, OsmCacheDb.loadCachedStopsInBbox(ONE_TILE).size());
-        assertNull(OsmCacheDb.latestAreaFetch(ONE_TILE, BUS));
+        assertEquals(3, OsmCacheDb.loadCachedStopsInBbox(AREA).size());
+        assertNull(OsmCacheDb.latestAreaFetch(AREA, BUS));
 
         run(OsmCacheSeederTest::answer);
-        assertEquals(2, OsmCacheDb.loadCachedStopsInBbox(ONE_TILE).size());
+        assertEquals(2, OsmCacheDb.loadCachedStopsInBbox(AREA).size());
     }
 
     @Test
@@ -193,16 +211,16 @@ class OsmCacheSeederTest {
         });
         assertEquals(List.of(15, 30, 60), waits.subList(0, 3));
         assertEquals(1, Set.copyOf(queries.subList(0, 4)).size());
-        assertNotNull(OsmCacheDb.latestAreaFetch(ONE_TILE, BUS));
+        assertNotNull(OsmCacheDb.latestAreaFetch(AREA, BUS));
     }
 
     @Test
-    void aRequestThatIsTooMuchIsSplit() throws Exception {
+    void aRequestThatIsTooMuchIsSplitInTwo() throws Exception {
         run(query -> queries.size() == 1
             ? new OverpassResult(new DataSet(), "runtime error: Query timed out") : answer(query));
-        assertEquals(1 + 4 + 1, queries.size());
-        assertEquals(5, Set.copyOf(queries.subList(0, 5)).size());
-        assertNotNull(OsmCacheDb.latestAreaFetch(ONE_TILE, BUS));
+        assertEquals(1 + 2, queries.size());
+        assertEquals(3, Set.copyOf(queries).size());
+        assertNotNull(OsmCacheDb.latestAreaFetch(AREA, BUS));
     }
 
     @Test
@@ -213,13 +231,13 @@ class OsmCacheSeederTest {
             }
             return answer(query);
         });
-        assertEquals(OsmCacheSeeder.ATTEMPTS_BEFORE_SPLIT + 4 + 1, queries.size());
-        assertNotNull(OsmCacheDb.latestAreaFetch(ONE_TILE, BUS));
+        assertEquals(OsmCacheSeeder.ATTEMPTS_BEFORE_SPLIT + 2, queries.size());
+        assertNotNull(OsmCacheDb.latestAreaFetch(AREA, BUS));
     }
 
     @Test
     void stoppingEndsTheWaitForAnotherAttempt() throws Exception {
-        OsmCacheSeeder seeder = new OsmCacheSeeder("feed", ONE_TILE, BUS, query -> {
+        OsmCacheSeeder seeder = new OsmCacheSeeder("feed", AREA, BUS, query -> {
             queries.add(query);
             throw new OsmCacheUpdater.HttpStatusException(502, "busy");
         }, (seconds, job) -> jobs.add(job));
@@ -240,14 +258,21 @@ class OsmCacheSeederTest {
         run(query -> {
             throw new IOException("offline");
         });
+        // without a connection smaller requests are of no use
+        assertEquals(OsmCacheSeeder.MAX_ATTEMPTS, queries.size());
+        assertEquals(1, Set.copyOf(queries).size());
+        queries.clear();
+        run(query -> {
+            throw new SocketTimeoutException("Read timed out");
+        });
         assertEquals(OsmCacheSeeder.MAX_SPLITS + OsmCacheSeeder.MAX_ATTEMPTS, queries.size());
-        assertNull(OsmCacheDb.latestAreaFetch(ONE_TILE, BUS));
+        assertNull(OsmCacheDb.latestAreaFetch(AREA, BUS));
     }
 
     @Test
     void stopsAfterTheCurrentRequest() throws Exception {
         OsmCacheSeeder[] seeder = new OsmCacheSeeder[1];
-        seeder[0] = new OsmCacheSeeder("feed", ONE_TILE, BUS, query -> {
+        seeder[0] = new OsmCacheSeeder("feed", AREA, BUS, query -> {
             queries.add(query);
             seeder[0].cancel();
             return answer(query);
@@ -257,19 +282,18 @@ class OsmCacheSeederTest {
         assertTrue(jobs.isEmpty());
         assertEquals(1, queries.size());
         // what arrived is kept, but the area is not complete
-        assertEquals(2, OsmCacheDb.loadCachedStopsInBbox(ONE_TILE).size());
-        assertNull(OsmCacheDb.latestCoveringStopBboxFetch(ONE_TILE));
+        assertEquals(2, OsmCacheDb.loadCachedStopsInBbox(AREA).size());
+        assertNull(OsmCacheDb.latestCoveringStopBboxFetch(AREA));
     }
 
     @Test
-    void tilesCoverTheAreaWithoutGaps() {
-        List<BBox> tiles = OsmCacheSeeder.tiles(new BBox(50.0, 4.0, 50.6, 4.7), 0.2, 0.3);
-        assertEquals(3 * 3, tiles.size());
-        assertEquals(50.0, tiles.get(0).minLat());
-        assertEquals(tiles.get(0).maxLon(), tiles.get(1).minLon());
-        assertEquals(tiles.get(0).maxLat(), tiles.get(3).minLat());
-        assertEquals(50.6, tiles.get(8).maxLat());
-        assertEquals(4.7, tiles.get(8).maxLon());
+    void halvesCoverTheAreaWithoutGaps() {
+        // Flanders is wide: west and east
+        assertEquals(List.of(new BBox(50.0, 2.0, 51.0, 4.0), new BBox(50.0, 4.0, 51.0, 6.0)),
+            OsmCacheSeeder.halves(new BBox(50.0, 2.0, 51.0, 6.0)));
+        // a degree of longitude is short up north: south and north
+        assertEquals(List.of(new BBox(60.0, 4.0, 60.5, 5.5), new BBox(60.5, 4.0, 61.0, 5.5)),
+            OsmCacheSeeder.halves(new BBox(60.0, 4.0, 61.0, 5.5)));
     }
 
     @Test

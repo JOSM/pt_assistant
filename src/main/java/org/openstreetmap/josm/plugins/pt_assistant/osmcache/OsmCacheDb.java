@@ -855,16 +855,28 @@ public final class OsmCacheDb {
         }
     }
 
+    /** Separates the values of the members of one relation in a parameter; XML cannot contain it. */
+    private static final String MEMBER_SEPARATOR = "\u001f";
+
+    /** All members of a relation at once: a row for each is slow, and the routes of a region have a million. */
+    private static final String INSERT_MEMBERS = "INSERT INTO stg_mem SELECT ?, unnest(range(1, ? + 1)), "
+        + "unnest(string_split(?, chr(31))), CAST(unnest(string_split(?, chr(31))) AS BIGINT), "
+        + "unnest(string_split(?, chr(31)))";
+
     private static void stageMembers(PreparedStatement mem, Snapshot s) throws SQLException {
-        int seq = 0;
-        for (CachedMember m : s.members()) {
-            mem.setLong(1, s.id());
-            mem.setInt(2, ++seq);
-            mem.setString(3, m.type());
-            mem.setLong(4, m.id());
-            mem.setString(5, m.role());
-            mem.addBatch();
+        if (s.members().isEmpty()) {
+            return;
         }
+        mem.setLong(1, s.id());
+        mem.setInt(2, s.members().size());
+        mem.setString(3, joined(s, CachedMember::type));
+        mem.setString(4, joined(s, m -> Long.toString(m.id())));
+        mem.setString(5, joined(s, CachedMember::role));
+        mem.addBatch();
+    }
+
+    private static String joined(Snapshot s, java.util.function.Function<CachedMember, String> value) {
+        return s.members().stream().map(value).collect(java.util.stream.Collectors.joining(MEMBER_SEPARATOR));
     }
 
     /** Moves the pruned staging rows of a relation table (and their members) into place. */
@@ -893,7 +905,7 @@ public final class OsmCacheDb {
             st.execute("CREATE OR REPLACE TEMP TABLE stg_mem AS SELECT * FROM osm_route_member LIMIT 0");
             try (PreparedStatement ins = conn.prepareStatement(
                     "INSERT INTO stg VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)");
-                 PreparedStatement mem = conn.prepareStatement("INSERT INTO stg_mem VALUES (?,?,?,?,?)")) {
+                 PreparedStatement mem = conn.prepareStatement(INSERT_MEMBERS)) {
                 for (Snapshot r : routes) {
                     Map<String, String> t = r.tags();
                     int i = 1;
@@ -1240,7 +1252,7 @@ public final class OsmCacheDb {
             st.execute("CREATE OR REPLACE TEMP TABLE stg AS SELECT * FROM " + table + " LIMIT 0");
             st.execute("CREATE OR REPLACE TEMP TABLE stg_mem AS SELECT * FROM " + table + "_member LIMIT 0");
             try (PreparedStatement ins = conn.prepareStatement("INSERT INTO stg VALUES (?,?,?,?,?,?,?,?,?)");
-                 PreparedStatement mem = conn.prepareStatement("INSERT INTO stg_mem VALUES (?,?,?,?,?)")) {
+                 PreparedStatement mem = conn.prepareStatement(INSERT_MEMBERS)) {
                 for (Snapshot r : rels) {
                     Map<String, String> t = r.tags();
                     int i = 1;
@@ -2960,20 +2972,6 @@ public final class OsmCacheDb {
         RouteBboxFetch all = latestCoveringRouteBboxFetch(bbox);
         RouteBboxFetch some = bbox == null || modes.isEmpty() ? null : latestAreaFetch(bbox, modes, 1e-6);
         return all == null || (some != null && some.fetchedAt().isAfter(all.fetchedAt())) ? some : all;
-    }
-
-    /** Returns the stops of which it is known which ways they are next to, or that there are none. */
-    static Set<ObjRef> linkedStops() throws SQLException {
-        Set<ObjRef> out = new HashSet<>();
-        synchronized (LOCK) {
-            try (Connection conn = open(); Statement st = conn.createStatement(); ResultSet rs = st.executeQuery(
-                    "SELECT stop_type, stop_id FROM osm_stop_link WHERE ways_from IS NOT NULL")) {
-                while (rs.next()) {
-                    out.add(new ObjRef(rs.getString(1), rs.getLong(2)));
-                }
-            }
-        }
-        return out;
     }
 
     /**

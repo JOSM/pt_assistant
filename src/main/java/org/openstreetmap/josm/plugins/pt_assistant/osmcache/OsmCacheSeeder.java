@@ -5,22 +5,19 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.io.IOException;
+import java.net.SocketTimeoutException;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayDeque;
-import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
 
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
@@ -33,29 +30,27 @@ import org.openstreetmap.josm.tools.Logging;
 
 /**
  * Fills the OSM cache with the public transport in the area of a GTFS feed, for its modes of transport, or brings it
- * up to date as a whole. Start it only after the user agreed: for a large feed this takes many requests to Overpass.
+ * up to date as a whole. Start it only after the user agreed.
  *
- * <p>First the area is downloaded in tiles: the stops and stop areas, and the routes of these modes with their
- * route_masters. Then the ways of the routes are downloaded, some routes at a time; they also tell which ways the
- * stops are on. When all of it arrived, what is in the cache but not in OSM any more is removed.
+ * <p>One request gets the whole area: the stops and stop areas, and the routes of these modes with their
+ * route_masters. It leaves out the ways of the routes, which are most of the data (for Flanders 190000 ways with a
+ * million nodes); they are downloaded with a line when the mapper works on it. When all of it arrived, what is in the
+ * cache but not in OSM any more is removed.
  *
- * <p>Each request is a job of its own on the cache thread, so that other work with the cache goes on in between. A
- * busy server is asked again later; a request that is too much for it is split. What arrived is kept, also if the
- * download is stopped.
+ * <p>If the request is too much for the server, the area is divided in two, and so on. A busy server is asked for the
+ * same again later. Each request is a job of its own on the cache thread, so that other work with the cache goes on in
+ * between. What arrived is kept, also if the download is stopped.
  */
 public final class OsmCacheSeeder {
 
     /** How far around the stops of the feed is downloaded. */
     public static final double MARGIN_METRES = 200;
-    static final double TILE_LAT_DEG = 0.2;
-    static final double TILE_LON_DEG = 0.3;
-    /** How many times the sides of a tile may be halved when a request is too much for the server. */
-    static final int MAX_SPLITS = 3;
-    static final int ROUTES_PER_REQUEST = 40;
+    /** How many times an area may be halved when a request is too much for the server. */
+    static final int MAX_SPLITS = 6;
     /** How often a busy server is asked for the same. */
     static final int MAX_BUSY_ATTEMPTS = 7;
     /** How often a server that may be busy, or may find the request too much, is asked before splitting it. */
-    static final int ATTEMPTS_BEFORE_SPLIT = 3;
+    static final int ATTEMPTS_BEFORE_SPLIT = 2;
     /** How often anything else that fails and cannot be split is tried. */
     static final int MAX_ATTEMPTS = 3;
     private static final int PAUSE_SECONDS = 1;
@@ -75,32 +70,16 @@ public final class OsmCacheSeeder {
         void later(int seconds, OsmCacheUpdater.Job job);
     }
 
-    /** One request: a tile, or the ways of some routes if {@code tile} is null. */
-    private record Step(BBox tile, List<Long> routes, int splits, int attempts) {
-        static Step ofTile(BBox tile, int splits) {
-            return new Step(tile, List.of(), splits, 0);
-        }
-
-        static Step ofRoutes(List<Long> routes) {
-            return new Step(null, routes, 0, 0);
-        }
-
+    /** One request: the whole area or a part of it. */
+    private record Step(BBox box, int splits, int attempts) {
         Step again() {
-            return new Step(tile, routes, splits, attempts + 1);
+            return new Step(box, splits, attempts + 1);
         }
 
-        /** Returns the parts of this step, or an empty list if it is not to be split further. */
+        /** Returns the two halves of this step, or an empty list if it is not to be split further. */
         List<Step> split() {
-            if (tile == null) {
-                int half = routes.size() / 2;
-                return half == 0 ? List.of()
-                    : List.of(ofRoutes(routes.subList(0, half)), ofRoutes(routes.subList(half, routes.size())));
-            }
-            if (splits >= MAX_SPLITS) {
-                return List.of();
-            }
-            return tiles(tile, (tile.maxLat() - tile.minLat()) / 2, (tile.maxLon() - tile.minLon()) / 2).stream()
-                .map(t -> ofTile(t, splits + 1)).toList();
+            return splits >= MAX_SPLITS ? List.of()
+                : halves(box).stream().map(b -> new Step(b, splits + 1, 0)).toList();
         }
     }
 
@@ -113,11 +92,6 @@ public final class OsmCacheSeeder {
     private final Deque<Step> todo = new ArrayDeque<>();
     private final Set<ObjRef> stops = new HashSet<>();
     private final Set<ObjRef> routes = new HashSet<>();
-    /** The routes whose ways are to be downloaded, those of one line together: they share most of their ways. */
-    private final Map<String, Long> routesByLine = new TreeMap<>();
-    /** The stops whose ways are known, from before or from the routes downloaded so far. */
-    private final Set<ObjRef> linked = new HashSet<>();
-    private boolean waysPhase;
     private int done;
     private boolean ended;
     private volatile boolean cancelled;
@@ -128,7 +102,7 @@ public final class OsmCacheSeeder {
         this.modes = Set.copyOf(modes);
         this.source = source;
         this.scheduler = scheduler;
-        tiles(bbox, TILE_LAT_DEG, TILE_LON_DEG).forEach(t -> todo.add(Step.ofTile(t, 0)));
+        todo.add(new Step(bbox, 0, 0));
     }
 
     // ------------------------------------------------------------------ for the dialogs
@@ -178,11 +152,6 @@ public final class OsmCacheSeeder {
             Math.min(90, stopsBox.maxLat() + lat), Math.min(180, stopsBox.maxLon() + lon));
     }
 
-    /** Returns the number of tiles an area is downloaded in. */
-    public static int tileCount(BBox bbox) {
-        return tiles(bbox, TILE_LAT_DEG, TILE_LON_DEG).size();
-    }
-
     // ------------------------------------------------------------------ the steps
 
     void cancel() {
@@ -199,21 +168,12 @@ public final class OsmCacheSeeder {
                 end(tr("OSM cache: the download of the area was stopped. What had arrived is kept."));
                 return;
             }
-            if (todo.isEmpty() && !waysPhase) {
-                waysPhase = true;
-                linked.addAll(OsmCacheDb.linkedStops());
-                List<Long> ids = new ArrayList<>(routesByLine.values());
-                for (int i = 0; i < ids.size(); i += ROUTES_PER_REQUEST) {
-                    todo.add(Step.ofRoutes(ids.subList(i, Math.min(ids.size(), i + ROUTES_PER_REQUEST))));
-                }
-                done = 0;
-            }
             Step step = todo.poll();
             if (step == null) {
                 finish();
                 return;
             }
-            report(step);
+            report();
             run(step);
         } catch (SQLException | RuntimeException e) {
             end(tr("OSM cache: update failed ({0})", e.getMessage()));
@@ -222,9 +182,9 @@ public final class OsmCacheSeeder {
     }
 
     private void run(Step step) throws SQLException {
-        String query = step.tile() == null ? routesQuery(step.routes()) : tileQuery(step.tile(), modes);
+        String query = query(step.box(), modes);
         Logging.debug(query);
-        boolean busy = false;
+        boolean tooMuch = true;
         String error;
         try {
             OsmCacheUpdater.OverpassResult result = source.get(query);
@@ -232,29 +192,33 @@ public final class OsmCacheSeeder {
             // what did arrive is current, even if the answer is incomplete
             OsmCacheDb.ingest(result.dataSet().allPrimitives());
             if (error == null) {
-                if (step.tile() != null) {
-                    tileArrived(result.dataSet());
-                } else {
-                    linked.addAll(OsmCacheUpdater.storeAdjacencyFound(result.dataSet(), linked));
-                }
+                arrived(result.dataSet());
                 done++;
                 scheduler.later(PAUSE_SECONDS, this::next);
                 return;
             }
         } catch (OsmCacheUpdater.HttpStatusException e) {
             Logging.debug(e);
-            busy = e.isServerBusy() && !(e.isMaybeTooSlow() && step.attempts() + 1 >= ATTEMPTS_BEFORE_SPLIT);
+            if (e.isServerBusy() && !(e.isMaybeTooSlow() && step.attempts() + 1 >= ATTEMPTS_BEFORE_SPLIT)) {
+                failed(step, List.of(), MAX_BUSY_ATTEMPTS, e.getMessage());
+                return;
+            }
             error = e.getMessage();
-        } catch (IOException | IllegalDataException e) {
+        } catch (SocketTimeoutException | IllegalDataException e) {
             Logging.debug(e);
             error = e.getMessage();
+        } catch (IOException e) {
+            // no connection: a smaller request would not get through either
+            Logging.debug(e);
+            tooMuch = false;
+            error = e.getMessage();
         }
-        failed(step, busy, error);
+        failed(step, tooMuch ? step.split() : List.of(), MAX_ATTEMPTS, error);
     }
 
-    private void failed(Step step, boolean busy, String error) {
-        List<Step> parts = busy ? List.of() : step.split();
-        if (parts.isEmpty() && step.attempts() + 1 >= (busy ? MAX_BUSY_ATTEMPTS : MAX_ATTEMPTS)) {
+    /** Plans the parts of a request that failed or, if there are none, the same again. */
+    private void failed(Step step, List<Step> parts, int maxAttempts, String error) {
+        if (parts.isEmpty() && step.attempts() + 1 >= maxAttempts) {
             end(tr("OSM cache: the download of the area was given up ({0}). What had arrived is kept.", error));
             return;
         }
@@ -271,17 +235,15 @@ public final class OsmCacheSeeder {
         scheduler.later(wait, this::next);
     }
 
-    private void tileArrived(DataSet answer) {
+    private void arrived(DataSet answer) {
         for (OsmPrimitive p : answer.allNonDeletedPrimitives()) {
             if (p.isIncomplete() || p.isNew()) {
                 continue;
             }
             if (OsmCacheDb.isStop(p)) {
                 stops.add(new ObjRef(OsmCacheDb.typeCode(p), p.getUniqueId()));
-            } else if (p instanceof Relation r && r.hasTag("type", "route")
-                    && routes.add(new ObjRef("r", r.getUniqueId()))) {
-                routesByLine.put(String.join("|", r.get("route"), String.valueOf(r.get("operator")),
-                    String.valueOf(r.get("ref")), String.valueOf(r.getUniqueId())), r.getUniqueId());
+            } else if (p instanceof Relation r && r.hasTag("type", "route")) {
+                routes.add(new ObjRef("r", r.getUniqueId()));
             }
         }
     }
@@ -311,44 +273,38 @@ public final class OsmCacheSeeder {
         OsmCacheStatus.set(message);
     }
 
-    private void report(Step step) {
+    private void report() {
         int all = done + todo.size() + 1;
-        OsmCacheStatus.set(step.tile() != null
-            ? tr("OSM cache: downloading stops and routes from Overpass ({0}), part {1} of {2}…",
-                OverpassServer.name(), done + 1, all)
-            : tr("OSM cache: downloading the ways of the routes from Overpass ({0}), part {1} of {2}…",
+        OsmCacheStatus.set(all == 1
+            ? tr("OSM cache: downloading the stops and routes of the area from Overpass ({0})…", OverpassServer.name())
+            : tr("OSM cache: downloading stops and routes from Overpass ({0}), part {1} of {2}…",
                 OverpassServer.name(), done + 1, all));
     }
 
-    // ------------------------------------------------------------------ tiles and queries
+    // ------------------------------------------------------------------ parts and query
 
-    /** Divides a box in tiles of at most the given size, all of the same size. */
-    static List<BBox> tiles(BBox box, double latDeg, double lonDeg) {
-        // a hair less, so that a box of exactly n tiles does not get one more by rounding
-        int rows = Math.max(1, (int) Math.ceil((box.maxLat() - box.minLat()) / latDeg - 1e-9));
-        int cols = Math.max(1, (int) Math.ceil((box.maxLon() - box.minLon()) / lonDeg - 1e-9));
-        double height = (box.maxLat() - box.minLat()) / rows;
-        double width = (box.maxLon() - box.minLon()) / cols;
-        List<BBox> out = new ArrayList<>(rows * cols);
-        for (int r = 0; r < rows; r++) {
-            for (int c = 0; c < cols; c++) {
-                out.add(new BBox(box.minLat() + r * height, box.minLon() + c * width,
-                    r == rows - 1 ? box.maxLat() : box.minLat() + (r + 1) * height,
-                    c == cols - 1 ? box.maxLon() : box.minLon() + (c + 1) * width));
-            }
-        }
-        return out;
+    /** Divides a box in two across its longer side. */
+    static List<BBox> halves(BBox box) {
+        double lat = (box.minLat() + box.maxLat()) / 2;
+        double lon = (box.minLon() + box.maxLon()) / 2;
+        boolean wide = (box.maxLon() - box.minLon()) * Math.cos(Math.toRadians(lat)) > box.maxLat() - box.minLat();
+        return wide
+            ? List.of(new BBox(box.minLat(), box.minLon(), box.maxLat(), lon),
+                new BBox(box.minLat(), lon, box.maxLat(), box.maxLon()))
+            : List.of(new BBox(box.minLat(), box.minLon(), lat, box.maxLon()),
+                new BBox(lat, box.minLon(), box.maxLat(), box.maxLon()));
     }
 
     /**
-     * Builds the query for a tile. The box is given to each selector, not to the whole query: a route_master is never
-     * in a box, since it has no members with a position.
+     * Builds the query for an area. The box is given to each selector, not to the whole query: a route_master is never
+     * in a box, since it has no members with a position. Of the ways only the stops that are mapped as one are asked
+     * for, not those of the routes.
      */
-    static String tileQuery(BBox tile, Collection<String> modes) {
-        // a hair more, so that rounding leaves no gap between the tiles
-        BBox b = tile.grow(1e-6);
+    static String query(BBox area, Collection<String> modes) {
+        // a hair more, so that rounding leaves no gap between the parts
+        BBox b = area.grow(1e-6);
         String box = String.format(Locale.ROOT, "(%.6f,%.6f,%.6f,%.6f)", b.minLat(), b.minLon(), b.maxLat(), b.maxLon());
-        return "[out:xml][timeout:180];\n(\n" + OsmStopBboxFetcher.stopSelectors(box) + ")->.stops;\n"
+        return "[out:xml][timeout:300];\n(\n" + OsmStopBboxFetcher.stopSelectors(box) + ")->.stops;\n"
             + "(rel(bn.stops)[\"public_transport\"=\"stop_area\"];"
             + " rel(bw.stops)[\"public_transport\"=\"stop_area\"];)->.areas;\n"
             + "rel[\"type\"=\"route\"][\"route\"~\"^(" + String.join("|", new TreeSet<>(modes)) + ")$\"]" + box
@@ -356,13 +312,5 @@ public final class OsmCacheSeeder {
             + "rel(br.routes)[\"type\"=\"route_master\"]->.masters;\n"
             + "(.stops; .areas; .routes; .masters;)->.all;\n"
             + ".all out meta;\nway.all->.ways;\nnode(w.ways);\nout meta qt;\n";
-    }
-
-    /** Builds the query for some routes with all their ways and stops, so that their path can be stored. */
-    static String routesQuery(Collection<Long> ids) {
-        return "[out:xml][timeout:180];\nrel(id:"
-            + ids.stream().map(String::valueOf).collect(Collectors.joining(",")) + ")->.routes;\n"
-            + "node(r.routes)->.nodes;\nway(r.routes)->.ways;\n(.routes; .nodes; .ways;);\nout meta;\n"
-            + "node(w.ways);\nout meta qt;\n";
     }
 }

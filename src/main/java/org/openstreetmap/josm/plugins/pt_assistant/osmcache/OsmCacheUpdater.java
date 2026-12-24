@@ -183,24 +183,6 @@ public final class OsmCacheUpdater {
         OsmCacheDb.storeStopAdjacency(adjacency(answer, stop -> true));
     }
 
-    /**
-     * Does the same for a download that has routes with their ways, but not every road next to the stops: only for
-     * the stops for which a way was found.
-     *
-     * @param answer the download
-     * @param known the stops to leave as they are
-     * @return the stops whose ways were stored
-     */
-    static Set<OsmCacheDb.ObjRef> storeAdjacencyFound(DataSet answer, Set<OsmCacheDb.ObjRef> known)
-        throws SQLException {
-        List<StopAdjacency.Result> found = adjacency(answer, stop -> !known.contains(ref(stop))).stream()
-            .filter(r -> !r.chosen().isEmpty()).toList();
-        OsmCacheDb.storeStopAdjacency(found);
-        Set<OsmCacheDb.ObjRef> stops = new HashSet<>();
-        found.forEach(r -> stops.add(ref(r.stop())));
-        return stops;
-    }
-
     private static OsmCacheDb.ObjRef ref(OsmPrimitive p) {
         return new OsmCacheDb.ObjRef(OsmCacheDb.typeCode(p), p.getUniqueId());
     }

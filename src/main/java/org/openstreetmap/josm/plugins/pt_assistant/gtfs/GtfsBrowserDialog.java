@@ -665,7 +665,6 @@ public class GtfsBrowserDialog extends JFrame {
 
     private void askAreaDownload(String feedId, String source, OsmCacheDb.BBox area, Set<String> modes,
             java.time.Instant last) {
-        int tiles = OsmCacheSeeder.tileCount(area);
         List<String> lines = new ArrayList<>();
         lines.add(last == null
             ? tr("Download the public transport in the area of this feed into the OSM cache?")
@@ -674,16 +673,16 @@ public class GtfsBrowserDialog extends JFrame {
         lines.add(" ");
         lines.add(tr("Area: the stops of the feed and {0} m around them, about {1} km²",
             Math.round(OsmCacheSeeder.MARGIN_METRES), Math.round(OsmStopBboxFetcher.estimateAreaKm2(area))));
-        lines.add(tr("All stops, and the routes with their ways of: {0}", String.join(", ", modes)));
-        lines.add(trn("{0} request to {1} for the area, then more for the ways of the routes",
-            "{0} requests to {1} for the area, then more for the ways of the routes", tiles, tiles,
+        lines.add(tr("All stops, and the routes of: {0}", String.join(", ", modes)));
+        lines.add(tr("The ways of a route are downloaded when you work on it."));
+        lines.add(tr("One request to {0}. If that is too much for the server, the area is divided in two.",
             OverpassServer.name()));
         if (last != null) {
             lines.add(tr("Last complete download: {0}", java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
                 .withZone(java.time.ZoneId.systemDefault()).format(last)));
         }
         lines.add(" ");
-        lines.add(tr("It runs in the background and can take long for a large area. You can go on working, and stop it at any time."));
+        lines.add(tr("It runs in the background and can take some minutes for a large area. You can go on working, and stop it at any time."));
         lines.add(tr("''Update OSM cache…'' at the bottom of this window does the same later."));
         int answer = JOptionPane.showConfirmDialog(this, lines.toArray(), tr("Fill the OSM cache"),
             JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
