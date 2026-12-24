@@ -1423,6 +1423,22 @@ public final class OsmCacheDb {
         }
     }
 
+    /**
+     * Returns the operators of the cached routes.
+     *
+     * @return each value of {@code operator}, with the number of routes that have it
+     * @throws SQLException if the cache cannot be read
+     */
+    public static Map<String, Integer> countRouteOperators() throws SQLException {
+        Map<String, Integer> out = new HashMap<>();
+        for (List<String> row : select("SELECT operator, count(*) FROM osm_route WHERE operator <> '' GROUP BY 1").rows()) {
+            for (String operator : row.get(0).split(";")) {
+                out.merge(operator.trim(), Integer.parseInt(row.get(1)), Integer::sum);
+            }
+        }
+        return out;
+    }
+
     /** Returns the bounding box of the feed's stops (without margin), or null if unknown. */
     public static BBox feedBBox(String feedId) throws SQLException {
         synchronized (LOCK) {

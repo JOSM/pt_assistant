@@ -990,6 +990,17 @@ public final class GtfsOperatorProfile {
             : copy(operatorTag, operatorRefKey, stopOperatorNameKey, agencies, byStopId);
     }
 
+    /**
+     * Returns a copy of this profile with another operator.
+     *
+     * @param operator the value of {@code operator}; empty for none
+     * @param refKey the key of the operator's references; empty for {@code ref}
+     * @return a copy of this profile with that operator
+     */
+    public GtfsOperatorProfile withOperator(String operator, String refKey) {
+        return copy(operator, refKey, refKey.equals(operatorRefKey) ? stopOperatorNameKey : "", agencies, stopAgencies);
+    }
+
     private GtfsOperatorProfile copy(String operator, String refKey, String nameKey, Map<String, AgencyTags> tags,
             Map<String, Set<String>> byStopId) {
         return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operator, refKey, stopRefKeys,

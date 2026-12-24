@@ -16,6 +16,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.File;
 import java.nio.file.Path;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -106,6 +107,10 @@ public class GtfsBrowserDialog extends JFrame {
     static final String PREF_LAST_DIR = "pt_assistant.gtfs.last_dir";
     /** The feeds, by id and by file, for which the download of their area was proposed. */
     private static final String PREF_AREA_OFFERED = "pt_assistant.gtfs.area_download_offered";
+    /** The feeds, by id, by file and by agencies, for which the setup was proposed. */
+    private static final String PREF_SETUP_OFFERED = "pt_assistant.gtfs.feed_setup_offered";
+    /** How long to wait for the OSM stops before the setup starts without them. */
+    private static final int SURVEY_SECONDS = 60;
     private static final String PREF_LAST_FILTER = "pt_assistant.gtfs.last_filter";
 
     private final JTextField dirField = new JTextField(36);
@@ -123,6 +128,7 @@ public class GtfsBrowserDialog extends JFrame {
     private final JLabel statusLabel = new JLabel(tr("Select a GTFS Parquet folder, CSV folder, or .zip archive to begin."));
 
     private final JButton loadApplyBtn = new JButton(tr("Load / Apply Selected…"));
+    private final JButton setupBtn = new JButton(tr("Set up feed..."));
     private final JButton stopChangesBtn = new JButton(tr("Stop changes…"));
     private final JButton tripChangesBtn = new JButton(tr("Trip changes…"));
     private final VariantTableModel tableModel = new VariantTableModel();
@@ -213,6 +219,10 @@ public class GtfsBrowserDialog extends JFrame {
         JButton editProfileBtn = new JButton(tr("Edit Profile..."));
         editProfileBtn.addActionListener(e -> openProfileEditor());
         optsRow.add(editProfileBtn);
+        setupBtn.setToolTipText(tr("Set up step by step who runs the lines of this feed, what the reference of a stop is "
+            + "and in which tag it goes"));
+        setupBtn.addActionListener(e -> setUpFeed());
+        optsRow.add(setupBtn);
         optsRow.add(dropShorterBox);
         optsRow.add(excludeUncommonBox);
         optsRow.add(hideTemporaryBox);
@@ -671,14 +681,10 @@ public class GtfsBrowserDialog extends JFrame {
         });
     }
 
-    private void askAreaDownload(String feedId, String source, OsmCacheDb.BBox area, Set<String> modes,
-            java.time.Instant last) {
+    /** Says what the download of the area of a feed does. */
+    private static List<String> areaDownloadText(OsmCacheDb.BBox area, Set<String> modes, java.time.Instant last) {
         List<String> lines = new ArrayList<>();
-        lines.add(last == null
-            ? tr("Download the public transport in the area of this feed into the OSM cache?")
-            : tr("Download the public transport in the area of this feed again, to bring the OSM cache up to date?"));
         lines.add(tr("The stops, stop areas and routes are then at hand for all lines, and need not be fetched per line."));
-        lines.add(" ");
         lines.add(tr("Area: the stops of the feed and {0} m around them, about {1} km²",
             Math.round(OsmCacheSeeder.MARGIN_METRES), Math.round(OsmStopBboxFetcher.estimateAreaKm2(area))));
         lines.add(tr("All stops, and the routes of: {0}", String.join(", ", modes)));
@@ -689,16 +695,155 @@ public class GtfsBrowserDialog extends JFrame {
             lines.add(tr("Last complete download: {0}", java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
                 .withZone(java.time.ZoneId.systemDefault()).format(last)));
         }
-        lines.add(" ");
         lines.add(tr("It runs in the background and can take some minutes for a large area. You can go on working, and stop it at any time."));
         lines.add(tr("''Update OSM cache…'' at the bottom of this window does the same later."));
+        return lines;
+    }
+
+    private static void rememberOffered(String pref, String... feedKeys) {
+        Set<String> offered = new java.util.LinkedHashSet<>(Config.getPref().getList(pref));
+        offered.addAll(List.of(feedKeys));
+        Config.getPref().putList(pref, new ArrayList<>(offered));
+    }
+
+    /**
+     * Proposes to set up the feed, once, if it has no profile of its own.
+     *
+     * @return whether it was proposed
+     */
+    private boolean offerSetup() {
+        String agencies = String.join("; ", currentAgencies);
+        List<String> offered = Config.getPref().getList(PREF_SETUP_OFFERED);
+        if (!isGeneric(selectedProfile()) || !DuckDbBridge.isAvailable() || offered.contains(currentFeedId)
+                || offered.contains(currentFeedSource.toString()) || !agencies.isEmpty() && offered.contains(agencies)) {
+            return false;
+        }
+        String yes = tr("Set up feed...");
+        int choice = JOptionPane.showOptionDialog(this, new Object[] {
+            tr("This feed has no settings of its own yet. Set it up now?"),
+            tr("It takes a few steps: who runs the lines, what the reference of a stop is, and in which tag it goes."),
+            tr("The OSM stops in the area are looked at first. If the cache has none, those of a small area are downloaded."),
+            tr("''Set up feed...'' at the top of this window does the same later.")},
+            tr("Set up the GTFS feed"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
+            new Object[] {yes, tr("Not now")}, yes);
+        rememberOffered(PREF_SETUP_OFFERED, currentFeedId, currentFeedSource.toString());
+        if (!agencies.isEmpty()) {
+            rememberOffered(PREF_SETUP_OFFERED, agencies);
+        }
+        if (choice == 0) {
+            setUpFeed();
+        }
+        return choice == 0;
+    }
+
+    /** Looks at the feed and the OSM stops in its area, then opens the wizard. */
+    private void setUpFeed() {
+        if (currentFeed == null || currentFeedId == null) {
+            JOptionPane.showMessageDialog(this, tr("Please load a GTFS feed first."));
+            return;
+        }
+        final long generation = feedGeneration;
+        final DuckDbGtfsFeed feed = currentFeed;
+        final String feedId = currentFeedId;
+        final GtfsOperatorProfile profile = selectedProfile();
+        final Set<String> modes = osmModes(allRoutes);
+        setupBtn.setEnabled(false);
+        statusLabel.setText(tr("Looking at the stops of the feed and those in OSM..."));
+        java.util.concurrent.CompletableFuture<GtfsFeedSurvey> survey = new java.util.concurrent.CompletableFuture<>();
+        OsmCacheUpdater.submit(() -> {
+            try {
+                survey.complete(GtfsFeedSurvey.make(feedId, feed, profile, modes));
+            } catch (SQLException | RuntimeException e) {
+                survey.completeExceptionally(e);
+            }
+        });
+        new SwingWorker<GtfsFeedSurvey, Void>() {
+            @Override
+            protected GtfsFeedSurvey doInBackground() throws Exception {
+                try {
+                    return survey.get(SURVEY_SECONDS, java.util.concurrent.TimeUnit.SECONDS);
+                } catch (java.util.concurrent.TimeoutException | java.util.concurrent.ExecutionException e) {
+                    // the feed alone tells enough to start with
+                    Logging.warn(e);
+                    return GtfsFeedSurvey.of(List.copyOf(feed.loadAllStops().values()), List.of(), Map.of(), profile,
+                        null, null);
+                }
+            }
+
+            @Override
+            protected void done() {
+                setupBtn.setEnabled(true);
+                if (generation != feedGeneration || !isShowing()) {
+                    return;
+                }
+                statusLabel.setText(" ");
+                try {
+                    openSetup(get(), modes);
+                } catch (InterruptedException | java.util.concurrent.ExecutionException e) {
+                    Logging.warn(e);
+                    JOptionPane.showMessageDialog(GtfsBrowserDialog.this,
+                        tr("Could not load GTFS feed:\n{0}", e.getMessage()), tr("GTFS Load Error"),
+                        JOptionPane.ERROR_MESSAGE);
+                }
+            }
+        }.execute();
+    }
+
+    private void openSetup(GtfsFeedSurvey survey, Set<String> modes) {
+        GtfsOperatorProfile profile = selectedProfile();
+        boolean create = isGeneric(profile);
+        Map<String, String> agencies = currentAgencyNames;
+        if (agencies.isEmpty() && currentAgencies.size() == 1) {
+            // a feed with one agency need not give it an id
+            agencies = Map.of("", currentAgencies.get(0));
+        }
+        GtfsFeedSetup setup = new GtfsFeedSetup(create ? draftForFeed(profile) : profile, create, agencies, survey);
+        String overview = String.join("\n", currentFeedSource.getFileName().toString(),
+            trn("{0} line", "{0} lines", allLines.size(), allLines.size()) + ", "
+                + trn("{0} stop", "{0} stops", survey.stops().size(), survey.stops().size()),
+            tr("Agencies: {0}", currentAgencies.stream().limit(10).collect(Collectors.joining(", "))
+                + (currentAgencies.size() > 10 ? ", …" : "")));
+        String feedId = currentFeedId;
+        String source = currentFeedSource.toString();
+        OsmCacheDb.BBox area = survey.area();
+        boolean canDownload = area != null && !OsmCacheSeeder.isRunning();
+        GtfsFeedWizard.show(this, setup, overview,
+            canDownload ? areaDownloadText(area, modes, survey.lastDownload()) : List.of(),
+            () -> OsmCacheSeeder.start(feedId, area, modes), updated -> {
+                if (canDownload) {
+                    rememberOffered(PREF_AREA_OFFERED, feedId, source);
+                }
+                saveSetup(updated);
+            });
+    }
+
+    private void saveSetup(GtfsOperatorProfile updated) {
+        if (updated == null) {
+            return;
+        }
+        try {
+            GtfsOperatorProfile.saveToUserDirectory(updated);
+            reloadProfiles(updated.getId());
+            statusLabel.setText(tr("Saved the profile ''{0}''.", updated.getName()));
+        } catch (java.io.IOException e) {
+            Logging.warn(e);
+            JOptionPane.showMessageDialog(this, tr("Could not save the profile:\n{0}", e.getMessage()),
+                tr("Profile Save Error"), JOptionPane.ERROR_MESSAGE);
+        }
+    }
+
+    private void askAreaDownload(String feedId, String source, OsmCacheDb.BBox area, Set<String> modes,
+            java.time.Instant last) {
+        List<String> lines = new ArrayList<>();
+        lines.add(last == null
+            ? tr("Download the public transport in the area of this feed into the OSM cache?")
+            : tr("Download the public transport in the area of this feed again, to bring the OSM cache up to date?"));
+        lines.add(" ");
+        lines.addAll(areaDownloadText(area, modes, last));
         int answer = JOptionPane.showConfirmDialog(this, lines.toArray(), tr("Fill the OSM cache"),
             JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
         // whatever the answer, this feed is not proposed again
-        Set<String> offered = new java.util.LinkedHashSet<>(Config.getPref().getList(PREF_AREA_OFFERED));
-        offered.add(feedId);
-        offered.add(source);
-        Config.getPref().putList(PREF_AREA_OFFERED, new ArrayList<>(offered));
+        rememberOffered(PREF_AREA_OFFERED, feedId, source);
         if (answer == JOptionPane.YES_OPTION) {
             OsmCacheSeeder.start(feedId, area, modes);
         }
@@ -767,11 +912,25 @@ public class GtfsBrowserDialog extends JFrame {
 
     /** Returns a copy of a profile as the start of one for the current feed only. */
     private GtfsOperatorProfile draftForFeed(GtfsOperatorProfile profile) {
-        String feedName = currentFeedSource == null ? currentFeedId : currentFeedSource.getFileName().toString();
-        String id = feedName.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        String fileName = currentFeedSource == null ? currentFeedId : currentFeedSource.getFileName().toString();
+        String feedName = currentAgencies.isEmpty() || currentAgencies.size() > 3 ? fileName
+            : String.join(", ", currentAgencies);
         String prefix = GtfsOperatorProfile.commonRouteIdPrefix(
             allRoutes.stream().map(GtfsRoute::getRouteId).collect(Collectors.toList()));
-        return profile.asProfileFor(id.isEmpty() ? "feed" : id, feedName, prefix);
+        return profile.asProfileFor(newProfileId(feedName,
+            availableProfiles.stream().map(GtfsOperatorProfile::getId).collect(Collectors.toSet())), feedName, prefix);
+    }
+
+    /** Returns an id for a profile with this name that no other profile has. */
+    static String newProfileId(String name, Set<String> taken) {
+        String plain = java.text.Normalizer.normalize(name, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "")
+            .toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]+", "-").replaceAll("^-+|-+$", "");
+        String id = plain.isEmpty() ? "feed" : plain;
+        String free = id;
+        for (int i = 2; taken.contains(free); i++) {
+            free = id + "-" + i;
+        }
+        return free;
     }
 
     /** Opens the profile editor on {@code profile}, which may be a draft that is not saved yet. */
@@ -1064,7 +1223,9 @@ public class GtfsBrowserDialog extends JFrame {
                     statusLabel.setText(trn("Loaded {0} line ({1} GTFS routes, profile: {2}). Select line and click Inspect.",
                         "Loaded {0} lines ({1} GTFS routes, profile: {2}). Select lines and click Inspect.",
                         allLines.size(), allLines.size(), allRoutes.size(), detected.getName()));
-                    offerAreaDownload(false);
+                    if (!offerSetup()) {
+                        offerAreaDownload(false);
+                    }
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Failed to load GTFS feed."));
