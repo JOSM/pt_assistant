@@ -82,7 +82,7 @@ class GtfsEngineTest {
         assertEquals("101", stops.get("s1").getEffectiveRef());
 
         Map<String, List<GtfsShapePoint>> shapes = feed.loadShapes(List.of("sh1"));
-        assertEquals(3, shapes.get("sh1").size());
+        assertEquals(4, shapes.get("sh1").size());
         assertEquals(Map.of("sh1", Set.of("r1")), feed.loadRouteIdsForShapes(List.of("sh1", "unknown")));
 
         List<GtfsVariantSchedule> schedules = feed.loadSchedules(List.of("r1"), fullOnly);
@@ -103,7 +103,7 @@ class GtfsEngineTest {
         assertEquals(List.of("t1", "t2"), capture.entries().get(0).tripIds());
         assertEquals(123, capture.entries().get(0).relationId());
         assertEquals(3, capture.stops().size());
-        assertEquals(3, capture.entries().get(0).shape().size());
+        assertEquals(4, capture.entries().get(0).shape().size());
         assertTrue(capture.entries().get(0).serviceSummary().contains("Mo-Fr 08:00-09:20"));
 
         // Interval is omitted for 3 trips/day and populated once there are >= 4 trips/day.
@@ -878,8 +878,9 @@ class GtfsEngineTest {
                 + ") TO '" + DuckDbBridge.escapeSqlString(dir.resolve("stops.parquet").toString()) + "' (FORMAT PARQUET)");
             stmt.execute("COPY ("
                 + "SELECT 'sh1' AS shape_id, 1 AS shape_pt_sequence, 51.21 AS shape_pt_lat, 4.40 AS shape_pt_lon "
-                + "UNION ALL SELECT 'sh1', 2, 51.22, 4.41 "
-                + "UNION ALL SELECT 'sh1', 3, 51.23, 4.42"
+                + "UNION ALL SELECT 'sh1', 2, 51.215, 4.41 "
+                + "UNION ALL SELECT 'sh1', 3, 51.22, 4.41 "
+                + "UNION ALL SELECT 'sh1', 4, 51.23, 4.42"
                 + ") TO '" + DuckDbBridge.escapeSqlString(dir.resolve("shapes.parquet").toString()) + "' (FORMAT PARQUET)");
             stmt.execute("COPY ("
                 + "SELECT 'svc1' AS service_id, 1 AS monday, 1 AS tuesday, 1 AS wednesday, 1 AS thursday, 1 AS friday, 0 AS saturday, 0 AS sunday, '20261207' AS start_date, '20261211' AS end_date"

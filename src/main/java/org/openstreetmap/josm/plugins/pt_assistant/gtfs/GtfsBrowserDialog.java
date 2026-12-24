@@ -65,6 +65,7 @@ import javax.swing.tree.TreeSelectionModel;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.data.UndoRedoHandler;
+import org.openstreetmap.josm.data.gpx.GpxConstants;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -1602,42 +1603,17 @@ public class GtfsBrowserDialog extends JFrame {
             giveUp(k);
             return;
         }
-        Set<String> shapeIds = selected.stream()
-            .map(r -> r.variant.getShapeId())
-            .filter(s -> !s.isEmpty())
-            .collect(Collectors.toSet());
-        if (shapeIds.isEmpty()) {
-            if (k == null) {
-                JOptionPane.showMessageDialog(this, trn("The selected variant does not have a GTFS shape_id.",
-                    "The selected variants do not have a GTFS shape_id.", selected.size()));
-            } else {
-                proceed(k); // nothing to load, the other steps can still go on
-            }
-            return;
-        }
         final DuckDbGtfsFeed feedSnapshot = currentFeed;
         final String feedId = currentFeedId;
         final Map<String, GtfsStop> stopsSnapshot = new HashMap<>(currentStops);
         final long myFeedGen = feedGeneration;
-        statusLabel.setText(trn("Loading {0} GTFS shape as GPX layer...",
-            "Loading {0} GTFS shapes as GPX layers...",
-            shapeIds.size(), shapeIds.size()));
+        statusLabel.setText(trn("Loading the GTFS shape of {0} variant as GPX layer...",
+            "Loading the GTFS shapes of {0} variants as GPX layers...", selected.size(), selected.size()));
 
-        new SwingWorker<List<GpxLayer>, Void>() {
+        new SwingWorker<LoadedShapes, Void>() {
             @Override
-            protected List<GpxLayer> doInBackground() throws Exception {
-                Map<String, List<GtfsShapePoint>> shapes = feedSnapshot.loadShapes(shapeIds);
-                List<GpxLayer> layers = new ArrayList<>();
-                for (VariantRow r : selected) {
-                    List<GtfsShapePoint> pts = shapes.get(r.variant.getShapeId());
-                    if (pts == null || pts.size() < 2) {
-                        continue;
-                    }
-                    String cmt = r.schedule != null && !r.schedule.getOpeningHours().isEmpty()
-                        ? "opening_hours: " + r.schedule.getOpeningHours() : "";
-                    layers.add(GtfsReferenceLayer.buildGpxLayer(feedId, r.route, r.variant, pts, stopsSnapshot, cmt));
-                }
-                return layers;
+            protected LoadedShapes doInBackground() throws Exception {
+                return loadShapes(feedSnapshot, selected, stopsSnapshot);
             }
 
             @Override
@@ -1647,7 +1623,19 @@ public class GtfsBrowserDialog extends JFrame {
                     return;
                 }
                 try {
-                    List<GpxLayer> layers = get();
+                    LoadedShapes loaded = get();
+                    List<GpxLayer> layers = new ArrayList<>();
+                    loaded.linked.forEach((row, points) ->
+                        layers.add(GtfsReferenceLayer.buildGpxLayer(feedId, row.route, row.variant, points, stopsSnapshot,
+                            gpxComment(row))));
+                    chooseShapes(loaded.matched, stopsSnapshot).forEach((row, shape) -> {
+                        GpxLayer layer = GtfsReferenceLayer.buildGpxLayer(feedId, row.route, row.variant, shape.points(),
+                            stopsSnapshot, gpxComment(row));
+                        String name = tr("{0} (shape {1}, matched by its course)", layer.getName(), shape.shapeId());
+                        layer.setName(name);
+                        layer.data.getTracks().forEach(track -> track.put(GpxConstants.GPX_NAME, name));
+                        layers.add(layer);
+                    });
                     OsmDataLayer editLayer = MainApplication.getLayerManager().getEditLayer();
                     for (GpxLayer layer : layers) {
                         MainApplication.getLayerManager().addLayer(layer);
@@ -1659,6 +1647,15 @@ public class GtfsBrowserDialog extends JFrame {
                     statusLabel.setText(trn("Added {0} GPX layer to JOSM.",
                         "Added {0} GPX layers to JOSM.",
                         layers.size(), layers.size()));
+                    if (!loaded.without.isEmpty()) {
+                        String why = String.join("\n", loaded.without);
+                        if (k == null && layers.isEmpty()) {
+                            JOptionPane.showMessageDialog(GtfsBrowserDialog.this, why);
+                        } else {
+                            new Notification(why).setIcon(JOptionPane.INFORMATION_MESSAGE)
+                                .setDuration(Notification.TIME_LONG).show();
+                        }
+                    }
                     proceed(k);
                 } catch (Exception e) {
                     giveUp(k);
@@ -1669,6 +1666,118 @@ public class GtfsBrowserDialog extends JFrame {
                 }
             }
         }.execute();
+    }
+
+    private static String gpxComment(VariantRow row) {
+        return row.schedule != null && !row.schedule.getOpeningHours().isEmpty()
+            ? "opening_hours: " + row.schedule.getOpeningHours() : "";
+    }
+
+    /**
+     * The shapes of the selected variants.
+     *
+     * @param linked the shapes that the feed gives for the variants
+     * @param matched for a feed that does not say which shape a trip has: the shapes that fit
+     * @param without why the other variants have no shape to show, for the user
+     */
+    private record LoadedShapes(Map<VariantRow, List<GtfsShapePoint>> linked,
+        Map<VariantRow, List<GtfsShapes.Candidate>> matched, List<String> without) {
+    }
+
+    private static LoadedShapes loadShapes(DuckDbGtfsFeed feed, List<VariantRow> rows, Map<String, GtfsStop> stops)
+        throws java.sql.SQLException {
+        Map<VariantRow, List<GtfsShapePoint>> linked = new LinkedHashMap<>();
+        Map<VariantRow, List<GtfsShapes.Candidate>> matched = new LinkedHashMap<>();
+        List<String> without = new ArrayList<>();
+        if (!feed.linksShapes()) {
+            Map<GtfsVariant, List<GtfsShapes.Candidate>> found = feed.findShapes(
+                rows.stream().map(r -> r.variant).toList(), stops);
+            for (VariantRow row : rows) {
+                List<GtfsShapes.Candidate> shapes = found.getOrDefault(row.variant, List.of());
+                if (!shapes.isEmpty()) {
+                    matched.put(row, shapes);
+                }
+            }
+            int none = rows.size() - matched.size();
+            if (none > 0) {
+                without.add(tr("This feed does not say which shape belongs to which trip.") + "\n"
+                    + trn("For {0} selected variant it has no shape that follows the road.",
+                        "For {0} selected variants it has no shape that follows the road.", none, none));
+            }
+            return new LoadedShapes(linked, matched, without);
+        }
+        Set<String> ids = rows.stream().map(r -> r.variant.getShapeId()).filter(id -> !id.isEmpty())
+            .collect(Collectors.toSet());
+        Map<String, List<GtfsShapePoint>> shapes = feed.loadShapes(ids);
+        ids.removeAll(shapes.keySet());
+        Set<String> straight = feed.shapesThatOnlyConnectStops(ids);
+        int straightCount = 0;
+        int none = 0;
+        for (VariantRow row : rows) {
+            List<GtfsShapePoint> points = shapes.get(row.variant.getShapeId());
+            if (points != null && points.size() >= 2) {
+                linked.put(row, points);
+            } else if (straight.contains(row.variant.getShapeId())) {
+                straightCount++;
+            } else {
+                none++;
+            }
+        }
+        if (straightCount > 0) {
+            without.add(trn("The shape of {0} selected variant only has straight lines between the stops: not loaded.",
+                "The shapes of {0} selected variants only have straight lines between the stops: not loaded.",
+                straightCount, straightCount));
+        }
+        if (none > 0) {
+            without.add(trn("{0} selected variant does not have a GTFS shape.",
+                "{0} selected variants do not have a GTFS shape.", none, none));
+        }
+        return new LoadedShapes(linked, matched, without);
+    }
+
+    /** Returns the shape to load per variant; asks where several fit. */
+    private Map<VariantRow, GtfsShapes.Candidate> chooseShapes(Map<VariantRow, List<GtfsShapes.Candidate>> matched,
+        Map<String, GtfsStop> stops) {
+        Map<VariantRow, GtfsShapes.Candidate> chosen = new LinkedHashMap<>();
+        Map<VariantRow, JComboBox<String>> boxes = new LinkedHashMap<>();
+        JPanel panel = new JPanel(new GridLayout(0, 1, 0, 4));
+        panel.add(new JLabel(tr("The feed does not say which shape belongs to which trip, and several fit:")));
+        matched.forEach((row, shapes) -> {
+            if (shapes.size() == 1) {
+                chosen.put(row, shapes.get(0));
+                return;
+            }
+            JComboBox<String> box = new JComboBox<>();
+            for (GtfsShapes.Candidate shape : shapes) {
+                box.addItem(tr("shape {0}: {1} km, at most {2} m from a stop", shape.shapeId(),
+                    String.format("%.1f", GtfsScheduleAnalyzer.shapeDistanceKm(shape.points())),
+                    Math.round(shape.stopDistance())));
+            }
+            box.addItem(tr("do not load a shape"));
+            JLabel label = new JLabel(row.number + ". " + GtfsGpxBuilder.buildLayerName(row.route, row.variant, stops));
+            label.putClientProperty("html.disable", true);
+            label.setLabelFor(box);
+            panel.add(label);
+            panel.add(box);
+            boxes.put(row, box);
+        });
+        if (!boxes.isEmpty()) {
+            JPanel top = new JPanel(new BorderLayout());
+            top.add(panel, BorderLayout.NORTH);
+            JScrollPane scroll = new JScrollPane(top);
+            scroll.setBorder(BorderFactory.createEmptyBorder());
+            Dimension size = scroll.getPreferredSize();
+            scroll.setPreferredSize(new Dimension(size.width + 24, Math.min(size.height + 8, 400)));
+            boolean load = JOptionPane.showConfirmDialog(this, scroll, tr("Choose the GTFS shape"),
+                JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE) == JOptionPane.OK_OPTION;
+            boxes.forEach((row, box) -> {
+                List<GtfsShapes.Candidate> shapes = matched.get(row);
+                if (load && box.getSelectedIndex() >= 0 && box.getSelectedIndex() < shapes.size()) {
+                    chosen.put(row, shapes.get(box.getSelectedIndex()));
+                }
+            });
+        }
+        return chosen;
     }
 
     /**
