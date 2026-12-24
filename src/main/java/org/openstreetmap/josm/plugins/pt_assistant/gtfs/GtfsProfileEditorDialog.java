@@ -398,8 +398,8 @@ public class GtfsProfileEditorDialog extends JDialog {
         JPanel panel = new JPanel(new BorderLayout(6, 6));
         panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
         panel.add(new JLabel("<html>" + tr("The routes of each agency get its operator and its reference key; a stop "
-            + "where several agencies call gets the reference key of each. An empty cell stands for what the tab "
-            + "''Operator Metadata'' has.") + "</html>"), BorderLayout.NORTH);
+            + "where several agencies call gets the reference key of each.")
+            + "<br>" + tr("An empty cell stands for what the tab ''Operator Metadata'' has.") + "</html>"), BorderLayout.NORTH);
         agencyTable = new JTable(agencyTableModel);
         agencyTable.getColumnModel().getColumn(0).setMaxWidth(140);
         panel.add(new JScrollPane(agencyTable), BorderLayout.CENTER);
