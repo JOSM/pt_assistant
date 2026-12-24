@@ -406,7 +406,7 @@ public class GtfsProfileEditorDialog extends JDialog {
         JButton fill = new JButton(tr("Fill empty cells from the names"));
         fill.addActionListener(e -> {
             stopEditing();
-            agencyTableModel.fillFromNames();
+            agencyTableModel.fill(GtfsOperatorProfile.AgencyTags::proposedFor);
         });
         JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         buttons.add(fill);
@@ -897,10 +897,11 @@ public class GtfsProfileEditorDialog extends JDialog {
             return out;
         }
 
-        void fillFromNames() {
+        /** Fills the empty cells with the tags that are proposed for the name of the agency. */
+        void fill(java.util.function.Function<String, GtfsOperatorProfile.AgencyTags> proposal) {
             for (int i = 0; i < tags.size(); i++) {
                 GtfsOperatorProfile.AgencyTags t = tags.get(i);
-                GtfsOperatorProfile.AgencyTags proposed = GtfsOperatorProfile.AgencyTags.proposedFor(t.name());
+                GtfsOperatorProfile.AgencyTags proposed = proposal.apply(t.name());
                 tags.set(i, new GtfsOperatorProfile.AgencyTags(t.name(),
                     t.operator().isEmpty() ? proposed.operator() : t.operator(),
                     t.refKey().isEmpty() ? proposed.refKey() : t.refKey()));

@@ -1,0 +1,224 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
+
+import static org.openstreetmap.josm.tools.I18n.tr;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile.AgencyTags;
+
+/** What the mapper chooses in the {@link GtfsFeedWizard}, and the profile that follows from it. */
+class GtfsFeedSetup {
+
+    /** What the reference of a stop is in the feed. */
+    enum Source {
+        /** The stop_code, or the digits at the end of the stop_id. */
+        CODE,
+        /** The stop_id as it is. */
+        STOP_ID,
+        /** What a rule makes of the stop_id. */
+        RULE
+    }
+
+    private static final String WHOLE = "(.+)";
+
+    /** The profile that is changed. */
+    final GtfsOperatorProfile base;
+    /** Whether that is a new one, which is not saved yet. */
+    final boolean create;
+    final GtfsFeedSurvey survey;
+    /** The agencies of the feed; one without agency_id has an empty id. */
+    final GtfsProfileEditorDialog.AgencyTableModel agencies;
+    String name;
+    /** Whether the reference goes in the key of the operator, not in {@code ref}. */
+    boolean ownKey;
+    Source source;
+    String pattern = "";
+    String replacement = "$1";
+    boolean platformToLocalRef;
+    boolean leftHand;
+
+    /**
+     * Starts with what the profile has, or for a new one with what the survey suggests.
+     *
+     * @param base the profile to change
+     * @param create whether it is a new one
+     * @param agencyNames the names of the agencies, by agency_id
+     * @param survey what is known about the feed
+     */
+    GtfsFeedSetup(GtfsOperatorProfile base, boolean create, Map<String, String> agencyNames, GtfsFeedSurvey survey) {
+        this.base = base;
+        this.create = create;
+        this.survey = survey;
+        name = base.getName();
+        Map<String, AgencyTags> known = new LinkedHashMap<>(base.getAgencies());
+        if (agencyNames.size() == 1) {
+            // the only agency has the values of the profile itself
+            known.clear();
+            agencyNames.forEach((id, n) -> known.put(id, base.getAgencies().getOrDefault(id,
+                new AgencyTags(n, base.getOperatorTag(), base.getOperatorRefKey()))));
+        }
+        agencies = new GtfsProfileEditorDialog.AgencyTableModel(known, agencyNames);
+        platformToLocalRef = base.getPlatformInName().toLocalRef();
+        leftHand = base.isLeftHandTraffic();
+        GtfsStopRefRule rule = base.getStopRefRule();
+        source = rule == null ? Source.CODE
+            : WHOLE.equals(rule.getPattern()) && "$1".equals(rule.getReplacement()) ? Source.STOP_ID : Source.RULE;
+        if (source == Source.RULE) {
+            pattern = rule.getPattern();
+            replacement = rule.getReplacement();
+        } else if (survey.rule() != null) {
+            pattern = survey.rule().rule().getPattern();
+            replacement = survey.rule().rule().getReplacement();
+        }
+        ownKey = !base.getOperatorRefKeys().isEmpty();
+        if (create) {
+            suggest();
+        }
+    }
+
+    private void suggest() {
+        GtfsStopKeyDetector.Finding key = survey.bestKey();
+        if (key != null) {
+            ownKey = key.key().startsWith("ref:");
+            source = key.byStopId() > key.byCode() ? Source.STOP_ID : Source.CODE;
+        } else if (survey.rule() != null) {
+            ownKey = survey.rule().key().startsWith("ref:");
+            source = Source.RULE;
+        } else {
+            // the numbers of several operators can be the same
+            ownKey = agencies.getRowCount() > 1;
+        }
+        if (Boolean.TRUE.equals(survey.leftHand())) {
+            leftHand = true;
+        }
+        fillAgencies();
+    }
+
+    /** Fills the empty cells of the agencies with what is usual, written as in OSM. */
+    void fillAgencies() {
+        agencies.fill(survey::propose);
+    }
+
+    /** Returns the rule for the reference of a stop; null for the stop_code. */
+    GtfsStopRefRule rule() {
+        return switch (source) {
+            case CODE -> null;
+            case STOP_ID -> GtfsStopRefRule.of(WHOLE, "$1");
+            case RULE -> GtfsStopRefRule.of(pattern, replacement);
+        };
+    }
+
+    /** Returns what is wrong with the rule, or null. */
+    String ruleError() {
+        try {
+            return source == Source.RULE && rule() == null ? tr("the pattern is empty") : null;
+        } catch (IllegalArgumentException e) {
+            return e.getMessage();
+        }
+    }
+
+    /** Returns the profile as it was chosen. A rule that is not valid is left out. */
+    GtfsOperatorProfile result() {
+        GtfsOperatorProfile p = create ? base.asProfileFor(base.getId(), name.isBlank() ? base.getName() : name.trim(),
+            base.getAutoDetectRouteIdPrefix()) : base;
+        Map<String, AgencyTags> tags = new LinkedHashMap<>();
+        agencies.agencies().forEach((id, t) ->
+            tags.put(id, ownKey ? t : new AgencyTags(t.name(), t.operator(), "")));
+        if (tags.size() == 1) {
+            AgencyTags only = tags.values().iterator().next();
+            p = p.withOperator(only.operator(), only.refKey()).withAgencies(Map.of());
+        } else {
+            p = p.withOperator(base.getOperatorTag(), ownKey ? base.getOperatorRefKey() : "").withAgencies(tags);
+        }
+        Set<String> keys = new LinkedHashSet<>();
+        if (!p.getOperatorRefKey().isEmpty()) {
+            keys.add(p.getOperatorRefKey());
+        }
+        GtfsStopKeyDetector.Finding found = survey.bestKey();
+        if (found != null) {
+            keys.add(found.key());
+        } else if (survey.rule() != null && source == Source.RULE) {
+            keys.add(survey.rule().key());
+        }
+        List<String> configured = base.getConfiguredStopRefKeys();
+        keys.removeAll(configured);
+        keys.addAll(configured);
+        if (!ownKey) {
+            keys.add("ref");
+        }
+        p = p.withStopRefKeys(new ArrayList<>(keys));
+        if (ruleError() == null) {
+            p = p.withStopRefRule(rule());
+        }
+        return p.withPlatformInName(p.getPlatformInName().withToLocalRef(platformToLocalRef))
+            .withLeftHandTraffic(leftHand);
+    }
+
+    /** Returns what will be different, for the summary; empty if nothing is. */
+    List<String> changes() {
+        GtfsOperatorProfile p = result();
+        List<String> out = new ArrayList<>();
+        if (!p.getOperatorTag().equals(base.getOperatorTag())) {
+            out.add(tr("Operator: {0}", shown(p.getOperatorTag())));
+        }
+        if (!p.getOperatorRefKey().equals(base.getOperatorRefKey())) {
+            out.add(tr("Reference key of the operator: {0}", shown(p.getOperatorRefKey())));
+        }
+        p.getAgencies().forEach((id, t) -> {
+            if (!t.equals(base.getAgencies().get(id))) {
+                out.add(tr("{0}: operator {1}, reference key {2}", t.name(), shown(t.operator()), shown(t.refKey())));
+            }
+        });
+        base.getAgencies().forEach((id, t) -> {
+            if (!p.getAgencies().containsKey(id)) {
+                out.add(tr("{0}: no operator or reference key of its own any more", t.name()));
+            }
+        });
+        if (!sameRule(p.getStopRefRule(), base.getStopRefRule())) {
+            out.add(switch (source) {
+                case CODE -> tr("The reference of a stop is its stop_code, or the digits at the end of its stop_id");
+                case STOP_ID -> tr("The reference of a stop is its stop_id");
+                case RULE -> tr("The reference of a stop is made from its stop_id: {0} becomes {1}", pattern, replacement);
+            });
+        }
+        if (!p.getConfiguredStopRefKeys().equals(base.getConfiguredStopRefKeys())) {
+            out.add(tr("Tags to find a stop by: {0}", String.join(", ", p.getConfiguredStopRefKeys())));
+        }
+        if (platformToLocalRef != base.getPlatformInName().toLocalRef()) {
+            out.add(platformToLocalRef ? tr("Platform numbers in stop names go to local_ref")
+                : tr("Platform numbers stay in the stop names"));
+        }
+        if (leftHand != base.isLeftHandTraffic()) {
+            out.add(leftHand ? tr("Vehicles drive on the left") : tr("Vehicles drive on the right"));
+        }
+        if (!out.isEmpty()) {
+            out.add(0, create ? tr("Create the profile ''{0}'' for this feed", p.getName())
+                : tr("Change the profile ''{0}''", p.getName()));
+        }
+        if (ruleError() != null) {
+            out.add(tr("The rule for the reference of the stops is left out, as it is not valid: {0}", ruleError()));
+        }
+        return out;
+    }
+
+    /** Returns whether there is something to save. */
+    boolean isChanged() {
+        return changes().size() > (ruleError() == null ? 0 : 1);
+    }
+
+    private static boolean sameRule(GtfsStopRefRule a, GtfsStopRefRule b) {
+        return a == b || a != null && b != null && Objects.equals(a.getPattern(), b.getPattern())
+            && Objects.equals(a.getReplacement(), b.getReplacement());
+    }
+
+    private static String shown(String value) {
+        return value.isEmpty() ? tr("(none)") : value;
+    }
+}

@@ -214,7 +214,7 @@ class GtfsAgenciesTest {
     void theTableProposesTagsFromTheNamesAndKeepsWhatWasFilledIn() {
         GtfsProfileEditorDialog.AgencyTableModel table = new GtfsProfileEditorDialog.AgencyTableModel(
             Map.of("6", new AgencyTags("ERSA", "ERSA Urbano", "")), Map.of("5", "Coniferal", "6", "ERSA"));
-        table.fillFromNames();
+        table.fill(AgencyTags::proposedFor);
         assertEquals(new AgencyTags("Coniferal", "Coniferal", "ref:Coniferal"), table.agencies().get("5"));
         assertEquals(new AgencyTags("ERSA", "ERSA Urbano", "ref:ERSA"), table.agencies().get("6"));
     }

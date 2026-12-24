@@ -145,6 +145,41 @@ public final class OsmStopBboxFetcher {
         return new FetchResult(ingestedStops, ghostsRemoved, true, false, null);
     }
 
+    /** Runs a query; replaced in tests. */
+    @FunctionalInterface
+    interface Runner {
+        OsmCacheUpdater.OverpassResult run(String query) throws IOException, IllegalDataException;
+    }
+
+    /**
+     * Blocking; run on the cache background thread. Downloads the stops of a small area, to get an idea of how they
+     * are tagged. If that fails, Overpass still counts as usable for the rest of the session.
+     *
+     * @param bbox the area
+     * @return whether it is worth to ask again later: the server was busy
+     * @throws SQLException if the cache cannot be written
+     */
+    public static boolean downloadSample(OsmCacheDb.BBox bbox) throws SQLException {
+        return downloadSample(bbox, OsmCacheUpdater::runOverpassNow);
+    }
+
+    static boolean downloadSample(OsmCacheDb.BBox bbox, Runner overpass) throws SQLException {
+        try {
+            OsmCacheUpdater.OverpassResult result = overpass.run(buildStopsBboxQuery(bbox));
+            int stops = OsmCacheDb.ingest(result.dataSet().allPrimitives()).stops();
+            if (result.error() == null) {
+                OsmCacheDb.recordStopBboxFetch(bbox, stops);
+            }
+            return false;
+        } catch (OsmCacheUpdater.HttpStatusException e) {
+            Logging.debug(e);
+            return e.isServerBusy();
+        } catch (IOException | IllegalDataException e) {
+            Logging.debug(e);
+            return false;
+        }
+    }
+
     private static FetchResult failed(String error, int ingestedStops, Consumer<String> progress) {
         report(tr("OSM cache: stop download incomplete ({0}).", error), progress);
         return new FetchResult(ingestedStops, 0, false, false, error);

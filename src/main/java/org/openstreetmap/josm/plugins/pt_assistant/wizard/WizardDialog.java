@@ -28,7 +28,7 @@ import org.openstreetmap.josm.tools.Logging;
  * Leads the mapper through some pages, forth and back. The last one lists what will change; only then it is done, so
  * that closing the window before leaves everything as it was.
  */
-class WizardDialog extends JDialog {
+public final class WizardDialog extends JDialog {
 
     private final transient List<WizardPage> pages;
     private final List<JLabel> steps = new ArrayList<>();
@@ -48,7 +48,7 @@ class WizardDialog extends JDialog {
      * @param pages the pages, without the summary
      * @param whenFinished what to do after the changes were made
      */
-    WizardDialog(Window owner, String title, List<WizardPage> pages, Runnable whenFinished) {
+    public WizardDialog(Window owner, String title, List<WizardPage> pages, Runnable whenFinished) {
         super(owner, title, ModalityType.APPLICATION_MODAL);
         this.pages = pages;
         this.whenFinished = whenFinished;
@@ -58,7 +58,7 @@ class WizardDialog extends JDialog {
             addPage(list, page.getTitle(), new JScrollPane(page.getComponent()));
         }
         addPage(list, tr("Summary"), new JScrollPane(summary));
-        content.setPreferredSize(new Dimension(620, 400));
+        content.setPreferredSize(new Dimension(640, 480));
 
         JButton cancel = new JButton(tr("Cancel"));
         cancel.addActionListener(e -> dispose());
@@ -141,8 +141,13 @@ class WizardDialog extends JDialog {
         }
     }
 
-    /** Returns a text that wraps and cannot be edited. */
-    static JTextArea text(String text) {
+    /**
+     * Returns a text that wraps and cannot be edited.
+     *
+     * @param text the text
+     * @return a component that shows it
+     */
+    public static JTextArea text(String text) {
         JTextArea area = new JTextArea(text);
         area.setFont(new JLabel().getFont().deriveFont(Font.PLAIN));
         area.setLineWrap(true);

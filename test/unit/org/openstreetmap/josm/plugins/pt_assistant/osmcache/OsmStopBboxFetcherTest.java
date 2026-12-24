@@ -23,6 +23,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopChangeAnalyzer;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
 
 class OsmStopBboxFetcherTest {
 
@@ -141,5 +142,17 @@ class OsmStopBboxFetcherTest {
         assertFalse(rows.get(0).hasMeta());
         assertEquals(OsmCacheDb.TRIPS_UNKNOWN, rows.get(0).tripCount());
         assertEquals(List.of("dl:301001"), OsmCacheDb.gtfsStopIdsNeedingMetaInBbox("feed", newKey, searchBox));
+    }
+
+    @Test
+    void aSampleThatFailsLeavesOverpassUsable() throws Exception {
+        OsmCacheDb.BBox box = new OsmCacheDb.BBox(10.0, 20.0, 10.04, 20.04);
+        assertTrue(OsmStopBboxFetcher.downloadSample(box, q -> {
+            throw new OsmCacheUpdater.HttpStatusException(502, "Bad Gateway");
+        }));
+        assertFalse(OsmStopBboxFetcher.downloadSample(box, q -> {
+            throw new java.io.IOException("offline");
+        }));
+        assertTrue(OverpassStatus.usable());
     }
 }
