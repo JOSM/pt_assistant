@@ -110,6 +110,10 @@ public class PTAssistantPlugin extends Plugin {
      */
     @Override
     public void mapFrameInitialized(MapFrame oldFrame, MapFrame newFrame) {
+        if (newFrame != null) {
+            // JOSM may load DuckDB after this plugin; now all plugins are there
+            org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheUpdater.register();
+        }
         if (oldFrame == null && newFrame != null) {
             newFrame.addToggleDialog(new PTVisualizationDialog());
             GpxLayerContextActions.installOnPropertiesDialog(newFrame.propertiesDialog);
