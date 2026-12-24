@@ -2666,7 +2666,7 @@ public final class OsmCacheDb {
      * have it as a member.
      *
      * @param bbox the area
-     * @param operator only the routes whose {@code operator} tag contains this; empty for all routes
+     * @param operators only the routes whose {@code operator} tag contains one of these; empty for all routes
      * @return the routes of each stop that is in a route
      * @throws SQLException if the cache cannot be read
      */
@@ -2717,7 +2717,7 @@ public final class OsmCacheDb {
      * tag is not counted, as it may be the operator's own.
      *
      * @param bbox the area
-     * @param operator the operator of the feed; empty for none, then no route counts as another operator's
+     * @param operators the operators of the feed; empty for none, then no route counts as another operator's
      * @return the routes of other operators of each stop that is in one
      * @throws SQLException if the cache cannot be read
      */
