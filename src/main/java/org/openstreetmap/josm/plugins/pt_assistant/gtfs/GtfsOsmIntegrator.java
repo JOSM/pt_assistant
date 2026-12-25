@@ -25,6 +25,7 @@ import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.data.EndStopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsLine;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
@@ -575,7 +576,7 @@ public final class GtfsOsmIntegrator {
         String desc = existingMatch != null
             ? tr("Update route relation from GTFS ({0})", variant.getShapeId())
             : tr("Create route relation from GTFS ({0})", variant.getShapeId());
-        return new SequenceCommand(desc, commands);
+        return new SequenceCommand(dataSet, desc, commands, false); // no commands if the route is as in the feed
     }
 
     /**
@@ -743,9 +744,18 @@ public final class GtfsOsmIntegrator {
             existingMatch == null ? withStopStyle(platformMembers, activeProfile) : platformMembers,
             hasUnresolvedStops);
         target.setMembers(withLearnedWays(newMembers, dataSet, existingMatch == null ? 0 : existingMatch.getUniqueId()));
+        // a route the feed changes nothing about is not changed for the roles of its first and last stop either
+        boolean changed = existingMatch == null || !target.getKeys().equals(existingMatch.getKeys())
+            || !target.getMembers().equals(existingMatch.getMembers());
+        if (changed && activeProfile.hasEndStopRoles()) {
+            target.setMembers(EndStopRoles.assign(existingMatch == null ? List.of() : existingMatch.getMembers(),
+                target.getMembers()));
+        }
 
         if (existingMatch != null) {
-            commands.add(new ChangeCommand(existingMatch, target));
+            if (changed) {
+                commands.add(new ChangeCommand(existingMatch, target));
+            }
         } else {
             commands.add(new AddCommand(dataSet, target));
         }

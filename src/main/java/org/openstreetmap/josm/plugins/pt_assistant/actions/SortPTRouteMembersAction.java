@@ -49,6 +49,8 @@ import org.openstreetmap.josm.gui.dialogs.relation.sort.RelationSorter;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.customizepublictransportstop.OSMTags;
+import org.openstreetmap.josm.plugins.pt_assistant.data.EndStopRoles;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
@@ -255,6 +257,8 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         rightSide = RightAndLefthandTraffic.isRightHandTraffic(locat);
 
         sortPTRouteMembers(newRel);
+        newRel.setMembers(EndStopRoles.afterChange(rel, newRel.getMembers(),
+            GtfsOperatorProfile.wantsEndStopRoles()));
         UndoRedoHandler.getInstance().add(new ChangeCommand(rel, newRel));
         editor.reloadDataFromRelation();
 

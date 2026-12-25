@@ -263,6 +263,11 @@ final class GtfsFeedWizard {
             box.addActionListener(e -> setup.platformToLocalRef = box.isSelected());
             panel.add(box, GBC.eol().insets(8, 0, 0, 4));
         }
+        heading(panel, tr("First and last stop"));
+        paragraph(panel, GtfsFeedSetup.endStopRolesHelp());
+        JCheckBox roles = new JCheckBox(tr("Use the roles _entry_only and _exit_only"), setup.endStopRoles);
+        roles.addActionListener(e -> setup.endStopRoles = roles.isSelected());
+        panel.add(roles, GBC.eol().insets(8, 0, 0, 4));
         heading(panel, tr("Driving side"));
         ButtonGroup sides = new ButtonGroup();
         radio(panel, sides, tr("Vehicles drive on the right"), !setup.leftHand, () -> setup.leftHand = false);

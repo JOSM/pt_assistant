@@ -97,6 +97,7 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JTextField disappearedFixmeField;
     private final JComboBox<String> drivingSideField;
     private final JComboBox<String> stopMembersField;
+    private final JCheckBox endStopRolesBox;
     private final JComboBox<String> stopUpdateTargetField;
     private final JSpinner temporaryMaxDaysField;
     private final RouteNamesPanel routeNamesPanel;
@@ -177,6 +178,8 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.stopMembersField.setToolTipText(tr("Which stops a route relation that is created from GTFS lists. Routes "
             + "that exist already keep the members they have. A platform and a stop_position listed next to each "
             + "other count as one stop."));
+        this.endStopRolesBox = new JCheckBox(tr("Use the roles _entry_only and _exit_only"), profile.hasEndStopRoles());
+        this.endStopRolesBox.setToolTipText(GtfsFeedSetup.endStopRolesHelp());
         this.stopUpdateTargetField = new JComboBox<>(STOP_UPDATE_TARGETS.stream()
             .map(GtfsProfileEditorDialog::stopUpdateTargetLabel).toArray(String[]::new));
         this.stopUpdateTargetField.setSelectedIndex(STOP_UPDATE_TARGETS.indexOf(profile.getStopUpdateTarget()));
@@ -451,6 +454,9 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("Stops in a new route:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopMembersField, GBC.eol().insets(0, 4, 4, 4));
 
+        panel.add(new JLabel(tr("First and last stop of a route:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(endStopRolesBox, GBC.eol().insets(0, 4, 4, 4));
+
         panel.add(new JLabel(tr("Stop tags to update:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopUpdateTargetField, GBC.eol().insets(0, 4, 4, 4));
 
@@ -596,6 +602,7 @@ public class GtfsProfileEditorDialog extends JDialog {
             splitCsv(stopTagsToRemoveField.getText())
         ).withLeftHandTraffic(drivingSideField.getSelectedIndex() == 1)
             .withStopMembers(STOP_MEMBERS.get(stopMembersField.getSelectedIndex()))
+            .withEndStopRoles(endStopRolesBox.isSelected())
             .withStopUpdateTarget(STOP_UPDATE_TARGETS.get(stopUpdateTargetField.getSelectedIndex()))
             .withStopOperatorNameKey(stopOperatorNameKeyField.getText())
             .withDisappearedFixme(disappearedFixmeField.getText())

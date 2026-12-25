@@ -36,6 +36,7 @@ class GtfsFeedSetup {
     /** The agencies of the feed; one without agency_id has an empty id. */
     final GtfsProfileEditorDialog.AgencyTableModel agencies;
     String name;
+    boolean endStopRoles;
     /** Whether the reference goes in the key of the operator, not in {@code ref}. */
     boolean ownKey;
     Source source;
@@ -58,6 +59,7 @@ class GtfsFeedSetup {
         this.create = create;
         this.survey = survey;
         name = base.getName();
+        endStopRoles = base.hasEndStopRoles();
         Map<String, AgencyTags> known = new LinkedHashMap<>(base.getAgencies());
         if (agencyNames.size() == 1) {
             // the only agency has the values of the profile itself
@@ -155,7 +157,7 @@ class GtfsFeedSetup {
         if (!ownKey) {
             keys.add("ref");
         }
-        p = p.withStopRefKeys(new ArrayList<>(keys));
+        p = p.withStopRefKeys(new ArrayList<>(keys)).withEndStopRoles(endStopRoles);
         if (ruleError() == null) {
             p = p.withStopRefRule(rule());
         }
@@ -193,6 +195,10 @@ class GtfsFeedSetup {
         if (!p.getConfiguredStopRefKeys().equals(base.getConfiguredStopRefKeys())) {
             out.add(tr("Tags to find a stop by: {0}", String.join(", ", p.getConfiguredStopRefKeys())));
         }
+        if (endStopRoles != base.hasEndStopRoles()) {
+            out.add(endStopRoles ? tr("The first and last stop of a route get the roles _entry_only and _exit_only")
+                : tr("The first and last stop of a route get the same role as the other stops"));
+        }
         if (platformToLocalRef != base.getPlatformInName().toLocalRef()) {
             out.add(platformToLocalRef ? tr("Platform numbers in stop names go to local_ref")
                 : tr("Platform numbers stay in the stop names"));
@@ -211,6 +217,13 @@ class GtfsFeedSetup {
             out.add(tr("The rule for the reference of the stops is left out, as it is not valid: {0}", ruleError()));
         }
         return out;
+    }
+
+    /** Returns what the setting for the roles of the first and last stop does. */
+    static String endStopRolesHelp() {
+        return tr("The first stop of a route gets the role platform_entry_only or stop_entry_only, the last one "
+            + "platform_exit_only or stop_exit_only. This is done for the routes of this operator that you change for "
+            + "another reason. Routes are not reported or changed for these roles alone.");
     }
 
     /** Returns whether there is something to save. */
