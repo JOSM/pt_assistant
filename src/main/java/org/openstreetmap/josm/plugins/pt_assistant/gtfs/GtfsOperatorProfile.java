@@ -46,7 +46,7 @@ import org.openstreetmap.josm.tools.Logging;
  * <p>Built-in profiles live in {@code /data/gtfs/profiles/}; user-editable community profiles
  * can be placed in {@code <josm-user-data>/plugins/pt_assistant/gtfs-profiles/*.json}.
  */
-public final class GtfsOperatorProfile {
+public final class GtfsOperatorProfile implements Cloneable {
 
     private static final List<String> BUILTIN_PROFILES = List.of(
         "/data/gtfs/profiles/generic.json",
@@ -96,7 +96,7 @@ public final class GtfsOperatorProfile {
     private final Map<String, AgencyTags> agencies;
     /** The agencies that call at each stop of the loaded feed, by stop_id. Not a setting: it is not saved. */
     private final Map<String, Set<String>> stopAgencies;
-    private final RouteNames routeNames;
+    private RouteNames routeNames;
 
     /**
      * How the routes and stops of one agency of a feed are tagged in OSM.
@@ -571,6 +571,15 @@ public final class GtfsOperatorProfile {
                 .toList());
     }
 
+    /** Returns a copy with all settings, of which the caller can change one. */
+    private GtfsOperatorProfile copy() {
+        try {
+            return (GtfsOperatorProfile) clone();
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     /** Returns whether vehicles drive on the left in this operator's area. */
     public boolean isLeftHandTraffic() {
         return leftHandTraffic;
@@ -595,11 +604,9 @@ public final class GtfsOperatorProfile {
 
     /** Returns a copy of this profile that names the routes like this. */
     public GtfsOperatorProfile withRouteNames(RouteNames names) {
-        return new GtfsOperatorProfile(id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey, stopRefKeys,
-            lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
-            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies, names);
+        GtfsOperatorProfile out = copy();
+        out.routeNames = names;
+        return out;
     }
 
     /** Returns what the feed's schedules are used for. */
