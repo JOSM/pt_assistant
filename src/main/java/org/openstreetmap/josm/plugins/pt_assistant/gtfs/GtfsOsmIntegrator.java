@@ -68,6 +68,7 @@ public final class GtfsOsmIntegrator {
         private final GtfsVariantSchedule schedule;
         private final Relation existingMatch;
         private final List<SubVariant> subVariants;
+        private final List<String> via;
 
         public VariantApplySpec(
             GtfsRoute route,
@@ -90,6 +91,24 @@ public final class GtfsOsmIntegrator {
             Relation existingMatch,
             List<SubVariant> subVariants
         ) {
+            this(route, variant, schedule, existingMatch, subVariants, List.of());
+        }
+
+        /**
+         * Creates a spec that also has the via stops.
+         *
+         * @param subVariants the shorter variants the route stands for, each to be noted in a tag of its own
+         * @param via the names of the stops that tell the variant from others with the same termini
+         */
+        public VariantApplySpec(
+            GtfsRoute route,
+            GtfsVariant variant,
+            GtfsVariantSchedule schedule,
+            Relation existingMatch,
+            List<SubVariant> subVariants,
+            List<String> via
+        ) {
+            this.via = List.copyOf(via);
             this.route = route;
             this.variant = variant;
             this.schedule = schedule;
@@ -99,6 +118,10 @@ public final class GtfsOsmIntegrator {
 
         public List<SubVariant> getSubVariants() {
             return subVariants;
+        }
+
+        public List<String> getVia() {
+            return via;
         }
 
         public GtfsRoute getRoute() {
@@ -544,7 +567,7 @@ public final class GtfsOsmIntegrator {
         String fallbackRouteRef = activeProfile.isRouteRefExcluded(route.getShortName()) ? "" : route.getShortName();
 
         applyVariantToRelation(
-            dataSet, route, variant, schedule, null, stops, existingMatch, createMissingStopNodes,
+            dataSet, route, variant, schedule, null, List.of(), stops, existingMatch, createMissingStopNodes,
             activeProfile, platformsByRef, createdPlaceholders, Map.of(),
             stopId -> fallbackRouteRef, commands, null
         );
@@ -566,6 +589,7 @@ public final class GtfsOsmIntegrator {
         GtfsVariant variant,
         GtfsVariantSchedule schedule,
         List<SubVariant> subVariants,
+        List<String> via,
         Map<String, GtfsStop> stops,
         Relation existingMatch,
         boolean createMissingStopNodes,
@@ -651,9 +675,17 @@ public final class GtfsOsmIntegrator {
         if (!toName.isEmpty()) {
             target.put("to", toName);
         }
-        if (!route.getShortName().isEmpty() && !fromName.isEmpty() && !toName.isEmpty()) {
-            target.put("name", GtfsModels.capitalize(mode) + " " + route.getShortName()
-                + ": " + fromName + " => " + toName);
+        RouteNames names = activeProfile.getRouteNames();
+        if (names.via() && !via.isEmpty() && !target.hasKey("via")) {
+            target.put("via", String.join(";", via));
+        }
+        if (names.nameTag() == RouteNames.NameTag.WRITE) {
+            if (!route.getShortName().isEmpty() && !fromName.isEmpty() && !toName.isEmpty()) {
+                target.put("name", names.compose(target.getKeys()));
+            }
+        } else if (names.nameTag() == RouteNames.NameTag.REMOVE && target.hasKey("name")
+            && RouteNames.isComposed(target.get("name"), target.getKeys())) {
+            target.remove("name");
         }
         target.put("gtfs:route_id", variant.getRouteId());
         if (!variant.getShapeId().isEmpty()) {
@@ -858,7 +890,7 @@ public final class GtfsOsmIntegrator {
             Relation existingMatch = spec.getExistingMatch();
             Relation target = applyVariantToRelation(
                 dataSet, spec.getRoute(), spec.getVariant(), spec.getSchedule(), spec.getSubVariants(),
-                stops, existingMatch, createMissingStopNodes, activeProfile, platformsByRef, sharedPlaceholders,
+                spec.getVia(), stops, existingMatch, createMissingStopNodes, activeProfile, platformsByRef, sharedPlaceholders,
                 inheritedTags,
                 stopId -> {
                     String routeRef = stopRouteRefs == null ? null : stopRouteRefs.get(stopId);

@@ -52,6 +52,8 @@ import org.openstreetmap.josm.plugins.customizepublictransportstop.OSMTags;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.RouteNames;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.DialogUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -296,8 +298,9 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                     }
                 });
 
-        String proposedRelationName = route_manager.getComposedName();
-        if (!Objects.equals(proposedRelationName, route_manager.get("name"))) {
+        RouteNames names = TransportNameFormat.ofOperator(rel);
+        String proposedRelationName = names == null ? route_manager.getComposedName() : route_manager.getComposedName(names);
+        if (!proposedRelationName.isEmpty() && !Objects.equals(proposedRelationName, route_manager.get("name"))) {
             if (
                 DialogUtils.showYesNoQuestion(
                     MainApplication.getMainFrame(),

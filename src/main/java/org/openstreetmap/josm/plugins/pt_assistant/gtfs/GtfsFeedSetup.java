@@ -43,6 +43,7 @@ class GtfsFeedSetup {
     String replacement = "$1";
     boolean platformToLocalRef;
     boolean leftHand;
+    RouteNames routeNames;
 
     /**
      * Starts with what the profile has, or for a new one with what the survey suggests.
@@ -67,6 +68,7 @@ class GtfsFeedSetup {
         agencies = new GtfsProfileEditorDialog.AgencyTableModel(known, agencyNames);
         platformToLocalRef = base.getPlatformInName().toLocalRef();
         leftHand = base.isLeftHandTraffic();
+        routeNames = base.getRouteNames();
         GtfsStopRefRule rule = base.getStopRefRule();
         source = rule == null ? Source.CODE
             : WHOLE.equals(rule.getPattern()) && "$1".equals(rule.getReplacement()) ? Source.STOP_ID : Source.RULE;
@@ -158,7 +160,7 @@ class GtfsFeedSetup {
             p = p.withStopRefRule(rule());
         }
         return p.withPlatformInName(p.getPlatformInName().withToLocalRef(platformToLocalRef))
-            .withLeftHandTraffic(leftHand);
+            .withLeftHandTraffic(leftHand).withRouteNames(routeNames);
     }
 
     /** Returns what will be different, for the summary; empty if nothing is. */
@@ -197,6 +199,9 @@ class GtfsFeedSetup {
         }
         if (leftHand != base.isLeftHandTraffic()) {
             out.add(leftHand ? tr("Vehicles drive on the left") : tr("Vehicles drive on the right"));
+        }
+        if (!routeNames.equals(base.getRouteNames())) {
+            out.addAll(routeNames.describe());
         }
         if (!out.isEmpty()) {
             out.add(0, create ? tr("Create the profile ''{0}'' for this feed", p.getName())

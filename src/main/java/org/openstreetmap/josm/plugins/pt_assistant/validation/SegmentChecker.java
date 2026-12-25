@@ -61,6 +61,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
@@ -1230,7 +1231,7 @@ public class SegmentChecker extends Checker {
     }
 
     private static String routeLabel(Relation route) {
-        String name = route.get("name");
+        String name = TransportNameFormat.name(route);
         if (name == null) {
             name = route.get("ref");
         }

@@ -80,6 +80,7 @@ final class GtfsFeedWizard {
         }
         pages.add(new Page(tr("Stop references"), referencePage(), List::of));
         pages.add(new Page(tr("Stops"), stopsPage(), List::of));
+        pages.add(new Page(tr("Route names"), routeNamesPage(), List::of));
         if (!downloadText.isEmpty()) {
             JCheckBox box = new JCheckBox(tr("Download the public transport in the area of this feed"),
                 setup.survey.lastDownload() == null);
@@ -270,6 +271,19 @@ final class GtfsFeedWizard {
         paragraph(panel, tr("If the feed abbreviates the names of the stops, select an imported stop and the street or "
             + "the object with the full name on the map, and choose ''{0}'' in the menu Public Transport. All the rules "
             + "are under ''Edit Profile...'' in the GTFS Browser.", tr("Make a stop name rule from stop and street...")));
+        end(panel);
+        return panel;
+    }
+
+    private JComponent routeNamesPage() {
+        JPanel panel = panel();
+        paragraph(panel, RouteNamesPage.introduction());
+        String operator = setup.agencies.agencies().values().stream().map(GtfsOperatorProfile.AgencyTags::operator)
+            .filter(o -> !o.isEmpty()).findFirst().orElse(setup.base.getOperatorTag());
+        panel.add(new RouteNamesPanel(setup.routeNames, operator, names -> setup.routeNames = names),
+            GBC.eol().insets(4, 6, 0, 6));
+        paragraph(panel, tr("Where trips with the same first and last stop go along different stops, the stop on the way "
+            + "that the most lines call at tells the routes apart. It goes in the via tag."));
         end(panel);
         return panel;
     }

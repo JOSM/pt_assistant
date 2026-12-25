@@ -26,6 +26,7 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.mappaint.MapPaintStyles;
 import org.openstreetmap.josm.gui.preferences.ToolbarPreferences;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.RouteNamesPage;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PluginInstaller;
 import org.openstreetmap.josm.spi.preferences.Config;
@@ -113,7 +114,7 @@ public final class PTWizard {
                     topics.contains(Topic.CYCLING) || topics.contains(Topic.HIKING));
             }
         };
-        return List.of(new TopicPage(topics, changed), plugins, styles, toolbar, queries, settings);
+        return List.of(new TopicPage(topics, changed), plugins, styles, toolbar, queries, new RouteNamesPage(), settings);
     }
 
     /** The first page: what the mapper wants to map. */

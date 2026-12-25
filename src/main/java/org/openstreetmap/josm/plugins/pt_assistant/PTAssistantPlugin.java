@@ -50,6 +50,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceLookup;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceSession;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RouteExplorer;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTViewMode;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTVisualizationDialog;
@@ -89,6 +90,7 @@ public class PTAssistantPlugin extends Plugin {
         OsmValidator.addTest(PTAssistantValidatorTest.class);
         OsmValidator.addTest(BicycleFootRouteValidatorTest.class);
         GtfsReferenceSession.register();
+        TransportNameFormat.register();
         org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheUpdater.register();
 
         // "Public Transport" menu

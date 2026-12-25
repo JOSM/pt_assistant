@@ -25,6 +25,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.HelperJo
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteMembers;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopAdjacency;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
 
@@ -155,7 +156,8 @@ final class EndStopWayChecker {
 
         private void show() {
             HelperJournal journal = new HelperJournal().withRoute(relation);
-            String route = relation.hasKey("name") ? relation.get("name") : String.valueOf(relation.getUniqueId());
+            String name = TransportNameFormat.name(relation);
+            String route = name != null ? name : String.valueOf(relation.getUniqueId());
             String stop = plan.stop().hasKey("name") ? plan.stop().get("name")
                 : String.valueOf(plan.stop().getUniqueId());
             String way = RoutingHelperChoicePanel.describeWays(List.of(plan.way()));
