@@ -473,7 +473,7 @@ final class StopLegConnector {
             Search found = learned(route, a, b, entry, guide);
             long learnedFrom = found == null ? 0 : found.learnedFrom();
             if (found == null) {
-                found = search(route, a.way(), exits(a, entry), b.way(), guide);
+                found = search(route, a, entry, b.way(), guide);
             }
             if (found != null) {
                 found.cuts().stream().map(c -> new Cut(c.way(), c.node(), a)).filter(c -> !cuts.contains(c))
@@ -649,6 +649,23 @@ final class StopLegConnector {
             return w.getNodes();
         }
         return List.of(w.firstNode(), w.lastNode());
+    }
+
+    /**
+     * Searches the path from a stop. Where the route may leave the stop's way at either end, it leaves a oneway in
+     * its direction, unless that leads off the GPX track.
+     */
+    private static Search search(Relation route, Anchor a, Node entry, Way target, GpxGuide guide) {
+        Way w = a.way();
+        List<Node> exits = exits(a, entry);
+        int direction = RouteUtils.isOnewayForPublicTransport(w, route);
+        if (direction != 0 && exits.size() == 2 && !w.isClosed()) {
+            Search found = search(route, w, List.of(direction > 0 ? w.lastNode() : w.firstNode()), target, guide);
+            if (found != null && (guide == null || followsAll(guide, found.ways()))) {
+                return found;
+            }
+        }
+        return search(route, w, exits, target, guide);
     }
 
     /**
