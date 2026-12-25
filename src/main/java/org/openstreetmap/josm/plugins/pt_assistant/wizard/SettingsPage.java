@@ -53,6 +53,9 @@ class SettingsPage implements WizardPage {
         add(PTProperties.INCLUDE_NON_PT_ROUTES, tr("Include bicycle, foot, and horse routes"));
         add(PTProperties.DOWNLOAD_INCOMPLETE, tr("Download incomplete route relation members"));
         add(PTProperties.STOP_AREA_TESTS, tr("Include stop_area tests"));
+        heading(tr("Route relations"));
+        add(PTProperties.END_STOP_ROLES, tr("In routes that you change, give the first and last stop the roles "
+            + "platform_entry_only and platform_exit_only"));
         heading(tr("Routing helper"));
         add(PTAssistantPluginPreferences.NUMERICAL_OPTIONS,
             tr("Use 1/2/3/4 instead of A/B/C/D for selecting which way to follow"));

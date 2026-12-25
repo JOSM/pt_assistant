@@ -14,6 +14,7 @@ import javax.swing.ButtonGroup;
 import javax.swing.JMenu;
 import javax.swing.JRadioButtonMenuItem;
 
+import org.openstreetmap.josm.actions.UploadAction;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.event.SelectionEventManager;
 import org.openstreetmap.josm.data.validation.OsmValidator;
@@ -36,6 +37,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformNodeThr
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformShortcutAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.DoubleSplitAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.EdgeSelectionAction;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.EndStopRolesUploadHook;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.ExtractPlatformNodeAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.ExtractRelationMembersToNewRelationAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.PTWizardAction;
@@ -90,6 +92,8 @@ public class PTAssistantPlugin extends Plugin {
         OsmValidator.addTest(BicycleFootRouteValidatorTest.class);
         GtfsReferenceSession.register();
         org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheUpdater.register();
+
+        UploadAction.registerUploadHook(new EndStopRolesUploadHook());
 
         // "Public Transport" menu
         JMenu PublicTransportMenu = MainApplication.getMenu()

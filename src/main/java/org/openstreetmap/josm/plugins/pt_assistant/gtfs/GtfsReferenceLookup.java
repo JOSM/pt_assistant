@@ -576,6 +576,10 @@ public final class GtfsReferenceLookup {
                 relation.getDataSet(), entry.route(), entry.variant(), null, snapshot.stops(), relation, true,
                 snapshot.profile()
             );
+            if (command.getChildren().isEmpty()) {
+                JOptionPane.showMessageDialog(editorAccess.getMemberTable(), tr("The route already is as in the feed."));
+                return;
+            }
             org.openstreetmap.josm.data.UndoRedoHandler.getInstance().add(command);
             editor.reloadDataFromRelation();
         }

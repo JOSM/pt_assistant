@@ -53,6 +53,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     private final JSpinner zoomOutSteps;
     private final JSpinner zoomOutSeconds;
     private final JComboBox<String> overpassServer;
+    private final JCheckBox endStopRoles;
     public static final BooleanProperty TRANSFER_DETAILS = new BooleanProperty("pt_assistant.transfer-details-action", false);
     public static final BooleanProperty NUMERICAL_OPTIONS = new BooleanProperty("pt_assistant.keep-options-numerical-in-mend-action", false);
     public static final BooleanProperty COMPARE_FROM_TAG = new BooleanProperty("pt_assistant.compare-name-from-tag", false);
@@ -101,6 +102,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         });
         helperExplains = new JComboBox<>(HelperJournal.Verbosity.values());
         helperExplains.setToolTipText(tr("Brief: what the helper changed on its own, and why. Detailed: also why ways are offered or left out. Your own choices are not listed."));
+        endStopRoles = new JCheckBox(tr("Give the first and last stop the roles platform_entry_only and platform_exit_only (stop_… for stop positions)"));
+        endStopRoles.setToolTipText(tr("Only in PTv2 routes that you change for another reason: at the latest when you upload them. No route is changed just for this."));
         // CHECKSTYLE.ON: LineLength
         overpassServer = new JComboBox<>();
         overpassServer.setEditable(true);
@@ -128,6 +131,10 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         mainPanel.add(compareNameWithFirstStop);
         mainPanel.add(compareNameWithLastStop);
         mainPanel.add(checkStartEndIsStopPosition);
+        mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+
+        mainPanel.add(new JLabel("<html><b>"+tr("Route relations:")+"</b></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+        mainPanel.add(endStopRoles);
         mainPanel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
 
         mainPanel.add(new JLabel("<html><b>"+tr("Move details to nodes next to highway/railway:")+"</b></html>"),
@@ -192,6 +199,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         PTProperties.DOWNLOAD_INCOMPLETE.put(this.downloadIncompleteMembers.isSelected());
         PTProperties.INCLUDE_NON_PT_ROUTES.put(this.includeNonPTRoutes.isSelected());
         PTProperties.STOP_AREA_TESTS.put(this.stopArea.isSelected());
+        PTProperties.END_STOP_ROLES.put(this.endStopRoles.isSelected());
         TRANSFER_DETAILS.put(this.transferDetails.isSelected());
         NUMERICAL_OPTIONS.put(this.optionsForMendAction.isSelected());
         HelperJournal.LEVEL.put((HelperJournal.Verbosity) this.helperExplains.getSelectedItem());
@@ -227,6 +235,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         includeNonPTRoutes.setSelected(PTProperties.INCLUDE_NON_PT_ROUTES.get());
 
         stopArea.setSelected(PTProperties.STOP_AREA_TESTS.get());
+
+        endStopRoles.setSelected(PTProperties.END_STOP_ROLES.get());
 
         transferDetails.setSelected(TRANSFER_DETAILS.get());
 

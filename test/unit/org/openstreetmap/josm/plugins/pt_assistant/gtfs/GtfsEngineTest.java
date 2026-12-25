@@ -39,6 +39,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSchedule;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.spi.preferences.Config;
 
 class GtfsEngineTest {
@@ -530,6 +531,39 @@ class GtfsEngineTest {
         assertEquals(stopPos1, existing.getMember(0).getMember());
         assertEquals("platform_entry_only", existing.getMember(1).getRole());
         assertEquals("platform_exit_only", existing.getMember(2).getRole());
+    }
+
+    @Test
+    void endStopRolesAreSetOnlyWhenTheFeedChangesTheRoute() {
+        DataSet ds = new DataSet();
+        for (int i = 1; i <= 2; i++) {
+            Node platform = new Node(new LatLon(51.2 + i * 0.01, 4.40));
+            platform.setOsmId(2100 + i, 1);
+            platform.put("public_transport", "platform");
+            platform.put("ref", "10" + i);
+            ds.addPrimitive(platform);
+        }
+        GtfsRoute route = new GtfsRoute("r1", "10", "Line 10", 3, "", "");
+        GtfsVariant variant = new GtfsVariant("r1", List.of("s1", "s2"), 5, "", "End");
+        Map<String, GtfsStop> stops = Map.of(
+            "s1", new GtfsStop("s1", "101", "A", 51.21, 4.40),
+            "s2", new GtfsStop("s2", "102", "B", 51.22, 4.40)
+        );
+        GtfsOsmIntegrator.buildApplyVariantCommand(ds, route, variant, null, stops, null, false).executeCommand();
+        Relation created = ds.getRelations().iterator().next();
+        assertEquals(List.of("platform", "platform"), created.getMembers().stream().map(RelationMember::getRole).toList());
+        PTProperties.END_STOP_ROLES.put(true);
+        try {
+            Command nothing = GtfsOsmIntegrator.buildApplyVariantCommand(ds, route, variant, null, stops, created, false);
+            assertTrue(nothing.getChildren().isEmpty(), "the roles are no reason to change the route");
+
+            created.put("to", "Elsewhere");
+            GtfsOsmIntegrator.buildApplyVariantCommand(ds, route, variant, null, stops, created, false).executeCommand();
+            assertEquals(List.of("platform_entry_only", "platform_exit_only"),
+                created.getMembers().stream().map(RelationMember::getRole).toList());
+        } finally {
+            PTProperties.END_STOP_ROLES.put(false);
+        }
     }
 
     @Test
