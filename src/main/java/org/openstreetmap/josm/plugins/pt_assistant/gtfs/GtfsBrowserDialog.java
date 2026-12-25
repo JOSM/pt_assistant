@@ -35,13 +35,16 @@ import java.util.stream.Collectors;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
 import javax.swing.JCheckBox;
+import javax.swing.JCheckBoxMenuItem;
 import javax.swing.JComboBox;
 import javax.swing.JFileChooser;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JList;
+import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
@@ -187,7 +190,8 @@ public class GtfsBrowserDialog extends JFrame {
         pack();
         setLocationRelativeTo(MainApplication.getMainFrame());
 
-        if (!lastDir.isBlank() && java.nio.file.Files.exists(Path.of(lastDir))) {
+        if (!lastDir.isBlank() && (java.nio.file.Files.exists(Path.of(lastDir))
+                || GtfsRecentFeeds.find(GtfsParquetCache.defaultCacheRoot(), Path.of(lastDir)) != null)) {
             javax.swing.SwingUtilities.invokeLater(this::loadFeedAsync);
         }
     }
@@ -201,9 +205,13 @@ public class GtfsBrowserDialog extends JFrame {
         dirRow.add(dirField);
         JButton browseBtn = new JButton(tr("Browse..."));
         browseBtn.addActionListener(e -> chooseDirectory());
+        JButton recentBtn = new JButton(tr("Recent feeds") + " \u25be");
+        recentBtn.setToolTipText(tr("Switch to a feed that was opened before"));
+        recentBtn.addActionListener(e -> recentFeedsMenu().show(recentBtn, 0, recentBtn.getHeight()));
         JButton loadBtn = new JButton(tr("Load Feed"));
         loadBtn.addActionListener(e -> loadFeedAsync());
         dirRow.add(browseBtn);
+        dirRow.add(recentBtn);
         dirRow.add(loadBtn);
         stopChangesBtn.setToolTipText(tr("Stops of the loaded feed whose name, route_ref or ref differ in OSM, stops "
             + "that are gone from the feed and possible ref changes, for the map view or the whole feed"));
@@ -1118,6 +1126,31 @@ public class GtfsBrowserDialog extends JFrame {
         }
     }
 
+    /** Returns the menu of the feeds that were opened before; choosing one loads it. */
+    private JPopupMenu recentFeedsMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        List<GtfsRecentFeeds.Entry> feeds = GtfsRecentFeeds.list(GtfsParquetCache.defaultCacheRoot());
+        for (GtfsRecentFeeds.Entry feed : feeds) {
+            JCheckBoxMenuItem item = new JCheckBoxMenuItem();
+            item.putClientProperty("html.disable", true);
+            item.setText(feed.label());
+            item.setSelected(currentFeed != null && feed.source().equals(currentFeedSource));
+            item.setEnabled(feed.existing() != null);
+            item.setToolTipText(feed.existing() == null ? tr("Not found: {0}", feed.source()) : feed.source().toString());
+            item.addActionListener(e -> {
+                dirField.setText(feed.source().toString());
+                loadFeedAsync();
+            });
+            menu.add(item);
+        }
+        if (feeds.isEmpty()) {
+            JMenuItem none = new JMenuItem(tr("No feed was opened yet"));
+            none.setEnabled(false);
+            menu.add(none);
+        }
+        return menu;
+    }
+
     private void clearInspectedState() {
         currentRows = List.of();
         currentStops = Map.of();
@@ -1168,6 +1201,16 @@ public class GtfsBrowserDialog extends JFrame {
             return;
         }
         Path source = Path.of(text);
+        Path cacheRoot = GtfsParquetCache.defaultCacheRoot();
+        GtfsRecentFeeds.Entry known = GtfsRecentFeeds.find(cacheRoot, source);
+        // a feed whose archive is gone is opened from the copy of its data
+        final Path toOpen = known == null || known.existing() == null ? source : known.existing();
+        if (currentFeedSource != null && !currentFeedSource.equals(source.toAbsolutePath().normalize())) {
+            // every feed has its own lines to look for
+            GtfsRecentFeeds.rememberFilter(cacheRoot, currentFeedSource, filterField.getText().trim());
+            filterField.setText(known == null ? "" : known.filter());
+        }
+        currentFeedSource = source.toAbsolutePath().normalize();
         Config.getPref().put(PREF_LAST_DIR, source.toAbsolutePath().toString());
         final long myFeedGen = ++feedGeneration;
         inspectionGeneration++;
@@ -1184,7 +1227,7 @@ public class GtfsBrowserDialog extends JFrame {
         new SwingWorker<LoadedFeedData, Void>() {
             @Override
             protected LoadedFeedData doInBackground() throws Exception {
-                DuckDbGtfsFeed feed = DuckDbGtfsFeed.open(source);
+                DuckDbGtfsFeed feed = DuckDbGtfsFeed.open(toOpen);
                 List<GtfsRoute> routes = feed.loadRoutes();
                 String feedId = GtfsParquetCache.referenceFeedId(source, feed.getDirectory());
                 Map<String, String> agencyNames = feed.loadAgencies();
@@ -1204,7 +1247,7 @@ public class GtfsBrowserDialog extends JFrame {
                     currentAgencies = loaded.agencies;
                     currentAgencyNames = loaded.agencyNames;
                     currentStopAgencies = loaded.stopAgencies;
-                    currentFeedSource = source.toAbsolutePath().normalize();
+                    GtfsRecentFeeds.opened(cacheRoot, source, loaded.feed.getDirectory(), loaded.agencies);
                     allRoutes = loaded.routes;
                     Map<String, GtfsRoute> map = new HashMap<>();
                     for (GtfsRoute r : allRoutes) {
