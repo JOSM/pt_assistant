@@ -69,6 +69,36 @@ class RoadTypeTestTest {
     }
 
     @Test
+    void testBusRouteOverAccessNoWithMotorVehicleYesIsNotReported() {
+        DataSet ds = new DataSet();
+        Node n1 = new Node(new LatLon(50.0, 4.0));
+        Node n2 = new Node(new LatLon(50.001, 4.0));
+        Way road = new Way();
+        road.put("highway", "tertiary");
+        road.put("access", "no");
+        road.put("motor_vehicle", "yes");
+        road.setNodes(List.of(n1, n2));
+        ds.addPrimitive(n1);
+        ds.addPrimitive(n2);
+        ds.addPrimitive(road);
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        route.put("public_transport:version", "2");
+        route.addMember(new RelationMember("", road));
+        ds.addPrimitive(route);
+
+        WayChecker checker = new WayChecker(route, new PTAssistantValidatorTest());
+        checker.performRoadTypeTest();
+        assertTrue(checker.getErrors().isEmpty());
+
+        road.put("bus", "no");
+        checker = new WayChecker(route, new PTAssistantValidatorTest());
+        checker.performRoadTypeTest();
+        assertEquals(1, checker.getErrors().size());
+    }
+
+    @Test
     void testCoachRouteIsCheckedLikeABusRoute() {
         DataSet ds = new DataSet();
         Node n1 = new Node(new LatLon(50.0, 4.0));

@@ -24,6 +24,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.network.TripWay;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /**
  * Puts a route back on its GPX track where it was mapped along other roads: each stretch of the route that leaves
@@ -361,10 +362,10 @@ public final class GpxReroute {
         return graph;
     }
 
-    /** Returns whether the way is closed to traffic (access=no or private) without an exception for buses. */
+    /** Returns whether the way is closed to traffic (access=no or private) without an exception for buses or motor vehicles. */
     static boolean closedToRoute(Way w) {
         return w.hasTag("access", "no", "private") && !w.hasTag("bus", "yes", "designated", "permissive")
-            && !w.hasTag("psv", "yes", "designated", "permissive");
+            && !w.hasTag("psv", "yes", "designated", "permissive") && !WayUtils.isOpenToBusesAsMotorVehicles(w);
     }
 
     /** Returns the largest distance from the track of points along the segment. */
