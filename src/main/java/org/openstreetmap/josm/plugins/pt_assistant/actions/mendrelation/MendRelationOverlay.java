@@ -20,6 +20,7 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MapView;
 import org.openstreetmap.josm.gui.layer.AbstractMapViewPaintable;
 import org.openstreetmap.josm.gui.layer.validation.PaintVisitor;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.StripedSegment;
 import org.openstreetmap.josm.tools.Pair;
 
 /**
@@ -198,61 +199,7 @@ final class MendRelationOverlay {
                 return;
             }
 
-            Point p1 = mv.getPoint(n1);
-            Point p2 = mv.getPoint(n2);
-            double t = Math.atan2((double) p2.x - p1.x, (double) p2.y - p1.y);
-            double cosT = 9 * Math.cos(t);
-            double sinT = 9 * Math.sin(t);
-            double heightCosT = 9 * Math.cos(t);
-            double heightSinT = 9 * Math.sin(t);
-
-            double prevPointX = p1.x;
-            double prevPointY = p1.y;
-            double nextPointX = p1.x + heightSinT;
-            double nextPointY = p1.y + heightCosT;
-
-            Color currentColor = colors.get(0);
-            int i = 0;
-            g.setColor(currentColor);
-            g.fillOval(p1.x - 9, p1.y - 9, 18, 18);
-
-            if (colors.size() == 1) {
-                int[] xPoints = { (int) (p1.x + cosT), (int) (p2.x + cosT), (int) (p2.x - cosT), (int) (p1.x - cosT) };
-                int[] yPoints = { (int) (p1.y - sinT), (int) (p2.y - sinT), (int) (p2.y + sinT), (int) (p1.y + sinT) };
-                g.setColor(currentColor);
-                g.fillPolygon(xPoints, yPoints, 4);
-            } else if (colors.size() > 1) {
-                boolean iterate = true;
-                while (iterate) {
-                    currentColor = colors.get(i % colors.size());
-
-                    int[] xPoints = { (int) (prevPointX + cosT), (int) (nextPointX + cosT), (int) (nextPointX - cosT),
-                            (int) (prevPointX - cosT) };
-                    int[] yPoints = { (int) (prevPointY - sinT), (int) (nextPointY - sinT), (int) (nextPointY + sinT),
-                            (int) (prevPointY + sinT) };
-                    g.setColor(currentColor);
-                    g.fillPolygon(xPoints, yPoints, 4);
-
-                    prevPointX = prevPointX + heightSinT;
-                    prevPointY = prevPointY + heightCosT;
-                    nextPointX = nextPointX + heightSinT;
-                    nextPointY = nextPointY + heightCosT;
-                    i++;
-                    if ((p1.x < p2.x && nextPointX >= p2.x) || (p1.x >= p2.x && nextPointX <= p2.x)) {
-                        iterate = false;
-                    }
-                }
-
-                int[] lastXPoints = { (int) (prevPointX + cosT), (int) (p2.x + cosT), (int) (p2.x - cosT),
-                        (int) (prevPointX - cosT) };
-                int[] lastYPoints = { (int) (prevPointY - sinT), (int) (p2.y - sinT), (int) (p2.y + sinT),
-                        (int) (prevPointY + sinT) };
-                g.setColor(currentColor);
-                g.fillPolygon(lastXPoints, lastYPoints, 4);
-            }
-
-            g.setColor(currentColor);
-            g.fillOval(p2.x - 9, p2.y - 9, 18, 18);
+            StripedSegment.draw(g, mv.getPoint(n1), mv.getPoint(n2), colors);
         }
 
         void addFixVariants(Map<Character, List<Way>> fixVariants) {
