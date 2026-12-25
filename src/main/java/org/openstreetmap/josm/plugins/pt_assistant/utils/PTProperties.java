@@ -95,9 +95,6 @@ public final class PTProperties {
         new BooleanProperty("pt_assistant.stop-area-tests", false);
     public static final BooleanProperty PROCEED_WITHOUT_FIX =
         new BooleanProperty("pt_assistant.proceed-without-fix", true);
-    /** Whether the first and last stop of a route that is changed anyway get the roles for getting on or off only. */
-    public static final BooleanProperty END_STOP_ROLES =
-        new BooleanProperty("pt_assistant.end-stop-roles", false);
     public static final BooleanProperty INCLUDE_NON_PT_ROUTES =
         new BooleanProperty("pt_assistant.include-non-pt-routes", false);
 

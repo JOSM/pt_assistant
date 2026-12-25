@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 
 import java.util.List;
 
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.Preferences;
@@ -16,7 +15,6 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.spi.preferences.Config;
 
 class EndStopRolesTest {
@@ -25,14 +23,8 @@ class EndStopRolesTest {
     private long id = 1;
 
     @BeforeEach
-    void turnOn() {
+    void initConfig() {
         Config.setPreferencesInstance(new Preferences());
-        PTProperties.END_STOP_ROLES.put(true);
-    }
-
-    @AfterEach
-    void turnOff() {
-        PTProperties.END_STOP_ROLES.put(false);
     }
 
     private Node node(double lon, double lat, String kind, String name) {
@@ -115,7 +107,7 @@ class EndStopRolesTest {
         Relation r = route(a, onlyOff, wasLast);
         // B is no end of the route: that one can only get off there comes from elsewhere
         assertEquals(List.of("platform_entry_only", "platform_exit_only", "platform", "platform_exit_only"),
-            roles(EndStopRoles.afterChange(r, List.of(a, onlyOff, wasLast, platform(4.03, "D")))));
+            roles(EndStopRoles.afterChange(r, List.of(a, onlyOff, wasLast, platform(4.03, "D")), route -> true)));
     }
 
     @Test
@@ -124,12 +116,11 @@ class EndStopRolesTest {
         RelationMember b = platform(4.01, "B");
         Relation r = route(a, b);
         List<RelationMember> same = List.of(a, b);
-        assertSame(same, EndStopRoles.afterChange(r, same));
+        assertSame(same, EndStopRoles.afterChange(r, same, route -> true));
 
         List<RelationMember> longer = List.of(a, b, platform(4.02, "C"));
         assertEquals(List.of("platform_entry_only", "platform", "platform_exit_only"),
-            roles(EndStopRoles.afterChange(r, longer)));
-        PTProperties.END_STOP_ROLES.put(false);
-        assertSame(longer, EndStopRoles.afterChange(r, longer));
+            roles(EndStopRoles.afterChange(r, longer, route -> true)));
+        assertSame(longer, EndStopRoles.afterChange(r, longer, route -> false));
     }
 }

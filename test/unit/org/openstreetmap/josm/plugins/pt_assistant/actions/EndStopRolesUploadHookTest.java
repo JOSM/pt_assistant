@@ -45,12 +45,13 @@ class EndStopRolesUploadHookTest {
         DataSet ds = new DataSet();
         Relation r = route(ds, "2");
         Relation old = route(ds, "1");
-        List<Command> commands = EndStopRolesUploadHook.commands(List.of(r, old, r.getMember(0).getMember()));
+        List<Command> commands = EndStopRolesUploadHook.commands(List.of(r, old, r.getMember(0).getMember()), route -> true);
         assertEquals(1, commands.size());
+        assertTrue(EndStopRolesUploadHook.commands(List.of(r, old), route -> false).isEmpty());
         commands.get(0).executeCommand();
         assertEquals(List.of("platform_entry_only", "platform", "platform_exit_only"),
             r.getMembers().stream().map(RelationMember::getRole).toList());
-        assertTrue(EndStopRolesUploadHook.commands(List.of(r, old)).isEmpty());
+        assertTrue(EndStopRolesUploadHook.commands(List.of(r, old), route -> true).isEmpty());
         commands.get(0).undoCommand();
         assertEquals("platform", r.getMember(0).getRole());
     }

@@ -5,18 +5,18 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /**
  * The roles that say that one can only get on at the first stop of a route and only get off at the last one:
  * {@code platform_entry_only} and {@code stop_entry_only}, {@code platform_exit_only} and {@code stop_exit_only}.
- * Not every mapper wants them, so they are only given if {@link PTProperties#END_STOP_ROLES} is on, and only to a
- * route that is changed for another reason.
+ * Not every mapper wants them, so they are only given if the GTFS profile of the operator says so, and only
+ * to a route that is changed for another reason.
  */
 public final class EndStopRoles {
 
@@ -31,19 +31,20 @@ public final class EndStopRoles {
      *
      * @param route the route, as it is before the change
      * @param after the members the change gives it
-     * @return {@code after} itself if the option is off, the relation is no PTv2 route, or the change leaves the
+     * @param wanted tells for which routes the user wants these roles
+     * @return {@code after} itself if they are not wanted, the relation is no PTv2 route, or the change leaves the
      * members as they are; else the members with those roles. A stop that was the first or the last one and is not any
      * more gets its plain role back. The other stops keep their roles: a feed or a mapper can say the same of them
      */
-    public static List<RelationMember> afterChange(Relation route, List<RelationMember> after) {
-        if (!PTProperties.END_STOP_ROLES.get() || !RouteUtils.isVersionTwoPTRoute(route)
-                || after.equals(route.getMembers())) {
+    public static List<RelationMember> afterChange(Relation route, List<RelationMember> after,
+            Predicate<Relation> wanted) {
+        if (!RouteUtils.isVersionTwoPTRoute(route) || after.equals(route.getMembers()) || !wanted.test(route)) {
             return after;
         }
         return assign(route.getMembers(), after);
     }
 
-    /** Returns the members with the roles of the first and last stop, whatever the option says. */
+    /** Returns the members with the roles of the first and last stop, whether they are wanted or not. */
     public static List<RelationMember> assign(List<RelationMember> before, List<RelationMember> after) {
         List<RelationMember> out = new ArrayList<>(after);
         Set<OsmPrimitive> oldFirst = primitives(before, end(before, true));

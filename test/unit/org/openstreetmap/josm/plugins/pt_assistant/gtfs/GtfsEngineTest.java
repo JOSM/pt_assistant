@@ -39,7 +39,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSchedule;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.spi.preferences.Config;
 
 class GtfsEngineTest {
@@ -552,18 +551,14 @@ class GtfsEngineTest {
         GtfsOsmIntegrator.buildApplyVariantCommand(ds, route, variant, null, stops, null, false).executeCommand();
         Relation created = ds.getRelations().iterator().next();
         assertEquals(List.of("platform", "platform"), created.getMembers().stream().map(RelationMember::getRole).toList());
-        PTProperties.END_STOP_ROLES.put(true);
-        try {
-            Command nothing = GtfsOsmIntegrator.buildApplyVariantCommand(ds, route, variant, null, stops, created, false);
-            assertTrue(nothing.getChildren().isEmpty(), "the roles are no reason to change the route");
+        GtfsOperatorProfile profile = GtfsOperatorProfile.GENERIC.withEndStopRoles(true);
+        Command nothing = GtfsOsmIntegrator.buildApplyVariantCommand(ds, route, variant, null, stops, created, false, profile);
+        assertTrue(nothing.getChildren().isEmpty(), "the roles are no reason to change the route");
 
-            created.put("to", "Elsewhere");
-            GtfsOsmIntegrator.buildApplyVariantCommand(ds, route, variant, null, stops, created, false).executeCommand();
-            assertEquals(List.of("platform_entry_only", "platform_exit_only"),
-                created.getMembers().stream().map(RelationMember::getRole).toList());
-        } finally {
-            PTProperties.END_STOP_ROLES.put(false);
-        }
+        created.put("to", "Elsewhere");
+        GtfsOsmIntegrator.buildApplyVariantCommand(ds, route, variant, null, stops, created, false, profile).executeCommand();
+        assertEquals(List.of("platform_entry_only", "platform_exit_only"),
+            created.getMembers().stream().map(RelationMember::getRole).toList());
     }
 
     @Test

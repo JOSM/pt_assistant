@@ -34,7 +34,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSc
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopAdjacency;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 
 /**
@@ -716,7 +715,7 @@ public final class GtfsOsmIntegrator {
         // a route the feed changes nothing about is not changed for the roles of its first and last stop either
         boolean changed = existingMatch == null || !target.getKeys().equals(existingMatch.getKeys())
             || !target.getMembers().equals(existingMatch.getMembers());
-        if (changed && PTProperties.END_STOP_ROLES.get()) {
+        if (changed && activeProfile.hasEndStopRoles()) {
             target.setMembers(EndStopRoles.assign(existingMatch == null ? List.of() : existingMatch.getMembers(),
                 target.getMembers()));
         }

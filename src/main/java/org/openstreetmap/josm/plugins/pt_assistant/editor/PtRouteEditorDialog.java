@@ -55,6 +55,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.HighlightHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.data.EndStopRoles;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.network.LineInfo;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
 import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
@@ -465,7 +466,8 @@ public final class PtRouteEditorDialog extends JDialog {
         if (edited.equals(relation.getMembers())) {
             return;
         }
-        List<RelationMember> members = EndStopRoles.afterChange(relation, edited);
+        List<RelationMember> members = EndStopRoles.afterChange(relation, edited,
+            GtfsOperatorProfile.wantsEndStopRoles());
         notice.setForeground(new Color(0xB71C1C));
         UndoRedoHandler.getInstance().add(new ChangeMembersCommand(relation, members) {
             @Override
