@@ -46,6 +46,7 @@ public class DuckDbGtfsFeed {
     private final Path directory;
     private final Path normalizedDirectory;
     private final Map<String, Set<String>> columnsCache = new ConcurrentHashMap<>();
+    private volatile GtfsShapes.StopIndex stopIndex;
 
     public DuckDbGtfsFeed(Path directory) {
         this.directory = Objects.requireNonNull(directory, "directory");
@@ -453,6 +454,14 @@ public class DuckDbGtfsFeed {
         return result;
     }
 
+    /**
+     * Returns the shapes that say something about the road: those that only connect the stops with straight lines
+     * are left out.
+     *
+     * @param shapeIds the ids of the shapes
+     * @return the points of the shapes by shape id
+     * @throws SQLException if the feed cannot be read
+     */
     public Map<String, List<GtfsShapePoint>> loadShapes(Collection<String> shapeIds) throws SQLException {
         List<String> nonEmpty = shapeIds == null ? List.of()
             : shapeIds.stream().filter(s -> s != null && !s.isBlank()).distinct().collect(Collectors.toList());
@@ -465,6 +474,114 @@ public class DuckDbGtfsFeed {
     }
 
     private Map<String, List<GtfsShapePoint>> loadShapes(Connection conn, Collection<String> shapeIds)
+        throws SQLException {
+        Map<String, List<GtfsShapePoint>> shapes = loadAllShapes(conn, shapeIds);
+        if (!shapes.isEmpty()) {
+            GtfsShapes.StopIndex stops = stopIndex(conn);
+            shapes.values().removeIf(shape -> GtfsShapes.onlyConnectsStops(shape, stops));
+        }
+        return shapes;
+    }
+
+    /** Returns which of the shapes {@link #loadShapes} leaves out as they only connect the stops. */
+    Set<String> shapesThatOnlyConnectStops(Collection<String> shapeIds) throws SQLException {
+        if (shapeIds.isEmpty() || !hasTable("shapes")) {
+            return Set.of();
+        }
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            GtfsShapes.StopIndex stops = stopIndex(conn);
+            Map<String, List<GtfsShapePoint>> shapes = loadAllShapes(conn, shapeIds);
+            shapes.values().removeIf(shape -> !GtfsShapes.onlyConnectsStops(shape, stops));
+            return shapes.keySet();
+        }
+    }
+
+    private GtfsShapes.StopIndex stopIndex(Connection conn) throws SQLException {
+        GtfsShapes.StopIndex index = stopIndex;
+        if (index == null) {
+            index = new GtfsShapes.StopIndex();
+            if (hasTable("stops")) {
+                try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(
+                    "SELECT lat, lon FROM (SELECT TRY_CAST(stop_lat AS DOUBLE) AS lat, TRY_CAST(stop_lon AS DOUBLE) AS lon FROM "
+                        + tableExpr("stops") + ") WHERE lat IS NOT NULL AND lon IS NOT NULL")) {
+                    while (rs.next()) {
+                        index.add(rs.getDouble(1), rs.getDouble(2));
+                    }
+                }
+            }
+            stopIndex = index;
+        }
+        return index;
+    }
+
+    /** Returns whether the feed says of any trip which shape it has. */
+    boolean linksShapes() throws SQLException {
+        if (!hasTable("trips") || !hasColumn("trips", "shape_id")) {
+            return false;
+        }
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT 1 FROM " + tableExpr("trips")
+                 + " WHERE TRIM(COALESCE(CAST(shape_id AS VARCHAR), '')) <> '' LIMIT 1")) {
+            return rs.next();
+        }
+    }
+
+    /**
+     * Finds the shapes that follow the road and pass the stops of a variant, for a feed that does not say which
+     * shape a trip has.
+     *
+     * @param variants the variants
+     * @param stops their stops by id
+     * @return per variant the shapes that fit, the closest first; empty if none does
+     * @throws SQLException if the feed cannot be read
+     */
+    Map<GtfsVariant, List<GtfsShapes.Candidate>> findShapes(Collection<GtfsVariant> variants, Map<String, GtfsStop> stops)
+        throws SQLException {
+        Map<GtfsVariant, List<GtfsShapes.Candidate>> found = new IdentityHashMap<>();
+        if (variants.isEmpty() || !hasTable("shapes")) {
+            return found;
+        }
+        try (Connection conn = DuckDbBridge.openConnection()) {
+            Map<String, GtfsShapePoint[]> ends = shapeEnds(conn);
+            Map<GtfsVariant, List<String>> near = new IdentityHashMap<>();
+            for (GtfsVariant variant : variants) {
+                List<GtfsStop> path = variant.getStopIds().stream().map(stops::get).toList();
+                // a stop without a position cannot be checked
+                if (path.size() >= 2 && path.stream().allMatch(stop -> stop != null && stop.hasValidCoords())) {
+                    near.put(variant, ends.entrySet().stream()
+                        .filter(e -> GtfsShapes.startsAndEndsAt(path, e.getValue()[0], e.getValue()[1]))
+                        .map(Map.Entry::getKey).toList());
+                }
+            }
+            Map<String, List<GtfsShapePoint>> shapes = loadShapes(conn,
+                near.values().stream().flatMap(List::stream).distinct().toList());
+            for (Map.Entry<GtfsVariant, List<String>> entry : near.entrySet()) {
+                Map<String, List<GtfsShapePoint>> own = new LinkedHashMap<>();
+                entry.getValue().stream().filter(shapes::containsKey).forEach(id -> own.put(id, shapes.get(id)));
+                found.put(entry.getKey(),
+                    GtfsShapes.candidates(entry.getKey().getStopIds().stream().map(stops::get).toList(), own));
+            }
+        }
+        return found;
+    }
+
+    /** Returns the first and the last point of every shape. */
+    private Map<String, GtfsShapePoint[]> shapeEnds(Connection conn) throws SQLException {
+        Map<String, GtfsShapePoint[]> ends = new LinkedHashMap<>();
+        String sql = "SELECT sid, arg_min(lat, seq), arg_min(lon, seq), arg_max(lat, seq), arg_max(lon, seq) FROM ("
+            + "SELECT CAST(shape_id AS VARCHAR) AS sid, TRY_CAST(shape_pt_lat AS DOUBLE) AS lat, "
+            + "TRY_CAST(shape_pt_lon AS DOUBLE) AS lon, COALESCE(TRY_CAST(shape_pt_sequence AS INTEGER), 0) AS seq FROM "
+            + tableExpr("shapes") + ") WHERE lat IS NOT NULL AND lon IS NOT NULL AND sid IS NOT NULL GROUP BY sid ORDER BY sid";
+        try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
+            while (rs.next()) {
+                ends.put(rs.getString(1), new GtfsShapePoint[] {new GtfsShapePoint(rs.getDouble(2), rs.getDouble(3), 0),
+                    new GtfsShapePoint(rs.getDouble(4), rs.getDouble(5), 0)});
+            }
+        }
+        return ends;
+    }
+
+    private Map<String, List<GtfsShapePoint>> loadAllShapes(Connection conn, Collection<String> shapeIds)
         throws SQLException {
         Map<String, List<GtfsShapePoint>> result = new LinkedHashMap<>();
         List<String> nonEmpty = shapeIds == null ? List.of()
