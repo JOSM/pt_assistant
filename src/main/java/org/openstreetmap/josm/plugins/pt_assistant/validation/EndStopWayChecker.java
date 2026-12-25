@@ -18,8 +18,6 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
-import org.openstreetmap.josm.gui.MainApplication;
-import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.HelperJournal;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteMembers;
@@ -169,14 +167,7 @@ final class EndStopWayChecker {
                 : tr("the OSM cache has it as the way of the last stop, {0}; it still has to be connected to the "
                     + "rest of the route", stop));
             RoutingHelperChoicePanel.showLogOnly(journal);
-            relation.getDataSet().setSelected(List.of(plan.stop(), plan.way()));
-            List<OsmDataLayer> layers = MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class);
-            for (OsmDataLayer layer : layers) {
-                if (layer.data == relation.getDataSet()) {
-                    Checker.showRelationEditorAndZoom(layer, relation, List.of(plan.way(), plan.stop()), false);
-                    break;
-                }
-            }
+            FixDisplay.show(relation, List.of(plan.way(), plan.stop()));
         }
     }
 }

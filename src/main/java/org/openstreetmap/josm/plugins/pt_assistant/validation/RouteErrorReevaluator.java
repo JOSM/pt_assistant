@@ -78,6 +78,9 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
                 PTAssistantValidatorTest.ERROR_CODE_TRIVIAL_FIX, PTAssistantValidatorTest.ERROR_CODE_STUB_GAP),
             error -> List.of(error.getCode(), new HashSet<Object>(error.getPrimitives())),
             RouteErrorReevaluator::sortingErrors),
+        // stops that are not in the order of the ways: there is one such error for a route, told by its message
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_ORDER), TestError::getMessage,
+            RouteErrorReevaluator::stopOrderErrors),
         // a way that is passed against its oneway direction, told by the ways it highlights
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_DIRECTION),
             error -> new HashSet<Object>(error.getHighlighted()), RouteErrorReevaluator::directionErrors),
@@ -271,6 +274,22 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         RouteChecker checker = new RouteChecker(route, new PTAssistantValidatorTest());
         checker.performSortingTest();
         return checker.getErrors();
+    }
+
+    /**
+     * Finds whether the stops of a route are in the order of its ways now.
+     *
+     * @param route the route relation
+     * @return the stop order error; null if the route cannot be checked now, or its ways are not in order
+     */
+    static Collection<TestError> stopOrderErrors(Relation route) {
+        if (!canCheck(route)) {
+            return null;
+        }
+        PTAssistantValidatorTest test = new PTAssistantValidatorTest();
+        RouteChecker checker = new RouteChecker(route, test);
+        checker.performSortingTest();
+        return checker.areWaysInOrder() ? StopOrderChecker.check(test, route) : null;
     }
 
     /**

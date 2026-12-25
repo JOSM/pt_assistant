@@ -1,27 +1,22 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
+import static org.openstreetmap.josm.tools.I18n.tr;
+
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 
-import javax.swing.SwingUtilities;
-
-import org.openstreetmap.josm.actions.AutoScaleAction;
+import org.openstreetmap.josm.command.ChangeMembersCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SelectCommand;
+import org.openstreetmap.josm.command.SequenceCommand;
 import org.openstreetmap.josm.data.osm.Node;
-import org.openstreetmap.josm.data.osm.OsmDataManager;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
-import org.openstreetmap.josm.gui.MainApplication;
-import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
-import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
-import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
 /**
@@ -140,62 +135,24 @@ public abstract class Checker {
             return null;
         }
 
-        Collection<? extends OsmPrimitive> primitives = testError.getPrimitives();
-        Relation originalRelation = (Relation) primitives.iterator().next();
-        ArrayList<OsmPrimitive> primitivesToZoom = new ArrayList<>();
-        for (Object primitiveToZoom : testError.getHighlighted()) {
-            primitivesToZoom.add((OsmPrimitive) primitiveToZoom);
+        Relation route = (Relation) testError.getPrimitives().iterator().next();
+        List<OsmPrimitive> primitives = new ArrayList<>();
+        for (Object highlighted : testError.getHighlighted()) {
+            primitives.add((OsmPrimitive) highlighted);
         }
-
-        SelectCommand command = new SelectCommand(OsmDataManager.getInstance().getEditDataSet(), primitivesToZoom);
-
-        List<OsmDataLayer> listOfLayers = MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class);
-        for (OsmDataLayer osmDataLayer : listOfLayers) {
-            if (osmDataLayer.data == originalRelation.getDataSet()) {
-
-                final OsmDataLayer layerParameter = osmDataLayer;
-                final Relation relationParameter = originalRelation;
-                final Collection<OsmPrimitive> zoomParameter = primitivesToZoom;
-                // a missing stop_position at the end of the route is shown, not rewritten:
-                final boolean reorder = testError.getCode() != PTAssistantValidatorTest.ERROR_CODE_END_STOP;
-
-                if (SwingUtilities.isEventDispatchThread()) {
-                    showRelationEditorAndZoom(layerParameter, relationParameter, zoomParameter, reorder);
-
-                } else {
-
-                    SwingUtilities.invokeLater(() -> showRelationEditorAndZoom(layerParameter, relationParameter, zoomParameter, reorder));
-                }
-                return command;
-            }
+        if (FixDisplay.layerOf(route) == null) {
+            return null;
         }
-
-        return null;
+        FixDisplay.show(route, primitives);
+        Command select = new SelectCommand(route.getDataSet(), primitives);
+        // put stop-related members to the front and edit roles if necessary; a missing stop_position at the end of
+        // the route is shown, not rewritten
+        List<RelationMember> members = listStopMembers(route);
+        members.addAll(listNotStopMembers(route));
+        if (testError.getCode() == PTAssistantValidatorTest.ERROR_CODE_END_STOP || members.equals(route.getMembers())) {
+            return select;
+        }
+        Command order = FixDisplay.showAfter(new ChangeMembersCommand(route, members), List.of(route));
+        return new SequenceCommand(tr("Put the stops of the route before its ways"), order, select);
     }
-
-    static void showRelationEditorAndZoom(OsmDataLayer layer, Relation r, Collection<OsmPrimitive> primitives,
-            boolean reorder) {
-
-        // zoom to problem:
-        AutoScaleAction.zoomTo(primitives);
-
-        if (reorder) {
-            // put stop-related members to the front and edit roles if necessary:
-            List<RelationMember> sortedRelationMembers = listStopMembers(r);
-            sortedRelationMembers.addAll(listNotStopMembers(r));
-            r.setMembers(sortedRelationMembers);
-        }
-
-        // create editor:
-        RelationEditor editor = RelationEditor.getEditor(layer, r,
-                r.getMembersFor(primitives));
-
-        // open editor:
-        editor.setVisible(true);
-
-        // make the current relation purple in the pt_assistant layer:
-        PTAssistantLayerManager.PTLM.getLayer().repaint(r);
-
-    }
-
 }

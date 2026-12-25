@@ -348,8 +348,11 @@ public final class PtRouteEditorDialog extends JDialog {
     }
 
     private void sortStops() {
-        RouteMemberWriter.Stops stops = stops();
-        apply(RouteMemberWriter.sortAlongPath(stops, positions(stops)), tr("Sort stops along the route"));
+        StopOrder order = StopOrder.of(relation);
+        apply(order.sorted(), tr("Sort stops along the route"));
+        if (order.state() == StopOrder.State.WAYS_DIFFER) {
+            notice.setText(tr("The ways run the wrong way past some of the stops. The order of the stops was kept."));
+        }
     }
 
     private void reverse() {

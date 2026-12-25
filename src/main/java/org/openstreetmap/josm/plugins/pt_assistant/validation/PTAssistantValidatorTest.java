@@ -82,6 +82,7 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_GTFS_STOP_ORDER = 37_075;
     public static final int ERROR_CODE_STUB_GAP = 37_076;
     public static final int ERROR_CODE_ROUTE_MASTER_MEMBER = 37_077;
+    public static final int ERROR_CODE_STOP_ORDER = 37_078;
 
     private List<org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry> loadedGpxTracks =
         List.of();
@@ -268,6 +269,9 @@ public class PTAssistantValidatorTest extends Test {
         routeChecker.performSortingTest();
 
         List<TestError> routeCheckerErrors = routeChecker.getErrors();
+        if (routeChecker.areWaysInOrder()) {
+            errors.addAll(StopOrderChecker.check(this, r));
+        }
 
         SegmentChecker segmentChecker = new SegmentChecker(r, this);
         segmentChecker.setManager(manager);
@@ -408,30 +412,29 @@ public class PTAssistantValidatorTest extends Test {
                 || testError.getCode() == ERROR_CODE_CONSTRUCTION
                 || testError.getCode() == ERROR_CODE_DIRECTION
                 || testError.getCode() == ERROR_CODE_END_STOP) {
-            commands.add(WayChecker.fixErrorByZooming(testError));
+            commands.add(Checker.fixErrorByZooming(testError));
         }
 
         if (testError.getCode() == ERROR_CODE_END_STOP_WAY) {
             Command addWay = EndStopWayChecker.fix(testError);
             if (addWay != null) {
                 commands.add(addWay);
+            } else {
+                FixDisplay.nothingChanged((Relation) testError.getPrimitives().iterator().next());
             }
         }
 
         if (testError.getCode() == ERROR_CODE_STUB_GAP) {
-            Command remove = RouteChecker.fixStubError(testError);
-            if (remove != null) {
-                commands.add(remove);
-            }
+            commands.add(shown(testError, RouteChecker.fixStubError(testError)));
         }
 
         if (testError.getCode() == ERROR_CODE_TRIVIAL_FIX) {
-            commands.add(RouteChecker.fixTrivialError(testError));
+            commands.add(shown(testError, RouteChecker.fixTrivialError(testError)));
         }
 
         if (testError.getCode() == ERROR_CODE_SORTING
                 || testError.getCode() == ERROR_CODE_PARTIAL_SORTING) {
-            commands.add(RouteChecker.fixSortingError(testError));
+            commands.add(shown(testError, RouteChecker.fixSortingError(testError)));
         }
 
         if (testError.getCode() == ERROR_CODE_FIRST_LAST_STOP_WAY_TAG) {
@@ -440,7 +443,11 @@ public class PTAssistantValidatorTest extends Test {
 
         if (testError.getCode() == ERROR_CODE_SOLITARY_STOP_POSITION
                 || testError.getCode() == ERROR_CODE_PLATFORM_PART_OF_HIGHWAY) {
-            commands.add(NodeChecker.fixError(testError));
+            Command retag = NodeChecker.fixError(testError);
+            if (retag != null) {
+                commands.add(retag);
+                commands.add(new SelectCommand(retag.getAffectedDataSet(), List.of(testError.getPrimitives().iterator().next())));
+            }
         }
 
         if (testError.getCode() == ERROR_CODE_STOP_NOT_SERVED) {
@@ -448,7 +455,9 @@ public class PTAssistantValidatorTest extends Test {
         }
 
         if (testError.getCode() == ERROR_CODE_STOP_BY_STOP) {
-            commands.add(SegmentChecker.fixError(testError));
+            // null if the mapper has to pick a variant first
+            Command repair = SegmentChecker.fixError(testError);
+            commands.add(repair == null ? null : shown(testError, repair));
             // make sure the primitives of this testError are selected:
             Collection<OsmPrimitive> primitivesToSelect = new ArrayList<>();
             for (Object obj : testError.getPrimitives()) {
@@ -469,6 +478,15 @@ public class PTAssistantValidatorTest extends Test {
         }
 
         return new SequenceCommand(tr("Fix error"), commands);
+    }
+
+    /** Has the mapper see what the fix does to the route of the error, or that it does nothing. */
+    private static Command shown(TestError testError, Command fix) {
+        Relation route = (Relation) testError.getPrimitives().iterator().next();
+        if (fix == null) {
+            FixDisplay.nothingChanged(route);
+        }
+        return FixDisplay.showAfter(fix, List.of(route));
     }
 
     public void addFixVariants(List<List<PTWay>> fixVariants) {
