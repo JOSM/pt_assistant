@@ -109,6 +109,31 @@ class WayUtilsTest {
     }
 
     @Test
+    void testAccessNoWithMotorVehicleAllowedIsSuitableForBusesUnlessTheyAreExcluded() {
+        Way road = new Way();
+        road.put("highway", "residential");
+        road.put("access", "no");
+        road.put("motor_vehicle", "yes");
+        assertTrue(WayUtils.isSuitableForBuses(road), "a bus is a motor vehicle");
+
+        road.put("bus", "no");
+        assertFalse(WayUtils.isSuitableForBuses(road), "bus=no is more specific");
+        road.remove("bus");
+        road.put("psv", "no");
+        assertFalse(WayUtils.isSuitableForBuses(road), "psv=no is more specific");
+        road.remove("psv");
+
+        road.put("motor_vehicle", "private");
+        assertFalse(WayUtils.isSuitableForBuses(road));
+        road.put("motor_vehicle", "no");
+        assertFalse(WayUtils.isSuitableForBuses(road));
+
+        road.put("motor_vehicle", "yes");
+        road.put("highway", "footway");
+        assertFalse(WayUtils.isSuitableForBuses(road), "only the access is lifted, the road type still counts");
+    }
+
+    @Test
     void testIsSuitableForBusesHandlesDirectionalAndNonNoBusOrPsvValues() {
         Way busBackwardPermissive = new Way();
         busBackwardPermissive.put("highway", "pedestrian");

@@ -153,6 +153,14 @@ public final class WayUtils {
         return way.hasTag("bus", "no") || way.hasTag("psv", "no");
     }
 
+    /**
+     * Returns whether motor vehicles are explicitly allowed on the way and buses are not excluded from that. Some
+     * roads are tagged {@code access=no} with {@code motor_vehicle=yes}: a bus is a motor vehicle, so it may pass.
+     */
+    public static boolean isOpenToBusesAsMotorVehicles(Way way) {
+        return way.hasTag("motor_vehicle", "yes", "designated", "permissive") && !forbidsBusAndPsv(way);
+    }
+
     public static boolean isSuitableForBuses(Way way) {
         if (way == null) {
             return false;
@@ -161,7 +169,7 @@ public final class WayUtils {
             return true;
         }
         boolean hasBusOrPsvOverride = hasPositiveBusOrPsvAccess(way);
-        if (way.hasTag("access", "no") && !hasBusOrPsvOverride) {
+        if (way.hasTag("access", "no") && !hasBusOrPsvOverride && !isOpenToBusesAsMotorVehicles(way)) {
             return false;
         }
         if (hasBusOrPsvOverride && way.hasKey("highway")) {
