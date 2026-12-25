@@ -47,7 +47,7 @@ import org.openstreetmap.josm.tools.Logging;
  * <p>Built-in profiles live in {@code /data/gtfs/profiles/}; user-editable community profiles
  * can be placed in {@code <josm-user-data>/plugins/pt_assistant/gtfs-profiles/*.json}.
  */
-public final class GtfsOperatorProfile {
+public final class GtfsOperatorProfile implements Cloneable {
 
     private static final List<String> BUILTIN_PROFILES = List.of(
         "/data/gtfs/profiles/generic.json",
@@ -94,7 +94,7 @@ public final class GtfsOperatorProfile {
     /** How the reference that OSM has for a stop follows from its stop_id; null if it is not made from that. */
     private final GtfsStopRefRule stopRefRule;
     /** Whether the first and last stop of a route get the roles for getting on or off only. */
-    private final boolean endStopRoles;
+    private boolean endStopRoles;
     /** The operators of a feed with several agencies, by agency_id; empty if the operator above runs all of it. */
     private final Map<String, AgencyTags> agencies;
     /** The agencies that call at each stop of the loaded feed, by stop_id. Not a setting: it is not saved. */
@@ -575,6 +575,15 @@ public final class GtfsOperatorProfile {
                 .toList());
     }
 
+    /** Returns a copy with all settings, of which the caller can change one. */
+    private GtfsOperatorProfile copy() {
+        try {
+            return (GtfsOperatorProfile) clone();
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     /** Returns whether vehicles drive on the left in this operator's area. */
     public boolean isLeftHandTraffic() {
         return leftHandTraffic;
@@ -633,11 +642,9 @@ public final class GtfsOperatorProfile {
 
     /** Returns a copy of this profile that gives the first and last stop of a route those roles, or does not. */
     public GtfsOperatorProfile withEndStopRoles(boolean wanted) {
-        return new GtfsOperatorProfile(wanted, id, name, autoDetectRouteIdPrefix, operatorTag, operatorRefKey,
-            stopRefKeys, lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
-            stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
-            stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies);
+        GtfsOperatorProfile out = copy();
+        out.endStopRoles = wanted;
+        return out;
     }
 
     /** Returns a test for the routes of which the first and last stop get those roles, as their profile says. */
