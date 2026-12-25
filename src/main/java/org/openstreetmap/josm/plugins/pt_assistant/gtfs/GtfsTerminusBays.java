@@ -85,13 +85,17 @@ final class GtfsTerminusBays {
             return a.getParentStation().equals(b.getParentStation());
         }
         String name = nameWithoutBay(a);
-        return !name.isEmpty() && name.equalsIgnoreCase(nameWithoutBay(b))
-            && a.hasValidCoords() && b.hasValidCoords()
+        return !name.isEmpty() && name.equalsIgnoreCase(nameWithoutBay(b)) && areClose(a, b);
+    }
+
+    /** Returns whether two stops are close enough to be bays of one station. */
+    static boolean areClose(GtfsStop a, GtfsStop b) {
+        return a.hasValidCoords() && b.hasValidCoords()
             && GtfsStopChangeAnalyzer.haversineMeters(a.getLat(), a.getLon(), b.getLat(), b.getLon())
                 <= MAX_BAY_DISTANCE_METRES;
     }
 
-    private static String nameWithoutBay(GtfsStop stop) {
+    static String nameWithoutBay(GtfsStop stop) {
         PlatformInName.Split split = PlatformInName.DEFAULT.split(stop.getStopName());
         return split == null ? stop.getStopName() : split.name();
     }

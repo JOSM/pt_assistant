@@ -43,6 +43,7 @@ public class DuckDbGtfsFeed {
 
     private static final String UNIT_SEP = "\u001F";
     private static final Pattern SAFE_TABLE_NAME = Pattern.compile("[A-Za-z0-9_]+");
+    private volatile Map<String, GtfsVia.Use> stationUse;
     private final Path directory;
     private final Path normalizedDirectory;
     private final Map<String, Set<String>> columnsCache = new ConcurrentHashMap<>();
@@ -396,6 +397,33 @@ public class DuckDbGtfsFeed {
             }
         }
         return agencies;
+    }
+
+    /**
+     * Returns how much each stop of the feed is used, together with the other stops of its station. Read once.
+     *
+     * @return the use by stop_id; empty if the feed has no trips
+     * @throws SQLException if the feed cannot be read
+     */
+    Map<String, GtfsVia.Use> loadStationUse() throws SQLException {
+        Map<String, GtfsVia.Use> use = stationUse;
+        if (use == null) {
+            Map<String, Map<String, Integer>> trips = new HashMap<>();
+            if (hasTable("trips") && hasTable("stop_times")) {
+                try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement();
+                    ResultSet rs = stmt.executeQuery("SELECT CAST(st.stop_id AS VARCHAR), CAST(t.route_id AS VARCHAR), "
+                        + "COUNT(*) FROM " + tableExpr("stop_times") + " st JOIN " + tableExpr("trips")
+                        + " t ON CAST(t.trip_id AS VARCHAR) = CAST(st.trip_id AS VARCHAR) "
+                        + "WHERE st.stop_id IS NOT NULL AND t.route_id IS NOT NULL GROUP BY 1, 2")) {
+                    while (rs.next()) {
+                        trips.computeIfAbsent(rs.getString(1), k -> new HashMap<>()).put(rs.getString(2), rs.getInt(3));
+                    }
+                }
+            }
+            use = GtfsVia.use(loadAllStops().values(), trips);
+            stationUse = use;
+        }
+        return use;
     }
 
     /**

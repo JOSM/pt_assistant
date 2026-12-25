@@ -61,6 +61,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.network.TripWay;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.LineBadges;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopWayFetcher;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -875,7 +876,7 @@ public final class PtRouteEditorDialog extends JDialog {
         }
         network = PtNetwork.forDataSet(dataSet);
         Trip trip = network.trip(relation);
-        String name = relation.get("name");
+        String name = TransportNameFormat.name(relation);
         setTitle(tr("PT route: {0}", name != null ? name : "#" + relation.getUniqueId()));
         title.setText(name != null ? name : tr("Route #{0}", relation.getUniqueId()));
         lineBadges.removeAll();

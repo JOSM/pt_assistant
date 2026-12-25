@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -14,6 +15,7 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.RouteNames;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /**
@@ -151,6 +153,19 @@ public class PTRouteDataManager {
         }
 
         return composedName;
+    }
+
+    /**
+     * Returns the name of the route as the profile of its feed says.
+     *
+     * @param names how the routes of the feed are named
+     * @return the name; empty if it does not go in the name tag
+     */
+    public String getComposedName(RouteNames names) {
+        Map<String, String> all = new HashMap<>(relation.getKeys());
+        all.putAll(tags);
+        return names.nameTag() == RouteNames.NameTag.WRITE
+            ? names.compose(all) : "";
     }
 
     public List<PTStop> getPTStops() {

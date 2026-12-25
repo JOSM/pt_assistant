@@ -14,6 +14,8 @@ import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.gui.mappaint.styleelement.LabelCompositionStrategy.DeriveLabelFromNameTagsCompositionStrategy;
 import org.openstreetmap.josm.gui.preferences.ToolbarPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.spi.preferences.Config;
@@ -127,6 +129,22 @@ class PTWizardTest {
         assertEquals(expected, new ArrayList<>(ToolbarPreferences.getToolString()));
         PTWizard.changeToolbar("icons/splitroundabout", false);
         assertEquals(before, new ArrayList<>(ToolbarPreferences.getToolString()));
+    }
+
+    @Test
+    void thePlatformNumberComesBehindTheNameOnTheMap() {
+        SettingsPage page = new SettingsPage(false);
+        page.selectPlatformOnMap(true);
+        WizardDialog.apply(page.getChanges());
+        Node stop = new Node();
+        stop.put("name", "Station");
+        stop.put("local_ref", "3");
+        assertEquals("Station (3)", new DeriveLabelFromNameTagsCompositionStrategy().compose(stop));
+
+        page.selectPlatformOnMap(false);
+        WizardDialog.apply(page.getChanges());
+        assertEquals("Station", new DeriveLabelFromNameTagsCompositionStrategy().compose(stop));
+        assertEquals(List.of(), page.getChanges());
     }
 
     @Test

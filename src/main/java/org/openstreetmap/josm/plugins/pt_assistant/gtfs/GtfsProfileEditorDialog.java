@@ -99,6 +99,7 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JComboBox<String> stopMembersField;
     private final JComboBox<String> stopUpdateTargetField;
     private final JSpinner temporaryMaxDaysField;
+    private final RouteNamesPanel routeNamesPanel;
     private final JCheckBox openingHoursBox;
     private final JCheckBox shorterOpeningHoursBox;
     private final JTextField stopRefKeysField;
@@ -195,6 +196,8 @@ public class GtfsProfileEditorDialog extends JDialog {
             schedule.shorterVariantOpeningHours());
         this.shorterOpeningHoursBox.setToolTipText(tr("Say when each of the shorter trip patterns that a route stands "
             + "for runs, in the tags that note them"));
+        this.routeNamesPanel = new RouteNamesPanel(profile.getRouteNames(),
+            profile.getOperatorTags().stream().findFirst().orElse(""), names -> { });
         this.stopRefKeysField = new JTextField(String.join(", ", profile.getConfiguredStopRefKeys()), 40);
         GtfsStopRefRule refRule = profile.getStopRefRule();
         this.stopRefPatternField = new JTextField(refRule == null ? "" : refRule.getPattern(), 25);
@@ -269,6 +272,9 @@ public class GtfsProfileEditorDialog extends JDialog {
         tabs.addTab(tr("Name Rules ({0})", ruleTableModel.getRowCount()), buildRulesTab());
         tabs.addTab(tr("City Omissions"), buildCitiesTab());
         tabs.addTab(tr("Operator Metadata"), buildMetadataTab());
+        JPanel routeNamesTab = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 8));
+        routeNamesTab.add(routeNamesPanel);
+        tabs.addTab(tr("Route Names"), routeNamesTab);
         if (agencyTableModel.getRowCount() > 1 || !initialProfile.getAgencies().isEmpty()) {
             tabs.addTab(tr("Agencies ({0})", agencyTableModel.getRowCount()), buildAgenciesTab());
         }
@@ -598,7 +604,8 @@ public class GtfsProfileEditorDialog extends JDialog {
             .withScheduleOptions(new GtfsOperatorProfile.ScheduleOptions(
                 ((Number) temporaryMaxDaysField.getValue()).intValue(),
                 openingHoursBox.isSelected(), shorterOpeningHoursBox.isSelected()))
-            .withAgencies(agencyTableModel.agencies());
+            .withAgencies(agencyTableModel.agencies())
+            .withRouteNames(routeNamesPanel.get());
     }
 
     private void saveProfile() {

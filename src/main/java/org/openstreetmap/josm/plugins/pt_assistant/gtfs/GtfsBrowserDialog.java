@@ -148,6 +148,10 @@ public class GtfsBrowserDialog extends JFrame {
     private Map<String, GtfsRoute> routeById = Map.of();
     private List<VariantRow> currentRows = List.of();
     private Map<String, GtfsStop> currentStops = Map.of();
+    /** How much the stops of the feed are used, by stop_id. */
+    private Map<String, GtfsVia.Use> currentStationUse = Map.of();
+    /** The via stops of the variants in the list that have some. */
+    private Map<GtfsVariant, List<String>> currentVia = Map.of();
     /** When each of the shorter variants that were dropped from the list runs, as for opening_hours. */
     private Map<GtfsVariant, String> currentShorterHours = Map.of();
     private DataSet inspectedDataSet;
@@ -1156,7 +1160,7 @@ public class GtfsBrowserDialog extends JFrame {
         currentStops = Map.of();
         currentShorterHours = Map.of();
         inspectedDataSet = null;
-        tableModel.setRows(List.of(), Map.of(), selectedProfile());
+        tableModel.setRows(List.of(), Map.of(), selectedProfile(), Map.of());
         stopDiffPanel.setGroups(List.of());
         scheduleHeatmapPanel.setSchedules(List.of());
         serviceTimelinePanel.setTimelines(List.of());
@@ -1405,7 +1409,7 @@ public class GtfsBrowserDialog extends JFrame {
                         GtfsOsmIntegrator.atBayOfRoute(v, asList(matchedRel), stops, platformsByRef, activeDs, profileSnapshot),
                         sched, matchedRel));
                 }
-                return new LoadedRouteData(rows, stops, activeDs, shorterHours);
+                return new LoadedRouteData(rows, stops, activeDs, shorterHours, feedSnapshot.loadStationUse());
             }
 
             @Override
@@ -1418,6 +1422,7 @@ public class GtfsBrowserDialog extends JFrame {
                     currentRows = data.rows;
                     currentStops = data.stops;
                     currentShorterHours = data.shorterHours;
+                    currentStationUse = data.stationUse;
                     syncOsmCache(feedIdSnapshot, feedSnapshot, profileSnapshot, data.rows);
                     inspectedDataSet = data.dataSet;
                     applyTableFilter();
@@ -1447,7 +1452,36 @@ public class GtfsBrowserDialog extends JFrame {
         }.execute();
     }
 
+    private Map<String, GtfsLine> lineByRouteId() {
+        Map<String, GtfsLine> lineByRouteId = new HashMap<>();
+        for (GtfsLine line : allLines) {
+            for (String rid : line.getRouteIds()) {
+                lineByRouteId.put(rid, line);
+            }
+        }
+        return lineByRouteId;
+    }
+
+    /** Finds the stops that tell the variants with the same termini apart, whether they are shown or not. */
+    private static Map<GtfsVariant, List<String>> findVia(List<VariantRow> rows, Map<String, GtfsLine> lines,
+        Map<String, GtfsStop> stops, GtfsOperatorProfile profile, Map<String, GtfsVia.Use> use) {
+        int temporaryMaxDays = profile.getScheduleOptions().temporaryMaxDays();
+        List<List<String>> via = GtfsVia.find(rows.stream().map(r -> {
+            GtfsLine line = lines.get(r.variant.getRouteId());
+            return GtfsVia.trail(line == null ? r.variant.getRouteId() : line.getRouteIds().get(0), r.variant, stops, profile,
+                use, r.schedule != null && r.schedule.isShortLived(temporaryMaxDays));
+        }).toList());
+        Map<GtfsVariant, List<String>> result = new IdentityHashMap<>();
+        for (int i = 0; i < via.size(); i++) {
+            if (!via.get(i).isEmpty()) {
+                result.put(rows.get(i).variant, via.get(i));
+            }
+        }
+        return result;
+    }
+
     private void applyTableFilter() {
+        currentVia = findVia(currentRows, lineByRouteId(), currentStops, selectedProfile(), currentStationUse);
         boolean excludeUncommon = excludeUncommonBox.isSelected();
         boolean hideTemporary = hideTemporaryBox.isSelected();
         GtfsOperatorProfile profile = selectedProfile();
@@ -1460,7 +1494,7 @@ public class GtfsBrowserDialog extends JFrame {
             .filter(r -> !excludeUncommon || r.schedule == null || r.schedule.getCategory() != ScheduleCategory.UNCOMMON)
             .filter(r -> !hideTemporary || r.schedule == null || !r.schedule.isShortLived(temporaryMaxDays))
             .collect(Collectors.toList());
-        tableModel.setRows(visible, currentStops, profile);
+        tableModel.setRows(visible, currentStops, profile, currentVia);
         for (int i = 0; i < visible.size(); i++) {
             if (allWereSelected || selectedKeys.contains(variantKey(visible.get(i)))) {
                 int viewRow = variantTable.convertRowIndexToView(i);
@@ -1992,12 +2026,7 @@ public class GtfsBrowserDialog extends JFrame {
         boolean createMissing = createMissingStopsBox.isSelected();
         GtfsOperatorProfile profile = selectedProfile();
 
-        Map<String, GtfsLine> lineByRouteId = new HashMap<>();
-        for (GtfsLine line : allLines) {
-            for (String rid : line.getRouteIds()) {
-                lineByRouteId.put(rid, line);
-            }
-        }
+        Map<String, GtfsLine> lineByRouteId = lineByRouteId();
         Map<GtfsLine, List<GtfsOsmIntegrator.VariantApplySpec>> specsByLine = new LinkedHashMap<>();
         // the profile may leave out when the shorter variants run
         boolean shorterHours = profile.getScheduleOptions().shorterVariantOpeningHours();
@@ -2014,7 +2043,8 @@ public class GtfsBrowserDialog extends JFrame {
                     row.variant.getSubVariants().stream()
                         .map(v -> new GtfsOsmIntegrator.SubVariant(v,
                             shorterHours ? currentShorterHours.getOrDefault(v, "") : ""))
-                        .collect(Collectors.toList())));
+                        .collect(Collectors.toList()),
+                    currentVia.getOrDefault(row.variant, List.of())));
         }
 
         Map<String, String> stopRouteRefs = createMissing ? routeRefsOfMissingStops(ds, selected, profile) : Map.of();
@@ -2094,9 +2124,11 @@ public class GtfsBrowserDialog extends JFrame {
         final DataSet dataSet;
         /** When each of the shorter variants that were dropped runs, as for opening_hours. */
         final Map<GtfsVariant, String> shorterHours;
+        final Map<String, GtfsVia.Use> stationUse;
 
         LoadedRouteData(List<VariantRow> rows, Map<String, GtfsStop> stops, DataSet dataSet,
-            Map<GtfsVariant, String> shorterHours) {
+            Map<GtfsVariant, String> shorterHours, Map<String, GtfsVia.Use> stationUse) {
+            this.stationUse = stationUse;
             this.rows = rows;
             this.stops = stops;
             this.dataSet = dataSet;
@@ -2131,8 +2163,11 @@ public class GtfsBrowserDialog extends JFrame {
         private List<VariantRow> rows = Collections.emptyList();
         private Map<String, GtfsStop> stops = Collections.emptyMap();
         private GtfsOperatorProfile profile = GtfsOperatorProfile.GENERIC;
+        private Map<GtfsVariant, List<String>> via = Map.of();
 
-        void setRows(List<VariantRow> rows, Map<String, GtfsStop> stops, GtfsOperatorProfile profile) {
+        void setRows(List<VariantRow> rows, Map<String, GtfsStop> stops, GtfsOperatorProfile profile,
+            Map<GtfsVariant, List<String>> via) {
+            this.via = via;
             this.rows = rows;
             this.stops = stops;
             this.profile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
@@ -2197,7 +2232,10 @@ public class GtfsBrowserDialog extends JFrame {
             GtfsStop last = stops.get(ids.get(ids.size() - 1));
             String from = first != null ? profile.normalizeStopName(first) : ids.get(0);
             String to = last != null ? profile.normalizeStopName(last) : ids.get(ids.size() - 1);
-            return from + " -> " + to;
+            List<String> path = new ArrayList<>(List.of(from));
+            path.addAll(via.getOrDefault(r.variant, List.of()));
+            path.add(to);
+            return String.join(" -> ", path);
         }
 
         /** Returns the dates a variant runs from and to, and "temporary" if that is a short time for this feed. */

@@ -24,6 +24,7 @@ import javax.swing.UIManager;
 
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
 import org.openstreetmap.josm.plugins.pt_assistant.network.DirectedWay;
 import org.openstreetmap.josm.plugins.pt_assistant.network.LineColors;
 import org.openstreetmap.josm.plugins.pt_assistant.network.LineInfo;
@@ -537,13 +538,11 @@ public final class RouteStripPanel extends JComponent implements Scrollable {
     }
 
     static String stopLabel(PtStop stop) {
-        StringBuilder sb = new StringBuilder(stop.name().isEmpty() ? I18n.tr("(unnamed stop)") : stop.name());
         OsmPrimitive p = stop.primitive();
+        StringBuilder sb = new StringBuilder(TransportNameFormat.withPlatform(
+            stop.name().isEmpty() ? I18n.tr("(unnamed stop)") : stop.name(), p == null ? null : p.get("local_ref")));
         if (p != null) {
             String ref = p.get("ref");
-            if (ref == null) {
-                ref = p.get("local_ref");
-            }
             if (ref != null) {
                 sb.append("  ").append(ref);
             }

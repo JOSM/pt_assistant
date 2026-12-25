@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -45,7 +46,7 @@ import org.openstreetmap.josm.tools.Logging;
  * <p>Built-in profiles live in {@code /data/gtfs/profiles/}; user-editable community profiles
  * can be placed in {@code <josm-user-data>/plugins/pt_assistant/gtfs-profiles/*.json}.
  */
-public final class GtfsOperatorProfile {
+public final class GtfsOperatorProfile implements Cloneable {
 
     private static final List<String> BUILTIN_PROFILES = List.of(
         "/data/gtfs/profiles/generic.json",
@@ -95,6 +96,7 @@ public final class GtfsOperatorProfile {
     private final Map<String, AgencyTags> agencies;
     /** The agencies that call at each stop of the loaded feed, by stop_id. Not a setting: it is not saved. */
     private final Map<String, Set<String>> stopAgencies;
+    private RouteNames routeNames;
 
     /**
      * How the routes and stops of one agency of a feed are tagged in OSM.
@@ -485,7 +487,7 @@ public final class GtfsOperatorProfile {
             networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey, stopDefaultTags,
             excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, stopMembers,
             scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName, null,
-            Map.of(), Map.of());
+            Map.of(), Map.of(), RouteNames.DEFAULT);
     }
 
     private GtfsOperatorProfile(
@@ -513,8 +515,10 @@ public final class GtfsOperatorProfile {
         PlatformInName platformInName,
         GtfsStopRefRule stopRefRule,
         Map<String, AgencyTags> agencies,
-        Map<String, Set<String>> stopAgencies
+        Map<String, Set<String>> stopAgencies,
+        RouteNames routeNames
     ) {
+        this.routeNames = routeNames;
         this.agencies = agencies;
         this.stopAgencies = stopAgencies;
         this.stopRefRule = stopRefRule;
@@ -567,6 +571,15 @@ public final class GtfsOperatorProfile {
                 .toList());
     }
 
+    /** Returns a copy with all settings, of which the caller can change one. */
+    private GtfsOperatorProfile copy() {
+        try {
+            return (GtfsOperatorProfile) clone();
+        } catch (CloneNotSupportedException e) {
+            throw new AssertionError(e);
+        }
+    }
+
     /** Returns whether vehicles drive on the left in this operator's area. */
     public boolean isLeftHandTraffic() {
         return leftHandTraffic;
@@ -581,7 +594,19 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left, stopMembers,
             scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies);
+            stopRefRule, agencies, stopAgencies, routeNames);
+    }
+
+    /** Returns how the routes are named. */
+    public RouteNames getRouteNames() {
+        return routeNames;
+    }
+
+    /** Returns a copy of this profile that names the routes like this. */
+    public GtfsOperatorProfile withRouteNames(RouteNames names) {
+        GtfsOperatorProfile out = copy();
+        out.routeNames = names;
+        return out;
     }
 
     /** Returns what the feed's schedules are used for. */
@@ -598,7 +623,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, options, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies);
+            stopRefRule, agencies, stopAgencies, routeNames);
     }
 
     /** Returns which stops a route relation created from GTFS lists; the platforms unless the profile says else. */
@@ -615,7 +640,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, members,
             scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies);
+            stopRefRule, agencies, stopAgencies, routeNames);
     }
 
     /** Returns which stop primitives receive tag checks and updates from GTFS. */
@@ -633,7 +658,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, effective, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies);
+            stopRefRule, agencies, stopAgencies, routeNames);
     }
 
     /**
@@ -687,7 +712,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, effective,
-            stopRefRule, agencies, stopAgencies);
+            stopRefRule, agencies, stopAgencies, routeNames);
     }
 
     /** Returns how the reference that OSM has for a stop follows from its stop_id, or null if there is no rule. */
@@ -706,7 +731,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            rule, agencies, stopAgencies);
+            rule, agencies, stopAgencies, routeNames);
     }
 
     /**
@@ -741,7 +766,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, normalized, platformInName,
-            stopRefRule, agencies, stopAgencies);
+            stopRefRule, agencies, stopAgencies, routeNames);
     }
 
     /** Returns the explicitly configured operator stop name key, or empty if derived automatically. */
@@ -759,7 +784,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, normalized, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies);
+            stopRefRule, agencies, stopAgencies, routeNames);
     }
 
     /**
@@ -773,7 +798,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies);
+            stopRefRule, agencies, stopAgencies, routeNames);
     }
 
     /**
@@ -789,7 +814,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies);
+            stopRefRule, agencies, stopAgencies, routeNames);
     }
 
     /**
@@ -1007,7 +1032,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, nameKey, disappearedFixme, platformInName,
-            stopRefRule, tags, byStopId);
+            stopRefRule, tags, byStopId, routeNames);
     }
 
     /**
@@ -1149,7 +1174,7 @@ public final class GtfsOperatorProfile {
             lineIdPattern, networkByLinePrefix, converter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies);
+            stopRefRule, agencies, stopAgencies, routeNames);
     }
 
     public String normalizeStopName(String rawName) {
@@ -1284,6 +1309,11 @@ public final class GtfsOperatorProfile {
             .add("temporaryMaxDays", scheduleOptions.temporaryMaxDays())
             .add("openingHours", scheduleOptions.openingHours())
             .add("shorterVariantOpeningHours", scheduleOptions.shorterVariantOpeningHours())
+            .add("routeNameTag", routeNames.nameTag().name().toLowerCase(Locale.ROOT))
+            .add("routeNameLayout", routeNames.layout().name().toLowerCase(Locale.ROOT))
+            .add("routeNameSeparator", routeNames.separator())
+            .add("routeNameAlwaysShown", routeNames.alwaysShown())
+            .add("routeVia", routeNames.via())
             .add("stopDefaultTags", stopTagsObj)
             .add("stopTagsToRemove", stopTagsToRemoveArr)
             .add("stopRefKeys", stopRefs)
@@ -1336,6 +1366,7 @@ public final class GtfsOperatorProfile {
         Path file = userOverrideFile(profile.getId());
         Files.createDirectories(file.getParent());
         Files.writeString(file, profile.toJsonString() + "\n", StandardCharsets.UTF_8);
+        TransportNameFormat.profilesChanged();
         return file;
     }
 
@@ -1368,7 +1399,9 @@ public final class GtfsOperatorProfile {
     }
 
     public static boolean deleteUserOverride(String profileId) throws IOException {
-        return Files.deleteIfExists(userOverrideFile(profileId));
+        boolean deleted = Files.deleteIfExists(userOverrideFile(profileId));
+        TransportNameFormat.profilesChanged();
+        return deleted;
     }
 
     public static List<GtfsOperatorProfile> loadAllProfiles() {
@@ -1543,10 +1576,18 @@ public final class GtfsOperatorProfile {
                     obj.containsKey("platformWords") ? readStringList(obj.getJsonArray("platformWords"))
                         : PlatformInName.DEFAULT_WORDS)
             ).withStopRefRule(GtfsStopRefRule.of(obj.getString("stopRefPattern", ""),
-                obj.getString("stopRefReplacement", ""))).withAgencies(readAgencies(obj));
+                obj.getString("stopRefReplacement", ""))).withAgencies(readAgencies(obj)).withRouteNames(readRouteNames(obj));
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);
         }
+    }
+
+    private static RouteNames readRouteNames(JsonObject obj) {
+        return new RouteNames(
+            RouteNames.NameTag.valueOf(obj.getString("routeNameTag", "write").trim().toUpperCase(Locale.ROOT)),
+            RouteNames.Layout.valueOf(obj.getString("routeNameLayout", "mode").trim().toUpperCase(Locale.ROOT)),
+            obj.getString("routeNameSeparator", "=>"), obj.getBoolean("routeVia", false),
+            obj.getBoolean("routeNameAlwaysShown", false));
     }
 
     private static GtfsNameConverter parseNameConverter(JsonObject obj) {

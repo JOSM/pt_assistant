@@ -75,6 +75,7 @@ public final class GtfsTripChangeAnalyzer {
      * @param openingHours when the variant runs, as for the opening_hours tag; may be empty
      * @param bayGroup the same for the variants that differ only in the bay of a terminus, which are one route; an
      *     empty string for a variant that has no such others
+     * @param via the names of the stops that tell the variant from others with the same termini
      */
     public record GtfsVariantInput(
         GtfsRoute route,
@@ -82,8 +83,14 @@ public final class GtfsTripChangeAnalyzer {
         List<GtfsStopKey> stops,
         boolean temporary,
         String openingHours,
-        String bayGroup
+        String bayGroup,
+        List<String> via
     ) {
+        public GtfsVariantInput(GtfsRoute route, GtfsVariant variant, List<GtfsStopKey> stops, boolean temporary,
+            String openingHours, String bayGroup) {
+            this(route, variant, stops, temporary, openingHours, bayGroup, List.of());
+        }
+
         public GtfsVariantInput(GtfsRoute route, GtfsVariant variant, List<GtfsStopKey> stops, boolean temporary,
             String openingHours) {
             this(route, variant, stops, temporary, openingHours, "");
@@ -224,6 +231,19 @@ public final class GtfsTripChangeAnalyzer {
             folded.getBayVariants().forEach(v -> bayGroups.put(v, group));
         }
         int tempMaxDays = active.getScheduleOptions().temporaryMaxDays();
+        Map<GtfsVariant, List<String>> viaByVariant = new java.util.IdentityHashMap<>();
+        if (active.getRouteNames().via()) {
+            Map<String, GtfsVia.Use> use = feed.loadStationUse();
+            Map<String, String> lines = new HashMap<>();
+            GtfsModels.GtfsLine.groupRoutes(List.copyOf(routesById.values()), active)
+                .forEach(line -> line.getRouteIds().forEach(id -> lines.put(id, line.getRouteIds().get(0))));
+            List<List<String>> via = GtfsVia.find(variants.stream().map(cv -> GtfsVia.trail(
+                lines.getOrDefault(cv.variant().getRouteId(), cv.variant().getRouteId()), cv.variant(), stopsById, active, use,
+                cv.isShortLived(tempMaxDays))).toList());
+            for (int i = 0; i < via.size(); i++) {
+                viaByVariant.put(variants.get(i).variant(), via.get(i));
+            }
+        }
 
         List<GtfsVariantInput> inputs = new ArrayList<>(variants.size());
         Set<GtfsVariantInput> outsideBox = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
@@ -243,7 +263,7 @@ public final class GtfsTripChangeAnalyzer {
             boolean temp = cv.isShortLived(tempMaxDays);
             String hours = safe(cv.openingHours());
             GtfsVariantInput input = new GtfsVariantInput(route, v, List.copyOf(stopKeys), temp, hours,
-                bayGroups.getOrDefault(v, ""));
+                bayGroups.getOrDefault(v, ""), viaByVariant.getOrDefault(v, List.of()));
             inputs.add(input);
             // a variant of a line that passes through the box may itself stay outside it. It still takes part in
             // the matching (it can be a sub-variant of a route in the box), but if unmatched it is not reported:
@@ -594,9 +614,24 @@ public final class GtfsTripChangeAnalyzer {
         if (!toName.isEmpty() && !toName.equals(safe(r.tags().get("to")))) {
             toSet.put("to", toName);
         }
-        if (!ref.isEmpty() && !fromName.isEmpty() && !toName.isEmpty()) {
-            String expectedName = GtfsModels.capitalize(mode) + " " + ref + ": " + fromName + " => " + toName;
-            if (!expectedName.equals(safe(r.tags().get("name")))) {
+        RouteNames names = profile.getRouteNames();
+        if (names.via() && !primary.via().isEmpty() && safe(r.tags().get("via")).isEmpty()) {
+            toSet.put("via", String.join(";", primary.via()));
+        }
+        String name = safe(r.tags().get("name"));
+        if (names.nameTag() == RouteNames.NameTag.REMOVE) {
+            if (!name.isEmpty() && RouteNames.isComposed(name, r.tags())) {
+                toRemove.add("name");
+            }
+        } else if (names.nameTag() == RouteNames.NameTag.WRITE && !ref.isEmpty() && !fromName.isEmpty() && !toName.isEmpty()) {
+            Map<String, String> tags = new HashMap<>(r.tags());
+            tags.putAll(toSet);
+            tags.put("route", mode);
+            if (!profile.getOperatorTag().isEmpty()) {
+                tags.put("operator", profile.getOperatorTag());
+            }
+            String expectedName = names.compose(tags);
+            if (!expectedName.equals(name)) {
                 toSet.put("name", expectedName);
             }
         }
@@ -668,6 +703,9 @@ public final class GtfsTripChangeAnalyzer {
         }
         if (tagsChanged && !toSet.isEmpty()) {
             notes.add(tr("tags: {0}", String.join(", ", toSet.keySet())));
+        }
+        if (toRemove.contains("name")) {
+            notes.add(tr("name tag to remove"));
         }
 
         return new TripChangeRow(
