@@ -97,6 +97,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheSeeder;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheStatus;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheUpdater;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmStopBboxFetcher;
+import org.openstreetmap.josm.plugins.pt_assistant.stoparea.StopAreaCreator;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.tools.Logging;
 import org.openstreetmap.josm.tools.Utils;
@@ -2059,6 +2060,7 @@ public class GtfsBrowserDialog extends JFrame {
         }
         GtfsUnsavedRoutes.remember(ds, touched);
         GtfsFixmeTodo.offerLater(activeLayer, touched);
+        StopAreaCreator.afterRoutes(activeLayer, touched);
         if (!colorChanges.isEmpty()) {
             new Notification(tr("GTFS color overrode existing OSM color:\n{0}", String.join("\n", colorChanges)))
                 .setIcon(JOptionPane.WARNING_MESSAGE)

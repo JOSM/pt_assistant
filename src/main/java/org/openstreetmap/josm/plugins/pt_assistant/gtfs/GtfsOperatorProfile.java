@@ -9,6 +9,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashSet;
@@ -21,6 +22,7 @@ import java.util.Set;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import jakarta.json.Json;
@@ -35,10 +37,12 @@ import jakarta.json.JsonWriter;
 import jakarta.json.JsonWriterFactory;
 import jakarta.json.stream.JsonGenerator;
 
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.CityOmission;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.Rule;
+import org.openstreetmap.josm.plugins.pt_assistant.stoparea.MappingAreas;
 import org.openstreetmap.josm.spi.preferences.Config;
 import org.openstreetmap.josm.tools.Logging;
 
@@ -674,14 +678,20 @@ public final class GtfsOperatorProfile implements Cloneable {
      *
      * @param profiles the profiles there are
      * @param route the route
-     * @return the one that has its operator, else the one that has a reference key it has, else the generic one
+     * @return the one that has its operator, else the one that has a reference key it has, else the one that the user
+     * chose for the area it is in, else the generic one
      */
-    static GtfsOperatorProfile ofRoute(List<GtfsOperatorProfile> profiles, Relation route) {
+    public static GtfsOperatorProfile ofRoute(List<GtfsOperatorProfile> profiles, Relation route) {
         List<GtfsOperatorProfile> own = profiles.stream().filter(p -> !p.getId().equals(GENERIC.getId())).toList();
         String operator = route.get("operator");
         return own.stream().filter(p -> operator != null && p.getOperatorTags().contains(operator)).findFirst()
             .or(() -> own.stream().filter(p -> p.getOperatorRefKeys().stream()
                 .anyMatch(k -> !"ref".equals(k) && route.hasKey(k))).findFirst())
+            .or(() -> {
+                // an operator that no feed has, or an area without any feed
+                String ofArea = MappingAreas.profileOf(route);
+                return own.stream().filter(p -> p.getId().equals(ofArea)).findFirst();
+            })
             .or(() -> profiles.stream().filter(p -> p.getId().equals(GENERIC.getId())).findFirst()).orElse(GENERIC);
     }
 
@@ -857,6 +867,19 @@ public final class GtfsOperatorProfile implements Cloneable {
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
             stopRefRule, agencies, stopAgencies, routeNames);
+    }
+
+    /** Returns a copy of this profile as the start of a new one with this name. */
+    public GtfsOperatorProfile asNewProfile(String newName) {
+        return asProfileFor(GtfsBrowserDialog.newProfileId(newName, loadAllProfiles().stream()
+            .map(GtfsOperatorProfile::getId).collect(Collectors.toSet())), newName, "");
+    }
+
+    /** Returns whether an object has the operator, or a reference, of one of the operators of this profile. */
+    public boolean knows(OsmPrimitive p) {
+        String operator = p.get("operator");
+        return operator != null && Arrays.stream(operator.split(";")).map(String::trim).anyMatch(getOperatorTags()::contains)
+            || getOperatorRefKeys().stream().anyMatch(k -> !"ref".equals(k) && p.hasKey(k));
     }
 
     /**

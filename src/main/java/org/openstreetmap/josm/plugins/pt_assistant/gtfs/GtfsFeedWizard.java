@@ -8,8 +8,11 @@ import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.GridBagLayout;
 import java.awt.Window;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 
 import javax.swing.BorderFactory;
@@ -28,8 +31,12 @@ import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsFeedSetup.Source;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
+import org.openstreetmap.josm.plugins.pt_assistant.stoparea.MappingArea;
+import org.openstreetmap.josm.plugins.pt_assistant.stoparea.MappingAreas;
+import org.openstreetmap.josm.plugins.pt_assistant.stoparea.StopAreaPanel;
 import org.openstreetmap.josm.plugins.pt_assistant.wizard.WizardDialog;
 import org.openstreetmap.josm.plugins.pt_assistant.wizard.WizardPage;
 import org.openstreetmap.josm.tools.GBC;
@@ -80,6 +87,7 @@ final class GtfsFeedWizard {
         }
         pages.add(new Page(tr("Stop references"), referencePage(), List::of));
         pages.add(new Page(tr("Stops"), stopsPage(), List::of));
+        stopAreaPage().ifPresent(pages::add);
         pages.add(new Page(tr("Route names"), routeNamesPage(), List::of));
         if (!downloadText.isEmpty()) {
             JCheckBox box = new JCheckBox(tr("Download the public transport in the area of this feed"),
@@ -278,6 +286,39 @@ final class GtfsFeedWizard {
             + "are under ''Edit Profile...'' in the GTFS Browser.", tr("Make a stop name rule from stop and street...")));
         end(panel);
         return panel;
+    }
+
+    /** Asks which stop_area relations the mapper wants. The answer goes for the place, so other feeds there share it. */
+    private Optional<WizardPage> stopAreaPage() {
+        String id = setup.base.getId();
+        MappingArea area = MappingAreas.ofFeed(id, setup.name, setup.survey.stops().stream().filter(GtfsStop::hasValidCoords)
+            .map(s -> new LatLon(s.getLat(), s.getLon())).toList());
+        if (area == null) {
+            return Optional.empty();
+        }
+        StopAreaPanel panel = new StopAreaPanel(area.stopAreas() == null
+            ? tr("This goes for the area of this feed, ''{0}'', also for other feeds there and for stops that no feed has.",
+                area.name())
+            : tr("This was chosen before for the area ''{0}''. A change goes for all feeds there.", area.name()),
+            area.stopAreas());
+        return Optional.of(new Page(tr("Stop areas"), panel, () -> {
+            List<WizardPage.Change> changes = new ArrayList<>();
+            MappingArea chosen = area.withStopAreas(panel.chosen()).withFeed(id);
+            if (chosen.stopAreas() != area.stopAreas() || !area.feeds().contains(id)) {
+                changes.add(new WizardPage.Change(tr("In the area ''{0}'': {1}", area.name(), chosen.stopAreas().describe()),
+                    () -> saveArea(chosen)));
+            }
+            changes.addAll(panel.styleChanges());
+            return changes;
+        }));
+    }
+
+    private static void saveArea(MappingArea area) {
+        try {
+            MappingAreas.save(area.name(), area);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private JComponent routeNamesPage() {

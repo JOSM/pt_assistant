@@ -192,6 +192,8 @@ public class PTAssistantPlugin extends Plugin {
         MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopRefLookupAction());
         MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameRuleAction());
         MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedNetworkLayer.ShowAction());
+        MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.stoparea.CreateStopAreasAction());
+        MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.stoparea.AreaSettingsAction());
         menu.add(createViewModeMenu());
         menu.addSeparator();
         MainMenu.add(menu, CustomizeStopAction.createCustomizeStopAction());
