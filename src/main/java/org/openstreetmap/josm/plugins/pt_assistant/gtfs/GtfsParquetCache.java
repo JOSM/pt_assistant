@@ -253,8 +253,14 @@ public final class GtfsParquetCache {
         }
     }
 
+    /** Returns whether the folder is a complete copy that was made of a feed. */
+    static boolean isCopy(Path directory) {
+        return Files.isRegularFile(directory.resolve(COMPLETE_MARKER));
+    }
+
     static String referenceFeedId(Path source, Path directory) throws IOException {
-        if (!source.toAbsolutePath().normalize().equals(directory.toAbsolutePath().normalize())) {
+        // a copy that is opened itself is still the feed it was made of
+        if (isCopy(directory) || !source.toAbsolutePath().normalize().equals(directory.toAbsolutePath().normalize())) {
             return Files.readString(directory.resolve(COMPLETE_MARKER), StandardCharsets.UTF_8).trim();
         }
         try (Stream<Path> stream = Files.list(directory)) {
