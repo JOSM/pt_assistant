@@ -113,10 +113,12 @@ final class GtfsStopRepair {
     Command addMissing() {
         return onEdt(() -> {
             OsmDataLayer layer = currentLayer();
-            if (layer == null || existingEditor(layer) != null) {
-                if (layer != null) {
-                    message(tr("Close the relation editor before fixing missing GTFS stops."));
-                }
+            if (layer == null) {
+                return null;
+            }
+            if (hasUnappliedEdits(layer)) {
+                existingEditor(layer).toFront();
+                message(tr("Apply or cancel your changes in the relation editor before fixing missing GTFS stops."));
                 return null;
             }
             List<Gap> gaps = gaps();
@@ -183,7 +185,7 @@ final class GtfsStopRepair {
             }
             boolean needsReview = reviewItinerary;
             return edit(layer, tr("Add missing GTFS stops"), commands, rewrite(insertions, replacements), () -> {
-                layer.data.setSelected(added);
+                FixDisplay.show(relation, added);
                 if (needsReview) {
                     message(tr("The missing stops were added and selected. Review the itinerary where no unique connecting route segment was found."));
                 }
@@ -202,7 +204,7 @@ final class GtfsStopRepair {
             extra.forEach(call -> rows.addAll(call.rows()));
             Map<Integer, Replacement> replacements = new HashMap<>();
             List<Gap> gaps = gaps();
-            if (gaps != null && existingEditor(layer) == null) {
+            if (gaps != null && !hasUnappliedEdits(layer)) {
                 Route target = path(relation);
                 for (Gap gap : gaps) {
                     if (!gap.extras().isEmpty() && gap.missing().isEmpty()) {
@@ -214,7 +216,7 @@ final class GtfsStopRepair {
                 }
             }
             int removed = replacements.values().stream().mapToInt(Replacement::removed).sum();
-            if (removed > 0 && confirmRemove(removed) && currentLayer() != null && existingEditor(layer) == null) {
+            if (removed > 0 && confirmRemove(removed) && currentLayer() != null && !hasUnappliedEdits(layer)) {
                 List<RelationMember> updated = rewrite(Map.of(), replacements);
                 Set<Integer> updatedRows = new HashSet<>();
                 for (int row : rows) {
@@ -446,7 +448,7 @@ final class GtfsStopRepair {
 
             @Override
             public boolean executeCommand() {
-                if (((!applied && (currentLayer() != layer)) || existingEditor(layer) != null) || !super.executeCommand()) {
+                if (((!applied && (currentLayer() != layer)) || hasUnappliedEdits(layer)) || !super.executeCommand()) {
                     return false;
                 }
                 if (!applied) {
@@ -473,23 +475,19 @@ final class GtfsStopRepair {
         return RelationDialogManager.getRelationDialogManager().getEditorForRelation(layer, relation);
     }
 
+    /** Returns whether the relation editor is open with changes that are not applied to the route yet. */
+    private boolean hasUnappliedEdits(OsmDataLayer layer) {
+        RelationEditor editor = existingEditor(layer);
+        return editor != null && editor.isDirtyEditor();
+    }
+
     private void openEditor(OsmDataLayer layer, List<RelationMember> members, Set<Integer> rows) {
         if (MainApplication.getLayerManager().getEditLayer() != layer || !relation.getMembers().equals(members)) {
             return;
         }
         List<RelationMember> selected = rows.stream().sorted().map(members::get).toList();
         layer.data.setSelected(selected.stream().map(RelationMember::getMember).toList());
-        RelationEditor editor = existingEditor(layer);
-        if (editor == null) {
-            editor = RelationEditor.getEditor(layer, relation, selected);
-        }
-        selectRows(editor, relation, rows);
-        editor.setVisible(true);
-        editor.toFront();
-    }
-
-    private static void selectRows(Container container, Relation relation, Set<Integer> rows) {
-        selectRows(container, relation, rows, true);
+        FixDisplay.openEditor(layer, relation, rows);
     }
 
     /** Selects {@code rows} in the member table of the relation editor {@code container}. */

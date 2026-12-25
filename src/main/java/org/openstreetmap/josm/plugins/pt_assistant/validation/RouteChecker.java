@@ -21,14 +21,10 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
-import org.openstreetmap.josm.gui.MainApplication;
-import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
-import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.RelationSorter;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType.Direction;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
-import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersAction;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
@@ -466,6 +462,12 @@ public class RouteChecker extends Checker {
         return gaps;
     }
 
+    /** Returns whether the last sorting test found nothing that sorting the members can improve. */
+    boolean areWaysInOrder() {
+        return errors.stream().noneMatch(e -> e.getCode() == PTAssistantValidatorTest.ERROR_CODE_SORTING
+            || e.getCode() == PTAssistantValidatorTest.ERROR_CODE_PARTIAL_SORTING);
+    }
+
     public boolean getHasGap() {
         return this.hasGap;
     }
@@ -530,26 +532,10 @@ public class RouteChecker extends Checker {
             }
 
             if (originalRelation == null) {
-                System.out.println("no relation");
                 return;
             }
 
-            // get layer:
-            OsmDataLayer layer = null;
-            List<OsmDataLayer> listOfLayers = MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class);
-            for (OsmDataLayer osmDataLayer : listOfLayers) {
-                if (osmDataLayer.data == originalRelation.getDataSet()) {
-                    layer = osmDataLayer;
-                    break;
-                }
-            }
-
-            // create editor:
-            GenericRelationEditor editor = (GenericRelationEditor) RelationEditor.getEditor(layer, originalRelation,
-                     originalRelation.getMembersFor(ways));
-
-            // open editor:
-            editor.setVisible(true);
+            FixDisplay.show(originalRelation, ways);
     }
 
     public void setManager(PTRouteDataManager manager) {

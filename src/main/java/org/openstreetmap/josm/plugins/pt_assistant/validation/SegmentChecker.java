@@ -50,7 +50,6 @@ import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.Notification;
-import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationDialogManager;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
@@ -1188,7 +1187,8 @@ public class SegmentChecker extends Checker {
             showChangedRepair();
             return;
         }
-        UndoRedoHandler.getInstance().add(command.get());
+        UndoRedoHandler.getInstance().add(FixDisplay.showAfter(command.get(),
+            targets.stream().map(target -> target.relation).distinct().toList()));
         selected.forEach(wrongSegments::remove);
         if (MainApplication.getMap() != null && MainApplication.getMap().validatorDialog != null) {
             List<TestError> remaining = new ArrayList<>(MainApplication.getMap().validatorDialog.tree.getErrors());
@@ -1278,23 +1278,7 @@ public class SegmentChecker extends Checker {
             primitives.addAll(ptway.getWays());
         }
 
-        // get layer:
-        OsmDataLayer layer = null;
-        List<OsmDataLayer> listOfLayers = MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class);
-        for (OsmDataLayer osmDataLayer : listOfLayers) {
-            if (osmDataLayer.data == originalRelation.getDataSet()) {
-                layer = osmDataLayer;
-                break;
-            }
-        }
-
-        // create editor:
-        GenericRelationEditor editor = (GenericRelationEditor) RelationEditor.getEditor(layer, originalRelation,
-                originalRelation.getMembersFor(primitives));
-
-        // open editor:
-        editor.setVisible(true);
-
+        FixDisplay.show(originalRelation, primitives);
     }
 
     /**

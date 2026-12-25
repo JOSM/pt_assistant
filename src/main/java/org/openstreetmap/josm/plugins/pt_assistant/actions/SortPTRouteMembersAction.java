@@ -458,6 +458,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         }
         // If there are no ways/one way, we cannot really sort them.
         if (ways.size() <= 1) {
+            rel.setMembers(oldMembers);
             return;
         }
         // couple together stop positions and platforms that are part of the same
