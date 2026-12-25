@@ -66,6 +66,16 @@ public final class StopOrder {
     private record Fit(double at, double metres, int side, Way way) {
     }
 
+    /**
+     * A place where the route passes an object.
+     *
+     * @param at the distance from the start of the route, in metres
+     * @param metres how far the object is from the way
+     * @param side 1 if it is on the side of the road where one gets on, -1 on the other side, 0 unknown
+     */
+    public record Place(double at, double metres, int side) {
+    }
+
     /** A segment of the route's path. */
     private record Segment(LatLon a, LatLon b, double at, boolean directed) {
     }
@@ -133,6 +143,34 @@ public final class StopOrder {
     public List<RelationMember> sorted() {
         RouteMemberWriter.Stops stops = new RouteMemberWriter.Stops(members, units.stream().map(Unit::members).toList());
         return RouteMemberWriter.sortAlongPath(stops, positions);
+    }
+
+    /** Returns the stops of the route: each a stop_position, a platform, or a stop_position and its platform. */
+    public List<List<RelationMember>> stops() {
+        return units.stream().map(u -> u.members().stream().map(members::get).toList()).toList();
+    }
+
+    /** Returns the places where the route passes an object, whether that is one of its stops or not. */
+    public List<Place> places(OsmPrimitive p) {
+        return fits(p, center(p), false).stream().map(f -> new Place(f.at(), f.metres(), f.side())).toList();
+    }
+
+    /**
+     * Returns the members with new stops at their place among the ones there are, which keep their order. Of each
+     * stop, the stop_position comes before the platform.
+     *
+     * @param groups the members of each new stop
+     * @param at where the route passes each of them, as in {@link Place#at()}
+     */
+    public List<RelationMember> insert(List<List<RelationMember>> groups, List<Double> at) {
+        // a stop that is not in order says nothing about the place of the others
+        Map<Integer, Double> picked = pick(units, chain(units));
+        List<Double> known = new ArrayList<>();
+        for (int u = 0; u < units.size(); u++) {
+            known.add(picked.getOrDefault(u, Double.NaN));
+        }
+        return RouteMemberWriter.insertStops(
+            new RouteMemberWriter.Stops(members, units.stream().map(Unit::members).toList()), known, groups, at);
     }
 
     // ------------------------------------------------------------------ the path
@@ -224,14 +262,24 @@ public final class StopOrder {
      */
     private List<Fit> fits(int member, int platform) {
         OsmPrimitive p = members.get(member).getMember();
-        LatLon at = center(platform < 0 ? p : members.get(platform).getMember());
+        return fits(p, center(platform < 0 ? p : members.get(platform).getMember()), platform >= 0);
+    }
+
+    /**
+     * Returns the places where a stop fits.
+     *
+     * @param p a stop_position or a platform
+     * @param at where the platform is, or {@code p} itself if there is no other member
+     * @param paired whether {@code at} is that of a platform that goes with the stop_position {@code p}
+     */
+    private List<Fit> fits(OsmPrimitive p, LatLon at, boolean paired) {
         List<Fit> found = new ArrayList<>();
         if (p instanceof Node node) {
             for (Pass pass : passes) {
                 for (int i = 0; i < pass.nodes().size(); i++) {
                     if (pass.nodes().get(i) == node) {
                         Segment s = segment(pass, i + 1 < pass.nodes().size() ? i : i - 1);
-                        found.add(new Fit(pass.at().get(i), 0, platform < 0 || s == null ? 0 : side(s, at), pass.way()));
+                        found.add(new Fit(pass.at().get(i), 0, !paired || s == null ? 0 : side(s, at), pass.way()));
                     }
                 }
             }
@@ -288,7 +336,7 @@ public final class StopOrder {
         return cross == 0 ? 0 : (cross > 0 ? 1 : -1) == wantedSide ? 1 : -1;
     }
 
-    private static LatLon center(OsmPrimitive p) {
+    static LatLon center(OsmPrimitive p) {
         if (p instanceof Node n) {
             return n.getCoor();
         }

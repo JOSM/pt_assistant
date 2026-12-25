@@ -669,6 +669,11 @@ public final class GtfsOperatorProfile implements Cloneable {
         return route -> ofRoute(profiles, route).hasEndStopRoles();
     }
 
+    /** Returns which members a stop of the route gets, as the profile for the route says. */
+    public static StopMembers stopMembersOf(Relation route) {
+        return ofRoute(loadAllProfiles(), route).getStopMembers();
+    }
+
     /**
      * Returns the profile for a route in OSM.
      *

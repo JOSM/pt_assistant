@@ -54,6 +54,7 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.HighlightHelper;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.SuggestStopsAction;
 import org.openstreetmap.josm.plugins.pt_assistant.data.EndStopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.network.LineInfo;
@@ -262,6 +263,9 @@ public final class PtRouteEditorDialog extends JDialog {
         editActions.add(action(tr("Add selected stops"),
             tr("Add the platforms and stop positions selected in the map, at their place along the route"),
             this::addSelectedStops));
+        editActions.add(action(tr("Add missing stops"),
+            tr("Add the stops along the ways that the route does not have yet, as the GTFS profile asks: the platforms, "
+                + "the stop positions, or both"), this::addMissingStops));
         editActions.add(action(tr("Add selected ways"),
             tr("Insert the ways selected in the map after the selected way (or at the end)"), this::addSelectedWays));
         editActions.add(action(tr("Reverse"), tr("Reverse the order of the stops and the ways"), this::reverse));
@@ -413,6 +417,16 @@ public final class PtRouteEditorDialog extends JDialog {
         RouteMemberWriter.Stops stops = stops();
         apply(RouteMemberWriter.insertStops(stops, positions(stops), groups, at),
             trn("Add {0} stop", "Add {0} stops", groups.size(), groups.size()));
+    }
+
+    private void addMissingStops() {
+        MissingStops.Result found = MissingStops.of(relation, GtfsOperatorProfile.stopMembersOf(relation),
+            !MissingStops.isOneSided(relation), MissingStops.DEFAULT_METRES);
+        if (!found.added().isEmpty()) {
+            apply(found.members(), tr("Add missing stops"));
+            dataSet.setSelected(found.added().stream().map(RelationMember::getMember).toList());
+        }
+        notice.setText(SuggestStopsAction.message(found));
     }
 
     private static OsmPrimitive nearest(OsmPrimitive from, List<OsmPrimitive> candidates, Set<OsmPrimitive> taken,
