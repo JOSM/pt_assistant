@@ -140,7 +140,7 @@ public final class PTWizard {
                 panel.add(box, GBC.eol().insets(8, 0, 0, 0));
             }
             panel.add(WizardDialog.text(tr("GTFS feeds have settings of their own: open one with Public Transport, "
-                + "GTFS Browser.")), GBC.eol().insets(0, 10, 0, 0).fill(GBC.HORIZONTAL));
+                + "GTFS Browser. For an area without a feed, choose ''{0}'' in the same menu.", tr("Settings for this area..."))), GBC.eol().insets(0, 10, 0, 0).fill(GBC.HORIZONTAL));
             panel.add(new JPanel(), GBC.eol().fill(GBC.BOTH));
         }
 
@@ -177,7 +177,8 @@ public final class PTWizard {
         return List.of(
             style("PublicTransport", "Public Transport", PT, tr("Shows stops, platforms and routes.")),
             style("PublicTransportV2", "Public Transport v2", PT,
-                tr("Shows stop positions, platforms and stop areas of the newer tagging scheme.")),
+                tr("Shows stop areas in colour, and a warning triangle on each stop that is in none. For those who want a "
+                    + "stop area for every stop.")),
             style("NumberedCycleNodeNetworks", "Numbered Cycle Node Networks", Set.of(Topic.CYCLING),
                 tr("Highlights the numbered nodes and the routes between them.")),
             style("NumberedWalkingNodeNetworks", "Numbered Walking Node Networks", Set.of(Topic.HIKING),
@@ -186,11 +187,31 @@ public final class PTWizard {
 
     private static ChoicePage.Item style(String page, String title, Set<Topic> topics, String description) {
         SourceEntry present = MapPaintStyles.getStyles().getStyleSources().stream()
-            .filter(s -> s.url != null && s.url.matches(".*[?&]page=Styles/" + page + "(&.*)?")).findFirst().orElse(null);
+            .filter(s -> isStyle(s, page)).findFirst().orElse(null);
         return new ChoicePage.Item(title, description, topics, present != null,
-            new WizardPage.Change(tr("Add the map style ''{0}''", title), () -> MapPaintStyles.addStyle(
-                new SourceEntry(SourceType.MAP_PAINT_STYLE, String.format(STYLE_URL, page), null, title, true))),
+            new WizardPage.Change(tr("Add the map style ''{0}''", title), () -> addStyle(page, title)),
             new WizardPage.Change(tr("Remove the map style ''{0}''", title), () -> MapPaintStyles.removeStyle(present)));
+    }
+
+    /**
+     * Returns whether a map style is the one of that page of the JOSM wiki.
+     *
+     * @param style a map style
+     * @param page the name of the page, without Styles/
+     */
+    public static boolean isStyle(SourceEntry style, String page) {
+        return style.url != null && style.url.matches(".*[?&]page=Styles/" + page + "(&.*)?");
+    }
+
+    /**
+     * Adds a map style of the JOSM wiki.
+     *
+     * @param page the name of the page, without Styles/
+     * @param title how it is called in JOSM
+     */
+    public static void addStyle(String page, String title) {
+        MapPaintStyles.addStyle(new SourceEntry(SourceType.MAP_PAINT_STYLE, String.format(STYLE_URL, page), null, title,
+            true));
     }
 
     private static List<ChoicePage.Item> toolbar() {

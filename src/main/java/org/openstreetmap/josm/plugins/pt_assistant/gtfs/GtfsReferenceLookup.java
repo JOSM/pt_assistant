@@ -52,6 +52,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.Rout
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.Stop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.Variant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
+import org.openstreetmap.josm.plugins.pt_assistant.stoparea.StopAreaCreator;
 import org.openstreetmap.josm.tools.ImageProvider;
 import org.openstreetmap.josm.tools.Logging;
 
@@ -582,6 +583,7 @@ public final class GtfsReferenceLookup {
             }
             org.openstreetmap.josm.data.UndoRedoHandler.getInstance().add(command);
             editor.reloadDataFromRelation();
+            StopAreaCreator.afterRoutes(editorAccess.getEditor().getLayer(), List.of(relation));
         }
 
         private ReferenceVariant chooseVariant(List<ReferenceVariant> candidates) {

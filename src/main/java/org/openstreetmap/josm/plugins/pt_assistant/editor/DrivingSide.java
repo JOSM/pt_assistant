@@ -7,6 +7,7 @@ import java.util.Locale;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.preferences.BooleanProperty;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
+import org.openstreetmap.josm.plugins.pt_assistant.stoparea.MappingAreas;
 import org.openstreetmap.josm.plugins.pt_assistant.network.LineColors;
 
 /**
@@ -31,7 +32,12 @@ public final class DrivingSide {
             operator = master.get("operator");
         }
         Boolean fromProfile = fromProfiles(operator);
-        return fromProfile != null ? fromProfile : LEFT_HAND_TRAFFIC.get();
+        if (fromProfile != null) {
+            return fromProfile;
+        }
+        String ofArea = MappingAreas.profileOf(route);
+        return ofArea.isEmpty() ? LEFT_HAND_TRAFFIC.get() : profiles().stream().filter(p -> p.getId().equals(ofArea))
+            .map(GtfsOperatorProfile::isLeftHandTraffic).findFirst().orElseGet(LEFT_HAND_TRAFFIC::get);
     }
 
     static Boolean fromProfiles(String operator) {
