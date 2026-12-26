@@ -63,10 +63,18 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     public static final BooleanProperty SPLITWAY_2 = new BooleanProperty("pt_assistant.split-way-2", false);
     /** Whether the routing helper shows its green choice close up first, and then zooms out. */
     public static final BooleanProperty ZOOM_ON_GREEN = new BooleanProperty("pt_assistant.routing-helper.zoom-on-green", true);
-    /** How many steps the routing helper zooms out after the close-up. */
-    public static final IntegerProperty ZOOM_OUT_STEPS = new IntegerProperty("pt_assistant.routing-helper.zoom-out-steps", 5);
+    /** The most steps the routing helper zooms out after the close-up. */
+    public static final int MAX_ZOOM_OUT_STEPS = 3;
+    /** How many steps the routing helper zooms out after the close-up, {@link #MAX_ZOOM_OUT_STEPS} at most. */
+    public static final IntegerProperty ZOOM_OUT_STEPS = new IntegerProperty("pt_assistant.routing-helper.zoom-out-steps",
+        MAX_ZOOM_OUT_STEPS);
     /** How long the routing helper waits between those steps, in seconds. */
     public static final DoubleProperty ZOOM_OUT_SECONDS = new DoubleProperty("pt_assistant.routing-helper.zoom-out-seconds", 1.0);
+
+    /** Returns how many steps the routing helper zooms out: what is set, but no more than allowed. */
+    public static int zoomOutSteps() {
+        return Math.max(0, Math.min(MAX_ZOOM_OUT_STEPS, ZOOM_OUT_STEPS.get()));
+    }
 
     public PTAssistantPluginPreferences() {
         super("bus", tr("PTAssistantPlugin settings"),
@@ -92,7 +100,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         labelMaxScaleSpinner = new JSpinner(new SpinnerNumberModel(0.7, 0.0, 1000.0, 0.1));
         hideLabelsAboveScale.addActionListener(e -> labelMaxScaleSpinner.setEnabled(hideLabelsAboveScale.isSelected()));
         zoomOnGreen = new JCheckBox(tr("Zoom in on the green way (1 or A) first, then zoom out:"));
-        zoomOutSteps = new JSpinner(new SpinnerNumberModel(5, 0, 10, 1));
+        zoomOutSteps = new JSpinner(new SpinnerNumberModel(MAX_ZOOM_OUT_STEPS, 0, MAX_ZOOM_OUT_STEPS, 1));
         zoomOutSeconds = new JSpinner(new SpinnerNumberModel(1.0, 0.1, 10.0, 0.1));
         zoomOnGreen.setToolTipText(tr("The map stops zooming out as soon as you move or zoom it yourself."));
         zoomOnGreen.addActionListener(e -> {
@@ -234,7 +242,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
 
         helperExplains.setSelectedItem(HelperJournal.LEVEL.get());
         zoomOnGreen.setSelected(ZOOM_ON_GREEN.get());
-        zoomOutSteps.setValue(ZOOM_OUT_STEPS.get());
+        zoomOutSteps.setValue(zoomOutSteps());
         zoomOutSeconds.setValue(ZOOM_OUT_SECONDS.get());
         zoomOutSteps.setEnabled(zoomOnGreen.isSelected());
         zoomOutSeconds.setEnabled(zoomOnGreen.isSelected());

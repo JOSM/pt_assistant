@@ -36,7 +36,7 @@ final class GuidedZoom {
      * event dispatch thread.
      */
     static void start(Collection<? extends OsmPrimitive> green) {
-        start(green, PTAssistantPluginPreferences.ZOOM_OUT_STEPS.get());
+        start(green, PTAssistantPluginPreferences.zoomOutSteps());
     }
 
     /**
@@ -46,7 +46,7 @@ final class GuidedZoom {
     static void start(Collection<? extends OsmPrimitive> green, int maxSteps) {
         cancel();
         AutoScaleAction.zoomTo(green);
-        int steps = Math.min(maxSteps, PTAssistantPluginPreferences.ZOOM_OUT_STEPS.get());
+        int steps = Math.min(maxSteps, PTAssistantPluginPreferences.zoomOutSteps());
         int interval = (int) Math.round(1000 * PTAssistantPluginPreferences.ZOOM_OUT_SECONDS.get());
         var map = MainApplication.getMap();
         if (steps <= 0 || interval <= 0 || map == null || map.mapView == null) {
