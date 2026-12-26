@@ -474,8 +474,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
             missingStops = stopsNeedingRoads(relation);
             GpxGuide startGuide = findGuide();
-            // the pieces along the track the stop-by-stop connection would download: asked for, not just done
-            int betweenStops = startGuide == null ? 0 : StopLegConnector.downloadsNeeded(
+            // the pieces (along the track if there is one) the stop-by-stop connection would download: asked for,
+            // not just done
+            int betweenStops = StopLegConnector.downloadsNeeded(
                 StopLegConnector.plan(relation, members, startGuide), relation.getDataSet(), startGuide).size();
 
             if (missingStops.isEmpty() && betweenStops == 0) {
@@ -513,6 +514,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 panel.add(new JLabel(tr("Follows the track {0}", startGuide.track().name())),
                     GBC.eol().fill(GBC.HORIZONTAL));
             }
+            // without a track: also when a stop has no way yet, as only then it is known what connects it
+            final JCheckBox connect = new JCheckBox(
+                tr("Download the roads between the stops that the loaded roads do not connect"), true);
+            if (startGuide == null) {
+                panel.add(connect, GBC.eol().fill(GBC.HORIZONTAL));
+            }
 
             int i = JOptionPane.showConfirmDialog(null, panel);
             if (i == JOptionPane.OK_OPTION) {
@@ -521,14 +528,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
                 aroundMissingStops = missing.isSelected();
                 // unticked: nothing is downloaded along the track, not the missing stretches between stops either
-                downloadBetweenStops = betweenStops == 0 || alongTrack.isSelected();
+                downloadBetweenStops = startGuide == null ? connect.isSelected()
+                    : betweenStops == 0 || alongTrack.isSelected();
                 if (button2.isSelected()) {
                     aroundGaps = true;
                 }
                 if (button3.isSelected()) {
                     onFly = true;
                 }
-                downloadAlongTrack = alongTrack.isSelected();
+                downloadAlongTrack = startGuide != null && alongTrack.isSelected();
                 downloadEntireArea();
             }
         } else {
@@ -1020,7 +1028,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     /**
      * A route that names a GTFS shape ({@code gtfs:shape_id}) whose GPX track is not loaded: offers to load it, so
-     * that the helper follows it. The shape comes from a GTFS reference layer, which keeps it. Asked once per start.
+     * that the helper follows it. The shape comes from a GTFS reference layer, which keeps it, or else, with its whole
+     * line, from a feed that was opened before. Asked once per start.
      */
     private void offerShapeGpx() {
         String shapeId = relation == null ? null : relation.get("gtfs:shape_id");
@@ -1031,6 +1040,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceLookup.UnloadedShape shape =
             org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceLookup.unloadedShape(shapeId);
         if (shape == null) {
+            // no layer has it: its line can be in a feed that was opened before
+            org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsShapeOffer.propose(relation);
             return;
         }
         int answer = JOptionPane.showConfirmDialog(MainApplication.getMainFrame(),
@@ -1582,20 +1593,33 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             then.run();
             return;
         }
-        Runnable propose = () -> {
+        downloadBetweenStops(false, () -> {
             proposeLegs();
             then.run();
-        };
+        });
+    }
+
+    /**
+     * Downloads the roads for the stops that the loaded roads do not connect. Without a track these are the roads near
+     * the straight line between two stops, and then, once, further around it for those that are still not connected.
+     */
+    private void downloadBetweenStops(boolean wide, Runnable then) {
         // what the loaded roads connect already needs no download: only the legs that cannot be found yet
-        List<Bounds> needed = onFly && downloadBetweenStops ? StopLegConnector.downloadsNeeded(
-            StopLegConnector.plan(relation, members, gpxGuide, stopWays()), relation.getDataSet(), gpxGuide) : List.of();
+        List<Bounds> needed = !abort && onFly && downloadBetweenStops ? StopLegConnector.downloadsNeeded(
+            StopLegConnector.plan(relation, members, gpxGuide, stopWays()), relation.getDataSet(), gpxGuide, wide) : List.of();
         if (needed.isEmpty()) {
-            propose.run();
-        } else {
-            noteDownload(tr("Roads between the stops"), needed.size(), false,
-                () -> tr("the loaded roads do not connect these stops yet"));
-            downloadBounds(needed, tr("Roads between the stops"), propose);
+            then.run();
+            return;
         }
+        if (gpxGuide == null) {
+            // the squares from stop to stop overlap: this is what is downloaded
+            needed = joinAreas(needed);
+        }
+        String label = wide ? tr("Roads further around the stops") : tr("Roads between the stops");
+        noteDownload(label, needed.size(), false, () -> wide
+            ? tr("the roads near the straight line between these stops do not connect them")
+            : tr("the loaded roads do not connect these stops yet"));
+        downloadBounds(needed, label, gpxGuide == null && !wide ? () -> downloadBetweenStops(true, then) : then);
     }
 
     /** An answer to the proposal of one leg. */

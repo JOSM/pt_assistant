@@ -335,11 +335,51 @@ class StopLegConnectorTest {
         assertFollowsTheTrack(StopLegConnector.routeWays(h.members));
     }
 
-    /** Without a GPX track, nothing is downloaded between the stops: two stops far apart would make a huge box. */
+    /** Without a GPX track, the roads go from stop to stop: small areas, and none for stops far apart. */
     @Test
-    void withoutATrackNothingIsDownloadedBetweenTheStops() {
+    void withoutATrackTheDownloadsGoFromStopToStop() {
         Relation route = onlyStopWays();
-        assertTrue(StopLegConnector.downloadsNeeded(route, null).isEmpty());
+        List<Bounds> needed = StopLegConnector.downloadsNeeded(route, null);
+        assertFalse(needed.isEmpty());
+        for (Bounds b : needed) {
+            assertTrue(b.getMin().greatCircleDistance(b.getMax()) < 1200, b.toString());
+        }
+        // all of it downloaded: nothing is asked for again
+        needed.forEach(b -> route.getDataSet().addDataSource(new DataSource(b, "test")));
+        assertEquals(List.of(), StopLegConnector.downloadsNeeded(route, null));
+    }
+
+    /** Without a GPX track the helper connects the stops too: it downloads the roads between them and proposes legs. */
+    @Test
+    void withoutATrackTheRoutingHelperConnectsTheStops() throws Exception {
+        Relation route = onlyStopWays();
+        RoutingHelperHarness h = RoutingHelperHarness.on(route);
+        h.onFly = true;
+        h.apiSimulator = RoutingHelperHarness.apiFrom(world, route.getDataSet());
+        int[] before = StopLegConnector.connectedLegs(route, route.getMembers(), Map.of());
+        boolean[] walked = {false};
+        h.connectStops(() -> walked[0] = true);
+
+        assertTrue(walked[0], "the walk goes on afterwards");
+        assertFalse(h.apiDownloads.isEmpty(), "the roads between the stops were downloaded");
+        int[] after = StopLegConnector.connectedLegs(route, h.members, Map.of());
+        assertTrue(after[0] > before[0], before[0] + " -> " + after[0]);
+        // one of them only by a road that is not near the straight line between the stops
+        assertEquals(after[1], after[0], "every stop is connected to the next one");
+        assertTrue(h.journal().text().contains("further around"), h.journal().text());
+        assertTrue(h.apiDownloads.size() <= 20, "downloads: " + h.apiDownloads.size());
+        assertEquals(h.members, rows(h), "the editor's member list shows the same");
+    }
+
+    /** The mapper did not want the roads between the stops: they are not downloaded. */
+    @Test
+    void withoutATrackNothingIsDownloadedIfTheMapperDoesNotWantIt() throws Exception {
+        RoutingHelperHarness h = RoutingHelperHarness.on(onlyStopWays());
+        h.onFly = true;
+        h.downloadBetweenStops = false;
+        h.apiSimulator = RoutingHelperHarness.apiFrom(world, h.relation.getDataSet());
+        h.connectStops(() -> { });
+        assertTrue(h.apiDownloads.isEmpty());
     }
 
     /** Phase 2: the roads between the stops arrive; every leg joins up along the track, in the order of the stops. */

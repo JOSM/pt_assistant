@@ -19,6 +19,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -540,6 +541,22 @@ public class DuckDbGtfsFeed {
             stopIndex = index;
         }
         return index;
+    }
+
+    /** Returns the routes with a trip that has this shape. */
+    Set<String> routesOfShape(String shapeId) throws SQLException {
+        Set<String> routeIds = new LinkedHashSet<>();
+        if (!hasTable("trips") || !hasColumn("trips", "shape_id")) {
+            return routeIds;
+        }
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement();
+             ResultSet rs = stmt.executeQuery("SELECT DISTINCT CAST(route_id AS VARCHAR) FROM " + tableExpr("trips")
+                 + " WHERE CAST(shape_id AS VARCHAR) = '" + DuckDbBridge.escapeSqlString(shapeId) + "' ORDER BY 1")) {
+            while (rs.next()) {
+                routeIds.add(rs.getString(1));
+            }
+        }
+        return routeIds;
     }
 
     /** Returns whether the feed says of any trip which shape it has. */
