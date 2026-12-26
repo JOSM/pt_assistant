@@ -2105,7 +2105,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 last++;
             }
             if (last > first && progressOf(members.get(first).getWay()) - progressOf(members.get(last).getWay())
-                    >= MIN_BACKWARD_RUN_METRES) {
+                    >= MIN_BACKWARD_RUN_METRES && !isDrivenAsListed(first, last)) {
                 double back = progressOf(members.get(first).getWay()) - progressOf(members.get(last).getWay());
                 List<Way> ways = new ArrayList<>();
                 for (int i = last; i >= first; i--) {
@@ -2125,6 +2125,44 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             first = last + 1;
         }
         return turned;
+    }
+
+    /**
+     * Returns whether the track drives the ways one after the other in the order they are listed. On a road that it
+     * drives in both directions the nearest place on the track can be the one of the other direction, so that the
+     * way back looks as if it was listed backwards.
+     */
+    private boolean isDrivenAsListed(int first, int last) {
+        for (double start : passesOf(members.get(first).getWay())) {
+            double at = start;
+            double toNext = 0;
+            boolean follows = true;
+            for (int i = first + 1; i <= last && follows; i++) {
+                Way way = members.get(i).getWay();
+                toNext += (members.get(i - 1).getWay().getLength() + way.getLength()) / 2;
+                List<Double> passes = passesOf(way);
+                if (passes.isEmpty()) {
+                    continue; // its middle is not on the track; the ways around it tell
+                }
+                double from = at - SAME_PLACE_METRES;
+                // not a later round of the track: from one way to the next it is about as far as over the road
+                double to = at + toNext * 1.5 + 100;
+                Double next = passes.stream().filter(p -> p >= from && p <= to).findFirst().orElse(null);
+                follows = next != null;
+                at = follows ? Math.max(at, next) : at;
+                toNext = 0;
+            }
+            if (follows) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Returns the places on the track where it passes the middle of the way. */
+    private List<Double> passesOf(Way way) {
+        return gpxGuide.track().passesMetres(way.getNode(way.getNodesCount() / 2).getCoor(),
+            GpxGuide.FOLLOW_THRESHOLD_METRES);
     }
 
     private boolean isOnTrack(int index) {

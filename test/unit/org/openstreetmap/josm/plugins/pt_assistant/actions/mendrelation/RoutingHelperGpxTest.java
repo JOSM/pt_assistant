@@ -124,4 +124,78 @@ class RoutingHelperGpxTest {
 
         assertTrue(path.isEmpty());
     }
+
+    /**
+     * A road to a station that is driven in and back out again, between two other roads. The nearest place on the
+     * track is about as often one of the way in as one of the way out (recording of 2026-12-26, 10:24 and 29:20).
+     */
+    private List<Way> spoon(TrackEntry[] track) {
+        Node[] main = {node(1, 0), node(1, 0.002), node(1, 0.004)};
+        Way in = way(main[0], main[1]);
+        Way out = way(main[1], main[2]);
+        List<Node> handle = new ArrayList<>(List.of(main[1]));
+        for (int i = 1; i <= 5; i++) {
+            handle.add(node(1 + i * 0.001, 0.002));
+        }
+        List<Way> ways = new ArrayList<>(List.of(in));
+        for (int i = 0; i < 5; i++) {
+            ways.add(way(handle.get(i), handle.get(i + 1)));
+        }
+        for (int i = 5; i >= 1; i--) {
+            ways.add(ways.get(i));
+        }
+        ways.add(out);
+        // the bus drives back on the other side of the road
+        track[0] = track(1, 0, 1, 0.002, 1.005, 0.002, 1.005, 0.00203, 1, 0.00203, 1, 0.004);
+        return ways;
+    }
+
+    @Test
+    void theWayBackOnARoadThatIsDrivenTwiceIsNotTurnedAround() throws Exception {
+        TrackEntry[] track = new TrackEntry[1];
+        List<Way> ways = spoon(track);
+        route = RoutingHelperHarness.busRoute(ds, ways.toArray(Way[]::new));
+        RoutingHelperHarness h = RoutingHelperHarness.on(route);
+        h.useGpx(track[0]);
+
+        h.alignMembersWithTrack();
+
+        assertEquals(nodesOf(ways), nodesOf(StopLegConnector.routeWays(h.members)));
+        assertEquals(0, h.journal().total(HelperJournal.Kind.REORDERED));
+    }
+
+    @Test
+    void waysListedBackwardsAreTurnedAround() throws Exception {
+        List<Way> ways = new ArrayList<>();
+        Node last = node(2, 0);
+        for (int i = 1; i <= 6; i++) {
+            Node n = node(2, i * 0.001);
+            ways.add(way(last, n));
+            last = n;
+        }
+        List<Way> listed = List.of(ways.get(0), ways.get(4), ways.get(3), ways.get(2), ways.get(1), ways.get(5));
+        route = RoutingHelperHarness.busRoute(ds, listed.toArray(Way[]::new));
+        RoutingHelperHarness h = RoutingHelperHarness.on(route);
+        h.useGpx(track(2, 0, 2, 0.006));
+
+        h.alignMembersWithTrack();
+
+        assertEquals(nodesOf(ways), nodesOf(StopLegConnector.routeWays(h.members)));
+        assertEquals(4, h.journal().total(HelperJournal.Kind.REORDERED));
+    }
+
+    /** The track is driven round a block twice: that does not make the ways listed backwards right. */
+    @Test
+    void waysListedBackwardsOnALoopDrivenTwiceAreTurnedAround() throws Exception {
+        Node[] c = {node(3, 0), node(3, 0.002), node(3, 0.004), node(3.003, 0.004), node(3.003, 0)};
+        List<Way> ways = List.of(way(c[0], c[1]), way(c[1], c[2]), way(c[2], c[3]), way(c[3], c[4]));
+        List<Way> listed = List.of(ways.get(3), ways.get(2), ways.get(1), ways.get(0));
+        route = RoutingHelperHarness.busRoute(ds, listed.toArray(Way[]::new));
+        RoutingHelperHarness h = RoutingHelperHarness.on(route);
+        h.useGpx(track(3, 0, 3, 0.004, 3.003, 0.004, 3.003, 0, 3, 0, 3, 0.004, 3.003, 0.004, 3.003, 0));
+
+        h.alignMembersWithTrack();
+
+        assertEquals(nodesOf(ways), nodesOf(StopLegConnector.routeWays(h.members)));
+    }
 }
