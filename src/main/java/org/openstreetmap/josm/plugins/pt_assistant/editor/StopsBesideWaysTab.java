@@ -14,12 +14,17 @@ import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeListener;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.IntSupplier;
@@ -28,6 +33,7 @@ import javax.swing.AbstractAction;
 import javax.swing.AbstractButton;
 import javax.swing.Action;
 import javax.swing.BorderFactory;
+import javax.swing.Box;
 import javax.swing.InputMap;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -64,10 +70,12 @@ import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEdito
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.MoveDownAction;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.MoveUpAction;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.ReverseAction;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.gui.tagging.ac.AutoCompletionManager;
 import org.openstreetmap.josm.gui.util.TableHelper;
 import org.openstreetmap.josm.gui.widgets.PopupMenuLauncher;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton.Bar;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Problem;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Row;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.LegMixPlanner;
@@ -99,6 +107,9 @@ public final class StopsBesideWaysTab extends JPanel {
     private final JSplitPane vertical = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
     private final JPanel left = new JPanel(new GridBagLayout());
     private final JSplitPane columns;
+    private final JPanel rolePlace = new JPanel(new BorderLayout());
+    /** The buttons for the relation as a whole, which are only there while this tab is shown. */
+    private final JToolBar relationTools = new JToolBar();
     private final JSplitPane horizontal;
     private boolean syncing;
     private boolean refreshing;
@@ -106,7 +117,8 @@ public final class StopsBesideWaysTab extends JPanel {
 
     /** The parts of the first tab. */
     private record Original(JTabbedPane tabs, Component page, JSplitPane vertical, Component tags, JSplitPane horizontal,
-        JPanel memberPanel, Component role, JToolBar memberTools, JToolBar selectionTools) {
+        JPanel memberPanel, Component role, JToolBar memberTools, JToolBar selectionTools,
+        JToolBar windowTools) {
 
         /** Finds the parts; null if this version of JOSM has another layout. */
         static Original of(IRelationEditorActionAccess access) {
@@ -125,7 +137,13 @@ public final class StopsBesideWaysTab extends JPanel {
                 page = page.getParent();
             }
             return tools == null || selectionTools == null ? null : new Original(tabs, page, vertical,
-                vertical.getTopComponent(), horizontal, panel, role, tools, selectionTools);
+                vertical.getTopComponent(), horizontal, panel, role, tools, selectionTools, windowTools(tabs));
+        }
+
+        /** Returns the buttons at the top of the window; null if they are not there. */
+        private static JToolBar windowTools(JTabbedPane tabs) {
+            return tabs.getParent() != null && tabs.getParent().getLayout() instanceof BorderLayout layout
+                && layout.getLayoutComponent(BorderLayout.NORTH) instanceof JToolBar bar ? bar : null;
         }
 
         private static <T> T ancestor(Class<T> type, Component c) {
@@ -201,14 +219,44 @@ public final class StopsBesideWaysTab extends JPanel {
         wayScroll.getVerticalScrollBar().setModel(stopScroll.getVerticalScrollBar().getModel());
         wayScroll.setWheelScrollingEnabled(false);
         wayScroll.addMouseWheelListener(e -> stopScroll.dispatchEvent(SwingUtilities.convertMouseEvent(wayScroll, e, stopScroll)));
-        columns = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, wayScroll, stopScroll);
+        JToolBar stopTools = new JToolBar(SwingConstants.VERTICAL);
+        JPanel stopSide = new JPanel(new BorderLayout());
+        stopSide.add(stopScroll, BorderLayout.CENTER);
+        stopSide.add(new ScrollViewport(stopTools, ScrollViewport.VERTICAL_DIRECTION), BorderLayout.EAST);
+        columns = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, wayScroll, stopSide);
         columns.setResizeWeight(0.5);
+        // below both columns, so that these stay equally high, but starting where the stops do
+        columns.addPropertyChangeListener(JSplitPane.DIVIDER_LOCATION_PROPERTY, e -> placeRole());
+        columns.addComponentListener(new ComponentAdapter() {
+            @Override
+            public void componentResized(ComponentEvent e) {
+                placeRole();
+            }
+        });
 
         JToolBar memberTools = new JToolBar(SwingConstants.VERTICAL);
-        copy(original.memberTools(), memberTools);
+        Map<Bar, List<AbstractButton>> buttons = buttons(original.memberTools());
+        boolean windowHasTools = original.windowTools() != null;
+        if (windowHasTools) {
+            relationTools.addSeparator();
+            relationTools.setBorder(BorderFactory.createEmptyBorder());
+            relationTools.setOpaque(false);
+            relationTools.setVisible(false);
+            original.windowTools().add(relationTools);
+        }
+        fill(windowHasTools ? relationTools : memberTools, buttons.get(Bar.RELATION));
+        if (!windowHasTools) {
+            memberTools.addSeparator();
+        }
+        fill(memberTools, buttons.get(Bar.WAYS));
+        memberTools.add(Box.createVerticalGlue());
+        memberTools.addSeparator();
+        fill(memberTools, buttons.get(Bar.WAYS_BOTTOM));
+        fill(stopTools, buttons.get(Bar.STOPS));
         left.add(new JLabel(tr("Members")), at(0, 0, 2, 1, 1, 0));
         left.add(new ScrollViewport(memberTools, ScrollViewport.VERTICAL_DIRECTION), at(0, 1, 1, 2, 0, 1));
         left.add(columns, at(1, 1, 1, 1, 1, 1));
+        left.add(rolePlace, at(1, 2, 1, 1, 1, 0));
 
         JToolBar selectionTools = new JToolBar(SwingConstants.VERTICAL);
         copy(original.selectionTools(), selectionTools);
@@ -232,6 +280,14 @@ public final class StopsBesideWaysTab extends JPanel {
         members.addMemberModelListener(this::makeVisible);
         // which objects are selected on the map
         access.getSelectionTableModel().addTableModelListener(e -> repaint());
+    }
+
+    private void placeRole() {
+        int from = columns.getDividerLocation() + columns.getDividerSize();
+        // in a small window it needs a part of the place below the ways
+        int most = columns.getWidth() - original.role().getPreferredSize().width;
+        rolePlace.setBorder(BorderFactory.createEmptyBorder(0, Math.max(0, Math.min(from, most)), 0, 0));
+        rolePlace.revalidate();
     }
 
     private static GridBagConstraints at(int x, int y, int width, int height, double weightX, double weightY) {
@@ -263,17 +319,19 @@ public final class StopsBesideWaysTab extends JPanel {
         }
         ways.stopEditing();
         stops.stopEditing();
+        relationTools.setVisible(here);
         int divider = here ? original.vertical().getDividerLocation() : vertical.getDividerLocation();
         if (here) {
             vertical.setTopComponent(original.tags());
-            left.add(original.role(), at(1, 2, 1, 1, 1, 0));
+            rolePlace.add(original.role(), BorderLayout.CENTER);
+            placeRole();
             refresh();
             if (!placed) {
                 placed = true;
                 // this only works once the panes have a size
                 SwingUtilities.invokeLater(() -> {
-                    horizontal.setDividerLocation(0.7);
-                    SwingUtilities.invokeLater(() -> columns.setDividerLocation(0.45));
+                    horizontal.setDividerLocation(0.75);
+                    SwingUtilities.invokeLater(() -> columns.setDividerLocation(0.42));
                 });
             }
         } else {
@@ -288,22 +346,60 @@ public final class StopsBesideWaysTab extends JPanel {
         repaint();
     }
 
-    /** Copies the buttons of the first tab, also those of other plugins. */
+    /** Returns the buttons of the first tab, also those of other plugins, for each bar in the order they get here. */
+    private static Map<Bar, List<AbstractButton>> buttons(JToolBar from) {
+        Map<Bar, List<AbstractButton>> found = new EnumMap<>(Bar.class);
+        for (Bar bar : Bar.values()) {
+            found.put(bar, new ArrayList<>());
+        }
+        for (Component c : from.getComponents()) {
+            if (c instanceof AbstractButton button && button.getAction() != null) {
+                found.get(EditorButton.of(button.getAction()).bar()).add(button);
+            }
+        }
+        found.values().forEach(list -> list.sort(Comparator.comparing(b -> EditorButton.of(b.getAction()))));
+        return found;
+    }
+
+    private void fill(JToolBar to, List<AbstractButton> buttons) {
+        to.setFloatable(false);
+        int group = -1;
+        for (AbstractButton button : buttons) {
+            int own = EditorButton.of(button.getAction()).group();
+            if (group >= 0 && own != group) {
+                to.addSeparator();
+            }
+            group = own;
+            copy(button, to);
+        }
+    }
+
+    /** Copies the buttons for the selection, without those that are at the top of the window already. */
     private void copy(JToolBar from, JToolBar to) {
         to.setFloatable(false);
+        boolean gap = false;
         for (Component c : from.getComponents()) {
             if (c instanceof JToolBar.Separator) {
-                to.addSeparator();
-            } else if (c instanceof AbstractButton button && button.getAction() != null) {
-                Action action = replacement(button.getAction());
-                JButton copy = to.add(action);
-                if (button.getAction() instanceof AbstractRelationEditorAction a && a.isExpertOnly()) {
-                    ExpertToggleAction.addVisibilitySwitcher(copy);
+                gap = to.getComponentCount() > 0;
+            } else if (c instanceof AbstractButton button && button.getAction() != null
+                    && EditorButton.of(button.getAction()).bar() != Bar.RELATION) {
+                if (gap) {
+                    to.addSeparator();
+                    gap = false;
                 }
-                if (action.getValue(Action.ACCELERATOR_KEY) instanceof KeyStroke key) {
-                    bind(key, action);
-                }
+                copy(button, to);
             }
+        }
+    }
+
+    private void copy(AbstractButton button, JToolBar to) {
+        Action action = replacement(button.getAction());
+        JButton copy = to.add(action);
+        if (button.getAction() instanceof AbstractRelationEditorAction a && a.isExpertOnly()) {
+            ExpertToggleAction.addVisibilitySwitcher(copy);
+        }
+        if (action.getValue(Action.ACCELERATOR_KEY) instanceof KeyStroke key) {
+            bind(key, action);
         }
     }
 
@@ -320,6 +416,8 @@ public final class StopsBesideWaysTab extends JPanel {
             return new ColumnAction(action, true, () -> layout.canMove(selected(), -1));
         } else if (action instanceof MoveDownAction) {
             return new ColumnAction(action, true, () -> layout.canMove(selected(), 1));
+        } else if (action instanceof ReverseAction) {
+            return new ReverseColumns(action);
         }
         String name = action.getClass().getSimpleName();
         if (!name.startsWith(ORIGINAL_ADD_ACTIONS)) {
@@ -371,6 +469,28 @@ public final class StopsBesideWaysTab extends JPanel {
             if (possible.getAsBoolean()) {
                 wrapped.actionPerformed(e);
             }
+        }
+    }
+
+    /** Reverses the ways among the ways and the stops among the stops. */
+    private final class ReverseColumns extends ColumnAction {
+        private static final long serialVersionUID = 1L;
+
+        ReverseColumns(Action wrapped) {
+            super(wrapped, false, () -> !layout.toReverse(selected()).isEmpty());
+            putValue(SHORT_DESCRIPTION,
+                tr("Reverse the order of the selected members, or of all if less than two are selected"));
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            refresh();
+            Set<Integer> selected = selected();
+            for (List<Integer> own : layout.toReverse(selected)) {
+                members.setSelectedMembersIdx(own);
+                wrapped.actionPerformed(e);
+            }
+            members.setSelectedMembersIdx(selected);
         }
     }
 

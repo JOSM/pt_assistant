@@ -22,6 +22,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorAction
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionGroup;
 import org.openstreetmap.josm.gui.layer.GpxLayer;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton;
 import org.openstreetmap.josm.tools.ImageProvider;
 
 /**
@@ -138,7 +139,12 @@ public final class GpxLayerContextActions {
         }
     }
 
-    private static final class RelationEditorSelectGpxAction extends AbstractRelationEditorAction {
+    private static final class RelationEditorSelectGpxAction extends AbstractRelationEditorAction implements EditorButton.Placed {
+        @Override
+        public EditorButton place() {
+            return EditorButton.GPX;
+        }
+
         RelationEditorSelectGpxAction(IRelationEditorActionAccess editorAccess) {
             super(editorAccess);
             putValue(NAME, tr("Select linked GPX layer"));
@@ -157,7 +163,12 @@ public final class GpxLayerContextActions {
         }
     }
 
-    private static final class RelationEditorShowOnlyGpxAction extends AbstractRelationEditorAction {
+    private static final class RelationEditorShowOnlyGpxAction extends AbstractRelationEditorAction implements EditorButton.Placed {
+        @Override
+        public EditorButton place() {
+            return EditorButton.GPX;
+        }
+
         RelationEditorShowOnlyGpxAction(IRelationEditorActionAccess editorAccess) {
             super(editorAccess);
             putValue(NAME, tr("Show only linked GPX layer"));
@@ -176,7 +187,12 @@ public final class GpxLayerContextActions {
         }
     }
 
-    private static final class RelationEditorAlignGpxAction extends AbstractRelationEditorAction {
+    private static final class RelationEditorAlignGpxAction extends AbstractRelationEditorAction implements EditorButton.Placed {
+        @Override
+        public EditorButton place() {
+            return EditorButton.WAYS_ALONG_GPX;
+        }
+
         private static final long serialVersionUID = 1L;
 
         RelationEditorAlignGpxAction(IRelationEditorActionAccess editorAccess) {

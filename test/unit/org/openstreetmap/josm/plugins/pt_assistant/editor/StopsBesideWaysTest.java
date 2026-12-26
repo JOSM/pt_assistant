@@ -170,6 +170,15 @@ class StopsBesideWaysTest {
         return legs;
     }
 
+    @Test
+    void waysAndStopsAreReversedOnTheirOwn() {
+        StopsBesideWays layout = arrange(a, b, c, ways.get(0), ways.get(1), ways.get(2));
+        assertEquals(List.of(List.of(3, 5), List.of(0, 1)), layout.toReverse(Set.of(0, 1, 3, 5)));
+        assertEquals(List.of(List.of(3, 4)), layout.toReverse(Set.of(2, 3, 4)));
+        assertEquals(List.of(), layout.toReverse(Set.of(2, 3)));
+        assertEquals(List.of(List.of(3, 4, 5), List.of(0, 1, 2)), layout.toReverse(Set.of(2)));
+    }
+
     private static WayConnectionType connection(boolean previous, boolean next) {
         return new WayConnectionType(previous, next, WayConnectionType.Direction.FORWARD);
     }

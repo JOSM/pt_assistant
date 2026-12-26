@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -210,6 +211,23 @@ final class StopsBesideWays {
      */
     int leg(int row) {
         return legs[row];
+    }
+
+    /**
+     * Returns what is reversed when these members are: the ways and the stops each on their own.
+     *
+     * @param selected the members; if there are less than two, it is about all members
+     * @return the members to reverse, for each column with more than one of them
+     */
+    List<List<Integer>> toReverse(Collection<Integer> selected) {
+        List<Integer> ownWays = new ArrayList<>();
+        List<Integer> ownStops = new ArrayList<>();
+        for (int i = 0; i < isStop.length; i++) {
+            if (selected.size() < 2 || selected.contains(i)) {
+                (isStop[i] ? ownStops : ownWays).add(i);
+            }
+        }
+        return Stream.of(ownWays, ownStops).filter(own -> own.size() > 1).toList();
     }
 
     /** Returns the member that is this way, the one closest to another member if the route takes it more than once. */
