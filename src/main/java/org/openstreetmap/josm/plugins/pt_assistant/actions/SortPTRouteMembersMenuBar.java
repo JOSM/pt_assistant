@@ -53,7 +53,9 @@ public class SortPTRouteMembersMenuBar extends JosmAction {
     private void continueAfterDownload(Relation rel) {
         Relation newRel = new Relation(rel);
         SortPTRouteMembersAction.sortPTRouteMembers(newRel);
-        UndoRedoHandler.getInstance().add(new ChangeCommand(rel, newRel));
+        if (!newRel.getMembers().equals(rel.getMembers()) || !newRel.getKeys().equals(rel.getKeys())) {
+            UndoRedoHandler.getInstance().add(new ChangeCommand(rel, newRel));
+        }
     }
 
     @Override

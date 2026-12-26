@@ -132,7 +132,9 @@ public class PTRouteDataManager {
                 tempRel.put(k, v);
             }
         }
-        UndoRedoHandler.getInstance().add(new ChangeCommand(this.relation, tempRel));
+        if (!tempRel.getKeys().equals(this.relation.getKeys())) {
+            UndoRedoHandler.getInstance().add(new ChangeCommand(this.relation, tempRel));
+        }
     }
 
     public String getComposedName() {

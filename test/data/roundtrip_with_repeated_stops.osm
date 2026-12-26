@@ -1,0 +1,1627 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<osm version='0.6' upload='never' download='never' generator='JOSM'>
+  <node id='27259668' timestamp='2011-05-07T20:06:18Z' uid='11374' user='q_un_go' version='6' changeset='8076576' lat='47.9148475' lon='7.6985952' />
+  <node id='27259669' timestamp='2014-10-20T18:43:44Z' uid='11374' user='q_un_go' version='8' changeset='26220185' lat='47.9165891' lon='7.700084' />
+  <node id='27259670' timestamp='2009-08-26T14:47:25Z' uid='85761' user='klausis' version='4' changeset='2267771' lat='47.9177499' lon='7.7020284' />
+  <node id='33770100' timestamp='2018-09-15T16:00:06Z' uid='11374' user='q_un_go' version='10' changeset='62615357' lat='47.9118707' lon='7.697191' />
+  <node id='33770102' timestamp='2008-10-21T08:29:01Z' uid='64991' user='motu' version='6' changeset='478618' lat='47.9098961' lon='7.6993042' />
+  <node id='33770103' timestamp='2016-12-25T09:00:58Z' uid='11374' user='q_un_go' version='9' changeset='44657827' lat='47.9085932' lon='7.7013833' />
+  <node id='33770111' timestamp='2013-04-24T16:07:27Z' uid='79354' user='wikiwiki' version='9' changeset='15850918' lat='47.9170079' lon='7.7005089' />
+  <node id='252611112' timestamp='2013-05-21T07:33:19Z' uid='79354' user='wikiwiki' version='8' changeset='16220235' lat='47.9183429' lon='7.702786'>
+    <tag k='highway' v='traffic_signals' />
+  </node>
+  <node id='255712262' timestamp='2018-08-14T08:44:14Z' uid='3701986' user='TheSebik' version='8' changeset='61650346' lat='47.9184613' lon='7.7026743'>
+    <tag k='traffic_calming' v='island' />
+  </node>
+  <node id='255712263' timestamp='2008-10-20T14:39:52Z' uid='64991' user='motu' version='4' changeset='466147' lat='47.9204716' lon='7.6993291' />
+  <node id='255712264' timestamp='2013-05-21T07:33:19Z' uid='79354' user='wikiwiki' version='6' changeset='16220235' lat='47.9204711' lon='7.6992034' />
+  <node id='258100169' timestamp='2014-10-18T20:03:37Z' uid='11374' user='q_un_go' version='10' changeset='26177905' lat='47.9150988' lon='7.6989179' />
+  <node id='268396586' timestamp='2009-01-27T17:46:49Z' uid='11374' user='q_un_go' version='5' changeset='843958' lat='47.9175207' lon='7.7017174' />
+  <node id='268396734' timestamp='2014-10-18T20:03:37Z' uid='11374' user='q_un_go' version='6' changeset='26177905' lat='47.9155802' lon='7.6995461' />
+  <node id='268396735' timestamp='2014-10-18T20:59:38Z' uid='11374' user='q_un_go' version='5' changeset='26179186' lat='47.9161448' lon='7.6998896' />
+  <node id='268396736' timestamp='2014-09-01T11:01:38Z' uid='79354' user='wikiwiki' version='3' changeset='25157148' lat='47.9163113' lon='7.699919' />
+  <node id='268396737' timestamp='2009-07-20T16:37:20Z' uid='11374' user='q_un_go' version='3' changeset='1886171' lat='47.9168359' lon='7.7003169' />
+  <node id='268396738' timestamp='2013-04-25T16:16:29Z' uid='79354' user='wikiwiki' version='5' changeset='15862539' lat='47.9170892' lon='7.7007084' />
+  <node id='270173292' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='21' changeset='95836409' lat='47.907236' lon='7.7030952'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='bus_stop:type' v='street' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='2' />
+    <tag k='name' v='Kastelbergstraße' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:RVF' v='194702' />
+    <tag k='tactile_paving' v='no' />
+    <tag k='uic_name' v='Kastelbergstr., Bad Krozingen' />
+    <tag k='uic_ref' v='500635' />
+    <tag k='wheelchair' v='no' />
+  </node>
+  <node id='270173295' timestamp='2013-04-28T13:59:23Z' uid='79354' user='wikiwiki' version='8' changeset='15896121' lat='47.906716' lon='7.703465' />
+  <node id='270173308' timestamp='2014-10-12T20:12:18Z' uid='11374' user='q_un_go' version='15' changeset='26034362' lat='47.9055329' lon='7.7046491' />
+  <node id='274644016' timestamp='2011-07-12T15:13:03Z' uid='11374' user='q_un_go' version='6' changeset='8704128' lat='47.919516' lon='7.7009274' />
+  <node id='274644025' timestamp='2013-04-30T20:59:28Z' uid='79354' user='wikiwiki' version='4' changeset='15926069' lat='47.9202705' lon='7.6997071' />
+  <node id='274908768' timestamp='2014-10-26T10:01:27Z' uid='11374' user='q_un_go' version='8' changeset='26338392' lat='47.9075646' lon='7.7077324' />
+  <node id='274908772' timestamp='2009-01-27T17:43:04Z' uid='11374' user='q_un_go' version='8' changeset='843958' lat='47.9085966' lon='7.7061672' />
+  <node id='274908782' timestamp='2014-08-17T12:08:10Z' uid='2002618' user='DOLPat' version='11' changeset='24805658' lat='47.9076441' lon='7.7027079' />
+  <node id='276524996' timestamp='2017-08-09T12:13:35Z' uid='2137840' user='rza31' version='10' changeset='50971723' lat='47.9130951' lon='7.6988118' />
+  <node id='276524999' timestamp='2013-04-30T19:34:21Z' uid='79354' user='wikiwiki' version='6' changeset='15925042' lat='47.9157234' lon='7.7023611' />
+  <node id='276525000' timestamp='2013-04-27T08:10:32Z' uid='79354' user='wikiwiki' version='6' changeset='15880561' lat='47.9173411' lon='7.7013721' />
+  <node id='276525297' timestamp='2019-09-12T15:41:30Z' uid='1212749' user='Lynx_b' version='9' changeset='74399405' lat='47.915812' lon='7.6998587' />
+  <node id='276525299' timestamp='2014-10-18T20:59:39Z' uid='11374' user='q_un_go' version='8' changeset='26179186' lat='47.9156486' lon='7.7002092' />
+  <node id='276525307' timestamp='2014-10-18T20:03:38Z' uid='11374' user='q_un_go' version='8' changeset='26177905' lat='47.9157712' lon='7.6997867' />
+  <node id='276525335' timestamp='2011-05-07T20:42:34Z' uid='11374' user='q_un_go' version='4' changeset='8076978' lat='47.9146652' lon='7.7003466' />
+  <node id='276525336' timestamp='2014-10-18T20:03:38Z' uid='11374' user='q_un_go' version='5' changeset='26177905' lat='47.9148661' lon='7.7001238' />
+  <node id='276525337' timestamp='2014-10-18T20:03:38Z' uid='11374' user='q_un_go' version='4' changeset='26177905' lat='47.9149588' lon='7.7000587' />
+  <node id='276525338' timestamp='2014-10-18T20:03:38Z' uid='11374' user='q_un_go' version='4' changeset='26177905' lat='47.9150538' lon='7.7000208' />
+  <node id='276525348' timestamp='2016-03-27T08:53:07Z' uid='11374' user='q_un_go' version='11' changeset='38096111' lat='47.9140107' lon='7.699739' />
+  <node id='276525349' timestamp='2014-10-18T20:11:04Z' uid='11374' user='q_un_go' version='6' changeset='26178094' lat='47.9144289' lon='7.7004403' />
+  <node id='276525351' timestamp='2014-10-18T20:11:04Z' uid='11374' user='q_un_go' version='10' changeset='26178094' lat='47.9144706' lon='7.7005568' />
+  <node id='276525607' timestamp='2009-07-20T16:37:20Z' uid='11374' user='q_un_go' version='4' changeset='1886171' lat='47.9167668' lon='7.7002482' />
+  <node id='276525609' timestamp='2013-04-30T19:34:21Z' uid='79354' user='wikiwiki' version='9' changeset='15925042' lat='47.9155725' lon='7.7012465' />
+  <node id='276525717' timestamp='2014-10-18T20:03:38Z' uid='11374' user='q_un_go' version='4' changeset='26177905' lat='47.9150036' lon='7.6988001' />
+  <node id='277380566' timestamp='2011-05-07T22:03:35Z' uid='11374' user='q_un_go' version='4' changeset='8077589' lat='47.9204436' lon='7.6993973' />
+  <node id='277792534' timestamp='2014-08-17T12:34:24Z' uid='2002618' user='DOLPat' version='14' changeset='24806121' lat='47.9064897' lon='7.7055564' />
+  <node id='287023916' timestamp='2013-04-30T19:34:21Z' uid='79354' user='wikiwiki' version='4' changeset='15925042' lat='47.915921' lon='7.7022501' />
+  <node id='295794606' timestamp='2014-10-18T18:24:16Z' uid='11374' user='q_un_go' version='6' changeset='26175702' lat='47.9138615' lon='7.6978522' />
+  <node id='295909436' timestamp='2009-01-27T17:40:31Z' uid='11374' user='q_un_go' version='5' changeset='843958' lat='47.9081881' lon='7.710536' />
+  <node id='295909438' timestamp='2013-04-30T17:44:28Z' uid='79354' user='wikiwiki' version='12' changeset='15923802' lat='47.9077524' lon='7.7113197' />
+  <node id='295909522' timestamp='2011-05-07T18:18:37Z' uid='11374' user='q_un_go' version='8' changeset='8075650' lat='47.9088887' lon='7.709478' />
+  <node id='295909528' timestamp='2013-04-28T22:41:51Z' uid='11374' user='q_un_go' version='8' changeset='15902159' lat='47.9105366' lon='7.7083553' />
+  <node id='295909529' timestamp='2013-10-08T06:08:04Z' uid='11374' user='q_un_go' version='8' changeset='18241080' lat='47.9105362' lon='7.7080729' />
+  <node id='295909531' timestamp='2010-03-16T11:27:58Z' uid='11374' user='q_un_go' version='10' changeset='4142511' lat='47.9105232' lon='7.7076343' />
+  <node id='295909537' timestamp='2009-01-27T17:40:31Z' uid='11374' user='q_un_go' version='6' changeset='843958' lat='47.9092856' lon='7.7091634' />
+  <node id='295909542' timestamp='2013-10-08T06:08:04Z' uid='11374' user='q_un_go' version='8' changeset='18241080' lat='47.9104163' lon='7.7086374' />
+  <node id='295909663' timestamp='2010-03-18T18:50:36Z' uid='11374' user='q_un_go' version='6' changeset='4163902' lat='47.9097693' lon='7.7088714' />
+  <node id='295909684' timestamp='2013-10-08T06:08:04Z' uid='11374' user='q_un_go' version='15' changeset='18241080' lat='47.9103466' lon='7.708736' />
+  <node id='295909960' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='9' changeset='95836409' lat='47.9078563' lon='7.7111364'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Oberkroz. Adler' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='local_ref' v='2' />
+    <tag k='name' v='Oberkrozingen Adler' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='ref:IFOPT' v='de:08315:910:0:2' />
+    <tag k='uic_name' v='Oberkrozingen Adler, Bad Krozingen' />
+  </node>
+  <node id='295914310' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='15' changeset='95836409' lat='47.9093215' lon='7.7070746'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Kr. In den Mühlenmatten' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='In den Mühlenmatten' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:IFOPT' v='de:08315:838:0:1' />
+    <tag k='ref:RVF' v='194001' />
+    <tag k='uic_name' v='In den Mühlenmatten, Bad Krozingen' />
+    <tag k='uic_ref' v='500629' />
+  </node>
+  <node id='295914312' timestamp='2009-01-09T17:10:27Z' uid='69848' user='braendili' version='2' changeset='761278' lat='47.9088375' lon='7.7064841' />
+  <node id='295914352' timestamp='2014-10-24T18:51:05Z' uid='11374' user='q_un_go' version='6' changeset='26306480' lat='47.9100814' lon='7.7071746' />
+  <node id='295915374' timestamp='2016-12-23T21:38:32Z' uid='11374' user='q_un_go' version='7' changeset='44634223' lat='47.9071406' lon='7.7090266' />
+  <node id='295916409' timestamp='2016-12-23T21:38:32Z' uid='11374' user='q_un_go' version='9' changeset='44634223' lat='47.9070724' lon='7.7087841' />
+  <node id='295916411' timestamp='2016-12-23T21:38:32Z' uid='11374' user='q_un_go' version='8' changeset='44634223' lat='47.9071064' lon='7.7088971' />
+  <node id='295922183' timestamp='2014-10-12T16:23:31Z' uid='11374' user='q_un_go' version='7' changeset='26029143' lat='47.9090384' lon='7.7054336' />
+  <node id='295922611' timestamp='2014-10-24T21:11:04Z' uid='11374' user='q_un_go' version='8' changeset='26309454' lat='47.908931' lon='7.7056529' />
+  <node id='295922613' timestamp='2014-10-12T17:53:04Z' uid='11374' user='q_un_go' version='9' changeset='26031368' lat='47.9090935' lon='7.7048231' />
+  <node id='295922615' timestamp='2014-10-12T17:53:04Z' uid='11374' user='q_un_go' version='8' changeset='26031368' lat='47.9092188' lon='7.7045744' />
+  <node id='295922618' timestamp='2014-10-12T17:53:04Z' uid='11374' user='q_un_go' version='9' changeset='26031368' lat='47.9098473' lon='7.7041312' />
+  <node id='295922766' timestamp='2014-10-12T16:23:31Z' uid='11374' user='q_un_go' version='8' changeset='26029143' lat='47.9100827' lon='7.7039224' />
+  <node id='295922768' timestamp='2013-04-30T09:29:23Z' uid='79354' user='wikiwiki' version='7' changeset='15918572' lat='47.908801' lon='7.7058854' />
+  <node id='295922769' timestamp='2014-10-12T17:53:04Z' uid='11374' user='q_un_go' version='9' changeset='26031368' lat='47.9090514' lon='7.7051115' />
+  <node id='295922770' timestamp='2014-10-12T17:53:04Z' uid='11374' user='q_un_go' version='9' changeset='26031368' lat='47.9091253' lon='7.7047232' />
+  <node id='295922771' timestamp='2014-10-12T17:53:04Z' uid='11374' user='q_un_go' version='9' changeset='26031368' lat='47.9096266' lon='7.7042757' />
+  <node id='295922775' timestamp='2014-10-14T17:38:45Z' uid='11374' user='q_un_go' version='8' changeset='26077737' lat='47.9131434' lon='7.7010893' />
+  <node id='295923927' timestamp='2013-04-28T15:49:03Z' uid='79354' user='wikiwiki' version='4' changeset='15897368' lat='47.9094483' lon='7.7070735' />
+  <node id='297025630' timestamp='2013-04-28T22:41:49Z' uid='11374' user='q_un_go' version='4' changeset='15902159' lat='47.9090547' lon='7.7067217' />
+  <node id='297026290' timestamp='2009-01-27T17:39:21Z' uid='11374' user='q_un_go' version='3' changeset='843958' lat='47.9091835' lon='7.7068837' />
+  <node id='297027728' timestamp='2016-12-23T21:38:32Z' uid='11374' user='q_un_go' version='5' changeset='44634223' lat='47.9070344' lon='7.7086429' />
+  <node id='297064121' timestamp='2009-07-19T08:15:36Z' uid='11374' user='q_un_go' version='3' changeset='1870015' lat='47.9072962' lon='7.7095245' />
+  <node id='297194934' timestamp='2011-05-07T18:18:38Z' uid='11374' user='q_un_go' version='6' changeset='8075650' lat='47.9090496' lon='7.7093503' />
+  <node id='297347993' timestamp='2013-04-30T19:34:21Z' uid='79354' user='wikiwiki' version='7' changeset='15925042' lat='47.9155892' lon='7.702035' />
+  <node id='297349234' timestamp='2014-10-14T17:38:45Z' uid='11374' user='q_un_go' version='4' changeset='26077737' lat='47.9135062' lon='7.700524' />
+  <node id='297516304' timestamp='2014-10-18T19:06:15Z' uid='11374' user='q_un_go' version='5' changeset='26176627' lat='47.9129162' lon='7.7014102' />
+  <node id='297516394' timestamp='2014-10-14T17:38:45Z' uid='11374' user='q_un_go' version='4' changeset='26077737' lat='47.913338' lon='7.7007766' />
+  <node id='297516641' timestamp='2018-09-15T16:00:06Z' uid='11374' user='q_un_go' version='15' changeset='62615357' lat='47.9119168' lon='7.6971269'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing_ref' v='zebra' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='297715164' timestamp='2014-10-26T10:01:27Z' uid='11374' user='q_un_go' version='11' changeset='26338392' lat='47.9071504' lon='7.7067783' />
+  <node id='297715290' timestamp='2013-04-30T19:34:21Z' uid='79354' user='wikiwiki' version='7' changeset='15925042' lat='47.9155828' lon='7.7011101' />
+  <node id='299516795' timestamp='2014-10-18T08:19:37Z' uid='11374' user='q_un_go' version='10' changeset='26165705' lat='47.9100994' lon='7.6990891' />
+  <node id='300602127' timestamp='2018-09-15T16:00:06Z' uid='11374' user='q_un_go' version='10' changeset='62615357' lat='47.910643' lon='7.698561' />
+  <node id='300602159' timestamp='2018-09-15T16:00:06Z' uid='11374' user='q_un_go' version='8' changeset='62615357' lat='47.9118213' lon='7.6972527' />
+  <node id='300602161' timestamp='2018-09-15T16:00:06Z' uid='11374' user='q_un_go' version='9' changeset='62615357' lat='47.9117783' lon='7.6973151' />
+  <node id='301655113' timestamp='2013-04-28T13:59:23Z' uid='79354' user='wikiwiki' version='9' changeset='15896121' lat='47.9060946' lon='7.7040744' />
+  <node id='301657016' timestamp='2014-10-26T10:01:27Z' uid='11374' user='q_un_go' version='14' changeset='26338392' lat='47.9076444' lon='7.7075466' />
+  <node id='301657786' timestamp='2009-03-16T20:08:18Z' uid='96382' user='malta-dinger' version='7' changeset='821250' lat='47.9096578' lon='7.6996883' />
+  <node id='301658424' timestamp='2014-10-18T19:06:15Z' uid='11374' user='q_un_go' version='9' changeset='26176627' lat='47.9136593' lon='7.6981246' />
+  <node id='302090008' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='18' changeset='95836409' lat='47.9071482' lon='7.7084553'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='ele' v='247.66' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Josefstraße' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Josefsstraße' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:IFOPT' v='de:08315:314:0:1' />
+    <tag k='ref:RVF' v='067501' />
+    <tag k='tactile_paving' v='no' />
+    <tag k='uic_name' v='Josefstraße, Bad Krozingen' />
+    <tag k='uic_ref' v='500249' />
+    <tag k='wheelchair' v='no' />
+  </node>
+  <node id='302091099' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='18' changeset='95836409' lat='47.9086615' lon='7.7060014'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Kemsstraße' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:RVF' v='055801' />
+    <tag k='uic_name' v='Kemsstraße, Bad Krozingen' />
+    <tag k='uic_ref' v='500024' />
+  </node>
+  <node id='302091100' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='19' changeset='95836409' lat='47.9103353' lon='7.7036438'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Café Heitzmann' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='old_name' v='Computer&amp;Copy' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:RVF' v='194401' />
+    <tag k='uic_name' v='Café Heitzmann, Bad Krozingen' />
+    <tag k='uic_ref' v='500631' />
+  </node>
+  <node id='302095404' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='17' changeset='95836409' lat='47.9138312' lon='7.6995989'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Blumenhaus Iris' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Blumenhaus Iris' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:IFOPT' v='de:08315:5201:0:1' />
+    <tag k='ref:RVF' v='097901' />
+    <tag k='uic_name' v='Blumenhaus Iris, Bad Krozingen' />
+    <tag k='uic_ref' v='498270' />
+  </node>
+  <node id='302095405' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='13' changeset='95836409' lat='47.9154974' lon='7.7001825'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Volksbank' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Volksbank' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:IFOPT' v='de:08315:5202' />
+    <tag k='ref:RVF' v='098001' />
+    <tag k='uic_name' v='Volksbank, Bad Krozingen' />
+    <tag k='uic_ref' v='498269' />
+  </node>
+  <node id='302096885' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='15' changeset='95836409' lat='47.9188957' lon='7.7020534'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Dr. Becker' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:RVF' v='076801' />
+    <tag k='uic_name' v='Dr. Becker, Bad Krozingen' />
+    <tag k='uic_ref' v='500354' />
+  </node>
+  <node id='305943681' timestamp='2013-05-02T07:27:32Z' uid='79354' user='wikiwiki' version='4' changeset='15942709' lat='47.9165849' lon='7.7018666' />
+  <node id='305944022' timestamp='2011-07-12T15:13:04Z' uid='11374' user='q_un_go' version='7' changeset='8704128' lat='47.9200168' lon='7.7001104' />
+  <node id='306000045' timestamp='2013-05-11T15:14:26Z' uid='79354' user='wikiwiki' version='7' changeset='16081536' lat='47.9091235' lon='7.7005465' />
+  <node id='306000207' timestamp='2011-04-15T16:56:08Z' uid='11374' user='q_un_go' version='6' changeset='7871426' lat='47.9095608' lon='7.6998502' />
+  <node id='323225137' timestamp='2013-05-07T20:28:24Z' uid='79354' user='wikiwiki' version='4' changeset='16018710' lat='47.9064431' lon='7.7061367' />
+  <node id='323225145' timestamp='2014-10-15T17:58:30Z' uid='11374' user='q_un_go' version='5' changeset='26101605' lat='47.906426' lon='7.7058276' />
+  <node id='330551496' timestamp='2009-02-15T21:10:38Z' uid='69848' user='braendili' version='4' changeset='468709' lat='47.9100992' lon='7.7089224' />
+  <node id='338400189' timestamp='2010-03-16T12:02:15Z' uid='11374' user='q_un_go' version='6' changeset='4142705' lat='47.908046' lon='7.7107965' />
+  <node id='338400190' timestamp='2009-01-27T17:41:33Z' uid='11374' user='q_un_go' version='5' changeset='843958' lat='47.9081232' lon='7.7106577' />
+  <node id='338409965' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='15' changeset='95836409' lat='47.9123787' lon='7.7018072'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Friedhof' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:RVF' v='050501' />
+    <tag k='uic_name' v='Bad Krozingen Friedhof' />
+    <tag k='uic_ref' v='500021' />
+  </node>
+  <node id='338413141' timestamp='2009-01-27T17:46:49Z' uid='11374' user='q_un_go' version='6' changeset='843958' lat='47.9173749' lon='7.7014475' />
+  <node id='338413821' timestamp='2015-01-07T17:15:56Z' uid='11374' user='q_un_go' version='2' changeset='27980744' lat='47.9179406' lon='7.702277' />
+  <node id='345197193' timestamp='2014-10-18T08:19:37Z' uid='11374' user='q_un_go' version='4' changeset='26165705' lat='47.9105517' lon='7.6986652'>
+    <tag k='crossing' v='uncontrolled' />
+    <tag k='crossing_ref' v='zebra' />
+    <tag k='highway' v='crossing' />
+  </node>
+  <node id='361190603' timestamp='2014-10-12T17:53:04Z' uid='11374' user='q_un_go' version='5' changeset='26031368' lat='47.9094492' lon='7.7043839' />
+  <node id='412649839' timestamp='2014-10-26T10:01:28Z' uid='11374' user='q_un_go' version='4' changeset='26338392' lat='47.9073957' lon='7.710125' />
+  <node id='412649844' timestamp='2010-03-22T17:57:19Z' uid='161619' user='FvGordon' version='3' changeset='4205021' lat='47.9067118' lon='7.7064445' />
+  <node id='443516409' timestamp='2014-10-15T17:58:30Z' uid='11374' user='q_un_go' version='3' changeset='26101605' lat='47.9087555' lon='7.7011367' />
+  <node id='443516410' timestamp='2014-10-15T17:58:30Z' uid='11374' user='q_un_go' version='3' changeset='26101605' lat='47.9088506' lon='7.7009983' />
+  <node id='443612828' timestamp='2013-04-28T13:59:24Z' uid='79354' user='wikiwiki' version='2' changeset='15896121' lat='47.9073601' lon='7.7029663' />
+  <node id='443612829' timestamp='2013-04-28T13:59:24Z' uid='79354' user='wikiwiki' version='2' changeset='15896121' lat='47.9064168' lon='7.7037397' />
+  <node id='443612943' timestamp='2013-04-28T13:59:24Z' uid='79354' user='wikiwiki' version='3' changeset='15896121' lat='47.9058189' lon='7.704902' />
+  <node id='443612991' timestamp='2014-08-17T12:34:24Z' uid='2002618' user='DOLPat' version='4' changeset='24806121' lat='47.9061158' lon='7.705201' />
+  <node id='443612992' timestamp='2013-04-28T13:59:24Z' uid='79354' user='wikiwiki' version='2' changeset='15896121' lat='47.9063194' lon='7.7053999' />
+  <node id='443613094' timestamp='2014-10-26T10:01:28Z' uid='11374' user='q_un_go' version='3' changeset='26338392' lat='47.9073538' lon='7.7097591' />
+  <node id='443613116' timestamp='2011-05-07T18:48:15Z' uid='11374' user='q_un_go' version='2' changeset='8075902' lat='47.9076827' lon='7.7111415' />
+  <node id='443613117' timestamp='2013-04-30T17:44:31Z' uid='79354' user='wikiwiki' version='3' changeset='15923802' lat='47.9076006' lon='7.7109004' />
+  <node id='443613118' timestamp='2014-10-26T10:01:28Z' uid='11374' user='q_un_go' version='4' changeset='26338392' lat='47.9074529' lon='7.7103607' />
+  <node id='444496434' timestamp='2014-09-01T11:01:39Z' uid='79354' user='wikiwiki' version='2' changeset='25157148' lat='47.9162376' lon='7.6998956' />
+  <node id='444496436' timestamp='2014-09-01T11:01:39Z' uid='79354' user='wikiwiki' version='2' changeset='25157148' lat='47.9163739' lon='7.6999467' />
+  <node id='444496437' timestamp='2014-09-01T11:01:39Z' uid='79354' user='wikiwiki' version='2' changeset='25157148' lat='47.9164389' lon='7.6999746' />
+  <node id='444496440' timestamp='2009-07-20T16:37:20Z' uid='11374' user='q_un_go' version='1' changeset='1886171' lat='47.9166403' lon='7.700128' />
+  <node id='444496441' timestamp='2009-07-20T16:37:20Z' uid='11374' user='q_un_go' version='1' changeset='1886171' lat='47.9167151' lon='7.7001967' />
+  <node id='444496443' timestamp='2013-10-07T14:35:45Z' uid='11374' user='q_un_go' version='2' changeset='18230685' lat='47.9169509' lon='7.7004361' />
+  <node id='500222671' timestamp='2013-01-07T08:11:07Z' uid='714245' user='gilbert Aeschelmann' version='3' changeset='14559502' lat='47.9155665' lon='7.7018413' />
+  <node id='502476661' timestamp='2014-10-18T20:03:38Z' uid='11374' user='q_un_go' version='3' changeset='26177905' lat='47.9152563' lon='7.6991328' />
+  <node id='502476700' timestamp='2014-10-18T20:03:38Z' uid='11374' user='q_un_go' version='2' changeset='26177905' lat='47.915129' lon='7.7000188' />
+  <node id='502476815' timestamp='2014-10-18T20:03:38Z' uid='11374' user='q_un_go' version='3' changeset='26177905' lat='47.9151097' lon='7.6989385' />
+  <node id='600018051' timestamp='2013-08-22T14:39:53Z' uid='360562' user='haytigran' version='6' changeset='17456613' lat='47.9194512' lon='7.6993274' />
+  <node id='600018054' timestamp='2013-05-05T13:05:47Z' uid='79354' user='wikiwiki' version='4' changeset='15984306' lat='47.9199432' lon='7.6985407' />
+  <node id='600018056' timestamp='2014-02-14T17:05:26Z' uid='172867' user='AmiFritz' version='6' changeset='20561290' lat='47.9200146' lon='7.6985429' />
+  <node id='600018057' timestamp='2013-05-05T13:05:47Z' uid='79354' user='wikiwiki' version='5' changeset='15984306' lat='47.9197604' lon='7.6988346' />
+  <node id='600018064' timestamp='2009-12-27T14:42:33Z' uid='52783' user='Cyrond' version='1' changeset='3463379' lat='47.9162375' lon='7.7020617' />
+  <node id='600018086' timestamp='2009-12-27T14:42:34Z' uid='52783' user='Cyrond' version='1' changeset='3463379' lat='47.9168959' lon='7.7016679' />
+  <node id='600018087' timestamp='2009-12-27T14:42:34Z' uid='52783' user='Cyrond' version='1' changeset='3463379' lat='47.9171182' lon='7.7015349' />
+  <node id='667295796' timestamp='2013-04-30T11:52:53Z' uid='79354' user='wikiwiki' version='2' changeset='15920056' lat='47.9073309' lon='7.7081085' />
+  <node id='667295797' timestamp='2013-04-30T11:52:53Z' uid='79354' user='wikiwiki' version='2' changeset='15920056' lat='47.9074666' lon='7.7078985' />
+  <node id='667295960' timestamp='2010-03-16T11:27:58Z' uid='11374' user='q_un_go' version='1' changeset='4142511' lat='47.9102784' lon='7.7072725' />
+  <node id='846299811' timestamp='2014-10-18T19:06:15Z' uid='11374' user='q_un_go' version='5' changeset='26176627' lat='47.9128036' lon='7.7015171' />
+  <node id='1255876322' timestamp='2014-10-15T17:58:26Z' uid='11374' user='q_un_go' version='3' changeset='26101605' lat='47.9064306' lon='7.7059792' />
+  <node id='1276462457' timestamp='2011-07-13T19:12:52Z' uid='11374' user='q_un_go' version='3' changeset='8715734' lat='47.9194653' lon='7.7010247' />
+  <node id='1277292576' timestamp='2016-03-27T08:53:07Z' uid='11374' user='q_un_go' version='4' changeset='38096111' lat='47.9122941' lon='7.7019179' />
+  <node id='1277292761' timestamp='2013-04-23T20:43:05Z' uid='79354' user='wikiwiki' version='2' changeset='15841810' lat='47.9117804' lon='7.702406' />
+  <node id='1277357335' timestamp='2014-10-18T20:11:04Z' uid='11374' user='q_un_go' version='2' changeset='26178094' lat='47.9143135' lon='7.700202' />
+  <node id='1277357388' timestamp='2016-03-27T08:53:07Z' uid='11374' user='q_un_go' version='2' changeset='38096111' lat='47.9126618' lon='7.7016374' />
+  <node id='1332196560' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='11' changeset='95836409' lat='47.9165386' lon='7.7000037'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Zentrum' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:RVF' v='097701' />
+    <tag k='uic_name' v='Zentrum, Bad Krozingen' />
+    <tag k='uic_ref' v='498652' />
+  </node>
+  <node id='1359491761' timestamp='2013-05-21T07:33:16Z' uid='79354' user='wikiwiki' version='5' changeset='16220235' lat='47.9191067' lon='7.701607' />
+  <node id='1359491933' timestamp='2013-08-22T14:39:51Z' uid='360562' user='haytigran' version='3' changeset='17456613' lat='47.9203466' lon='7.6995675' />
+  <node id='1773680390' timestamp='2013-02-06T21:47:10Z' uid='79354' user='wikiwiki' version='2' changeset='14939033' lat='47.9141011' lon='7.6975533' />
+  <node id='1773680393' timestamp='2013-02-06T21:47:10Z' uid='79354' user='wikiwiki' version='2' changeset='14939033' lat='47.9141496' lon='7.6974909' />
+  <node id='1773680397' timestamp='2012-06-02T15:20:56Z' uid='11374' user='q_un_go' version='1' changeset='11777937' lat='47.9143199' lon='7.6977434' />
+  <node id='2029773239' timestamp='2013-05-23T17:13:32Z' uid='79354' user='wikiwiki' version='3' changeset='16255269' lat='47.9081734' lon='7.7019489' />
+  <node id='2148399156' timestamp='2014-10-24T21:11:04Z' uid='11374' user='q_un_go' version='5' changeset='26309454' lat='47.909025' lon='7.7053012' />
+  <node id='2151766829' timestamp='2018-08-14T08:44:14Z' uid='3701986' user='TheSebik' version='7' changeset='61650346' lat='47.9185405' lon='7.7025638' />
+  <node id='2151766836' timestamp='2016-03-28T21:00:46Z' uid='11374' user='q_un_go' version='6' changeset='38129985' lat='47.9187766' lon='7.7021761' />
+  <node id='2151766846' timestamp='2016-03-28T18:27:39Z' uid='11374' user='q_un_go' version='5' changeset='38126844' lat='47.9187035' lon='7.702302' />
+  <node id='2185976022' timestamp='2019-07-08T15:27:08Z' uid='152744' user='skyper' version='4' changeset='72019933' lat='47.9155668' lon='7.7018466' />
+  <node id='2185976026' timestamp='2013-04-30T19:34:21Z' uid='79354' user='wikiwiki' version='3' changeset='15925042' lat='47.9155868' lon='7.7020275' />
+  <node id='2185976029' timestamp='2013-04-25T18:10:23Z' uid='79354' user='wikiwiki' version='3' changeset='15863878' lat='47.9172679' lon='7.7011805' />
+  <node id='2281055811' timestamp='2013-04-25T16:16:23Z' uid='79354' user='wikiwiki' version='1' changeset='15862539' lat='47.9155759' lon='7.7019629' />
+  <node id='2281055814' timestamp='2013-04-25T18:10:23Z' uid='79354' user='wikiwiki' version='2' changeset='15863878' lat='47.917158' lon='7.7008726' />
+  <node id='2281055816' timestamp='2013-04-25T18:10:23Z' uid='79354' user='wikiwiki' version='2' changeset='15863878' lat='47.9171934' lon='7.7009812' />
+  <node id='2281055818' timestamp='2013-04-25T18:10:23Z' uid='79354' user='wikiwiki' version='2' changeset='15863878' lat='47.9172926' lon='7.701241' />
+  <node id='2284199990' timestamp='2013-04-28T13:59:23Z' uid='79354' user='wikiwiki' version='2' changeset='15896121' lat='47.9061471' lon='7.7040198' />
+  <node id='2284316014' timestamp='2013-04-28T15:49:02Z' uid='79354' user='wikiwiki' version='2' changeset='15897368' lat='47.9057246' lon='7.7048158' />
+  <node id='2284316016' timestamp='2014-10-12T20:12:18Z' uid='11374' user='q_un_go' version='2' changeset='26034362' lat='47.9056749' lon='7.7044833' />
+  <node id='2284316024' timestamp='2014-10-12T20:12:18Z' uid='11374' user='q_un_go' version='2' changeset='26034362' lat='47.9059369' lon='7.704236' />
+  <node id='2284431754' timestamp='2014-10-26T10:01:26Z' uid='11374' user='q_un_go' version='2' changeset='26338392' lat='47.9072271' lon='7.7092696' />
+  <node id='2284491168' timestamp='2013-04-28T16:24:52Z' uid='11374' user='q_un_go' version='1' changeset='15897859' lat='47.9116723' lon='7.7025122' />
+  <node id='2284491198' timestamp='2014-10-12T16:23:31Z' uid='11374' user='q_un_go' version='3' changeset='26029143' lat='47.9121007' lon='7.7020853' />
+  <node id='2284491201' timestamp='2013-10-08T06:10:17Z' uid='11374' user='q_un_go' version='2' changeset='18241080' lat='47.91217' lon='7.7020126' />
+  <node id='2285112540' timestamp='2013-04-28T22:41:45Z' uid='11374' user='q_un_go' version='1' changeset='15902159' lat='47.9103546' lon='7.7073562' />
+  <node id='2285112581' timestamp='2013-04-28T22:41:46Z' uid='11374' user='q_un_go' version='1' changeset='15902159' lat='47.9105429' lon='7.7082719' />
+  <node id='2285112591' timestamp='2013-04-28T22:41:46Z' uid='11374' user='q_un_go' version='1' changeset='15902159' lat='47.9104807' lon='7.7085352' />
+  <node id='2285112599' timestamp='2013-04-28T22:41:46Z' uid='11374' user='q_un_go' version='1' changeset='15902159' lat='47.9102979' lon='7.7072939' />
+  <node id='2286545112' timestamp='2013-04-30T09:29:13Z' uid='79354' user='wikiwiki' version='1' changeset='15918572' lat='47.9107129' lon='7.7033596' />
+  <node id='2286651571' timestamp='2014-10-24T21:11:04Z' uid='11374' user='q_un_go' version='2' changeset='26309454' lat='47.9088852' lon='7.7057397' />
+  <node id='2287076806' timestamp='2013-04-30T19:34:19Z' uid='79354' user='wikiwiki' version='1' changeset='15925042' lat='47.9155688' lon='7.7013372' />
+  <node id='2295158294' timestamp='2014-10-15T17:58:30Z' uid='11374' user='q_un_go' version='2' changeset='26101605' lat='47.9064357' lon='7.7060619' />
+  <node id='2319621983' timestamp='2013-05-25T14:03:43Z' uid='79354' user='wikiwiki' version='1' changeset='16279815' lat='47.914527' lon='7.6980778' />
+  <node id='2320328266' timestamp='2013-05-26T06:32:53Z' uid='79354' user='wikiwiki' version='1' changeset='16288073' lat='47.9169157' lon='7.7016561' />
+  <node id='2428162571' timestamp='2013-08-22T14:39:36Z' uid='360562' user='haytigran' version='1' changeset='17456613' lat='47.9194677' lon='7.6993125' />
+  <node id='2428162718' timestamp='2013-08-22T14:39:38Z' uid='360562' user='haytigran' version='1' changeset='17456613' lat='47.9199399' lon='7.6985597' />
+  <node id='2428162740' timestamp='2013-08-22T14:39:38Z' uid='360562' user='haytigran' version='1' changeset='17456613' lat='47.9199772' lon='7.6985293' />
+  <node id='2428162754' timestamp='2014-02-14T17:05:26Z' uid='172867' user='AmiFritz' version='2' changeset='20561290' lat='47.9199982' lon='7.698531' />
+  <node id='2428162805' timestamp='2013-08-22T14:39:39Z' uid='360562' user='haytigran' version='1' changeset='17456613' lat='47.9204823' lon='7.6992653' />
+  <node id='2486505666' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='11' changeset='95836409' lat='47.9146441' lon='7.6981863'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Josefshaus' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:RVF' v='195301' />
+    <tag k='uic_name' v='Josefshaus, Bad Krozingen' />
+    <tag k='uic_ref' v='503558' />
+  </node>
+  <node id='2486507533' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='10' changeset='95836409' lat='47.9078397' lon='7.7111102'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Oberkroz. Adler' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='2' />
+    <tag k='name' v='Oberkrozingen Adler' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:IFOPT' v='de:08315:910:0:2' />
+    <tag k='ref:RVF' v='200102' />
+    <tag k='uic_name' v='Oberkrozingen Adler, Bad Krozingen' />
+    <tag k='uic_ref' v='504602' />
+  </node>
+  <node id='2486516240' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='11' changeset='95836409' lat='47.9166584' lon='7.7018564'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Im Grün' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Im Grün' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='note:de' v='ab 14.12. neuer Name: Im Grün' />
+    <tag k='old_name' v='Melanchthonweg' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:IFOPT' v='de:08315:27439:0:1' />
+    <tag k='ref:RVF' v='054101' />
+    <tag k='uic_name' v='Im Grün, Bad Krozingen' />
+    <tag k='uic_ref' v='500355' />
+  </node>
+  <node id='2487586836' timestamp='2013-10-08T06:08:02Z' uid='11374' user='q_un_go' version='1' changeset='18241080' lat='47.910255' lon='7.7088226' />
+  <node id='2487586857' timestamp='2013-10-08T06:08:03Z' uid='11374' user='q_un_go' version='1' changeset='18241080' lat='47.910175' lon='7.7088831' />
+  <node id='2487586864' timestamp='2013-10-08T06:08:03Z' uid='11374' user='q_un_go' version='1' changeset='18241080' lat='47.9087183' lon='7.7096849' />
+  <node id='2487586868' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='9' changeset='95836409' lat='47.906554' lon='7.7062101'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Fridolinstraße' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:RVF' v='194101' />
+    <tag k='uic_name' v='Fridolinstraße, Bad Krozingen' />
+    <tag k='uic_ref' v='500630' />
+  </node>
+  <node id='2487586869' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='11' changeset='95836409' lat='47.9105082' lon='7.7078703'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Schmiedeweg' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Schmiedeweg' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:IFOPT' v='de:08315:27176:0:1' />
+    <tag k='ref:RVF' v='053501' />
+    <tag k='uic_name' v='Schmiedeweg, Bad Krozingen' />
+    <tag k='uic_ref' v='500149' />
+  </node>
+  <node id='2487586882' timestamp='2013-10-08T06:08:03Z' uid='11374' user='q_un_go' version='1' changeset='18241080' lat='47.9099875' lon='7.7089256' />
+  <node id='2493162807' timestamp='2013-10-11T22:17:59Z' uid='11374' user='q_un_go' version='1' changeset='18305963' lat='47.9092793' lon='7.7002984' />
+  <node id='2493162815' timestamp='2014-10-18T08:19:37Z' uid='11374' user='q_un_go' version='2' changeset='26165705' lat='47.9102992' lon='7.6988943' />
+  <node id='2704259957' timestamp='2014-10-15T17:58:30Z' uid='11374' user='q_un_go' version='2' changeset='26101605' lat='47.9088093' lon='7.7010562' />
+  <node id='3126203846' timestamp='2014-10-12T17:53:04Z' uid='11374' user='q_un_go' version='2' changeset='26031368' lat='47.9091673' lon='7.7046418' />
+  <node id='3126203847' timestamp='2014-10-12T17:53:04Z' uid='11374' user='q_un_go' version='2' changeset='26031368' lat='47.9092903' lon='7.7044946' />
+  <node id='3136433507' timestamp='2018-09-15T16:00:16Z' uid='11374' user='q_un_go' version='2' changeset='62615357' lat='47.9109269' lon='7.6982917' />
+  <node id='3136433559' timestamp='2018-09-15T16:00:16Z' uid='11374' user='q_un_go' version='2' changeset='62615357' lat='47.9111691' lon='7.6980433' />
+  <node id='3136433610' timestamp='2018-09-15T16:00:17Z' uid='11374' user='q_un_go' version='2' changeset='62615357' lat='47.9113877' lon='7.6977996' />
+  <node id='3136433672' timestamp='2018-09-15T16:00:18Z' uid='11374' user='q_un_go' version='2' changeset='62615357' lat='47.9119047' lon='7.6971437' />
+  <node id='3136433674' timestamp='2018-09-15T16:00:18Z' uid='11374' user='q_un_go' version='2' changeset='62615357' lat='47.9119277' lon='7.6971105' />
+  <node id='3136433680' timestamp='2018-09-15T16:00:19Z' uid='11374' user='q_un_go' version='2' changeset='62615357' lat='47.911992' lon='7.6970138' />
+  <node id='3136433682' timestamp='2018-09-15T16:00:19Z' uid='11374' user='q_un_go' version='2' changeset='62615357' lat='47.912146' lon='7.6973326' />
+  <node id='3136441559' timestamp='2014-10-18T08:36:50Z' uid='11374' user='q_un_go' version='1' changeset='26165976' lat='47.9106368' lon='7.698584' />
+  <node id='3136441563' timestamp='2018-09-15T16:00:19Z' uid='11374' user='q_un_go' version='2' changeset='62615357' lat='47.9106739' lon='7.6985317' />
+  <node id='3136441582' timestamp='2018-09-15T16:00:19Z' uid='11374' user='q_un_go' version='2' changeset='62615357' lat='47.9117344' lon='7.6973731' />
+  <node id='3136441596' timestamp='2018-09-15T16:00:20Z' uid='11374' user='q_un_go' version='2' changeset='62615357' lat='47.9119737' lon='7.6970412' />
+  <node id='3137223363' timestamp='2018-09-15T16:00:21Z' uid='11374' user='q_un_go' version='2' changeset='62615357' lat='47.9111372' lon='7.698076' />
+  <node id='3137295058' timestamp='2014-10-18T19:06:02Z' uid='11374' user='q_un_go' version='1' changeset='26176627' lat='47.9128553' lon='7.7014681' />
+  <node id='3140428202' timestamp='2014-10-20T18:43:32Z' uid='11374' user='q_un_go' version='1' changeset='26220185' lat='47.9165785' lon='7.7000755' />
+  <node id='3140428214' timestamp='2014-10-20T18:43:33Z' uid='11374' user='q_un_go' version='1' changeset='26220185' lat='47.9166203' lon='7.7001074' />
+  <node id='3146984257' timestamp='2014-10-24T07:31:22Z' uid='11374' user='q_un_go' version='1' changeset='26293758' lat='47.9174198' lon='7.701552' />
+  <node id='3151071537' timestamp='2014-10-26T16:52:54Z' uid='11374' user='q_un_go' version='1' changeset='26344895' lat='47.9073891' lon='7.7100672' />
+  <node id='3151071539' timestamp='2014-10-26T16:52:54Z' uid='11374' user='q_un_go' version='1' changeset='26344895' lat='47.9074015' lon='7.7101491' />
+  <node id='3151071548' timestamp='2014-10-26T16:52:54Z' uid='11374' user='q_un_go' version='1' changeset='26344895' lat='47.9075031' lon='7.7105442' />
+  <node id='3151073980' timestamp='2014-10-26T16:52:55Z' uid='11374' user='q_un_go' version='1' changeset='26344895' lat='47.907959' lon='7.7109578' />
+  <node id='3196301787' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='10' changeset='95836409' lat='47.9200775' lon='7.698592'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='B' />
+    <tag k='description' v='Bad Krozingen Bf Ostseite' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Bahnhof' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='30' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Bad Krozingen Bf Ostseite' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:IFOPT' v='de:08315:6501:5:1' />
+    <tag k='ref:RVF' v='196101' />
+    <tag k='uic_name' v='Bahnhof Ostseite, Bad Krozingen' />
+    <tag k='uic_ref' v='503800' />
+  </node>
+  <node id='3196301788' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='9' changeset='95836409' lat='47.9057766' lon='7.704431'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='bus_stop:type' v='street' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Kroz. Schmidhofener Straße' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Schmidhofener Straße' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:IFOPT' v='de:08315:27843:0:1' />
+    <tag k='ref:RVF' v='055301' />
+    <tag k='tactile_paving' v='no' />
+    <tag k='uic_name' v='Schmidhofener Str., Bad Krozingen' />
+    <tag k='uic_ref' v='500632' />
+    <tag k='wheelchair' v='no' />
+  </node>
+  <node id='3196301790' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='13' changeset='95836409' lat='47.908563' lon='7.701477'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='bus_stop:type' v='street' />
+    <tag k='destination' v='Bahnhof' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='60' />
+    <tag k='local_ref' v='2' />
+    <tag k='name' v='Universitätsherzzentrum' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Südbadenbus GmbH' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:RVF' v='184202' />
+    <tag k='tactile_paving' v='no' />
+    <tag k='uic_name' v='Herzzentrum, Bad Krozingen' />
+    <tag k='uic_ref' v='500057' />
+  </node>
+  <node id='4070154203' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='5' changeset='95836409' lat='47.9085195' lon='7.7014743'>
+    <tag k='bus' v='yes' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Universitätsherzzentrum' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='4070154204' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='6' changeset='95836409' lat='47.9085656' lon='7.7014087'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='local_ref' v='2' />
+    <tag k='name' v='Universitätsherzzentrum' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+  </node>
+  <node id='4070154223' timestamp='2017-04-13T20:59:18Z' uid='11374' user='q_un_go' version='4' changeset='47757075' lat='47.9103528' lon='7.6988437'>
+    <tag k='bus' v='yes' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Sportbad' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Sportbad, Bad Krozingen' />
+  </node>
+  <node id='4070154224' timestamp='2017-04-13T20:59:18Z' uid='11374' user='q_un_go' version='4' changeset='47757075' lat='47.9104199' lon='7.6987838'>
+    <tag k='bus' v='yes' />
+    <tag k='local_ref' v='2' />
+    <tag k='name' v='Sportbad' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Sportbad, Bad Krozingen' />
+  </node>
+  <node id='4080625531' timestamp='2017-04-22T08:05:03Z' uid='11374' user='q_un_go' version='3' changeset='48025524' lat='47.9071362' lon='7.7031186'>
+    <tag k='bus' v='yes' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Kastelbergstraße' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Kastelbergstr., Bad Krozingen' />
+  </node>
+  <node id='4080625532' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='4' changeset='95836409' lat='47.9072307' lon='7.7030576'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='local_ref' v='2' />
+    <tag k='name' v='Kastelbergstraße' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Kastelbergstr., Bad Krozingen' />
+  </node>
+  <node id='4080625533' timestamp='2016-03-26T22:12:47Z' uid='11374' user='q_un_go' version='1' changeset='38091233' lat='47.906966' lon='7.7032355' />
+  <node id='4080625534' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='3' changeset='95836409' lat='47.9057666' lon='7.7044011'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Kroz. Schmidhofener Straße' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Schmidhofener Straße' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='ref:IFOPT' v='de:08315:27843:0:1' />
+    <tag k='uic_name' v='Schmidhofener Str., Bad Krozingen' />
+  </node>
+  <node id='4080639989' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='3' changeset='95836409' lat='47.9065371' lon='7.7062465'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Fridolinstraße' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Fridolinstraße, Bad Krozingen' />
+  </node>
+  <node id='4080639990' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='3' changeset='95836409' lat='47.9071197' lon='7.7083914'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Josefstraße' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Josefsstraße' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='ref:IFOPT' v='de:08315:314:0:1' />
+    <tag k='uic_name' v='Josefstraße, Bad Krozingen' />
+  </node>
+  <node id='4080639991' timestamp='2016-03-26T22:23:16Z' uid='11374' user='q_un_go' version='1' changeset='38091354' lat='47.907001' lon='7.7085235' />
+  <node id='4080639993' timestamp='2016-03-26T22:23:16Z' uid='11374' user='q_un_go' version='1' changeset='38091354' lat='47.9072111' lon='7.7082741' />
+  <node id='4080666446' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='3' changeset='95836409' lat='47.9093481' lon='7.7070384'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Kr. In den Mühlenmatten' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='In den Mühlenmatten' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='ref:IFOPT' v='de:08315:838:0:1' />
+    <tag k='uic_name' v='In den Mühlenmatten, Bad Krozingen' />
+  </node>
+  <node id='4080666447' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='3' changeset='95836409' lat='47.9086832' lon='7.7060405'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Kemsstraße' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Kastelbergstr., Bad Krozingen' />
+  </node>
+  <node id='4080666459' timestamp='2016-03-26T22:48:59Z' uid='11374' user='q_un_go' version='1' changeset='38091613' lat='47.9092642' lon='7.7069789' />
+  <node id='4080666460' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='3' changeset='95836409' lat='47.9105295' lon='7.7078741'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Schmiedeweg' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Schmiedeweg' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='ref:IFOPT' v='de:08315:27176:0:1' />
+    <tag k='uic_name' v='Schmiedeweg, Bad Krozingen' />
+  </node>
+  <node id='4081014389' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='4' changeset='95836409' lat='47.9103509' lon='7.7036803'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Café Heitzmann' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Café Heitzmann, Bad Krozingen' />
+  </node>
+  <node id='4081014394' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='4' changeset='95836409' lat='47.9123852' lon='7.7018408'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Friedhof' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Bad Krozingen Friedhof' />
+  </node>
+  <node id='4081014407' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='4' changeset='95836409' lat='47.9138492' lon='7.6995687'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Blumenhaus Iris' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Blumenhaus Iris' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='ref:IFOPT' v='de:08315:5201:0:1' />
+    <tag k='uic_name' v='Blumenhaus Iris, Bad Krozingen' />
+  </node>
+  <node id='4081014409' timestamp='2016-03-27T08:52:46Z' uid='11374' user='q_un_go' version='1' changeset='38096111' lat='47.9139577' lon='7.6998124' />
+  <node id='4081014411' timestamp='2016-03-27T08:52:46Z' uid='11374' user='q_un_go' version='1' changeset='38096111' lat='47.9140711' lon='7.699807' />
+  <node id='4081014414' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='4' changeset='95836409' lat='47.9146217' lon='7.698229'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Josefshaus' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Josefshaus, Bad Krozingen' />
+  </node>
+  <node id='4082514207' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='3' changeset='95836409' lat='47.9166491' lon='7.7018256'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Im Grün' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Im Grün' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='ref:IFOPT' v='de:08315:27439:0:1' />
+    <tag k='uic_name' v='Im Grün, Bad Krozingen' />
+  </node>
+  <node id='4082514208' timestamp='2016-03-28T08:15:23Z' uid='11374' user='q_un_go' version='1' changeset='38114260' lat='47.9165654' lon='7.7018775' />
+  <node id='4082514209' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='3' changeset='95836409' lat='47.9154998' lon='7.7001651'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Volksbank' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Volksbank' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='ref:IFOPT' v='de:08315:5202' />
+    <tag k='uic_name' v='Volksbank, Bad Krozingen' />
+  </node>
+  <node id='4082514210' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='3' changeset='95836409' lat='47.9165287' lon='7.7000354'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Zentrum' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Zentrum, Bad Krozingen' />
+  </node>
+  <node id='4083778139' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='4' changeset='95836409' lat='47.9200649' lon='7.6986131'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Bahnhof' />
+    <tag k='local_ref' v='1' />
+    <tag k='name' v='Bad Krozingen Bf Ostseite' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='ref:IFOPT' v='de:08315:6501:5:1' />
+    <tag k='uic_name' v='Bahnhof Ostseite, Bad Krozingen' />
+  </node>
+  <node id='4083778140' timestamp='2020-05-29T00:39:21Z' uid='152744' user='skyper' version='3' changeset='85912731' lat='47.9200787' lon='7.6986331'>
+    <tag k='bus' v='yes' />
+    <tag k='gtfs:name' v='Bad Krozingen Bahnhof' />
+    <tag k='local_ref' v='2' />
+    <tag k='name' v='Bad Krozingen Bf Ostseite' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Bahnhof Ostseite, Bad Krozingen' />
+  </node>
+  <node id='4083778141' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='2' changeset='95836409' lat='47.91887' lon='7.7020116'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='name' v='Dr. Becker' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='public_transport' v='stop_position' />
+    <tag k='uic_name' v='Dr. Becker, Bad Krozingen' />
+  </node>
+  <node id='4083778150' timestamp='2016-03-28T21:00:33Z' uid='11374' user='q_un_go' version='1' changeset='38129985' lat='47.9200534' lon='7.6985963' />
+  <node id='4083778151' timestamp='2016-03-28T21:00:33Z' uid='11374' user='q_un_go' version='1' changeset='38129985' lat='47.9200882' lon='7.698646' />
+  <node id='4393915147' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='4' changeset='95836409' lat='47.9188513' lon='7.7019926'>
+    <tag k='bus' v='yes' />
+    <tag k='bus_stop:category' v='C' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='highway' v='bus_stop' />
+    <tag k='interval' v='30' />
+    <tag k='local_ref' v='2' />
+    <tag k='name' v='Dr. Becker' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='operator' v='Stadt Bad Krozingen' />
+    <tag k='public_transport' v='platform' />
+    <tag k='ref:RVF' v='076802' />
+    <tag k='uic_name' v='Dr. Becker, Bad Krozingen' />
+    <tag k='uic_ref' v='500354' />
+  </node>
+  <node id='4571368789' timestamp='2016-12-25T09:00:50Z' uid='11374' user='q_un_go' version='1' changeset='44657827' lat='47.908546' lon='7.7014366' />
+  <node id='4701446212' timestamp='2017-02-23T13:33:55Z' uid='3163097' user='zust' version='1' changeset='46338678' lat='47.9095252' lon='7.7070858' />
+  <node id='4701532512' timestamp='2017-02-23T14:22:44Z' uid='3163097' user='zust' version='1' changeset='46339951' lat='47.9155633' lon='7.7016902' />
+  <node id='4701577197' timestamp='2017-02-23T15:01:57Z' uid='3163097' user='zust' version='1' changeset='46340862' lat='47.9137136' lon='7.7001971' />
+  <node id='5831702916' timestamp='2018-08-14T08:34:55Z' uid='3701986' user='TheSebik' version='1' changeset='61650081' lat='47.9161364' lon='7.7021219' />
+  <node id='5831702920' timestamp='2018-08-14T08:34:55Z' uid='3701986' user='TheSebik' version='1' changeset='61650081' lat='47.9176016' lon='7.7018324' />
+  <node id='5831729094' timestamp='2018-08-14T08:44:13Z' uid='3701986' user='TheSebik' version='1' changeset='61650346' lat='47.9186118' lon='7.7024496' />
+  <node id='7899437170' timestamp='2020-09-12T08:26:52Z' uid='559935' user='EdAllen' version='1' changeset='90787167' lat='47.9122343' lon='7.7019635' />
+  <way id='4743713' timestamp='2019-12-19T08:37:55Z' uid='516470' user='Lordeisenhard' version='28' changeset='78625669'>
+    <nd ref='252611112' />
+    <nd ref='255712262' />
+    <nd ref='2151766829' />
+    <nd ref='5831729094' />
+    <nd ref='2151766846' />
+    <nd ref='2151766836' />
+    <nd ref='4083778141' />
+    <nd ref='1359491761' />
+    <nd ref='1276462457' />
+    <nd ref='274644016' />
+    <tag k='bicycle' v='yes' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='lanes' v='2' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='1' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Staufener Straße' />
+    <tag k='oneway' v='no' />
+    <tag k='sidewalk' v='both' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='23610126' timestamp='2017-12-29T23:54:26Z' uid='11374' user='q_un_go' version='11' changeset='55023531'>
+    <nd ref='255712263' />
+    <nd ref='2428162805' />
+    <nd ref='255712264' />
+    <nd ref='4083778151' />
+    <nd ref='4083778140' />
+    <nd ref='4083778139' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Bahnhofstraße' />
+  </way>
+  <way id='25369904' timestamp='2016-03-28T08:16:05Z' uid='11374' user='q_un_go' version='11' changeset='38114260'>
+    <nd ref='276525351' />
+    <nd ref='276525335' />
+    <nd ref='276525336' />
+    <nd ref='276525337' />
+    <nd ref='276525338' />
+    <nd ref='502476700' />
+    <nd ref='4082514209' />
+    <nd ref='276525299' />
+    <tag k='cycleway' v='opposite' />
+    <tag k='highway' v='residential' />
+    <tag k='name' v='Kirchstraße' />
+    <tag k='oneway' v='yes' />
+  </way>
+  <way id='25369981' timestamp='2017-12-28T22:32:58Z' uid='11374' user='q_un_go' version='9' changeset='54995896'>
+    <nd ref='1773680393' />
+    <nd ref='1773680390' />
+    <nd ref='295794606' />
+    <nd ref='301658424' />
+    <nd ref='276524996' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='name' v='Malteserweg' />
+  </way>
+  <way id='25370185' timestamp='2020-05-14T18:13:32Z' uid='152744' user='skyper' version='27' changeset='85217471'>
+    <nd ref='27259669' />
+    <nd ref='3140428214' />
+    <nd ref='444496440' />
+    <nd ref='444496441' />
+    <nd ref='276525607' />
+    <nd ref='268396737' />
+    <nd ref='444496443' />
+    <nd ref='33770111' />
+    <nd ref='268396738' />
+    <nd ref='2281055814' />
+    <tag k='bicycle' v='yes' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='20' />
+    <tag k='name' v='Basler Straße' />
+    <tag k='oneway' v='no' />
+    <tag k='postal_code' v='79189' />
+    <tag k='sidewalk' v='both' />
+  </way>
+  <way id='25370188' timestamp='2017-12-29T22:09:57Z' uid='11374' user='q_un_go' version='18' changeset='55021788'>
+    <nd ref='1773680393' />
+    <nd ref='1773680397' />
+    <nd ref='2319621983' />
+    <nd ref='4081014414' />
+    <nd ref='27259668' />
+    <nd ref='276525717' />
+    <nd ref='258100169' />
+    <nd ref='502476815' />
+    <nd ref='502476661' />
+    <nd ref='268396734' />
+    <nd ref='276525307' />
+    <nd ref='276525297' />
+    <tag k='bicycle' v='yes' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='20' />
+    <tag k='name' v='Basler Straße' />
+    <tag k='oneway' v='no' />
+    <tag k='postal_code' v='79189' />
+  </way>
+  <way id='26212089' timestamp='2018-08-14T08:34:55Z' uid='3701986' user='TheSebik' version='11' changeset='61650081'>
+    <nd ref='338413141' />
+    <nd ref='3146984257' />
+    <nd ref='268396586' />
+    <nd ref='5831702920' />
+    <nd ref='27259670' />
+    <nd ref='338413821' />
+    <tag k='bicycle' v='yes' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='lit' v='yes' />
+    <tag k='name' v='Basler Straße' />
+    <tag k='postal_code' v='79189' />
+  </way>
+  <way id='26997184' timestamp='2018-02-04T19:56:25Z' uid='7572386' user='Stefan Göbel' version='25' changeset='56065482'>
+    <nd ref='297026290' />
+    <nd ref='4080666459' />
+    <nd ref='4080666446' />
+    <nd ref='295923927' />
+    <nd ref='4701446212' />
+    <nd ref='295914352' />
+    <nd ref='667295960' />
+    <nd ref='2285112599' />
+    <nd ref='2285112540' />
+    <nd ref='295909531' />
+    <tag k='bicycle' v='yes' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='In den Mühlenmatten' />
+    <tag k='oneway' v='no' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='26997263' timestamp='2018-02-05T05:04:44Z' uid='7572386' user='Stefan Göbel' version='9' changeset='56074005'>
+    <nd ref='295916411' />
+    <nd ref='295916409' />
+    <tag k='bridge' v='yes' />
+    <tag k='highway' v='residential' />
+    <tag k='layer' v='1' />
+    <tag k='lcn' v='yes' />
+    <tag k='name' v='Josefstraße' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='29386921' timestamp='2013-05-07T20:28:20Z' uid='79354' user='wikiwiki' version='4' changeset='16018710'>
+    <nd ref='323225137' />
+    <nd ref='2295158294' />
+    <nd ref='1255876322' />
+    <nd ref='323225145' />
+    <tag k='highway' v='residential' />
+    <tag k='name' v='Fridolinstraße' />
+    <tag k='surface' v='paved' />
+    <tag k='width' v='5' />
+  </way>
+  <way id='30023287' timestamp='2018-02-04T19:55:39Z' uid='7572386' user='Stefan Göbel' version='9' changeset='56065429'>
+    <nd ref='297025630' />
+    <nd ref='297026290' />
+    <tag k='bicycle' v='yes' />
+    <tag k='bridge' v='yes' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='layer' v='1' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='In den Mühlenmatten' />
+    <tag k='oneway' v='no' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='30023288' timestamp='2015-06-11T11:19:16Z' uid='385047' user='xray1963' version='7' changeset='31893609'>
+    <nd ref='274908772' />
+    <nd ref='295914312' />
+    <nd ref='297025630' />
+    <tag k='bicycle' v='yes' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='In den Mühlenmatten' />
+    <tag k='oneway' v='no' />
+  </way>
+  <way id='30243363' timestamp='2017-08-09T12:13:37Z' uid='2137840' user='rza31' version='19' changeset='50971723'>
+    <nd ref='300602127' />
+    <nd ref='3136441559' />
+    <nd ref='345197193' />
+    <nd ref='4070154224' />
+    <nd ref='4070154223' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Südring' />
+  </way>
+  <way id='30603580' timestamp='2018-02-05T05:05:11Z' uid='7572386' user='Stefan Göbel' version='9' changeset='56074005'>
+    <nd ref='4080639991' />
+    <nd ref='4080639990' />
+    <nd ref='4080639993' />
+    <nd ref='667295796' />
+    <nd ref='667295797' />
+    <nd ref='274908768' />
+    <nd ref='301657016' />
+    <tag k='bicycle' v='yes' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Kemsstraße' />
+    <tag k='oneway' v='no' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='30604586' timestamp='2020-09-12T08:26:52Z' uid='559935' user='EdAllen' version='16' changeset='90787167'>
+    <nd ref='276525348' />
+    <nd ref='4081014409' />
+    <nd ref='4701577197' />
+    <nd ref='297349234' />
+    <nd ref='297516394' />
+    <nd ref='295922775' />
+    <nd ref='297516304' />
+    <nd ref='3137295058' />
+    <nd ref='846299811' />
+    <nd ref='1277357388' />
+    <nd ref='4081014394' />
+    <nd ref='1277292576' />
+    <nd ref='7899437170' />
+    <nd ref='2284491201' />
+    <nd ref='2284491198' />
+    <nd ref='1277292761' />
+    <nd ref='2284491168' />
+    <nd ref='2286545112' />
+    <nd ref='4081014389' />
+    <nd ref='295922766' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Belchenstraße' />
+  </way>
+  <way id='30604746' timestamp='2017-12-29T22:10:10Z' uid='11374' user='q_un_go' version='7' changeset='55021788'>
+    <nd ref='276524996' />
+    <nd ref='4081014407' />
+    <nd ref='276525348' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='name' v='Mittweg' />
+  </way>
+  <way id='30604876' timestamp='2020-11-17T21:31:08Z' uid='152744' user='skyper' version='11' changeset='94309089'>
+    <nd ref='4083778139' />
+    <nd ref='4083778150' />
+    <nd ref='600018056' />
+    <nd ref='2428162754' />
+    <nd ref='2428162740' />
+    <nd ref='600018054' />
+    <tag k='FIXME' v='recheck access' />
+    <tag k='highway' v='service' />
+    <tag k='lcn' v='yes' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Bahnhofstraße' />
+    <tag k='psv' v='designated' />
+  </way>
+  <way id='30605013' timestamp='2017-12-29T22:10:10Z' uid='11374' user='q_un_go' version='11' changeset='55021788'>
+    <nd ref='276525299' />
+    <nd ref='297715290' />
+    <nd ref='276525609' />
+    <nd ref='2287076806' />
+    <nd ref='4701532512' />
+    <nd ref='500222671' />
+    <nd ref='2185976022' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='maxspeed' v='20' />
+    <tag k='name' v='Grabenstraße' />
+  </way>
+  <way id='30605050' timestamp='2017-12-29T22:10:11Z' uid='11374' user='q_un_go' version='6' changeset='55021788'>
+    <nd ref='276525348' />
+    <nd ref='4081014411' />
+    <nd ref='1277357335' />
+    <nd ref='276525349' />
+    <nd ref='276525351' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='name' v='Hofstraße' />
+  </way>
+  <way id='30605115' timestamp='2016-03-26T22:49:06Z' uid='11374' user='q_un_go' version='8' changeset='38091613'>
+    <nd ref='295922766' />
+    <nd ref='295922618' />
+    <nd ref='295922771' />
+    <nd ref='361190603' />
+    <nd ref='3126203847' />
+    <nd ref='295922615' />
+    <nd ref='3126203846' />
+    <nd ref='295922770' />
+    <nd ref='295922613' />
+    <nd ref='295922769' />
+    <nd ref='2148399156' />
+    <nd ref='295922183' />
+    <nd ref='295922611' />
+    <nd ref='2286651571' />
+    <nd ref='295922768' />
+    <nd ref='4080666447' />
+    <nd ref='274908772' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Kemsstraße' />
+  </way>
+  <way id='30605234' timestamp='2018-02-05T05:03:11Z' uid='7572386' user='Stefan Göbel' version='16' changeset='56074005'>
+    <nd ref='295909531' />
+    <nd ref='4080666460' />
+    <nd ref='295909529' />
+    <nd ref='2285112581' />
+    <nd ref='295909528' />
+    <nd ref='2285112591' />
+    <nd ref='295909542' />
+    <nd ref='295909684' />
+    <nd ref='2487586836' />
+    <nd ref='2487586857' />
+    <nd ref='330551496' />
+    <nd ref='2487586882' />
+    <nd ref='295909663' />
+    <nd ref='295909537' />
+    <nd ref='297194934' />
+    <nd ref='295909522' />
+    <nd ref='2487586864' />
+    <nd ref='295909436' />
+    <nd ref='338400190' />
+    <nd ref='338400189' />
+    <nd ref='3151073980' />
+    <nd ref='295909960' />
+    <nd ref='295909438' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Schwarzwaldstraße' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='30605294' timestamp='2010-03-16T11:27:18Z' uid='11374' user='q_un_go' version='4' changeset='4142511'>
+    <nd ref='301657016' />
+    <nd ref='297715164' />
+    <tag k='highway' v='residential' />
+    <tag k='name' v='Fridolinstraße' />
+  </way>
+  <way id='30605309' timestamp='2017-12-28T22:33:06Z' uid='11374' user='q_un_go' version='4' changeset='54995896'>
+    <nd ref='277792534' />
+    <nd ref='323225145' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='name' v='Kapellenstraße' />
+  </way>
+  <way id='30605343' timestamp='2014-10-18T08:36:53Z' uid='11374' user='q_un_go' version='7' changeset='26165976'>
+    <nd ref='3136433680' />
+    <nd ref='3136441596' />
+    <nd ref='3136433674' />
+    <nd ref='297516641' />
+    <nd ref='3136433672' />
+    <nd ref='33770100' />
+    <nd ref='300602159' />
+    <tag k='highway' v='residential' />
+    <tag k='name' v='Südring' />
+  </way>
+  <way id='30652398' timestamp='2017-08-09T12:13:37Z' uid='2137840' user='rza31' version='7' changeset='50971723'>
+    <nd ref='300602161' />
+    <nd ref='3136441582' />
+    <nd ref='3136433610' />
+    <nd ref='3136433559' />
+    <nd ref='3137223363' />
+    <nd ref='3136433507' />
+    <nd ref='3136441563' />
+    <nd ref='300602127' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Südring' />
+  </way>
+  <way id='30652399' timestamp='2016-03-26T22:13:15Z' uid='11374' user='q_un_go' version='14' changeset='38091233'>
+    <nd ref='274908782' />
+    <nd ref='443612828' />
+    <nd ref='4080625532' />
+    <nd ref='4080625531' />
+    <nd ref='4080625533' />
+    <nd ref='270173295' />
+    <nd ref='443612829' />
+    <nd ref='2284199990' />
+    <nd ref='301655113' />
+    <nd ref='2284316024' />
+    <nd ref='4080625534' />
+    <nd ref='2284316016' />
+    <nd ref='270173308' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Kastelbergstraße' />
+    <tag k='surface' v='paved' />
+  </way>
+  <way id='33651877' timestamp='2018-08-14T08:34:55Z' uid='3701986' user='TheSebik' version='9' changeset='61650081'>
+    <nd ref='276524999' />
+    <nd ref='287023916' />
+    <nd ref='5831702916' />
+    <nd ref='600018064' />
+    <nd ref='4082514208' />
+    <nd ref='305943681' />
+    <nd ref='4082514207' />
+    <nd ref='600018086' />
+    <nd ref='2320328266' />
+    <nd ref='600018087' />
+    <nd ref='276525000' />
+    <tag k='bicycle' v='yes' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='lit' v='yes' />
+    <tag k='name' v='Schwarzwaldstraße' />
+    <tag k='oneway' v='no' />
+  </way>
+  <way id='35684417' timestamp='2017-08-09T12:13:38Z' uid='2137840' user='rza31' version='6' changeset='50971723'>
+    <nd ref='297715164' />
+    <nd ref='412649844' />
+    <nd ref='4080639989' />
+    <nd ref='323225137' />
+    <tag k='highway' v='residential' />
+    <tag k='name' v='Fridolinstraße' />
+  </way>
+  <way id='37825540' timestamp='2017-12-29T22:10:21Z' uid='11374' user='q_un_go' version='11' changeset='55021788'>
+    <nd ref='270173308' />
+    <nd ref='2284316014' />
+    <nd ref='443612943' />
+    <nd ref='443612991' />
+    <nd ref='443612992' />
+    <nd ref='277792534' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='name' v='Schmidhofener Straße' />
+    <tag k='surface' v='paved' />
+  </way>
+  <way id='37825573' timestamp='2018-02-05T05:03:29Z' uid='7572386' user='Stefan Göbel' version='9' changeset='56074005'>
+    <nd ref='295909438' />
+    <nd ref='443613116' />
+    <nd ref='443613117' />
+    <nd ref='3151071548' />
+    <nd ref='443613118' />
+    <nd ref='3151071539' />
+    <nd ref='412649839' />
+    <nd ref='3151071537' />
+    <nd ref='443613094' />
+    <nd ref='297064121' />
+    <nd ref='2284431754' />
+    <nd ref='295915374' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Josefstraße' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='47039730' timestamp='2013-08-22T14:39:46Z' uid='360562' user='haytigran' version='5' changeset='17456613'>
+    <nd ref='600018054' />
+    <nd ref='2428162718' />
+    <nd ref='600018057' />
+    <nd ref='2428162571' />
+    <nd ref='600018051' />
+    <tag k='highway' v='residential' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='oneway' v='yes' />
+  </way>
+  <way id='52505285' timestamp='2011-01-13T08:48:26Z' uid='389244' user='Dromeus' version='2' changeset='6954927'>
+    <nd ref='300602159' />
+    <nd ref='300602161' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Südring' />
+  </way>
+  <way id='67090924' timestamp='2011-06-20T09:29:04Z' uid='11374' user='q_un_go' version='2' changeset='8492447'>
+    <nd ref='305944022' />
+    <nd ref='274644025' />
+    <tag k='highway' v='residential' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Staufener Straße' />
+  </way>
+  <way id='118426441' timestamp='2017-12-29T23:54:33Z' uid='11374' user='q_un_go' version='3' changeset='55023531'>
+    <nd ref='274644025' />
+    <nd ref='1359491933' />
+    <nd ref='277380566' />
+    <nd ref='255712263' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Staufener Straße' />
+  </way>
+  <way id='118452522' timestamp='2013-08-22T14:39:47Z' uid='360562' user='haytigran' version='2' changeset='17456613'>
+    <nd ref='600018051' />
+    <nd ref='305944022' />
+    <tag k='highway' v='residential' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Wilhelm-Schneider-Straße' />
+  </way>
+  <way id='182751995' timestamp='2012-09-24T19:47:30Z' uid='11374' user='q_un_go' version='1' changeset='13238309'>
+    <nd ref='276525000' />
+    <nd ref='338413141' />
+    <tag k='highway' v='residential' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='20' />
+    <tag k='name' v='Basler Straße' />
+    <tag k='oneway' v='no' />
+    <tag k='postal_code' v='79189' />
+  </way>
+  <way id='208279310' timestamp='2020-05-14T18:13:32Z' uid='152744' user='skyper' version='5' changeset='85217471'>
+    <nd ref='2185976029' />
+    <nd ref='2281055818' />
+    <nd ref='276525000' />
+    <tag k='bicycle' v='yes' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='20' />
+    <tag k='name' v='Basler Straße' />
+    <tag k='oneway' v='no' />
+    <tag k='postal_code' v='79189' />
+    <tag k='sidewalk' v='both' />
+  </way>
+  <way id='208279311' timestamp='2020-11-17T21:31:08Z' uid='152744' user='skyper' version='7' changeset='94309089'>
+    <nd ref='2281055814' />
+    <nd ref='2281055816' />
+    <nd ref='2185976029' />
+    <tag k='bicycle' v='yes' />
+    <tag k='bridge' v='yes' />
+    <tag k='bridge:name' v='Nepomukbrücke' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='layer' v='1' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='20' />
+    <tag k='name' v='Basler Straße' />
+    <tag k='oneway' v='no' />
+    <tag k='postal_code' v='79189' />
+    <tag k='sidewalk' v='both' />
+  </way>
+  <way id='208279312' timestamp='2020-11-17T21:31:08Z' uid='152744' user='skyper' version='5' changeset='94309089'>
+    <nd ref='2185976022' />
+    <nd ref='2281055811' />
+    <nd ref='2185976026' />
+    <tag k='bridge' v='yes' />
+    <tag k='bridge:name' v='Fuchsbrücke' />
+    <tag k='highway' v='residential' />
+    <tag k='layer' v='1' />
+    <tag k='lcn' v='yes' />
+    <tag k='maxspeed' v='20' />
+    <tag k='name' v='Grabenstraße' />
+  </way>
+  <way id='208279313' timestamp='2017-12-29T23:54:34Z' uid='11374' user='q_un_go' version='2' changeset='55023531'>
+    <nd ref='2185976026' />
+    <nd ref='297347993' />
+    <nd ref='276524999' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='maxspeed' v='20' />
+    <tag k='name' v='Grabenstraße' />
+  </way>
+  <way id='240972731' timestamp='2019-12-19T08:38:05Z' uid='516470' user='Lordeisenhard' version='4' changeset='78625669'>
+    <nd ref='274644016' />
+    <nd ref='305944022' />
+    <tag k='bicycle' v='yes' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Staufener Straße' />
+    <tag k='oneway' v='no' />
+    <tag k='sidewalk' v='both' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='241724045' timestamp='2019-06-16T17:47:51Z' uid='834127' user='kartler175' version='3' changeset='71306468'>
+    <nd ref='2493162815' />
+    <nd ref='299516795' />
+    <nd ref='33770102' />
+    <nd ref='301657786' />
+    <nd ref='306000207' />
+    <nd ref='2493162807' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Südring' />
+  </way>
+  <way id='241724046' timestamp='2017-08-09T12:13:39Z' uid='2137840' user='rza31' version='5' changeset='50971723'>
+    <nd ref='33770103' />
+    <nd ref='4070154204' />
+    <nd ref='4571368789' />
+    <nd ref='4070154203' />
+    <nd ref='2029773239' />
+    <nd ref='274908782' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Südring' />
+  </way>
+  <way id='241724048' timestamp='2017-08-09T12:13:39Z' uid='2137840' user='rza31' version='3' changeset='50971723'>
+    <nd ref='2493162807' />
+    <nd ref='306000045' />
+    <nd ref='443516410' />
+    <nd ref='2704259957' />
+    <nd ref='443516409' />
+    <nd ref='33770103' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Südring' />
+  </way>
+  <way id='241725155' timestamp='2018-02-05T05:04:57Z' uid='7572386' user='Stefan Göbel' version='5' changeset='56074005'>
+    <nd ref='295916409' />
+    <nd ref='297027728' />
+    <nd ref='4080639991' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Josefstraße' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='241725156' timestamp='2018-02-05T05:05:18Z' uid='7572386' user='Stefan Göbel' version='3' changeset='56074005'>
+    <nd ref='295915374' />
+    <nd ref='295916411' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Josefstraße' />
+    <tag k='surface' v='asphalt' />
+  </way>
+  <way id='308354685' timestamp='2014-10-18T08:18:58Z' uid='11374' user='q_un_go' version='1' changeset='26165705'>
+    <nd ref='3136433680' />
+    <nd ref='3136433682' />
+    <nd ref='276524996' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Markgräfler Straße' />
+  </way>
+  <way id='320836220' timestamp='2020-12-14T22:43:28Z' uid='152744' user='skyper' version='2' changeset='95836409'>
+    <nd ref='338413821' />
+    <nd ref='252611112' />
+    <tag k='change:backward' v='no' />
+    <tag k='change:lanes:forward' v='not_left|not_right' />
+    <tag k='highway' v='residential' />
+    <tag k='lanes' v='3' />
+    <tag k='lanes:backward' v='1' />
+    <tag k='lanes:forward' v='2' />
+    <tag k='lit' v='yes' />
+    <tag k='name' v='Basler Straße' />
+    <tag k='postal_code' v='79189' />
+    <tag k='turn:lanes:forward' v='left|through;right' />
+  </way>
+  <way id='404747152' timestamp='2016-03-20T18:27:58Z' uid='11374' user='q_un_go' version='1' changeset='37961169'>
+    <nd ref='4070154223' />
+    <nd ref='2493162815' />
+    <tag k='highway' v='residential' />
+    <tag k='maxspeed' v='30' />
+    <tag k='name' v='Südring' />
+  </way>
+  <way id='549823299' timestamp='2020-05-14T18:13:32Z' uid='152744' user='skyper' version='5' changeset='85217471'>
+    <nd ref='276525297' />
+    <nd ref='268396735' />
+    <nd ref='444496434' />
+    <nd ref='268396736' />
+    <nd ref='444496436' />
+    <nd ref='444496437' />
+    <nd ref='4082514210' />
+    <nd ref='3140428202' />
+    <nd ref='27259669' />
+    <tag k='access' v='no' />
+    <tag k='construction' v='living_street' />
+    <tag k='cycleway' v='no' />
+    <tag k='highway' v='residential' />
+    <tag k='lcn' v='yes' />
+    <tag k='lit' v='yes' />
+    <tag k='maxspeed' v='20' />
+    <tag k='name' v='Basler Straße' />
+    <tag k='oneway' v='no' />
+    <tag k='postal_code' v='79189' />
+    <tag k='sidewalk' v='both' />
+  </way>
+  <relation id='71316' timestamp='2020-12-14T22:43:31Z' uid='152744' user='skyper' version='141' changeset='95836409'>
+    <member type='node' ref='4083778139' role='stop_entry_only' />
+    <member type='node' ref='3196301787' role='platform_entry_only' />
+    <member type='node' ref='4083778141' role='stop' />
+    <member type='node' ref='4393915147' role='platform' />
+    <member type='node' ref='4082514210' role='stop' />
+    <member type='node' ref='1332196560' role='platform' />
+    <member type='node' ref='4081014414' role='stop' />
+    <member type='node' ref='2486505666' role='platform' />
+    <member type='node' ref='4081014407' role='stop' />
+    <member type='node' ref='302095404' role='platform' />
+    <member type='node' ref='4081014394' role='stop' />
+    <member type='node' ref='338409965' role='platform' />
+    <member type='node' ref='4081014389' role='stop' />
+    <member type='node' ref='302091100' role='platform' />
+    <member type='node' ref='4080666447' role='stop' />
+    <member type='node' ref='302091099' role='platform' />
+    <member type='node' ref='4080666446' role='stop' />
+    <member type='node' ref='295914310' role='platform' />
+    <member type='node' ref='4080666460' role='stop' />
+    <member type='node' ref='2487586869' role='platform' />
+    <member type='node' ref='295909960' role='stop' />
+    <member type='node' ref='2486507533' role='platform' />
+    <member type='node' ref='4080639990' role='stop' />
+    <member type='node' ref='302090008' role='platform' />
+    <member type='node' ref='4080639989' role='stop' />
+    <member type='node' ref='2487586868' role='platform' />
+    <member type='node' ref='4080625534' role='stop' />
+    <member type='node' ref='3196301788' role='platform' />
+    <member type='node' ref='4080625532' role='stop' />
+    <member type='node' ref='270173292' role='platform' />
+    <member type='node' ref='4070154204' role='stop' />
+    <member type='node' ref='3196301790' role='platform' />
+    <member type='node' ref='4081014407' role='stop' />
+    <member type='node' ref='302095404' role='platform' />
+    <member type='node' ref='4082514209' role='stop' />
+    <member type='node' ref='302095405' role='platform' />
+    <member type='node' ref='4082514207' role='stop' />
+    <member type='node' ref='2486516240' role='platform' />
+    <member type='node' ref='4083778141' role='stop' />
+    <member type='node' ref='302096885' role='platform' />
+    <member type='node' ref='4083778139' role='stop_exit_only' />
+    <member type='node' ref='3196301787' role='platform_exit_only' />
+    <member type='way' ref='30604876' role='' />
+    <member type='way' ref='47039730' role='' />
+    <member type='way' ref='118452522' role='' />
+    <member type='way' ref='240972731' role='' />
+    <member type='way' ref='4743713' role='' />
+    <member type='way' ref='320836220' role='' />
+    <member type='way' ref='26212089' role='' />
+    <member type='way' ref='182751995' role='' />
+    <member type='way' ref='208279310' role='' />
+    <member type='way' ref='208279311' role='' />
+    <member type='way' ref='25370185' role='' />
+    <member type='way' ref='549823299' role='' />
+    <member type='way' ref='25370188' role='' />
+    <member type='way' ref='25369981' role='' />
+    <member type='way' ref='30604746' role='' />
+    <member type='way' ref='30604586' role='' />
+    <member type='way' ref='30605115' role='' />
+    <member type='way' ref='30023288' role='' />
+    <member type='way' ref='30023287' role='' />
+    <member type='way' ref='26997184' role='' />
+    <member type='way' ref='30605234' role='' />
+    <member type='way' ref='37825573' role='' />
+    <member type='way' ref='241725156' role='' />
+    <member type='way' ref='26997263' role='' />
+    <member type='way' ref='241725155' role='' />
+    <member type='way' ref='30603580' role='' />
+    <member type='way' ref='30605294' role='' />
+    <member type='way' ref='35684417' role='' />
+    <member type='way' ref='29386921' role='' />
+    <member type='way' ref='30605309' role='' />
+    <member type='way' ref='37825540' role='' />
+    <member type='way' ref='30652399' role='' />
+    <member type='way' ref='241724046' role='' />
+    <member type='way' ref='241724048' role='' />
+    <member type='way' ref='241724045' role='' />
+    <member type='way' ref='404747152' role='' />
+    <member type='way' ref='30243363' role='' />
+    <member type='way' ref='30652398' role='' />
+    <member type='way' ref='52505285' role='' />
+    <member type='way' ref='30605343' role='' />
+    <member type='way' ref='308354685' role='' />
+    <member type='way' ref='30604746' role='' />
+    <member type='way' ref='30605050' role='' />
+    <member type='way' ref='25369904' role='' />
+    <member type='way' ref='30605013' role='' />
+    <member type='way' ref='208279312' role='' />
+    <member type='way' ref='208279313' role='' />
+    <member type='way' ref='33651877' role='' />
+    <member type='way' ref='182751995' role='' />
+    <member type='way' ref='26212089' role='' />
+    <member type='way' ref='320836220' role='' />
+    <member type='way' ref='4743713' role='' />
+    <member type='way' ref='240972731' role='' />
+    <member type='way' ref='67090924' role='' />
+    <member type='way' ref='118426441' role='' />
+    <member type='way' ref='23610126' role='' />
+    <tag k='FIXME' v='ref kontrollieren; Welche Bezeichnung/Nummer wird an den Haltestellen verwendet?' />
+    <tag k='duration' v='00:19' />
+    <tag k='fee' v='yes' />
+    <tag k='from' v='Bad Krozingen Bf Ostseite' />
+    <tag k='gtfs:feed' v='DE-BW-SBG' />
+    <tag k='gtfs:name' v='Bad Krozingen Bf Bürgerbus - Bad Krozingen Bf Bürgerbus' />
+    <tag k='gtfs:release_date' v='2020-12-12' />
+    <tag k='gtfs:route_id' v='0-248-j20-1' />
+    <tag k='gtfs:shape_id' v='0-248-j20-1.1.H' />
+    <tag k='interval' v='01:00' />
+    <tag k='name' v='Bürgerbus Bad Krozingen Linie 1' />
+    <tag k='network' v='Regio-Verkehrsverbund Freiburg' />
+    <tag k='network:short' v='RVF' />
+    <tag k='note' v='248 ist nur der Name in der SBG-Datenbank, der Name ist 7241,1.' />
+    <tag k='note:gtfs' v='Im GTFS unter 248.' />
+    <tag k='opening_hours' v='Mo-Sa 09:00-13:19; PH,Su off' />
+    <tag k='operator' v='Bürgerbus Bad Krozingen' />
+    <tag k='public_transport:version' v='2' />
+    <tag k='ref' v='7241.1' />
+    <tag k='roundtrip' v='yes' />
+    <tag k='route' v='bus' />
+    <tag k='source' v='https://ptna.openstreetmap.de/gtfs/DE/single-trip.php?feed=DE-BW-SBG&amp;release_date=2020-12-12&amp;trip_id=1.T0.0-248-j20-1.1.H' />
+    <tag k='to' v='Bad Krozingen Bf Ostseite' />
+    <tag k='type' v='route' />
+    <tag k='website' v='https://www.suedbadenbus.de/suedbadenbus/view/index.shtml' />
+  </relation>
+</osm>

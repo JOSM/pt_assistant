@@ -46,6 +46,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEdito
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorUpdateOn;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.RelationSorter;
+import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.customizepublictransportstop.OSMTags;
@@ -54,6 +55,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.StopOrder;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.RouteNames;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.DialogUtils;
@@ -259,7 +261,9 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         sortPTRouteMembers(newRel);
         newRel.setMembers(EndStopRoles.afterChange(rel, newRel.getMembers(),
             GtfsOperatorProfile.wantsEndStopRoles()));
-        UndoRedoHandler.getInstance().add(new ChangeCommand(rel, newRel));
+        if (!newRel.getMembers().equals(rel.getMembers()) || !newRel.getKeys().equals(rel.getKeys())) {
+            UndoRedoHandler.getInstance().add(new ChangeCommand(rel, newRel));
+        }
         editor.reloadDataFromRelation();
 
         final PTRouteDataManager route_manager = new PTRouteDataManager(rel);
@@ -304,19 +308,21 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
 
         RouteNames names = TransportNameFormat.ofOperator(rel);
         String proposedRelationName = names == null ? route_manager.getComposedName() : route_manager.getComposedName(names);
-        if (!proposedRelationName.isEmpty() && !Objects.equals(proposedRelationName, route_manager.get("name"))) {
-            if (
-                DialogUtils.showYesNoQuestion(
-                    MainApplication.getMainFrame(),
-                    tr("Change name tag?"),
-                    tr("Change name to\n''{0}''\n?", proposedRelationName)
-                )
-            ) {
-                route_manager.set("name", proposedRelationName);
-            }
-            route_manager.writeTagsToRelation();
-            editor.reloadDataFromRelation();
+        boolean hasOtherName = !proposedRelationName.isEmpty()
+            && !Objects.equals(proposedRelationName, route_manager.get("name"));
+        if (
+            hasOtherName && DialogUtils.showYesNoQuestion(
+                MainApplication.getMainFrame(),
+                tr("Change name tag?"),
+                tr("Change name to\n''{0}''\n?", proposedRelationName)
+            )
+        ) {
+            route_manager.set("name", proposedRelationName);
+        }
+        route_manager.writeTagsToRelation();
+        editor.reloadDataFromRelation();
 
+        if (hasOtherName) {
             OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
             Relation routeMaster;
 
@@ -444,13 +450,17 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         }
 
         // sort the members with the built in sorting function in order to get
-        // increased continuity of the ways
-        members = new RelationSorter().sortMembers(members);
+        // increased continuity of the ways. In a route with loops it can break up ways that are connected.
+        List<RelationMember> sortedMembers = new RelationSorter().sortMembers(members);
+        if (countGaps(sortedMembers) < countGaps(members)) {
+            members = sortedMembers;
+        }
 
         // divide stops and ways
         List<RelationMember> stops = new ArrayList<>();
         List<RelationMember> wayMembers = new ArrayList<>();
         List<Way> ways = new ArrayList<>();
+        List<RelationMember> others = new ArrayList<>();
 
         for (RelationMember rm : members) {
             if (PTStop.isPTPlatform(rm) || PTStop.isPTStopPosition(rm))
@@ -460,12 +470,19 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                     // Some code depends upon all of these being ways
                     wayMembers.add(rm);
                     ways.add(rm.getWay());
+                } else {
+                    others.add(rm);
                 }
             }
         }
         // If there are no ways/one way, we cannot really sort them.
         if (ways.size() <= 1) {
             rel.setMembers(oldMembers);
+            return;
+        }
+        Optional<List<RelationMember>> alongWays = sortedAlongWays(rel, oldMembers, wayMembers, others);
+        if (alongWays.isPresent()) {
+            rel.setMembers(alongWays.get());
             return;
         }
         // couple together stop positions and platforms that are part of the same
@@ -665,36 +682,8 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                                 stp = sortSameWayStops(stp, curr, prev, next);
                             stp.forEach(stop -> {
                                 if (stop != null) {
-                                    Node nod;
-                                    if (stop.getPlatform() != null) {
-                                        LatLon x = stop.getPlatform().getBBox().getCenter();
-                                        nod = new Node(x);
-                                    } else {
-                                        nod = stop.getNode();
-                                    }
-                                    pt.add(nod);
-                                    if (pt.size() > 0) {
-                                        BoundingXYVisitor bboxCalculator = new BoundingXYVisitor();
-                                        bboxCalculator.computeBoundingBox(pt);
-                                        for (int idx = 0; idx < 7; idx++) {
-                                            bboxCalculator.enlargeBoundingBox();
-                                        }
-                                        var map = MainApplication.getMap();
-                                        if (map != null && map.mapView != null) {
-                                            map.mapView.zoomTo(bboxCalculator);
-                                        }
-                                    }
-                                    final JPanel panel = new JPanel(new GridBagLayout());
-                                    panel.setBorder(BorderFactory.createEmptyBorder(0, 10, 10, 10));
-                                    panel.add(
-                                            new JLabel(tr("{0} can not be served in this route relation, do you want to remove it?",
-                                                    stopOrderMap.get(stop.getUniqueId()))),
-                                            GBC.eol().fill(GBC.HORIZONTAL));
-                                    panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
-                                    int n = JOptionPane.showConfirmDialog(null, panel);
-                                    if (n == JOptionPane.YES_OPTION) {
-                                        tr("This stop has been removed");
-                                    } else if (n == JOptionPane.NO_OPTION) {
+                                    OsmPrimitive shown = stop.getPlatform() != null ? stop.getPlatform() : stop.getNode();
+                                    if (!askToRemove(shown, stop.getUniqueId(), pt)) {
                                         addStopToRelation(rel, stop);
                                     }
                                 }
@@ -720,6 +709,92 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         }
 
         wayMembers.forEach(rel::addMember);
+        others.forEach(rel::addMember);
+    }
+
+    /** Returns how many times a way of the route is not connected to the way before it. */
+    private static long countGaps(List<RelationMember> members) {
+        List<RelationMember> ways = members.stream()
+            .filter(rm -> rm.isWay() && !PTStop.isPTPlatform(rm) && !PTStop.isPTStopPosition(rm)).toList();
+        return new WayConnectionTypeCalculator().updateLinks(null, ways).stream().skip(1)
+            .filter(link -> !link.linkPrev).count();
+    }
+
+    /**
+     * Sorts the stops starting from the order they are listed in, where that has to be done: a stop that the route
+     * serves more than once has to stay as often as it is listed, and stops that are in the order in which the ways
+     * pass them have to stay as they are.
+     *
+     * @param route the route, for its tags
+     * @param listed the members as they were listed
+     * @param ways the sorted ways
+     * @param others the members that are neither ways nor stops
+     * @return the members, or empty if the stops have to be sorted by their ways alone
+     */
+    private static Optional<List<RelationMember>> sortedAlongWays(Relation route, List<RelationMember> listed,
+            List<RelationMember> ways, List<RelationMember> others) {
+        List<RelationMember> stops = listed.stream()
+            .filter(rm -> PTStop.isPTPlatform(rm) || PTStop.isPTStopPosition(rm)).toList();
+        List<RelationMember> members = new ArrayList<>(stops);
+        members.addAll(ways);
+        members.addAll(others);
+        Relation copy = new Relation(route);
+        copy.setMembers(members);
+        StopOrder order = StopOrder.of(copy);
+        boolean repeats = stops.stream().map(RelationMember::getMember).distinct().count() < stops.size();
+        boolean inOrder = order.state() == StopOrder.State.IN_ORDER || order.state() == StopOrder.State.PAIRS_APART;
+        if (!repeats && !inOrder) {
+            return Optional.empty();
+        }
+        List<RelationMember> sorted = new ArrayList<>(order.sorted());
+        if (zooming && order.state() != StopOrder.State.WAYS_DIFFER) {
+            Collection<Node> asked = new ArrayList<>();
+            Set<OsmPrimitive> seen = new LinkedHashSet<>();
+            for (List<RelationMember> stop : order.stops()) {
+                RelationMember last = stop.get(stop.size() - 1);
+                if (isOnWrongSide(order, last) && seen.add(last.getMember())
+                        && askToRemove(last.getMember(), last.getUniqueId(), asked)) {
+                    // the stop_position can also belong to the platform across the road, so only where they are together
+                    for (int at = Collections.indexOfSubList(sorted, stop); at >= 0; at = Collections.indexOfSubList(sorted, stop)) {
+                        sorted.subList(at, at + stop.size()).clear();
+                    }
+                }
+            }
+        }
+        return Optional.of(sorted);
+    }
+
+    /**
+     * Shows a stop that the route cannot serve, and asks whether to remove it from the route.
+     *
+     * @param stop the platform or stop_position
+     * @param id the id by which {@link #stopOrderMap} knows the stop
+     * @param shown the places of the stops asked about before; the place of this one is added
+     * @return whether the mapper wants it removed
+     */
+    private static boolean askToRemove(OsmPrimitive stop, long id, Collection<Node> shown) {
+        shown.add(stop instanceof Node node ? node : new Node(stop.getBBox().getCenter()));
+        BoundingXYVisitor bboxCalculator = new BoundingXYVisitor();
+        bboxCalculator.computeBoundingBox(shown);
+        for (int idx = 0; idx < 7; idx++) {
+            bboxCalculator.enlargeBoundingBox();
+        }
+        var map = MainApplication.getMap();
+        if (map != null && map.mapView != null) {
+            map.mapView.zoomTo(bboxCalculator);
+        }
+        final JPanel panel = new JPanel(new GridBagLayout());
+        panel.setBorder(BorderFactory.createEmptyBorder(0, 10, 10, 10));
+        panel.add(new JLabel(tr("{0} can not be served in this route relation, do you want to remove it?",
+            stopOrderMap.get(id))), GBC.eol().fill(GBC.HORIZONTAL));
+        panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
+        return JOptionPane.showConfirmDialog(null, panel) == JOptionPane.YES_OPTION;
+    }
+
+    /** Whether the route only passes the stop on the side of the road where one cannot get on. */
+    private static boolean isOnWrongSide(StopOrder order, RelationMember stop) {
+        List<StopOrder.Place> places = order.places(stop.getMember());
+        return !places.isEmpty() && places.stream().allMatch(place -> place.side() < 0);
     }
 
     private static void computeRefs(Relation r) {

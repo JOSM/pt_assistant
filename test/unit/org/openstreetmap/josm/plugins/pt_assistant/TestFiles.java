@@ -13,6 +13,11 @@ public final class TestFiles {
     public static InputStream DL131_BEFORE() { return TestFiles.class.getResourceAsStream("/DL131_before.osm"); }
     public static InputStream DL131_AFTER() { return TestFiles.class.getResourceAsStream("/DL131_after.osm"); }
 
+    /** The example of JOSM ticket #20242: a route that serves two stops twice; it is in order. */
+    public static InputStream ROUNDTRIP_WITH_REPEATED_STOPS() {
+        return TestFiles.class.getResourceAsStream("/roundtrip_with_repeated_stops.osm");
+    }
+
     public static InputStream DL4_BEFORE() { return TestFiles.class.getResourceAsStream("/DL4_before.osm"); }
     public static InputStream DL4_AFTER() { return TestFiles.class.getResourceAsStream("/DL4_after.osm"); }
 
