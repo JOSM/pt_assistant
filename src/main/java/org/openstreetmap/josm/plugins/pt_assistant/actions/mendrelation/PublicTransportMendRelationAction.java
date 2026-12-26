@@ -116,7 +116,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.tools.GBC;
 import org.openstreetmap.josm.tools.I18n;
 import org.openstreetmap.josm.tools.Logging;
-import org.openstreetmap.josm.tools.Pair;
 import org.openstreetmap.josm.tools.Utils;
 
 /**
@@ -128,11 +127,6 @@ import org.openstreetmap.josm.tools.Utils;
 public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private static final DownloadParams DEFAULT_DOWNLOAD_PARAMS = new DownloadParams();
     private static final String ONEWAY_CONFLICT = "vehicle travels against oneway restriction";
-
-    @Deprecated
-    private static final Map<Character, Color> CHARACTER_COLOR_MAP = IntStream.range(0, 5).boxed()
-        .flatMap(it -> Stream.of(Pair.create((char) ('A' + it), ColorPalette.FIVE_COLORS.get(it)), Pair.create((char) ('1' + it), ColorPalette.FIVE_COLORS.get(it))))
-        .collect(Collectors.toMap(it -> it.a, it -> it.b));
 
     private static final Color CURRENT_WAY_COLOR = new Color(255, 255, 255, 190);
     private static final Color NEXT_WAY_COLOR = new Color(169, 169, 169, 210);
@@ -177,7 +171,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     boolean aroundMissingStops = false;
     List<Node> missingStops = List.of();
     Node previousCurrentNode = null;
-    HashMap<Way, Character> wayColoring;
     AbstractMapViewPaintable temporaryLayer = null;
     /** The listener for the keys of the choices that are shown, or that were shown last. */
     private KeyListener choiceKeys;
@@ -707,9 +700,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         };
     }
 
-    /** The roads offered at a stop, each with the colour of its choice; painted while the question is open. */
-    private Map<Way, Color> stopWayColors = Map.of();
-
     /** Where the stop that is asked about lies; an orange circle is drawn around it while the question is open. */
     private LatLon askedStopAt;
 
@@ -738,20 +728,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
         List<StopWayFinder.Candidate> offered = candidates.subList(0, Math.min(candidates.size(), ColorPalette.FIVE_COLORS.size()));
-        Map<Way, Color> colors = new LinkedHashMap<>();
+        List<ProposalLines.OnRoad> roads = new ArrayList<>();
         for (int k = 0; k < offered.size(); k++) {
-            colors.put(offered.get(k).way(), ColorPalette.FIVE_COLORS.get(k));
+            roads.add(new ProposalLines.OnRoad((char) ((numeric ? '1' : 'A') + k), ColorPalette.FIVE_COLORS.get(k),
+                List.of(offered.get(k).way().getNodes())));
         }
-        stopWayColors = colors;
         askedStopAt = stop.getMember().getBBox().isValid() ? stop.getMember().getBBox().getCenter() : null;
-        temporaryLayer = MendRelationOverlay.stopWayLayer(() -> stopWayColors, () -> askedStopAt);
+        temporaryLayer = MendRelationOverlay.stopWayLayer(roads, () -> askedStopAt);
         MapView mapView = MainApplication.getMap().mapView;
         mapView.addTemporaryLayer(temporaryLayer);
 
         KeyListener[] holder = new KeyListener[1];
         java.util.function.Consumer<StopWayAnswer> answer = given -> {
             removeKeyListenerAndTemporaryLayer(holder[0]);
-            stopWayColors = Map.of();
             askedStopAt = null;
             if (data != null) {
                 data.clearSelection();
@@ -4235,7 +4224,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         // find the letters of the fix variants:
         char alphabet = 'A';
         boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
-        wayColoring = new HashMap<>();
         final List<Character> allowedCharacters = new ArrayList<>();
         if (numeric) {
             alphabet = '1';
@@ -4252,9 +4240,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             allowedCharacters.add('Q');
         }
 
+        List<ProposalLines.Proposal> proposals = new ArrayList<>();
         for (int i = 0; i < 5 && i < fixVariants.size(); i++) {
             allowedCharacters.add(alphabet);
-            wayColoring.put(fixVariants.get(i), alphabet);
+            proposals.add(new ProposalLines.Proposal(alphabet, ColorPalette.FIVE_COLORS.get(i),
+                pathNodes(entryOf(fixVariants.get(i)), List.of(fixVariants.get(i)), wayToReachAfterGap)));
             alphabet++;
         }
 
@@ -4272,8 +4262,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         zoomToProposals(fixVariants.stream().map(w -> List.of(w)).collect(Collectors.toList()), fixVariants);
 
         // display the fix variants:
-        temporaryLayer = MendRelationOverlay.addLayer(() -> wayColoring, () -> currentWay, () -> wayToReachAfterGap,
-            CHARACTER_COLOR_MAP, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
+        temporaryLayer = MendRelationOverlay.proposalsLayer(proposals, DrivingSide.isLeftHand(relation),
+            () -> currentWay == null ? List.of() : findCurrentEdge(), () -> wayToReachAfterGap, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         List<List<Way>> candidates = fixVariants.stream()
@@ -4294,7 +4284,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     void displayBacktrackFixVariant(List<Way> fixVariants, int idx1) {
         char alphabet = 'A';
         boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
-        wayColoring = new HashMap<>();
         final List<Character> allowedCharacters = new ArrayList<>();
         if (numeric) {
             alphabet = '1';
@@ -4311,9 +4300,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             allowedCharacters.add('Q');
         }
 
+        List<ProposalLines.Proposal> proposals = new ArrayList<>();
         for (int i = 0; i < 5 && i < fixVariants.size(); i++) {
             allowedCharacters.add(alphabet);
-            wayColoring.put(fixVariants.get(i), alphabet);
+            proposals.add(new ProposalLines.Proposal(alphabet, ColorPalette.FIVE_COLORS.get(i),
+                pathNodes(currentNode, List.of(fixVariants.get(i)), wayToReachAfterGap)));
             alphabet++;
         }
 
@@ -4327,8 +4318,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         zoomToProposals(fixVariants.stream().map(w -> List.of(w)).collect(Collectors.toList()), fixVariants);
 
         // display the fix variants:
-        temporaryLayer = MendRelationOverlay.addLayer(() -> wayColoring, () -> currentWay, () -> wayToReachAfterGap,
-            CHARACTER_COLOR_MAP, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
+        temporaryLayer = MendRelationOverlay.proposalsLayer(proposals, DrivingSide.isLeftHand(relation),
+            () -> currentWay == null ? List.of() : List.of(currentWay), () -> wayToReachAfterGap, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         List<List<Way>> candidates = fixVariants.stream()
@@ -4929,7 +4920,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private void displayNoContinuationPrompt(
             String infoText, List<Way> blockedWays, Way way, Node node1, Node node2) {
         boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
-        wayColoring = new HashMap<>();
         List<Character> allowedCharacters = new ArrayList<>(numeric
                 ? Arrays.asList('7', '8', '9')
                 : Arrays.asList('S', 'V', 'Q'));
@@ -4945,8 +4935,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
         }
         zoomToDecisionArea(currentNode, blockedWays.isEmpty() ? Collections.singletonList(way) : blockedWays);
-        temporaryLayer = MendRelationOverlay.addLayer(() -> wayColoring, () -> currentWay, () -> wayToReachAfterGap,
-            CHARACTER_COLOR_MAP, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
+        temporaryLayer = MendRelationOverlay.proposalsLayer(List.of(), DrivingSide.isLeftHand(relation),
+            () -> currentWay == null ? List.of() : findCurrentEdge(), () -> wayToReachAfterGap, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         holder[0] = installChoicePrompt(
@@ -5300,11 +5290,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     void displayWaysToRemove(List<Integer> wayIndices) {
 
         // find the letters of the fix variants:
-        char alphabet = 'A';
         boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
-        if (numeric)
-            alphabet = '1';
-        wayColoring = new HashMap<>();
         final List<Character> allowedCharacters = new ArrayList<>();
 
         if (numeric) {
@@ -5317,9 +5303,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             allowedCharacters.add('R');
         }
 
-        for (int i = 0; i < 5 && i < wayIndices.size(); i++) {
-            wayColoring.put(members.get(wayIndices.get(i)).getWay(), alphabet);
-        }
+        ProposalLines.OnRoad removal = new ProposalLines.OnRoad(numeric ? '1' : 'A', ColorPalette.BROWN,
+            wayIndices.stream().map(i -> members.get(i).getWay().getNodes()).toList());
 
         if (canAddBusOnewayException(relation, notice)) {
             if (numeric) {
@@ -5349,8 +5334,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
 
         // display the fix variants:
-        temporaryLayer = MendRelationOverlay.removeLayer(() -> wayColoring, () -> currentWay,
-            CHARACTER_COLOR_MAP, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
+        temporaryLayer = MendRelationOverlay.removeLayer(removal, () -> currentWay, CURRENT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         final KeyListener[] keyListenerHolder = new KeyListener[1];

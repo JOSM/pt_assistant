@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +18,7 @@ import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.SpiderOffsetCalculator.OffsetPoint;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 
 class ProposalLinesTest {
 
@@ -76,6 +78,31 @@ class ProposalLinesTest {
             discs.add(at);
         }
         assertEquals(new OffsetPoint(0, 8), discs.get(0));
+    }
+
+    @Test
+    void aWayToRemoveIsDrawnOnTheRoadWithItsKey() {
+        List<List<Node>> ways = List.of(List.of(node(20), node(60)), List.of(node(60), node(200)));
+        BufferedImage image = new BufferedImage(240, 200, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        ProposalLines.drawOnRoad(g, List.of(new ProposalLines.OnRoad('1', ColorPalette.BROWN, ways)),
+            new Rectangle(0, 0, 240, 200), n -> new Point((int) Math.round(n.lon() * 10_000), 100));
+        g.dispose();
+        int brown = new Color(139, 69, 19).getRGB();
+        assertEquals(brown, image.getRGB(40, 100), "the short way");
+        assertEquals(brown, image.getRGB(80, 100), "the long way");
+        assertEquals(Color.BLACK.getRGB(), image.getRGB(80, 110), "nothing beside the road");
+        assertEquals(brown, image.getRGB(130, 108), "the disc in the middle of the long way");
+    }
+
+    @Test
+    void theDiscIsInTheMiddleOfWhatCanBeSeen() {
+        List<OffsetPoint> line = List.of(new OffsetPoint(0, 50), new OffsetPoint(1000, 50));
+        assertEquals(500, ProposalLines.middle(line, new Rectangle(0, 0, 1000, 100)).getX2(), 5);
+        assertEquals(100, ProposalLines.middle(line, new Rectangle(0, 0, 200, 100)).getX2(), 5);
+        assertEquals(500, ProposalLines.middle(line, new Rectangle(0, 200, 200, 100)).getX2(), 5, "out of sight");
+        List<OffsetPoint> point = List.of(new OffsetPoint(7, 7), new OffsetPoint(7, 7));
+        assertEquals(7, ProposalLines.middle(point, new Rectangle(0, 0, 200, 100)).getX2(), 0.1);
     }
 
     @Test

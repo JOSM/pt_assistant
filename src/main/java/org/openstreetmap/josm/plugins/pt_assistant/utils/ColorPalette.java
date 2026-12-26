@@ -16,6 +16,8 @@ public final class ColorPalette {
 
     public static final Color ORANGE = new Color(255, 200, 0, 180);
     public static final Color PINK = new Color(255, 175, 175, 180);
+    /** The ways that the routing helper proposes to remove; no way to go on has this colour. */
+    public static final Color BROWN = new Color(139, 69, 19, 180);
     public static final Color WHITE = new Color(255, 255, 255, 180);
 
     public static final Color REF_LABEL_COLOR = new Color(0x80FFFFFF, true);

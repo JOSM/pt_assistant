@@ -7,7 +7,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.tools.I18n;
 
 public enum RouteFixVariant {
-    REMOVE_WAYS(__ -> ColorPalette.GREEN, 'A', '1', __ -> I18n.marktr("Remove ways")),
+    REMOVE_WAYS(__ -> ColorPalette.BROWN, 'A', '1', __ -> I18n.marktr("Remove ways")),
     NOT_REMOVE_WAYS(__ -> ColorPalette.RED, 'B', '2', __ -> I18n.marktr("Do not remove ways")),
     REMOVE_WAYS_WITH_PREVIOUS_WAY(__ -> ColorPalette.CYAN, 'R', '3', __ -> I18n.marktr("Remove ways along with previous way")),
     ADD_ONEWAY_VEHICLE_NO_TO_WAY(__ -> ColorPalette.YELLOW, 'C', '4', it -> it instanceof PersonalTransportMendRelationAction ? I18n.marktr("Add oneway:bicycle=no to way") : I18n.tr("Add {0}=no to way", PublicTransportMendRelationAction.onewayExceptionKey(it instanceof PublicTransportMendRelationAction pt ? pt.relation : null))),
