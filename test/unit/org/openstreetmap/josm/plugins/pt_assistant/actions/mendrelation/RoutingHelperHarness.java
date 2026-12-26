@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
@@ -44,6 +45,52 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     final List<String> bubbles = new ArrayList<>();
     /** How much the helper explains in this test. */
     HelperJournal.Verbosity explain;
+
+    /** The members of the relation when the editor last read or saved it. */
+    private List<RelationMember> editorSnapshot;
+    /** How often the editor would have asked whether to create a conflict, as the relation was changed behind it. */
+    int conflicts;
+    /** The helper whose editor hears of the changes; there is one listener, so that tests do not pile them up. */
+    private static RoutingHelperHarness open;
+
+    static {
+        UndoRedoHandler.getInstance().addCommandQueueListener((queueSize, redoSize) -> {
+            if (open != null) {
+                open.commandChanged();
+            }
+        });
+    }
+
+    /** What JOSM's GenericRelationEditor does after each command: it reads the relation again if that changed. */
+    private void commandChanged() {
+        if (relation.getDataSet() != null && !relation.getMembers().equals(editorSnapshot)
+                && memberTableMatches(editorSnapshot)) {
+            reloadEditor();
+        }
+    }
+
+    private boolean memberTableMatches(List<RelationMember> expected) {
+        List<RelationMember> rows = new ArrayList<>();
+        for (int i = 0; i < memberTableModel.getRowCount(); i++) {
+            rows.add(memberTableModel.getValue(i));
+        }
+        return rows.equals(expected);
+    }
+
+    /** The members that the relation editor lists, as way ids. */
+    List<Long> editorIds() {
+        List<Long> ids = new ArrayList<>();
+        for (int i = 0; i < memberTableModel.getRowCount(); i++) {
+            ids.add(memberTableModel.getValue(i).getMember().getUniqueId());
+        }
+        return ids;
+    }
+
+    @Override
+    void reloadEditor() {
+        memberTableModel.populate(relation);
+        editorSnapshot = relation.getMembers();
+    }
 
     private RoutingHelperHarness() {
         super(null);
@@ -119,7 +166,8 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
                 // This headless editor only applies member changes.
             }
         });
-        h.memberTableModel.populate(route);
+        h.reloadEditor();
+        open = h;
         h.getListOfAllWays();
         h.nextIndex = true;
         set(h, "previewSources", new HashMap<Way, Way>());
@@ -238,7 +286,11 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
 
     @Override
     public void save() {
+        if (!relation.getMembers().equals(editorSnapshot) && !memberTableMatches(editorSnapshot)) {
+            conflicts++;
+        }
         memberTableModel.applyToRelation(relation);
+        reloadEditor();
     }
 
     /** Answers the helper's Overpass downloads, instead of the server; null: no download expected. */

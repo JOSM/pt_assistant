@@ -128,17 +128,6 @@ final class MendRelationWayOps {
         return best;
     }
 
-    /** Splits {@code way} at {@code node} as one undoable step. @return all its parts, or empty if it failed */
-    static List<Way> splitAt(Way way, Node node) {
-        SplitWayCommand split = SplitWayCommand.split(way, Collections.singletonList(node), Collections.emptyList());
-        if (split == null) {
-            return List.of();
-        }
-        UndoRedoHandler.getInstance().add(split);
-        return Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
-            .collect(Collectors.toList());
-    }
-
     static String onewayExceptionKey(Relation relation) {
         if (relation != null) {
             String mode = relation.get("route");
