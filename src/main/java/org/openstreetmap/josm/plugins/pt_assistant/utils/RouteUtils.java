@@ -301,6 +301,16 @@ public final class RouteUtils {
         return isWaySuitableForBuses(way) || way.hasTag("railway", acceptedRailwayTags);
     }
 
+    /**
+     * Checks if this way is the line of a ferry, or an aerialway that carries passengers.
+     * @param way way
+     * @return {@code true} if a ferry or the cabins or chairs of an aerialway follow this way
+     */
+    public static boolean isFerryOrAerialway(Way way) {
+        return way.hasTag(OSMTags.KEY_ROUTE, "ferry") || way.hasTag("aerialway", "cable_car", "gondola", "mixed_lift",
+            "chair_lift", "drag_lift", "t-bar", "j-bar", "platter", "rope_tow", "magic_carpet");
+    }
+
     public static boolean isBicycleRoute(Relation r) {
         if (r == null) {
             return false;
