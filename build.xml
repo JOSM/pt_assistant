@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <project name="pt_assistant" default="dist" basedir=".">
   <property name="plugin.src.dir" value="src/main/java"/>
-  <property name="plugin.author" value="Biswesh Mohapatra &lt;biswesh123@gmail.com&gt;, simon04, Rodion Scherbakov"/>
+  <property name="plugin.author" value="Polyglot &lt;winfixit+PT_Assistant_gh@gmail.com&gt;, Biswesh Mohapatra, simon04, Rodion Scherbakov"/>
   <property name="plugin.class" value="org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin"/>
   <property name="plugin.description" value="Provides validation and fixing for public transport route according to version 2 of the public transport schema"/>
   <property name="plugin.link" value="https://wiki.openstreetmap.org/wiki/JOSM/Plugins/PT_Assistant"/>
