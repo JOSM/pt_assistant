@@ -79,6 +79,11 @@ final class OsmCacheSchema {
         "ALTER TABLE osm_stop_link ADD COLUMN IF NOT EXISTS arrive_way_id BIGINT",
         "ALTER TABLE osm_stop_link ADD COLUMN IF NOT EXISTS depart_way_id BIGINT",
         "ALTER TABLE osm_stop_link ADD COLUMN IF NOT EXISTS ways_from VARCHAR",
+        // whether these ways are driven in their own direction; null if not known, or for stops looked at before
+        "ALTER TABLE osm_stop_link ADD COLUMN IF NOT EXISTS arrive_forward BOOLEAN",
+        "ALTER TABLE osm_stop_link ADD COLUMN IF NOT EXISTS depart_forward BOOLEAN",
+        // whether routes also use the stop in the other direction
+        "ALTER TABLE osm_stop_link ADD COLUMN IF NOT EXISTS both_directions BOOLEAN",
         "CREATE TABLE IF NOT EXISTS osm_route_master (osm_id BIGINT, version INTEGER, name VARCHAR, ref VARCHAR, "
             + "operator VARCHAR, network VARCHAR, gtfs_route_id VARCHAR, tags_json VARCHAR, fetched_at TIMESTAMP)",
         "CREATE TABLE IF NOT EXISTS osm_route_master_member (relation_id BIGINT, seq INTEGER, member_type VARCHAR, "
@@ -397,11 +402,12 @@ final class OsmCacheSchema {
             + "SELECT s.osm_type, s.osm_id, s.kind, s.name, s.ref, "
             + "string_agg(CAST(w.way_id AS VARCHAR), ';' ORDER BY w.rank) FILTER (WHERE w.chosen) AS way_ids, "
             + "min(w.distance_m) FILTER (WHERE w.chosen) AS way_distance_m, "
-            + "l.arrive_way_id, l.depart_way_id, l.ways_from, "
+            + "l.arrive_way_id, l.arrive_forward, l.depart_way_id, l.depart_forward, l.both_directions, l.ways_from, "
             + "l.stop_position_id, l.stop_position_distance_m, l.in_stop_area, l.checked_at "
             + "FROM osm_stop s JOIN osm_stop_link l ON l.stop_type = s.osm_type AND l.stop_id = s.osm_id "
             + "LEFT JOIN osm_stop_way w ON w.stop_type = s.osm_type AND w.stop_id = s.osm_id "
-            + "GROUP BY s.osm_type, s.osm_id, s.kind, s.name, s.ref, l.arrive_way_id, l.depart_way_id, l.ways_from, "
+            + "GROUP BY s.osm_type, s.osm_id, s.kind, s.name, s.ref, l.arrive_way_id, l.arrive_forward, "
+            + "l.depart_way_id, l.depart_forward, l.both_directions, l.ways_from, "
             + "l.stop_position_id, "
             + "l.stop_position_distance_m, l.in_stop_area, l.checked_at "
             + "ORDER BY (way_ids IS NULL) DESC, (l.stop_position_id IS NULL) DESC, s.name",

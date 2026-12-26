@@ -203,6 +203,112 @@ class StopAdjacencyTest {
         assertSame(s[1], r.depart(), "a route that begins here departs on the way it begins on");
     }
 
+    /**
+     * A road h1-h2 to a loop at its east end, and stops on both sides of it: halfway h1 and where h1 and h2 meet.
+     *
+     * @param split whether the loop is mapped as two ways
+     * @param atLoop whether there is a stop at the loop
+     */
+    private final class Spoon {
+        private final Way h1;
+        private final Way h2;
+        private final Node outMiddle;
+        private final Node outJoint;
+        private final Node backJoint;
+        private final Node backMiddle;
+        private final Relation route = new Relation(nextId++, 1);
+
+        Spoon(boolean split, boolean atLoop) {
+            ds = new DataSet();
+            Node a = node(51.0, 3.996);
+            Node j = node(51.0, 4.0);
+            Node c = node(51.0, 4.004);
+            Node south = node(50.9995, 4.005);
+            Node far = node(51.0, 4.006);
+            Node north = node(51.0005, 4.005);
+            h1 = way("highway", "residential", a, j);
+            h2 = way("highway", "residential", j, c);
+            List<Way> loop = split ? List.of(way("highway", "residential", c, south, far),
+                way("highway", "residential", far, north, c)) : List.of(way("highway", "residential", c, south, far, north, c));
+            outMiddle = platform(50.99994, 3.998);
+            outJoint = platform(50.99994, 4.00002);
+            backJoint = platform(51.00006, 4.00002);
+            backMiddle = platform(51.00006, 3.998);
+            route.put("type", "route");
+            route.put("route", "bus");
+            stops(outMiddle, outJoint);
+            if (atLoop) {
+                stops(platform(51.0, 4.00608));
+            }
+            stops(backJoint, backMiddle);
+            ways(h1, h2);
+            loop.forEach(this::ways);
+            ways(h2, h1);
+            ds.addPrimitive(route);
+        }
+
+        private void stops(Node... stops) {
+            for (Node n : stops) {
+                route.addMember(new RelationMember("platform", n));
+            }
+        }
+
+        private void ways(Way... ways) {
+            for (Way w : ways) {
+                route.addMember(new RelationMember("", w));
+            }
+        }
+    }
+
+    private static void assertTurn(Way arrive, boolean arriveForward, Way depart, boolean departForward, Node stop) {
+        StopAdjacency.Result r = StopAdjacency.of(stop);
+        assertSame(arrive, r.arrive());
+        assertEquals(arriveForward, r.arriveForward());
+        assertSame(depart, r.depart());
+        assertEquals(departForward, r.departForward());
+        assertFalse(r.bothDirections());
+    }
+
+    @Test
+    void onTheRoadToALoopEachSideHasItsOwnDirection() {
+        for (int i = 0; i < 4; i++) {
+            Spoon s = new Spoon(i % 2 == 1, i > 1);
+            assertTurn(s.h1, true, s.h1, true, s.outMiddle);
+            assertTurn(s.h1, true, s.h2, true, s.outJoint);
+            assertTurn(s.h2, false, s.h1, false, s.backJoint);
+            assertTurn(s.h1, false, s.h1, false, s.backMiddle);
+            assertEquals(StopAdjacency.SOURCE_ROUTES, StopAdjacency.of(s.backJoint).waysFrom());
+        }
+    }
+
+    /** With a stop at the loop the order is certain, also for a platform that is on the other side of the road. */
+    @Test
+    void theOrderOfTheStopsComesBeforeTheSideOfTheRoad() {
+        Spoon s = new Spoon(false, true);
+        s.outJoint.setCoor(new LatLon(51.00006, 3.99998));
+        assertTurn(s.h1, true, s.h2, true, s.outJoint);
+    }
+
+    @Test
+    void aStopThatIsServedOnTheWayOutAndBackHasBothDirections() {
+        Spoon s = new Spoon(false, true);
+        s.route.setMembers(s.route.getMembers().stream()
+            .map(m -> m.getMember() == s.backJoint ? new RelationMember("platform", s.outJoint) : m).toList());
+        StopAdjacency.Result r = StopAdjacency.of(s.outJoint);
+        assertTrue(r.bothDirections());
+        assertEquals(java.util.Set.of(s.h1, s.h2), java.util.Set.copyOf(r.chosen()));
+    }
+
+    @Test
+    void theDirectionWithoutRoutesComesFromTheSideOrTheOneway() {
+        Way[] s = street();
+        assertTurn(s[0], false, s[0], false, platform(51.00006, 3.9995));
+        assertTurn(s[0], true, s[0], true, platform(50.99994, 3.9995));
+        assertNull(StopAdjacency.of(platform(51.0, 3.9995)).arriveForward(), "on the line of the road");
+        s[0].put("oneway", "yes");
+        assertTurn(s[0], true, s[0], true, platform(51.00006, 3.9995));
+    }
+
     @Test
     void atAJunctionWithoutRoutesStraightOnAlongTheTrafficSide() {
         Way[] s = junction();
@@ -318,6 +424,10 @@ class StopAdjacencyTest {
         assertEquals(String.valueOf(s[1].getUniqueId()), row.get("arrive_way_id"));
         assertEquals(String.valueOf(s[0].getUniqueId()), row.get("depart_way_id"));
         assertEquals(StopAdjacency.SOURCE_DIRECTION, row.get("ways_from"));
+        // north of a west-east street, so going west
+        assertEquals("false", row.get("arrive_forward"));
+        assertEquals("false", row.get("depart_forward"));
+        assertEquals("false", row.get("both_directions"));
 
         OsmCacheDb.removeRefs(List.of(new OsmCacheDb.ObjRef("n", p.getUniqueId())));
         assertTrue(OsmCacheDb.query("v_stop_adjacent").rows().isEmpty());

@@ -133,4 +133,22 @@ public final class GeometryUtils {
             return segment;
         }
     }
+
+    /**
+     * Returns the distance from a point to a segment.
+     *
+     * @param p the point
+     * @param a one end of the segment
+     * @param b its other end
+     * @return the distance in metres
+     */
+    public static double segmentMetres(LatLon p, LatLon a, LatLon b) {
+        double scale = Math.cos(Math.toRadians(p.lat()));
+        double dx = (b.lon() - a.lon()) * scale;
+        double dy = b.lat() - a.lat();
+        double lenSq = dx * dx + dy * dy;
+        double t = lenSq == 0 ? 0
+            : Math.max(0, Math.min(1, ((p.lon() - a.lon()) * scale * dx + (p.lat() - a.lat()) * dy) / lenSq));
+        return p.greatCircleDistance(new LatLon(a.lat() + t * (b.lat() - a.lat()), a.lon() + t * (b.lon() - a.lon())));
+    }
 }

@@ -1042,8 +1042,8 @@ public final class OsmCacheDb {
                     "DELETE FROM osm_stop_link WHERE stop_type = ? AND stop_id = ?");
                  PreparedStatement ins = conn.prepareStatement(
                      "INSERT INTO osm_stop_link (stop_type, stop_id, stop_position_id, "
-                         + "stop_position_distance_m, in_stop_area, checked_at, arrive_way_id, depart_way_id, ways_from) "
-                         + "VALUES (?,?,?,?,?,?,?,?,?)")) {
+                         + "stop_position_distance_m, in_stop_area, checked_at, arrive_way_id, depart_way_id, ways_from, "
+                         + "arrive_forward, depart_forward, both_directions) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")) {
                 Timestamp now = Timestamp.from(Instant.now());
                 for (StopAdjacency.Result r : results) {
                     String type = typeCode(r.stop());
@@ -1067,6 +1067,9 @@ public final class OsmCacheDb {
                     setWayId(ins, 7, r.arrive());
                     setWayId(ins, 8, r.depart());
                     ins.setString(9, r.waysFrom());
+                    setBoolean(ins, 10, r.arriveForward());
+                    setBoolean(ins, 11, r.departForward());
+                    ins.setBoolean(12, r.bothDirections());
                     ins.addBatch();
                 }
                 del.executeBatch();
@@ -3204,8 +3207,7 @@ public final class OsmCacheDb {
             + "over all cached routes with a stored path; most lines first");
         m.put("v_line_shared", "Pairs of lines and the metres of street they share");
         m.put("v_stop_adjacent", "Stops: the way(s) next to them that vehicles stop on, the ones they arrive and depart on, "
-            + "and their stop_position; "
-            + "missing ones first");
+            + "whether they go in the direction of these ways (forward), and their stop_position; missing ones first");
         m.put("v_learned_hop", "Ways between two consecutive stops, learned from routes that were created or fixed "
             + "here; trusted when the route follows a GPX track for 97 %");
         m.put("v_cache_summary", "Number of cached objects");

@@ -245,6 +245,36 @@ class PtNetworkTest {
         assertTrue(t.unplaced().isEmpty());
     }
 
+    /** The road to a loop is driven twice: the stops on each side are on their own time, also without one at the loop. */
+    @Test
+    void stopsOnBothSidesOfTheRoadToALoop() {
+        Node a = node(0);
+        Node b = node(0.004);
+        Node c = node(0.008);
+        Node north = new Node(nextId++, 1);
+        north.setCoor(new LatLon(51.0005, 4.009));
+        ds.addPrimitive(north);
+        Way ab = way(a, b);
+        Way bc = way(b, c);
+        Way loop = way(c, node(0.01), north, c);
+        Node out1 = platform(0.002, "Out 1");
+        Node out2 = platform(0.0055, "Out 2");
+        out1.setCoor(new LatLon(50.9999, out1.lon()));
+        out2.setCoor(new LatLon(50.9999, out2.lon()));
+        Node back2 = platform(0.0055, "Back 2");
+        Node back1 = platform(0.002, "Back 1");
+        Relation r = route("1", List.of(out1, out2, back2, back1), ab, bc, loop, bc, ab);
+        assertEquals(List.of(0, 1, 3, 4), wayIndexes(r));
+
+        // on the other side of the road, but before a stop that is certainly on the way out
+        out1.setCoor(new LatLon(51.0001, out1.lon()));
+        assertEquals(List.of(0, 1, 3, 4), wayIndexes(r));
+    }
+
+    private static List<Integer> wayIndexes(Relation route) {
+        return PtNetwork.build(List.of(route)).trip(route).visits().stream().map(StopVisit::wayIndex).toList();
+    }
+
     @Test
     void gtfsVariantsAreLinkedIncludingShorterOnes() {
         Node n0 = node(0);
