@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -146,6 +148,28 @@ class LegSolutionsTest {
         RoutingHelperHarness none = helper(route(1004, "3", first, last), -1);
         run(none);
         assertEquals(1, none.askedLegs.size(), "without comparing it asks as before");
+    }
+
+    @Test
+    void theRoutesWithoutTheChosenSolutionAreOpened() throws Exception {
+        Way detour3 = way(detour1.firstNode(), detour2.lastNode());
+        Relation twelve = route(1000, "12", first, detour1, detour2, last);
+        Relation fourteen = route(1001, "14", first, detour1, detour2, last);
+        Relation sixteen = route(1003, "16", first, detour3, last);
+
+        RoutingHelperHarness other = helper(route(1002, "1", first, direct, last), 1);
+        run(other);
+        assertEquals(Map.of(sixteen, Set.of(detour3)), other.openedRoutes, "12 and 14 have what was chosen");
+        assertEquals(Set.of(3), DifferingRoutes.rows(sixteen, Set.of(detour3)));
+
+        RoutingHelperHarness own = helper(route(1004, "2", first, last), 0);
+        run(own);
+        assertEquals(Map.of(twelve, Set.of(detour1, detour2), fourteen, Set.of(detour1, detour2),
+            sixteen, Set.of(detour3)), own.openedRoutes, "what was proposed for this route");
+
+        RoutingHelperHarness none = helper(route(1005, "3", first, last), -1);
+        run(none);
+        assertEquals(Map.of(), none.openedRoutes, "nothing was chosen");
     }
 
     @Test

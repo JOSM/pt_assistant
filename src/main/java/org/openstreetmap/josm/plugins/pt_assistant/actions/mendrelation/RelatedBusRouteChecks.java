@@ -234,6 +234,7 @@ final class RelatedBusRouteChecks {
                         }
                         UndoRedoHandler.getInstance().add(command.get());
                     }
+                    DifferingRoutes.open(DifferingRoutes.without(solutions, chosen, comparison.own()));
                     next(comparison);
                 });
     }
