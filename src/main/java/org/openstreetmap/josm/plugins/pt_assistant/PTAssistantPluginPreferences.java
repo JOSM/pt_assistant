@@ -24,6 +24,7 @@ import org.openstreetmap.josm.gui.help.HelpUtil;
 import org.openstreetmap.josm.gui.preferences.DefaultTabPreferenceSetting;
 import org.openstreetmap.josm.gui.preferences.PreferenceTabbedPane;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.HelperJournal;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GpxQuestion;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.tools.GBC;
@@ -49,6 +50,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     private final JCheckBox hideLabelsAboveScale;
     private final JSpinner labelMaxScaleSpinner;
     private final JComboBox<HelperJournal.Verbosity> helperExplains;
+    private final JComboBox<GpxQuestion.Load> loadTrack;
+    private final JComboBox<GpxQuestion.Show> showTrack;
     private final JCheckBox zoomOnGreen;
     private final JSpinner zoomOutSteps;
     private final JSpinner zoomOutSeconds;
@@ -109,6 +112,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         });
         helperExplains = new JComboBox<>(HelperJournal.Verbosity.values());
         helperExplains.setToolTipText(tr("Brief: what the helper changed on its own, and why. Detailed: also why ways are offered or left out. Your own choices are not listed."));
+        loadTrack = new JComboBox<>(GpxQuestion.Load.values());
+        showTrack = new JComboBox<>(GpxQuestion.Show.values());
         // CHECKSTYLE.ON: LineLength
         overpassServer = new JComboBox<>();
         overpassServer.setEditable(true);
@@ -154,6 +159,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         explainPanel.add(new JLabel(tr("Explain what the routing helper does to the data, and why:") + " "));
         explainPanel.add(helperExplains);
         mainPanel.add(explainPanel);
+        mainPanel.add(row(tr("When the GPX track of the GTFS shape is not loaded:"), loadTrack));
+        mainPanel.add(row(tr("When the GPX track of the route is hidden:"), showTrack));
         JPanel zoomPanel = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
         zoomPanel.setAlignmentX(Component.LEFT_ALIGNMENT);
         zoomPanel.add(zoomOnGreen);
@@ -191,6 +198,14 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         createPreferenceTabWithScrollPane(gui, mainPanel);
     }
 
+    private static JPanel row(String label, JComboBox<?> box) {
+        JPanel row = new JPanel(new FlowLayout(FlowLayout.LEFT, 0, 0));
+        row.setAlignmentX(Component.LEFT_ALIGNMENT);
+        row.add(new JLabel(label + " "));
+        row.add(box);
+        return row;
+    }
+
     /**
      * Action to be performed when the OK button is pressed.
      * Saves the checkbox state in properties.
@@ -203,6 +218,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         TRANSFER_DETAILS.put(this.transferDetails.isSelected());
         NUMERICAL_OPTIONS.put(this.optionsForMendAction.isSelected());
         HelperJournal.LEVEL.put((HelperJournal.Verbosity) this.helperExplains.getSelectedItem());
+        GpxQuestion.LOAD.put((GpxQuestion.Load) this.loadTrack.getSelectedItem());
+        GpxQuestion.SHOW.put((GpxQuestion.Show) this.showTrack.getSelectedItem());
         ZOOM_ON_GREEN.put(this.zoomOnGreen.isSelected());
         ZOOM_OUT_STEPS.put(((Number) this.zoomOutSteps.getValue()).intValue());
         ZOOM_OUT_SECONDS.put(((Number) this.zoomOutSeconds.getValue()).doubleValue());
@@ -241,6 +258,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         optionsForMendAction.setSelected(NUMERICAL_OPTIONS.get());
 
         helperExplains.setSelectedItem(HelperJournal.LEVEL.get());
+        loadTrack.setSelectedItem(GpxQuestion.LOAD.get());
+        showTrack.setSelectedItem(GpxQuestion.SHOW.get());
         zoomOnGreen.setSelected(ZOOM_ON_GREEN.get());
         zoomOutSteps.setValue(zoomOutSteps());
         zoomOutSeconds.setValue(ZOOM_OUT_SECONDS.get());
