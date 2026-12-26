@@ -154,6 +154,39 @@ class RouteNamesTest {
         assertEquals("Bus 5", apply(new RouteNames(NameTag.KEEP, Layout.MODE, "=>", false, false), with("name", "Bus 5")).get("name"));
     }
 
+    @Test
+    void theNameCanGoInTheNote() {
+        RouteNames names = new RouteNames(NameTag.NOTE, Layout.OPERATOR, "-", true, true);
+        String composed = "TestLines - 5 - Station - Hospital - Market";
+        Relation route = apply(names, null);
+        assertNull(route.get("name"));
+        assertEquals(composed, route.get("note"));
+        route = apply(names, with("name", "Bus 5: Station => Market", "note", "Bus 5: Station => Elsewhere"));
+        assertNull(route.get("name"));
+        assertEquals(composed, route.get("note"));
+        // what a mapper wrote stays
+        route = apply(names, with("name", "Airport Express", "note", "Check the stops at the station"));
+        assertEquals("Airport Express", route.get("name"));
+        assertEquals("Check the stops at the station", route.get("note"));
+
+        TripChangeRow row = analyze(names, with("gtfs:route_id", "r1", "name", "Bus 5: Station => Market"));
+        assertEquals(Set.of("name"), row.tagsToRemove());
+        assertEquals(composed, row.tagsToSet().get("note"));
+        row = analyze(names, with("gtfs:route_id", "r1", "via", "Hospital", "note", composed));
+        assertTrue(row == null || !row.tagsToSet().containsKey("note"));
+    }
+
+    @Test
+    void theMapperSaysHowThePlatformNumberIsShown() {
+        assertEquals("Station (3)", TransportNameFormat.withPlatform("Station", "3"));
+        TransportNameFormat.PLATFORM_FORMAT.put("P_{0}");
+        try {
+            assertEquals("Station P_3", TransportNameFormat.withPlatform("Station", "3"));
+        } finally {
+            TransportNameFormat.PLATFORM_FORMAT.remove();
+        }
+    }
+
     private static TripChangeRow analyze(RouteNames names, Map<String, String> tags) {
         List<String> stops = List.of("Station", "Hospital", "Market");
         List<CachedRouteStopMember> members = stops.stream().map(s -> new CachedRouteStopMember(stops.indexOf(s) + 1, "n",

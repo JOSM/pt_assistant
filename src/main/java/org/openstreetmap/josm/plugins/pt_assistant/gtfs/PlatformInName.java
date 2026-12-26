@@ -12,16 +12,18 @@ import java.util.regex.Pattern;
  * platform depend on the language, and include abbreviations ("perr.", "p.").
  *
  * @param toLocalRef whether a new name loses its platform number to {@code local_ref}
+ * @param mappedToo whether the stops that are mapped with the number in their name lose it too, and every stop with a
+ *        platform number gets the whole name in the operator's own key, such as {@code name:De_Lijn}
  * @param words the words that announce a platform number, matched regardless of case
  */
-public record PlatformInName(boolean toLocalRef, List<String> words) {
+public record PlatformInName(boolean toLocalRef, boolean mappedToo, List<String> words) {
 
     /** The words of the generic profile, in several languages. */
     public static final List<String> DEFAULT_WORDS = List.of("platform", "bay", "stand", "perron", "quai",
         "bahnsteig", "steig", "andén", "dársena", "binario", "peron", "stanowisko");
 
     /** Keeps the platform number in the name, and knows the platform words of several languages. */
-    public static final PlatformInName DEFAULT = new PlatformInName(false, DEFAULT_WORDS);
+    public static final PlatformInName DEFAULT = new PlatformInName(false, false, DEFAULT_WORDS);
 
     /**
      * A name split into the name without the platform number, and the number.
@@ -36,16 +38,40 @@ public record PlatformInName(boolean toLocalRef, List<String> words) {
      * Creates the setting.
      *
      * @param toLocalRef whether a new name loses its platform number to {@code local_ref}
+     * @param mappedToo whether this also goes for the stops that are mapped with the number in their name; not without
+     *        {@code toLocalRef}
      * @param words the words that announce a platform number; null for none
      */
     public PlatformInName {
+        mappedToo = mappedToo && toLocalRef;
         words = words == null ? List.of() : words.stream().filter(w -> w != null && !w.isBlank())
             .map(String::trim).distinct().toList();
     }
 
     /** Returns a copy with the switch set so. */
     public PlatformInName withToLocalRef(boolean on) {
-        return new PlatformInName(on, words);
+        return new PlatformInName(on, mappedToo, words);
+    }
+
+    /**
+     * Returns a copy with the switch for the stops that are mapped already set so.
+     *
+     * @param on whether they lose the number in their name too
+     * @return the copy
+     */
+    public PlatformInName withMappedToo(boolean on) {
+        return new PlatformInName(toLocalRef, on, words);
+    }
+
+    /**
+     * Returns the name that a stop gets: without its platform number if that goes to {@code local_ref}.
+     *
+     * @param name the whole name
+     * @return the name for the {@code name} tag, and for {@code from} and {@code to} of a route
+     */
+    public String nameOnly(String name) {
+        Split split = toLocalRef ? split(name) : null;
+        return split == null ? name : split.name();
     }
 
     /**

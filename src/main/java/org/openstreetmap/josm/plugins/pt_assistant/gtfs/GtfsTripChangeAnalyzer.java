@@ -602,8 +602,8 @@ public final class GtfsTripChangeAnalyzer {
 
         String mode = primary.route().getOsmRouteType();
         String ref = safe(primary.route().getShortName());
-        String fromName = safe(primary.fromName());
-        String toName = safe(primary.toName());
+        String fromName = profile.getPlatformInName().nameOnly(safe(primary.fromName()));
+        String toName = profile.getPlatformInName().nameOnly(safe(primary.toName()));
 
         if (!ref.isEmpty() && !ref.equals(safe(r.tags().get("ref")))) {
             toSet.put("ref", ref);
@@ -619,17 +619,21 @@ public final class GtfsTripChangeAnalyzer {
             toSet.put("via", String.join(";", primary.via()));
         }
         String name = safe(r.tags().get("name"));
-        if (names.nameTag() == RouteNames.NameTag.REMOVE) {
+        Map<String, String> tags = new HashMap<>(r.tags());
+        tags.putAll(toSet);
+        tags.put("route", mode);
+        if (!profile.getOperatorTag().isEmpty()) {
+            tags.put("operator", profile.getOperatorTag());
+        }
+        if (names.removesName()) {
             if (!name.isEmpty() && RouteNames.isComposed(name, r.tags())) {
                 toRemove.add("name");
             }
-        } else if (names.nameTag() == RouteNames.NameTag.WRITE && !ref.isEmpty() && !fromName.isEmpty() && !toName.isEmpty()) {
-            Map<String, String> tags = new HashMap<>(r.tags());
-            tags.putAll(toSet);
-            tags.put("route", mode);
-            if (!profile.getOperatorTag().isEmpty()) {
-                tags.put("operator", profile.getOperatorTag());
+            String note = names.note(r.tags(), tags);
+            if (note != null) {
+                toSet.put("note", note);
             }
+        } else if (names.nameTag() == RouteNames.NameTag.WRITE && !ref.isEmpty() && !fromName.isEmpty() && !toName.isEmpty()) {
             String expectedName = names.compose(tags);
             if (!expectedName.equals(name)) {
                 toSet.put("name", expectedName);

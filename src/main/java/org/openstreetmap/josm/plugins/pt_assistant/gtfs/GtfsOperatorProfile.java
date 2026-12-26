@@ -1376,6 +1376,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             .add("stopOperatorNameKey", stopOperatorNameKey)
             .add("disappearedFixme", disappearedFixme)
             .add("platformToLocalRef", platformInName.toLocalRef())
+            .add("platformFromMappedNames", platformInName.mappedToo())
             .add("platformWords", platformWordsArr)
             .add("temporaryMaxDays", scheduleOptions.temporaryMaxDays())
             .add("openingHours", scheduleOptions.openingHours())
@@ -1644,6 +1645,7 @@ public final class GtfsOperatorProfile implements Cloneable {
                 obj.getString("stopOperatorNameKey", ""),
                 obj.getString("disappearedFixme", ""),
                 new PlatformInName(obj.getBoolean("platformToLocalRef", false),
+                    obj.getBoolean("platformFromMappedNames", false),
                     obj.containsKey("platformWords") ? readStringList(obj.getJsonArray("platformWords"))
                         : PlatformInName.DEFAULT_WORDS)
             ).withStopRefRule(GtfsStopRefRule.of(obj.getString("stopRefPattern", ""),
