@@ -216,6 +216,36 @@ public final class StopsBesideWaysTab extends JPanel {
         }
     }
 
+    /**
+     * Shows the place in a relation editor where a tool is at work: in this tab, as far as there is room, with the
+     * stop that the route served last and the next one. In the tab of JOSM only the member itself is shown.
+     *
+     * @param access the editor
+     * @param member the index of a way or a stop among the members
+     */
+    public static void showPlace(IRelationEditorActionAccess access, int member) {
+        MemberTable table = access.getMemberTable();
+        if (member < 0 || member >= table.getRowCount()) {
+            return;
+        }
+        JTabbedPane tabs = Original.ancestor(JTabbedPane.class, table);
+        if (tabs != null && tabs.getSelectedComponent() instanceof StopsBesideWaysTab tab) {
+            tab.showAround(member);
+        } else {
+            table.makeMemberVisible(member);
+        }
+    }
+
+    private void showAround(int member) {
+        if (refreshing) {
+            refresh(); // the rows are still those from before the last change
+        }
+        // each stays visible if there is room for the next one too: a leg can have more ways than there is room for
+        for (int row : layout.around(member)) {
+            stops.scrollRectToVisible(stops.getCellRect(row, 0, true));
+        }
+    }
+
     private StopsBesideWaysTab(IRelationEditorActionAccess access, Original original) {
         super(new BorderLayout());
         this.access = access;

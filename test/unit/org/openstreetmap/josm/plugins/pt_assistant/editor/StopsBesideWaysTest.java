@@ -347,4 +347,17 @@ class StopsBesideWaysTest {
         assertFalse(layout.canMove(Set.of(3), 1));
         assertFalse(layout.canMove(Set.of(), 1));
     }
+
+    /** Rows: way 3 with A, way 4, way 5 with B, way 5 with C, way 6. */
+    @Test
+    void theStopThatWasServedLastBelongsToAWay() {
+        StopsBesideWays layout = arrange(a, b, c, ways.get(0), ways.get(1), ways.get(2), ways.get(3));
+        assertEquals(List.of(2, 0, 0), layout.around(3));
+        assertEquals(List.of(2, 0, 1), layout.around(4), "the next stop, the last stop, the way");
+        assertEquals(List.of(3, 3), layout.around(5), "the last of the stops at the way");
+        assertEquals(List.of(3, 4), layout.around(6), "no stop after it");
+        assertEquals(List.of(3, 2, 2), layout.around(1), "a stop itself");
+        assertEquals(List.of(), layout.around(99));
+        assertEquals(List.of(), layout.around(-1));
+    }
 }
