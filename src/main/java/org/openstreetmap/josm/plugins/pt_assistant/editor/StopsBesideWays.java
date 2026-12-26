@@ -385,6 +385,40 @@ final class StopsBesideWays {
         return way < 0 || connections[way] == null ? new WayConnectionType() : connections[way];
     }
 
+    /**
+     * Returns where the route is when it is at a member.
+     *
+     * @param member the index of a way or a stop among the members
+     * @return the rows of the next stop, of the stop the route served last (for a stop, that stop itself), and of the
+     *         member. Without the rows that there are not; empty if the member has no row
+     */
+    List<Integer> around(int member) {
+        int at = -1;
+        for (int i = 0; i < rows.size(); i++) {
+            if (rows.get(i).stop() == member || rows.get(i).way() == member) {
+                at = i; // for a way with several stops: the last one
+            }
+        }
+        if (member < 0 || at < 0) {
+            return List.of();
+        }
+        List<Integer> found = new ArrayList<>();
+        for (int next = at + 1; next < rows.size() && found.isEmpty(); next++) {
+            if (rows.get(next).stop() >= 0) {
+                found.add(next);
+            }
+        }
+        int last = at;
+        while (last >= 0 && rows.get(last).stop() < 0) {
+            last--;
+        }
+        if (last >= 0) {
+            found.add(last);
+        }
+        found.add(at);
+        return found;
+    }
+
     /** Returns the ways after which the next way does not follow on. */
     List<Integer> gaps() {
         return Collections.unmodifiableList(gaps);

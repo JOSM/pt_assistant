@@ -95,6 +95,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperCh
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWaysTab;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtStop;
@@ -638,6 +639,33 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** Whether the mapper said to stop asking about the roads at stops and to take the nearest. */
     private boolean nearestRoadAtStops;
 
+    /** Counts the places to show in the relation editor, so that only the last one is shown. */
+    private int placesShown;
+
+    /**
+     * Lets the relation editor show the member that the helper is at, with its stop, also where nothing is added. This
+     * waits until the step is done: the helper passes many ways without stopping, and what a step adds makes the
+     * editor show that.
+     *
+     * @param member the index of the way or the stop among the members
+     */
+    void showInEditor(int member) {
+        if (editorAccess == null) {
+            return;
+        }
+        int place = ++placesShown;
+        SwingUtilities.invokeLater(() -> {
+            if (place == placesShown && !editorClosed) {
+                StopsBesideWaysTab.showPlace(editorAccess, member);
+            }
+        });
+    }
+
+    /** Returns the index of the first member that is this object, -1 if there is none. */
+    private int memberIndex(OsmPrimitive primitive) {
+        return IntStream.range(0, members.size()).filter(i -> members.get(i).getMember() == primitive).findFirst().orElse(-1);
+    }
+
     /** Returns the ways the mapper chose for stops, by stop; made on first use, as the tests skip the constructor. */
     final Map<OsmPrimitive, Way> stopWays() {
         if (stopWays == null) {
@@ -694,6 +722,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     void askStopWay(RelationMember stop, List<StopWayFinder.Candidate> candidates, StopWayFinder.Doubt doubt,
             java.util.function.Consumer<StopWayAnswer> then) {
         removeTemporarylayers();
+        showInEditor(memberIndex(stop.getMember()));
         DataSet data = relation.getDataSet();
         List<OsmPrimitive> shown = new ArrayList<>();
         shown.add(stop.getMember());
@@ -1837,6 +1866,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     LegAnswer askLeg(StopLegConnector.LegPlan leg, int number, int count) {
+        showInEditor(leg.from().member());
         if (relation.getDataSet() != null) {
             relation.getDataSet().setSelected(leg.ways());
         }
@@ -1879,6 +1909,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * @return the ways to remove
      */
     Collection<Way> askRemovals(List<Way> candidates, Set<Way> offTrack) {
+        showInEditor(memberIndex(candidates.get(0)));
         if (relation.getDataSet() != null) {
             relation.getDataSet().setSelected(candidates);
         }
@@ -2333,6 +2364,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     void callNextWay(int i) {
         Logging.debug("callNextWay(" + i + ")");
+        showInEditor(i);
         downloadCounter++;
         journal().closeBatches();
         if (pastPart(i)) {
@@ -4905,6 +4937,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 duplicates, duplicates), null, mapKeyActions().get(duplicatesKey)));
         }
         showProgress();
+        showInEditor(currentIndex);
         actionOptions.add(new ChoiceOption('\u238B', tr("Cancel"), null, () -> onEscapeKeyPressed(keyListener)));
 
         RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(infoText, variantOptions, actionOptions,
@@ -5186,6 +5219,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         List<Way> editedWays = wayIndices.stream().map(i -> members.get(i).getWay()).collect(Collectors.toList());
         String infoText = buildRemovalPromptInfo(notice, editedWays);
+        showInEditor(wayIndices.isEmpty() ? currentIndex : wayIndices.get(0));
         RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(infoText, Collections.emptyList(), actionOptions,
             journal()));
         MainApplication.getMap().mapView.requestFocus();
