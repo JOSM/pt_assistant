@@ -64,6 +64,8 @@ import org.openstreetmap.josm.tools.Logging;
  */
 public class GtfsRawTablesPanel extends JPanel {
 
+    /** The most rows that are read from a table. */
+    private static final int ROW_LIMIT = 500;
     private static final String PREF_COL_WIDTH_PREFIX = "pt_assistant.gtfs.raw_col_width.";
 
     private final JTabbedPane tableTabs = new JTabbedPane();
@@ -80,6 +82,8 @@ public class GtfsRawTablesPanel extends JPanel {
     private final JTable table = new JTable(tableModel);
     private final JPanel filterRowPanel = new JPanel();
     private final List<JTextField> columnFilterFields = new ArrayList<>();
+    /** The columns that {@link #columnFilterFields} are for. */
+    private List<String> filteredColumns = List.of();
     private Supplier<GtfsOperatorProfile> profileSupplier = () -> GtfsOperatorProfile.GENERIC;
 
     private Map<String, String> agencies = Map.of();
@@ -111,7 +115,8 @@ public class GtfsRawTablesPanel extends JPanel {
         controls.add(filterBadge);
         controls.add(clearFilterBtn);
         hideNoRouteRefBox.setVisible(false);
-        hideNoRouteRefBox.addActionListener(e -> applyColumnFilters());
+        // the query leaves them out, so that the limit counts only the stops that are shown
+        hideNoRouteRefBox.addActionListener(e -> runQueryAsync());
         controls.add(hideNoRouteRefBox);
         onlyDiffsBox.setVisible(false);
         onlyDiffsBox.addActionListener(e -> applyColumnFilters());
@@ -212,6 +217,7 @@ public class GtfsRawTablesPanel extends JPanel {
         this.queryGeneration++;
         updateFilterBadge();
         tableModel.setResult(new RawTableResult(List.of(), List.of()));
+        rebuildColumnFilters(List.of());
 
         suppressTabEvent = true;
         try {
@@ -315,13 +321,14 @@ public class GtfsRawTablesPanel extends JPanel {
         final String fCol = activeFilterCol;
         final String fVal = activeFilterVal;
         final String q = searchField.getText();
+        final boolean onlyWithRouteRef = hideNoRouteRefBox.isSelected();
         final GtfsOperatorProfile profileSnap = profileSupplier.get();
         statusLabel.setText(tr("Querying {0}...", tbl));
 
         new SwingWorker<RawTableResult, Void>() {
             @Override
             protected RawTableResult doInBackground() throws Exception {
-                RawTableResult res = feedSnap.queryRawTable(tbl, fCol, fVal, q, 500, profileSnap);
+                RawTableResult res = feedSnap.queryRawTable(tbl, fCol, fVal, q, ROW_LIMIT, profileSnap, onlyWithRouteRef);
                 if ("stops".equals(tbl)) {
                     return enrichStopsWithOsm(res, profileSnap);
                 }
@@ -344,15 +351,20 @@ public class GtfsRawTablesPanel extends JPanel {
                     matchStopBtn.setVisible(isStops);
                     nameRulesBtn.setVisible(isStops);
                     applyColumnFilters();
-                    statusLabel.setText(trn("{0}: {1} row shown (limit {2}). Double-click routes/trips/stop_times to drill down, or stops to match in OSM.",
-                        "{0}: {1} rows shown (limit {2}). Double-click routes/trips/stop_times to drill down, or stops to match in OSM.", res.getRows().size(),
-                        tbl, res.getRows().size(), 500));
                 } catch (Exception e) {
                     Logging.warn(e);
                     statusLabel.setText(tr("Query failed: {0}", e.getMessage()));
                 }
             }
         }.execute();
+    }
+
+    /** Says how many rows can be seen: the filters hide some of those that the query returned. */
+    private void showRowCount() {
+        int shown = table.getRowCount();
+        statusLabel.setText(trn("{0}: {1} row shown (limit {2}). Double-click routes/trips/stop_times to drill down, or stops to match in OSM.",
+            "{0}: {1} rows shown (limit {2}). Double-click routes/trips/stop_times to drill down, or stops to match in OSM.", shown,
+            selectedTableName(), shown, ROW_LIMIT));
     }
 
     private RawTableResult enrichStopsWithOsm(RawTableResult res, GtfsOperatorProfile profile) {
@@ -455,12 +467,16 @@ public class GtfsRawTablesPanel extends JPanel {
     }
 
     private void rebuildColumnFilters(List<String> columns) {
+        // a new query of the same table keeps what is filled in
+        List<String> texts = columns.equals(filteredColumns)
+            ? columnFilterFields.stream().map(JTextField::getText).toList() : List.of();
+        filteredColumns = List.copyOf(columns);
         filterRowPanel.removeAll();
         columnFilterFields.clear();
         rowSorter.setRowFilter(null);
         for (int c = 0; c < columns.size(); c++) {
             int w = c < table.getColumnCount() ? table.getColumnModel().getColumn(c).getPreferredWidth() : 140;
-            JTextField tf = new JTextField();
+            JTextField tf = new JTextField(c < texts.size() ? texts.get(c) : "");
             tf.setPreferredSize(new Dimension(w, 22));
             tf.setMaximumSize(new Dimension(w, 22));
             tf.setMinimumSize(new Dimension(w, 22));
@@ -503,18 +519,6 @@ public class GtfsRawTablesPanel extends JPanel {
                 });
             }
         }
-        if ("stops".equals(selectedTableName()) && hideNoRouteRefBox.isSelected()) {
-            int rrCol = tableModel.findColumn("route_ref");
-            if (rrCol >= 0) {
-                filters.add(new RowFilter<>() {
-                    @Override
-                    public boolean include(Entry<? extends RawTableModel, ? extends Integer> entry) {
-                        Object val = entry.getValue(rrCol);
-                        return val != null && !val.toString().trim().isEmpty();
-                    }
-                });
-            }
-        }
         if ("stops".equals(selectedTableName()) && onlyDiffsBox.isSelected()) {
             int gtfsNameCol = tableModel.findColumn("stop_name");
             int gtfsRefCol = tableModel.findColumn("route_ref");
@@ -539,6 +543,7 @@ public class GtfsRawTablesPanel extends JPanel {
             }
         }
         rowSorter.setRowFilter(filters.isEmpty() ? null : RowFilter.andFilter(filters));
+        showRowCount();
     }
 
     private static String strVal(Object v) {

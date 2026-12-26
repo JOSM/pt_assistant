@@ -835,6 +835,33 @@ class GtfsEngineTest {
         }
     }
 
+    /** The raw stops table was empty when the first stops of the feed had no route_ref: they used up the limit. */
+    @Test
+    void stopsWithoutRouteRefDoNotCountForTheLimit() throws Exception {
+        parquet(tempDir, "routes", "SELECT 'r1' AS route_id, '3' AS route_short_name UNION ALL SELECT 'r2', 'X'");
+        parquet(tempDir, "trips", "SELECT 't1' AS trip_id, 'r1' AS route_id UNION ALL SELECT 't2', 'r2'");
+        // s0-s19 are not served, s20-s39 only by the excluded line X, s40-s49 by line 3
+        parquet(tempDir, "stops", "SELECT 's' || i AS stop_id, 'Stop ' || i AS stop_name FROM range(50) r(i) ORDER BY i");
+        parquet(tempDir, "stop_times", "SELECT CASE WHEN i < 40 THEN 't2' ELSE 't1' END AS trip_id, 's' || i AS stop_id, "
+            + "i AS stop_sequence FROM range(20, 50) r(i)");
+        DuckDbGtfsFeed feed = new DuckDbGtfsFeed(tempDir);
+        GtfsOperatorProfile profile = new GtfsOperatorProfile("x", "X", "", "X", "ref", List.of("ref"), null, Map.of(),
+            GtfsNameConverter.IDENTITY, 50, "route_ref", Map.of(), "X");
+
+        var all = feed.queryRawTable("stops", null, null, null, 5, profile, false);
+        assertEquals(5, all.getRows().size());
+        assertTrue(all.getRows().stream().allMatch(row -> row.get(2).isEmpty()));
+
+        var served = feed.queryRawTable("stops", null, null, null, 5, profile, true);
+        assertEquals(List.of("stop_id", "stop_name", "route_ref"), served.getColumns());
+        assertEquals(5, served.getRows().size());
+        assertTrue(served.getRows().stream().allMatch(row -> "3".equals(row.get(2))));
+        assertEquals(10, feed.queryRawTable("stops", null, null, null, 500, profile, true).getRows().size());
+        assertEquals(1, feed.queryRawTable("stops", null, null, "stop 45", 5, profile, true).getRows().size());
+        assertTrue(feed.queryRawTable("stops", "stop_id", "s3", null, 5, profile, true).getRows().isEmpty());
+        assertEquals(2, feed.queryRawTable("trips", null, null, null, 5, profile, true).getRows().size());
+    }
+
     @Test
     void aStopKeepsItsRouteReferencesWhateverOtherStopsAreAskedForWithIt() throws Exception {
         parquet(tempDir, "routes", "SELECT 'r1' AS route_id, '3' AS route_short_name "
