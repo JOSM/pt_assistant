@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -34,7 +33,6 @@ import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalcula
 import org.openstreetmap.josm.gui.layer.validation.PaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
-import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
 import org.openstreetmap.josm.plugins.pt_assistant.network.CorridorView;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Line;
@@ -45,7 +43,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.tools.I18n;
 import org.openstreetmap.josm.tools.Logging;
-import org.openstreetmap.josm.tools.Pair;
 
 /**
  * Visits the primitives to be visualized in the pt_assistant layer
@@ -1349,107 +1346,4 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             return null;
         }
     }
-
-    /**
-     * Visualizes the fix variants, assigns colors to them based on their order
-     *
-     * @param fixVariants
-     *            fix variants
-     * @param wayColoring Color codes (A to E)
-     */
-    protected void visitFixVariants(Map<Character, List<PTWay>> fixVariants,
-            Map<Way, List<Character>> wayColoring) {
-
-        drawFixVariantsWithParallelLines(wayColoring);
-
-        Color[] colors = {new Color(255, 0, 0, 150), new Color(0, 255, 0, 150), new Color(0, 0, 255, 150),
-                new Color(255, 255, 0, 150), new Color(0, 255, 255, 150) };
-
-        int colorIndex = 0;
-
-        double letterX = MainApplication.getMap().mapView.getBounds().getMinX() + 20;
-        double letterY = MainApplication.getMap().mapView.getBounds().getMinY() + 100;
-
-        for (Entry<Character, List<PTWay>> entry : fixVariants.entrySet()) {
-            Character c = entry.getKey();
-            if (fixVariants.get(c) != null) {
-                drawFixVariantLetter(c.toString(), colors[colorIndex % 5], letterX, letterY);
-                colorIndex++;
-                letterY = letterY + 60;
-            }
-        }
-
-        // display the "Esc" label:
-        if (!fixVariants.isEmpty()) {
-            drawFixVariantLetter("Esc", Color.WHITE, letterX, letterY);
-        }
-    }
-
-    @SuppressWarnings("unused")
-    private void drawFixVariant(List<PTWay> fixVariant, Color color) {
-        for (PTWay ptway : fixVariant) {
-            for (Way way : ptway.getWays()) {
-                for (Pair<Node, Node> nodePair : way.getNodePairs(false)) {
-                    drawSegment(nodePair.a, nodePair.b, color, 0, false);
-                }
-            }
-        }
-    }
-
-    protected void drawFixVariantsWithParallelLines(Map<Way, List<Character>> wayColoring) {
-
-        HashMap<Character, Color> colors = new HashMap<>();
-        colors.put('1', new Color(255, 0, 0, 200));
-        colors.put('2', new Color(0, 255, 0, 200));
-        colors.put('3', new Color(0, 0, 255, 200));
-        colors.put('4', new Color(255, 255, 0, 200));
-        colors.put('5', new Color(0, 255, 255, 200));
-
-        for (Entry<Way, List<Character>> entry : wayColoring.entrySet()) {
-            Way way = entry.getKey();
-            List<Character> letterList = entry.getValue();
-            List<Color> wayColors = new ArrayList<>();
-            for (Character letter : letterList) {
-                wayColors.add(colors.get(letter));
-            }
-            for (Pair<Node, Node> nodePair : way.getNodePairs(false)) {
-                drawSegmentWithParallelLines(nodePair.a, nodePair.b, wayColors);
-            }
-        }
-    }
-
-    protected void drawSegmentWithParallelLines(Node n1, Node n2, List<Color> colors) {
-        if (!n1.isDrawable() || !n2.isDrawable() || !isSegmentVisible(n1, n2)) {
-            return;
-        }
-
-        StripedSegment.draw(g, mv.getPoint(n1), mv.getPoint(n2), colors);
-    }
-
-    /**
-     * Visuallizes the letters for each fix variant
-     *
-     * @param letter
-     *            letter
-     * @param color
-     *            color
-     * @param letterX
-     *            letter X
-     * @param letterY
-     *            letter Y
-     */
-    private void drawFixVariantLetter(String letter, Color color, double letterX, double letterY) {
-        g.setColor(color);
-        Font stringFont = new Font("SansSerif", Font.PLAIN, 50);
-        g.setFont(stringFont);
-        try {
-            g.drawString(letter, (int) letterX, (int) letterY);
-            g.drawString(letter, (int) letterX, (int) letterY);
-        } catch (NullPointerException ex) {
-            // do nothing
-            Logging.trace(ex);
-        }
-
-    }
-
 }

@@ -3,8 +3,6 @@ package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
 
-import java.awt.event.KeyEvent;
-import java.awt.event.KeyListener;
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -21,6 +19,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.IntConsumer;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -55,6 +54,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.RepairChoice;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
@@ -64,7 +64,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
-import org.openstreetmap.josm.tools.Logging;
+import org.openstreetmap.josm.gui.util.GuiHelper;
 
 /**
  * Performs tests of a route at the level of route segments (the stop-by-stop
@@ -83,7 +83,8 @@ public class SegmentChecker extends Checker {
      * was filed under in {@code correctSegmentsByEndpoints} no longer says where an equal segment is looked for.
      */
     private static final List<PTRouteSegment> correctSegmentsOnNewWays = new ArrayList<>();
-    private static KeyListener fixVariantListener;
+    /** Takes the choice between repairs that is open off the map; null if there is none. */
+    private static Runnable openChoice;
     private static final Map<DataSet, EligibilityLookup> ELIGIBILITY_LOOKUPS = new WeakHashMap<>();
 
     /* PTRouteSegments that are wrong, stored in case the user calls the fix */
@@ -861,14 +862,26 @@ public class SegmentChecker extends Checker {
      * @return fix command
      */
     protected static Command fixError(TestError testError) {
-
-        // if fix options for another route are displayed in the pt_assistant
-        // layer, clear them:
-        ((PTAssistantValidatorTest) testError.getTester()).clearFixVariants();
-        if (fixVariantListener != null && MainApplication.getMap() != null) {
-            MainApplication.getMap().mapView.removeKeyListener(fixVariantListener);
-            fixVariantListener = null;
+        PTRouteSegment segment = wrongSegments.get(testError);
+        List<Way> closed = segment == null || !RouteUtils.isBusRoute(segment.getRelation()) ? List.of()
+            : BusAccessFix.closedRoads(segment.getPTWays().stream().flatMap(way -> way.getWays().stream()).toList());
+        if (closed.isEmpty()) {
+            return fixRoute(testError);
         }
+        // a repair would lead the route around roads that the bus can well pass, but for their tags
+        BusAccessFix.ask(segment.getRelation(), closed, () -> {
+            Command repair = fixRoute(testError);
+            if (repair != null) {
+                UndoRedoHandler.getInstance().add(FixDisplay.showAfter(repair, List.of(segment.getRelation())));
+            }
+        });
+        return null;
+    }
+
+    private static Command fixRoute(TestError testError) {
+
+        // if the repairs of another route are shown, take them off the map
+        GuiHelper.runInEDT(SegmentChecker::closeChoice);
 
         PTRouteSegment wrongSegment = wrongSegments.get(testError);
         if (wrongSegment == null) {
@@ -925,7 +938,9 @@ public class SegmentChecker extends Checker {
                 for (PTRouteSegment segment : correctSegmentsForThisError) {
                     fixVariants.add(segment.getPTWays());
                 }
-                displayFixVariants(fixVariants, testError);
+                displayFixVariants(fixVariants, testError,
+                    correctSegmentsForThisError.stream().map(segment -> List.of(segment.getRelation())).toList(), null,
+                    number -> carryOutSelectedFix(testError, fixVariants.get(number)));
                 return null;
             }
 
@@ -935,7 +950,9 @@ public class SegmentChecker extends Checker {
             // 2) try to fix using the sorting and removal of existing ways
             // of the wrong segment:
             if (wrongSegment.getFixVariants().size() > 1) {
-                displayFixVariants(wrongSegment.getFixVariants(), testError);
+                List<List<PTWay>> fixVariants = wrongSegment.getFixVariants();
+                displayFixVariants(fixVariants, testError, fixVariants.stream().map(variant -> List.<Relation>of()).toList(),
+                    null, number -> carryOutSelectedFix(testError, fixVariants.get(number)));
                 return null;
             }
 
@@ -949,111 +966,55 @@ public class SegmentChecker extends Checker {
 
     }
 
-    private static final int FIX_VARIANTS_PER_PAGE = 5;
-    /**
-     * This is largely a copy of the displayFixVariants() method, adapted for
-     * use with the key listener
-     * @param fixVariants fix variants
-     * @param testError test error
-     */
-    private static void displayFixVariants(List<List<PTWay>> fixVariants, TestError testError) {
-        displayFixVariants(fixVariants, testError, null, null, null);
-    }
-
     private static void displayComposedVariants(TestError testError, List<ComposedRouteRepair.Donor> donors,
             ComposedRouteRepair.Target target, int start) {
-        int end = Math.min(donors.size(), start + FIX_VARIANTS_PER_PAGE);
+        int end = Math.min(donors.size(), start + RepairChoice.MOST);
         List<ComposedRouteRepair.Donor> page = donors.subList(start, end);
         List<List<PTWay>> variants = page.stream().map(donor -> target.replacementWays(donor.path))
                 .collect(Collectors.toList());
-        Runnable nextPage = donors.size() <= FIX_VARIANTS_PER_PAGE ? null
+        Runnable nextPage = donors.size() <= RepairChoice.MOST ? null
                 : () -> displayComposedVariants(testError, donors, target, end == donors.size() ? 0 : end);
-        displayFixVariants(variants, testError, page, target, nextPage);
+        displayFixVariants(variants, testError, page.stream().map(donor -> donor.relations).toList(), nextPage,
+            number -> applyComposedRepair(testError, target, page.get(number)));
     }
 
+    /**
+     * Has the mapper choose between the repairs, on the map and in the panel of the routing helper.
+     *
+     * @param routes for each repair the other routes that go that way; can be empty
+     * @param nextPage shows the next repairs, or null if these are all
+     * @param chosen gets the number of the repair, from 0
+     */
     private static void displayFixVariants(List<List<PTWay>> fixVariants, TestError testError,
-            List<ComposedRouteRepair.Donor> donors, ComposedRouteRepair.Target previewTarget, Runnable nextPage) {
-
-        // zoom to problem:
-        final Collection<OsmPrimitive> waysToZoom = new ArrayList<>();
-
-        for (List<PTWay> variants : fixVariants) {
-            for (PTWay variant : variants) {
-                waysToZoom.add(variant.getWay());
+            List<? extends Collection<Relation>> routes, Runnable nextPage, IntConsumer chosen) {
+        PTRouteSegment wrongSegment = wrongSegments.get(testError);
+        List<List<Way>> paths = fixVariants.stream().limit(RepairChoice.MOST)
+            .map(variant -> variant.stream().flatMap(way -> way.getWays().stream()).toList()).toList();
+        Relation route = (Relation) testError.getPrimitives().iterator().next();
+        GuiHelper.runInEDT(() -> {
+            closeChoice();
+            BusAccessFix.close();
+            if (MainApplication.getMap() == null) {
+                return;
             }
-        }
+            PTAssistantLayerManager.PTLM.getLayer().repaint(route);
+            openChoice = RepairChoice.show(route, namedPart(wrongSegment.getFirstStop()),
+                namedPart(wrongSegment.getLastStop()), paths, routes, nextPage, chosen, () -> openChoice = null);
+        });
+    }
 
-        if (SwingUtilities.isEventDispatchThread()) {
-            AutoScaleAction.zoomTo(waysToZoom);
-        } else {
-            SwingUtilities.invokeLater(() -> AutoScaleAction.zoomTo(waysToZoom));
-        }
+    /** Returns the part of the stop that has its name: often only the platform has one. */
+    private static OsmPrimitive namedPart(PTStop stop) {
+        OsmPrimitive platform = stop.getPlatform();
+        return platform != null && platform.getName() != null ? platform : stop.getMember();
+    }
 
-        // display the fix variants:
-        final PTAssistantValidatorTest test = (PTAssistantValidatorTest) testError.getTester();
-        test.addFixVariants(fixVariants);
-        PTAssistantLayerManager.PTLM.getLayer().repaint((Relation) testError.getPrimitives().iterator().next());
-
-        // prepare the variables for the key listener:
-        final TestError testErrorParameter = testError;
-
-        // // add the key listener:
-        MainApplication.getMap().mapView.requestFocus();
-        fixVariantListener = new KeyListener() {
-
-            @Override
-            public void keyTyped(KeyEvent e) {
-                // TODO Auto-generated method stub
-            }
-
-            @Override
-            public void keyPressed(KeyEvent e) {
-                char typedKey = e.getKeyChar();
-                int index = typedKey - '1';
-                boolean picked = index >= 0 && index < Math.min(fixVariants.size(), FIX_VARIANTS_PER_PAGE);
-                boolean next = nextPage != null && (typedKey == 'n' || typedKey == 'N');
-                if (!picked && !next && e.getKeyCode() != KeyEvent.VK_ESCAPE) {
-                    return;
-                }
-                MainApplication.getMap().mapView.removeKeyListener(this);
-                fixVariantListener = null;
-                test.clearFixVariants();
-                if (picked) {
-                    if (donors == null) {
-                        carryOutSelectedFix(testErrorParameter, fixVariants.get(index));
-                    } else {
-                        applyComposedRepair(testErrorParameter, previewTarget, donors.get(index));
-                    }
-                } else if (next) {
-                    nextPage.run();
-                }
-            }
-
-            @Override
-            public void keyReleased(KeyEvent e) {
-                // TODO Auto-generated method stub
-            }
-        };
-        MainApplication.getMap().mapView.addKeyListener(fixVariantListener);
-
-        String message = tr("Type the number of the fix variant or press Escape to cancel");
-        if (donors != null) {
-            List<String> labels = new ArrayList<>();
-            for (int i = 0; i < fixVariants.size(); i++) {
-                String routes = donors.get(i).relations.stream().map(SegmentChecker::routeLabel)
-                        .collect(Collectors.joining(", "));
-                labels.add(tr("{0} from {1}", i + 1, routes));
-            }
-            message = message + " (" + String.join("; ", labels) + ")";
-        }
-        if (nextPage != null) {
-            message = tr("{0}. Press N for more paths", message);
-        }
-        String notification = message;
-        if (SwingUtilities.isEventDispatchThread()) {
-            new Notification(notification).show();
-        } else {
-            SwingUtilities.invokeLater(() -> new Notification(notification).show());
+    /** Takes the choice between the repairs of another error off the map. */
+    static void closeChoice() {
+        Runnable close = openChoice;
+        openChoice = null;
+        if (close != null && MainApplication.getMap() != null) {
+            close.run();
         }
     }
 

@@ -109,7 +109,12 @@ public class WayChecker extends Checker {
                     List<Way> highlighted = new ArrayList<>(1);
                     highlighted.add(way);
                     TestError.Builder builder = TestError.builder(this.test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE);
-                    builder.message(tr("PT: Route type does not match the type of the road it passes on"));
+                    String message = tr("PT: Route type does not match the type of the road it passes on");
+                    if (WayUtils.isClosedToBusesByAccessOnly(way)) {
+                        builder.message(message, BusAccessFix.description());
+                    } else {
+                        builder.message(message);
+                    }
                     builder.primitives(primitives);
                     builder.highlight(highlighted);
                     TestError e = builder.build();

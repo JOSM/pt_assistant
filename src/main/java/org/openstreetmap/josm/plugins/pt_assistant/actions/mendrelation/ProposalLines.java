@@ -111,9 +111,11 @@ final class ProposalLines {
      * Draws the proposals.
      *
      * @param leftHand whether vehicles drive on the left
+     * @param view what can be seen of the map
      * @param onScreen gives the place of a node on the map view
      */
-    static void draw(Graphics2D g, List<Proposal> proposals, boolean leftHand, Function<Node, Point> onScreen) {
+    static void draw(Graphics2D g, List<Proposal> proposals, boolean leftHand, Rectangle view,
+            Function<Node, Point> onScreen) {
         Graphics2D g2 = (Graphics2D) g.create();
         g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
@@ -126,7 +128,7 @@ final class ProposalLines {
             List<OffsetPoint> line = line(road, onScreen(nodesAfter(proposals.get(i).path(), proposals), onScreen), offset);
             if (line.size() >= 2) {
                 drawLine(g2, line, solid(proposals.get(i).colour()));
-                ends.add(List.of(road.get(road.size() - 1), line.get(line.size() - 1)));
+                ends.add(discAt(road, line, view));
             } else {
                 ends.add(List.of());
             }
@@ -170,6 +172,21 @@ final class ProposalLines {
             });
         }
         g2.dispose();
+    }
+
+    /**
+     * Returns where the disc of a line goes: at its end, or in the middle of what can be seen of it if its end cannot
+     * be seen.
+     *
+     * @return the place, after a point that says in which direction it can make place for others
+     */
+    private static List<OffsetPoint> discAt(List<OffsetPoint> road, List<OffsetPoint> line, Rectangle view) {
+        OffsetPoint end = line.get(line.size() - 1);
+        if (view.contains(end.x(), end.y())) {
+            return List.of(road.get(road.size() - 1), end);
+        }
+        Line2D at = middle(line, view);
+        return List.of(new OffsetPoint(at.getX1(), at.getY1()), new OffsetPoint(at.getX2(), at.getY2()));
     }
 
     private static double pixels(List<OffsetPoint> line) {

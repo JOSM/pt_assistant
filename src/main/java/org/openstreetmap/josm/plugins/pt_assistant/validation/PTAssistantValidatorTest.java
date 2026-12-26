@@ -3,16 +3,13 @@ package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
 
-import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.Set;
-import java.util.concurrent.ExecutionException;
 
-import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 import org.openstreetmap.josm.command.Command;
@@ -28,11 +25,9 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
-import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.progress.ProgressMonitor;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
-import org.openstreetmap.josm.plugins.pt_assistant.actions.FixTask;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.IncompleteMembersDownloadRunnable;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
@@ -43,7 +38,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
-import org.openstreetmap.josm.tools.Logging;
 
 /**
  * Public Transport Assistant tests.
@@ -408,6 +402,14 @@ public class PTAssistantValidatorTest extends Test {
 
         List<Command> commands = new ArrayList<>();
 
+        List<Way> closedRoads = testError.getCode() != ERROR_CODE_ROAD_TYPE ? List.of() : BusAccessFix.closedRoads(
+            testError.getHighlighted().stream().filter(Way.class::isInstance).map(Way.class::cast).toList());
+        if (!closedRoads.isEmpty()) {
+            // the route is right: it is the road that needs a tag
+            BusAccessFix.ask((Relation) testError.getPrimitives().iterator().next(), closedRoads, null);
+            return null;
+        }
+
         if (testError.getCode() == ERROR_CODE_ROAD_TYPE
                 || testError.getCode() == ERROR_CODE_CONSTRUCTION
                 || testError.getCode() == ERROR_CODE_DIRECTION
@@ -488,17 +490,4 @@ public class PTAssistantValidatorTest extends Test {
         }
         return FixDisplay.showAfter(fix, List.of(route));
     }
-
-    public void addFixVariants(List<List<PTWay>> fixVariants) {
-        PTAssistantLayerManager.PTLM.getLayer().addFixVariants(fixVariants);
-    }
-
-    public void clearFixVariants() {
-        PTAssistantLayerManager.PTLM.getLayer().clearFixVariants();
-    }
-
-    public List<PTWay> getFixVariant(Character c) {
-        return PTAssistantLayerManager.PTLM.getLayer().getFixVariant(c);
-    }
-
 }

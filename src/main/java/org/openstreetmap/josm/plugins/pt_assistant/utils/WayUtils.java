@@ -161,6 +161,21 @@ public final class WayUtils {
         return way.hasTag("motor_vehicle", "yes", "designated", "permissive") && !forbidsBusAndPsv(way);
     }
 
+    /**
+     * Returns whether a road suits buses but for {@code access=no}, with nothing that says whether buses may pass.
+     * Such roads are often closed to general traffic without a thought for the bus. {@code bus=no} or
+     * {@code psv=no} is meant.
+     */
+    public static boolean isClosedToBusesByAccessOnly(Way way) {
+        if (way == null || !way.hasTag("access", "no") || forbidsBusAndPsv(way) || isSuitableForBuses(way)) {
+            return false;
+        }
+        Way open = new Way();
+        open.setKeys(way.getKeys());
+        open.remove("access");
+        return isSuitableForBuses(open);
+    }
+
     public static boolean isSuitableForBuses(Way way) {
         if (way == null) {
             return false;

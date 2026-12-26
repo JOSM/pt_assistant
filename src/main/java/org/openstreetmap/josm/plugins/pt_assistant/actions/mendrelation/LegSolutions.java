@@ -149,7 +149,7 @@ final class LegSolutions {
      *
      * @param route the route that is being edited
      * @param solutions the solutions, that of the route itself first
-     * @param ownLabel what the first solution is
+     * @param ownLabel what the first solution is; null if it is one of the others too
      * @param tracks the GPX tracks that are loaded
      * @return a label for each solution
      */
@@ -160,12 +160,13 @@ final class LegSolutions {
         List<String> out = new ArrayList<>();
         for (int i = 0; i < solutions.size(); i++) {
             Solution solution = solutions.get(i);
-            StringBuilder label = new StringBuilder(i == 0 ? ownLabel : lines(solution.routes()));
-            if (i == 0 && !solution.routes().isEmpty()) {
+            boolean own = i == 0 && ownLabel != null;
+            StringBuilder label = new StringBuilder(own ? ownLabel : solution.routes().isEmpty() ? "" : lines(solution.routes()));
+            if (own && !solution.routes().isEmpty()) {
                 label.append(", ").append(lines(solution.routes()));
             }
             int count = solution.ways().size();
-            label.append(": ").append(trn("{0} way, {1}", "{0} ways, {1}", count, count,
+            label.append(label.isEmpty() ? "" : ": ").append(trn("{0} way, {1}", "{0} ways, {1}", count, count,
                 SystemOfMeasurement.getSystemOfMeasurement().getDistText(metres(solution.ways()))));
             List<Way> compared = solution.ways().stream().filter(way -> !shared.contains(way)).toList();
             named.forEach((track, name) -> {
