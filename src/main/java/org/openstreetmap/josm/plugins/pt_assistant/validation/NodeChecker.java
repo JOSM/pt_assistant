@@ -48,7 +48,7 @@ public class NodeChecker extends Checker {
         for (OsmPrimitive referrer : referrers) {
             if (referrer.getType().equals(OsmPrimitiveType.WAY)) {
                 Way referrerWay = (Way) referrer;
-                if (RouteUtils.isWaySuitableForPublicTransport(referrerWay)) {
+                if (RouteUtils.isWaySuitableForPublicTransport(referrerWay) || RouteUtils.isFerryOrAerialway(referrerWay)) {
                     return;
                 }
 

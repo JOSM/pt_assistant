@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
@@ -45,6 +47,25 @@ class SolitaryStopPositionTest {
         assertEquals(PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION,
                 checkerStopPosition.getErrors().get(0).getCode());
 
+    }
+
+    /** See #17662: the stops of a ferry got the warning, although they are part of the ferry's way. */
+    @ParameterizedTest
+    @CsvSource({"route, ferry, 0", "aerialway, gondola, 0", "aerialway, cable_car, 0", "aerialway, station, 1",
+        "highway, footway, 1"})
+    void testStopPositionOnFerryOrAerialway(String key, String value, int expected) {
+        Node stop = new Node(new LatLon(50.0, 4.0));
+        stop.put("public_transport", "stop_position");
+        Node other = new Node(new LatLon(50.01, 4.0));
+        Way way = new Way();
+        way.put(key, value);
+        way.setNodes(List.of(stop, other));
+        DataSet ds = new DataSet();
+        ds.addPrimitiveRecursive(way);
+
+        NodeChecker checker = new NodeChecker(stop, new PTAssistantValidatorTest());
+        checker.performSolitaryStopPositionTest();
+        assertEquals(expected, checker.getErrors().size());
     }
 
     @Test
