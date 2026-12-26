@@ -11,6 +11,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -314,6 +316,11 @@ final class StopsBesideWays {
     }
 
     // ------------------------------------------------------------------ the line along the ways
+
+    /** Returns those of the numbers that are of a member here. */
+    Set<Integer> known(Collection<Integer> selected) {
+        return selected.stream().filter(i -> i >= 0 && i < isStop.length).collect(Collectors.toCollection(TreeSet::new));
+    }
 
     /** Returns how a way is connected to the ways before and after it. */
     WayConnectionType connection(int way) {

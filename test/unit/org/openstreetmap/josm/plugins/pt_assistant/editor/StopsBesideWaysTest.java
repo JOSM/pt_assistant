@@ -199,6 +199,13 @@ class StopsBesideWaysTest {
     }
 
     @Test
+    void membersThatWereAddedSinceAreLeftOut() {
+        StopsBesideWays layout = arrange(a, ways.get(0), ways.get(2));
+        assertEquals(Set.of(0, 2), layout.known(Set.of(0, 2, 3, 197)));
+        assertEquals(Set.of(), layout.known(Set.of(197)));
+    }
+
+    @Test
     void oneGoesFromGapToGap() {
         // gaps after 1 and 2; a is on way 1
         StopsBesideWays layout = arrange(a, ways.get(0), ways.get(2), ways.get(0), ways.get(1));

@@ -623,12 +623,16 @@ public final class StopsBesideWaysTab extends JPanel {
         showSelection();
     }
 
+    /**
+     * Returns the selected members that the layout has. While members are added, they are selected before the layout is
+     * that of the new members.
+     */
     private Set<Integer> selected() {
         Set<Integer> selected = new TreeSet<>();
         for (int i : memberTable.getSelectedRows()) {
             selected.add(i);
         }
-        return selected;
+        return layout.known(selected);
     }
 
     /** Selects the members of the selected cells in the editor, for its buttons and for the map. */
