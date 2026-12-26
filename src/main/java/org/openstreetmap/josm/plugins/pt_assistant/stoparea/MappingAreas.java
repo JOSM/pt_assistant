@@ -20,12 +20,12 @@ import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.JsonFactories;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.BBox;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.spi.preferences.Config;
 import org.openstreetmap.josm.tools.Logging;
 
-import jakarta.json.Json;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonNumber;
@@ -33,7 +33,6 @@ import jakarta.json.JsonObject;
 import jakarta.json.JsonReader;
 import jakarta.json.JsonString;
 import jakarta.json.JsonWriter;
-import jakarta.json.stream.JsonGenerator;
 
 /**
  * The areas for which the mapper chose how to map, in a file next to the GTFS profiles. What goes for a place rather
@@ -198,26 +197,26 @@ public final class MappingAreas {
     }
 
     static String toJson(List<MappingArea> list) {
-        JsonArrayBuilder all = Json.createArrayBuilder();
+        JsonArrayBuilder all = JsonFactories.BUILDER.createArrayBuilder();
         for (MappingArea a : list) {
-            JsonArrayBuilder feeds = Json.createArrayBuilder();
+            JsonArrayBuilder feeds = JsonFactories.BUILDER.createArrayBuilder();
             a.feeds().forEach(feeds::add);
-            all.add(Json.createObjectBuilder().add("name", a.name())
-                .add("bounds", Json.createArrayBuilder().add(a.bounds().minLat()).add(a.bounds().minLon())
+            all.add(JsonFactories.BUILDER.createObjectBuilder().add("name", a.name())
+                .add("bounds", JsonFactories.BUILDER.createArrayBuilder().add(a.bounds().minLat()).add(a.bounds().minLon())
                     .add(a.bounds().maxLat()).add(a.bounds().maxLon()))
                 .add("stopAreas", a.stopAreas() == null ? "" : a.stopAreas().key())
                 .add("feeds", feeds).add("profile", a.profile()));
         }
         StringWriter out = new StringWriter();
-        try (JsonWriter writer = Json.createWriterFactory(Map.of(JsonGenerator.PRETTY_PRINTING, true)).createWriter(out)) {
-            writer.writeObject(Json.createObjectBuilder().add("areas", all).build());
+        try (JsonWriter writer = JsonFactories.PRETTY_WRITER.createWriter(out)) {
+            writer.writeObject(JsonFactories.BUILDER.createObjectBuilder().add("areas", all).build());
         }
         return out.toString().trim();
     }
 
     static List<MappingArea> fromJson(String json) {
         List<MappingArea> out = new ArrayList<>();
-        try (JsonReader reader = Json.createReader(new StringReader(json))) {
+        try (JsonReader reader = JsonFactories.READER.createReader(new StringReader(json))) {
             for (JsonObject a : reader.readObject().getJsonArray("areas").getValuesAs(JsonObject.class)) {
                 List<Double> b = a.getJsonArray("bounds").getValuesAs(JsonNumber::doubleValue);
                 JsonArray feeds = a.getJsonArray("feeds");

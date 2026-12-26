@@ -93,10 +93,10 @@ final class GtfsReferenceCapture {
         for (GtfsReferenceLayer layer : layers.getLayersOfType(GtfsReferenceLayer.class)) {
             GtfsReferenceSnapshot current = layer.snapshot();
             if (current.feedId().equals(captured.feedId())
-                && current.profile().toJsonString().equals(captured.profile().toJsonString())
                 && current.line().getLineId().equals(captured.line().getLineId())
                 && current.line().getNetwork().equals(captured.line().getNetwork())
-                && current.line().getOsmRouteType().equals(captured.line().getOsmRouteType())) {
+                && current.line().getOsmRouteType().equals(captured.line().getOsmRouteType())
+                && sameProfile(current.profile(), captured.profile())) {
                 layer.replaceSnapshot(merge(current, captured));
                 return layer;
             }
@@ -108,6 +108,11 @@ final class GtfsReferenceCapture {
             layers.setActiveLayer(active);
         }
         return layer;
+    }
+
+    /** Writing a profile out takes long, so this comes after what is quick to compare. */
+    private static boolean sameProfile(GtfsOperatorProfile first, GtfsOperatorProfile second) {
+        return first == second || first.toJsonString().equals(second.toJsonString());
     }
 
     private static GtfsReferenceSnapshot merge(GtfsReferenceSnapshot current, GtfsReferenceSnapshot captured) {
