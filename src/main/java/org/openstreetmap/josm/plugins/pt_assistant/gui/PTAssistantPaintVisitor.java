@@ -752,7 +752,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
                 g2d.setColor(new Color(0, 0, 0, 90));
                 g2d.drawRoundRect(x, y, w, h, 6, 6);
                 g2d.setColor(l.info().colour() != null ? LineColors.badgeForeground(l.info())
-                    : readableOn(view.colour(l)));
+                    : LegMixPlanner.readableOn(view.colour(l)));
                 g2d.drawString(text, x + 4, y + (h + fm.getAscent() - fm.getDescent()) / 2);
                 x += w + 2;
             }
@@ -764,11 +764,6 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     private static String badgeText(Line line) {
         String ref = line.info().ref();
         return ref == null || ref.isBlank() ? "?" : ref;
-    }
-
-    private static Color readableOn(Color bg) {
-        double luminance = 0.2126 * bg.getRed() + 0.7152 * bg.getGreen() + 0.0722 * bg.getBlue();
-        return luminance > 150 ? Color.BLACK : Color.WHITE;
     }
 
     private void drawUnplacedStop(OsmPrimitive primitive) {

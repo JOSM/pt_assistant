@@ -44,7 +44,7 @@ public final class LineColors {
             return null;
         }
         Color own = parseColor(route.get(key));
-        if (own != null) {
+        if (own != null || route.getDataSet() == null) {
             return own;
         }
         for (OsmPrimitive referrer : route.getReferrers()) {
@@ -60,6 +60,9 @@ public final class LineColors {
 
     /** Returns a route_master containing this route, or null. */
     public static Relation routeMaster(Relation route) {
+        if (route.getDataSet() == null) {
+            return null;
+        }
         if (route == null) {
             return null;
         }

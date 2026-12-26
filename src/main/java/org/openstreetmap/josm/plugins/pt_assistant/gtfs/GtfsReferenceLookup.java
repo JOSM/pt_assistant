@@ -40,6 +40,7 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEditorAction;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsLine;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsLookupGeometry.Segment;
@@ -270,7 +271,12 @@ public final class GtfsReferenceLookup {
         }
     }
 
-    private static final class LookupAction extends AbstractRelationEditorAction {
+    private static final class LookupAction extends AbstractRelationEditorAction implements EditorButton.Placed {
+        @Override
+        public EditorButton place() {
+            return EditorButton.RELATION;
+        }
+
         private static final long serialVersionUID = 1L;
 
         private final Timer debounce = new Timer(250, e -> runLookup());
@@ -529,7 +535,12 @@ public final class GtfsReferenceLookup {
         }
     }
 
-    private static final class UpdateStopsAction extends AbstractRelationEditorAction {
+    private static final class UpdateStopsAction extends AbstractRelationEditorAction implements EditorButton.Placed {
+        @Override
+        public EditorButton place() {
+            return EditorButton.UPDATE_STOPS;
+        }
+
         private static final long serialVersionUID = 1L;
 
         UpdateStopsAction(IRelationEditorActionAccess access) {

@@ -247,6 +247,7 @@ public class PTAssistantPlugin extends Plugin {
                 if (relation == null || !org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils.isPTRoute(relation)) {
                     return List.of();
                 }
+                org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWaysTab.addTo(editorAccess);
                 List<AbstractRelationEditorAction> actions = new java.util.ArrayList<>();
                 actions.add(new SortPTRouteMembersAction(editorAccess));
                 if (GpxLayerContextActions.hasGpxForRelation(relation)) {
