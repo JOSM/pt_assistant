@@ -24,6 +24,7 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
@@ -55,6 +56,13 @@ final class StopLegConnector {
     private static final double TRACK_BUFFER_METRES = STOP_WAY_METRES;
     /** Taken beyond the two stops along the track, to reach the junctions just past them. */
     private static final double TRACK_SLACK_METRES = 50;
+    /** Without a track, the roads between two stops are only downloaded if these are no further apart than this. */
+    static final double MAX_STRAIGHT_METRES = 5000;
+    private static final double MIN_STRAIGHT_BUFFER_METRES = 150;
+    private static final double MAX_STRAIGHT_BUFFER_METRES = 400;
+    /** Around stops that those roads do not connect: as far as the stops are apart, within these limits. */
+    private static final double MIN_WIDE_BUFFER_METRES = 500;
+    private static final double MAX_WIDE_BUFFER_METRES = 1000;
 
     /**
      * A stop with the way it lies on.
@@ -362,8 +370,9 @@ final class StopLegConnector {
     /**
      * Returns the areas to download before connecting: a narrow corridor along the track between the two stops of
      * every leg that cannot be found with the roads loaded already. What is downloaded already, or asked for by
-     * another leg, is left out: downloads are costly. Without a track, nothing: a box around two stops far apart
-     * would be huge, and the walk downloads at the loose ends it reaches.
+     * another leg, is left out: downloads are costly. Without a track, the corridor goes straight from stop to stop
+     * and is wider, as the road does not; stops further than {@link #MAX_STRAIGHT_METRES} apart are left to the walk,
+     * which downloads at the loose ends it reaches.
      */
     static List<Bounds> downloadsNeeded(Relation route, GpxGuide guide) {
         return downloadsNeeded(plan(route, guide), route.getDataSet(), guide);
@@ -375,10 +384,18 @@ final class StopLegConnector {
      * @param data where the route's ways are, for what is downloaded already
      */
     static List<Bounds> downloadsNeeded(Plan plan, org.openstreetmap.josm.data.osm.DataSet data, GpxGuide guide) {
+        return downloadsNeeded(plan, data, guide, false);
+    }
+
+    /**
+     * Finds the areas that still have to be downloaded for the plan.
+     *
+     * @param data where the route's ways are, for what is downloaded already
+     * @param wide whether to look further around, where there is no track and the roads near the straight line between
+     *        two stops do not connect them
+     */
+    static List<Bounds> downloadsNeeded(Plan plan, org.openstreetmap.josm.data.osm.DataSet data, GpxGuide guide, boolean wide) {
         List<Bounds> out = new ArrayList<>();
-        if (guide == null) {
-            return out;
-        }
         java.awt.geom.Area done = data == null ? null : data.getDataSourceArea();
         java.awt.geom.Area covered = done == null ? new java.awt.geom.Area() : new java.awt.geom.Area(done);
         for (LegPlan leg : plan.legs()) {
@@ -388,6 +405,15 @@ final class StopLegConnector {
             LatLon pa = position(leg.from().stop());
             LatLon pb = position(leg.to().stop());
             if (pa == null || pb == null) {
+                continue;
+            }
+            if (guide == null) {
+                for (Bounds piece : straightPieces(pa, pb, wide)) {
+                    if (!covered.contains(piece.asRect())) {
+                        out.add(piece);
+                        covered.add(new java.awt.geom.Area(piece.asRect()));
+                    }
+                }
                 continue;
             }
             double from = Math.min(guide.track().progressMetres(pa), guide.track().progressMetres(pb))
@@ -401,6 +427,24 @@ final class StopLegConnector {
             }
         }
         return out;
+    }
+
+    /** Returns squares along the straight line between two stops, which overlap by half; none if they are far apart. */
+    private static List<Bounds> straightPieces(LatLon a, LatLon b, boolean wide) {
+        double metres = a.greatCircleDistance(b);
+        if (metres > MAX_STRAIGHT_METRES) {
+            return List.of();
+        }
+        double buffer = wide ? Math.max(MIN_WIDE_BUFFER_METRES, Math.min(MAX_WIDE_BUFFER_METRES, metres))
+            : Math.max(MIN_STRAIGHT_BUFFER_METRES, Math.min(MAX_STRAIGHT_BUFFER_METRES, metres / 4));
+        int steps = Math.max(1, (int) Math.ceil(metres / buffer));
+        List<Bounds> pieces = new ArrayList<>();
+        for (int i = 0; i <= steps; i++) {
+            BBox box = GeometryUtils.bboxAround(a.interpolate(b, (double) i / steps), buffer);
+            pieces.add(new Bounds(box.getBottomRight().lat(), box.getTopLeft().lon(), box.getTopLeft().lat(),
+                box.getBottomRight().lon()));
+        }
+        return pieces;
     }
 
     /** Returns how the route would run when connected stop by stop. */
