@@ -82,7 +82,7 @@ final class MendRelationOverlay {
                 MendRelationPaintVisitor visitor = new MendRelationPaintVisitor(g, mv);
                 currentEdge.get().forEach(way -> visitor.drawWay(way, currentWayColor));
                 visitor.drawWay(wayToReachAfterGap.get(), nextWayColor);
-                ProposalLines.draw(g, proposals, leftHand, mv::getPoint);
+                ProposalLines.draw(g, proposals, leftHand, mv.getBounds(new java.awt.Rectangle()), mv::getPoint);
             }
         };
     }

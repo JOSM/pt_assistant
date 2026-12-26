@@ -96,6 +96,18 @@ class ProposalLinesTest {
     }
 
     @Test
+    void aLineThatRunsOffTheMapHasItsDiscWhereItCanBeSeen() {
+        BufferedImage image = new BufferedImage(240, 200, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        ProposalLines.draw(g, List.of(new ProposalLines.Proposal('1', Color.RED, List.of(node(0), node(900)))), false,
+            new Rectangle(0, 0, 240, 200), n -> new Point((int) Math.round(n.lon() * 10_000), 100));
+        g.dispose();
+        int red = Color.RED.getRGB();
+        assertEquals(Color.BLACK.getRGB(), image.getRGB(60, 113), "only the line there");
+        assertTrue(java.util.stream.IntStream.range(105, 135).anyMatch(x -> image.getRGB(x, 113) == red), "the disc");
+    }
+
+    @Test
     void theDiscIsInTheMiddleOfWhatCanBeSeen() {
         List<OffsetPoint> line = List.of(new OffsetPoint(0, 50), new OffsetPoint(1000, 50));
         assertEquals(500, ProposalLines.middle(line, new Rectangle(0, 0, 1000, 100)).getX2(), 5);
@@ -119,7 +131,7 @@ class ProposalLinesTest {
         for (boolean leftHand : new boolean[] {false, true}) {
             BufferedImage image = new BufferedImage(240, 200, BufferedImage.TYPE_INT_RGB);
             Graphics2D g = image.createGraphics();
-            ProposalLines.draw(g, proposals, leftHand, n -> new Point((int) Math.round(n.lon() * 10_000), 100));
+            ProposalLines.draw(g, proposals, leftHand, new Rectangle(0, 0, 240, 200), n -> new Point((int) Math.round(n.lon() * 10_000), 100));
             g.dispose();
             int side = leftHand ? -1 : 1;
             List<Integer> across = new ArrayList<>();

@@ -82,15 +82,31 @@ final class SolutionComparison {
         for (int i = 0; i < paths.size(); i++) {
             int number = i;
             variants.add(new ChoiceOption((char) (first + i), labels.get(i), ColorPalette.FIVE_COLORS.get(i),
-                shown.closing(() -> chosen.accept(number))));
+                () -> chosen.accept(number)));
         }
-        List<ChoiceOption> others = new ArrayList<>();
-        Stream.concat(actions.stream(), Stream.of(escape)).forEach(option -> others.add(new ChoiceOption(option.key(),
-            option.label(), option.badgeColor(), shown.closing(option.onSelect()))));
-        shown.keys = new KeyAdapter() {
+        shown.ask(question, variants, Stream.concat(actions.stream(), Stream.of(escape)).toList(), journal);
+        return shown;
+    }
+
+    /** Returns a question that is not asked yet, about what the layer draws. */
+    static SolutionComparison open(AbstractMapViewPaintable layer) {
+        return new SolutionComparison(MainApplication.getMap(), layer);
+    }
+
+    /**
+     * Shows the layer on the map and the choices in the panel, each with its key. All of it is taken off the map
+     * before what was chosen runs.
+     *
+     * @param escape the other choices, that of the Escape key last
+     */
+    void ask(String question, List<ChoiceOption> choices, List<ChoiceOption> escape, HelperJournal journal) {
+        List<ChoiceOption> variants = choices.stream().map(this::closing).toList();
+        List<ChoiceOption> others = escape.stream().map(this::closing).toList();
+        char last = escape.get(escape.size() - 1).key();
+        keys = new KeyAdapter() {
             @Override
             public void keyPressed(KeyEvent e) {
-                char typed = e.getKeyCode() == KeyEvent.VK_ESCAPE ? escape.key() : Character.toUpperCase(e.getKeyChar());
+                char typed = e.getKeyCode() == KeyEvent.VK_ESCAPE ? last : Character.toUpperCase(e.getKeyChar());
                 Stream.concat(variants.stream(), others.stream()).filter(option -> option.key() == typed).findFirst()
                     .ifPresent(option -> {
                         e.consume();
@@ -98,12 +114,20 @@ final class SolutionComparison {
                     });
             }
         };
-        map.mapView.addTemporaryLayer(shown.layer);
-        map.mapView.addKeyListener(shown.keys);
+        map.mapView.addTemporaryLayer(layer);
+        map.mapView.addKeyListener(keys);
         RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(question, variants, others, journal,
             ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND));
         map.mapView.requestFocus();
-        return shown;
+    }
+
+    private ChoiceOption closing(ChoiceOption option) {
+        return new ChoiceOption(option.key(), option.label(), option.badgeColor(), closing(option.onSelect()));
+    }
+
+    /** Takes the comparison off the map without an answer. */
+    void close() {
+        closing(() -> { }).run();
     }
 
     private Runnable closing(Runnable then) {

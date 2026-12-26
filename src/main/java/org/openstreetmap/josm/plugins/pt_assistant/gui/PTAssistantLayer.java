@@ -4,9 +4,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.gui;
 import java.awt.Graphics2D;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map.Entry;
 
 import javax.swing.Action;
 import javax.swing.Icon;
@@ -15,7 +13,6 @@ import org.openstreetmap.josm.actions.RenameLayerAction;
 import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
-import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.osm.visitor.BoundingXYVisitor;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapView;
@@ -30,7 +27,6 @@ import org.openstreetmap.josm.gui.layer.LayerPositionStrategy;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
-import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper;
 import org.openstreetmap.josm.tools.I18n;
 import org.openstreetmap.josm.tools.ImageProvider;
@@ -45,8 +41,6 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
 
     private List<OsmPrimitive> primitives = new ArrayList<>();
     private PTAssistantPaintVisitor paintVisitor;
-    private final HashMap<Character, List<PTWay>> fixVariants = new HashMap<>();
-    private final HashMap<Way, List<Character>> wayColoring = new HashMap<>();
     public String modeOfTravel = null;
 
     public PTAssistantLayer() {
@@ -60,58 +54,6 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
      */
     public void clear() {
         this.primitives.clear();
-    }
-
-    public void clearFixVariants() {
-        fixVariants.clear();
-        wayColoring.clear();
-        MainApplication.getMap().mapView.repaint();
-    }
-
-    /**
-     * Adds the first 5 fix variants to be displayed in the pt_assistant layer
-     *
-     * @param fixVariants
-     *            fix variants
-     */
-    public void addFixVariants(List<List<PTWay>> fixVariants) {
-
-        char alphabet = '1';
-        for (int i = 0; i < 5 && i < fixVariants.size(); i++) {
-            List<PTWay> fixVariant = fixVariants.get(i);
-            this.fixVariants.put(alphabet, fixVariant);
-            alphabet++;
-        }
-
-        for (Entry<Character, List<PTWay>> entry : this.fixVariants.entrySet()) {
-            Character currentFixVariantLetter = entry.getKey();
-            List<PTWay> fixVariant = entry.getValue();
-            for (PTWay ptway : fixVariant) {
-                for (Way way : ptway.getWays()) {
-                    if (wayColoring.containsKey(way)) {
-                        if (!wayColoring.get(way).contains(currentFixVariantLetter)) {
-                            wayColoring.get(way).add(currentFixVariantLetter);
-                        }
-                    } else {
-                        List<Character> letterList = new ArrayList<>();
-                        letterList.add(currentFixVariantLetter);
-                        wayColoring.put(way, letterList);
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * Returns fix variant (represented by a list of PTWays) that corresponds to the
-     * given character.
-     *
-     * @param c
-     *            character
-     * @return fix variant
-     */
-    public List<PTWay> getFixVariant(char c) {
-        return fixVariants.get(Character.toUpperCase(c));
     }
 
     public void setPrimitives(List<OsmPrimitive> newPrimitives) {
@@ -139,8 +81,6 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
         paintVisitor = new PTAssistantPaintVisitor(g, mv);
 
         paintVisitor.visitPrimitives(primitives);
-
-        paintVisitor.visitFixVariants(fixVariants, wayColoring);
     }
 
     @Override
@@ -214,8 +154,6 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
 
         paintVisitor.visitPrimitives(primitives);
 
-        paintVisitor.visitFixVariants(fixVariants, wayColoring);
-
         MainApplication.getMap().mapView.repaint();
         setModeOfTravel(relation);
     }
@@ -245,8 +183,6 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
 
         if (event.getRemovedLayer() instanceof OsmDataLayer) {
             primitives.clear();
-            fixVariants.clear();
-            wayColoring.clear();
             MainApplication.getMap().mapView.repaint();
         }
 
