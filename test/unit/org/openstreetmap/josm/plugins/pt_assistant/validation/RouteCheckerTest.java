@@ -103,4 +103,109 @@ class RouteCheckerTest {
 
         assertEquals(2, checker.getErrors().size());
     }
+
+    /** Ticket #20568: after a split, the part at the stop can be the new way, while the other one is still a member. */
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void anEndWayThatWasSplitStillMatchesItsStop(boolean atStart) {
+        DataSet data = new DataSet();
+        Node a = node(data, 4.000);
+        Node b = node(data, 4.001);
+        Node c = node(data, 4.002);
+        Node d = node(data, 4.003);
+        Way first = way(data, a, b, c);
+        Way last = way(data, c, d);
+        Way whole = atStart ? first : way(data, d, node(data, 4.004), node(data, 4.005));
+        Node start = stop(a);
+        Node end = stop(atStart ? d : whole.lastNode());
+        Relation route = route(data, start, end, atStart ? List.of(first, last) : List.of(first, last, whole));
+        assertEquals(List.of(), endWayErrors(route));
+
+        // the old way keeps the part away from the stop
+        Node middle = whole.getNode(1);
+        Way added = atStart ? way(data, whole.firstNode(), middle) : way(data, middle, whole.lastNode());
+        whole.setNodes(atStart ? List.of(middle, whole.lastNode()) : List.of(whole.firstNode(), middle));
+        route.addMember(atStart ? 2 : route.getMembersCount(), new RelationMember("", added));
+
+        assertEquals(List.of(), endWayErrors(route));
+    }
+
+    /** Ticket #20568: the first and the last way of a circular route meet at its only end stop. */
+    @Test
+    void aCircularRouteStartsAndEndsAtTheSameStop() {
+        DataSet data = new DataSet();
+        Node a = node(data, 4.000);
+        Node b = node(data, 4.001);
+        Node c = node(data, 4.002);
+        Relation route = route(data, stop(a), a, List.of(way(data, a, b), way(data, b, c), way(data, c, a)));
+
+        assertEquals(List.of(), endWayErrors(route));
+    }
+
+    /** Ticket #20568: the route passes its last stop, goes round a loop, and ends at that stop on another way. */
+    @Test
+    void theLastStopIsPassedBeforeTheRouteEndsThere() {
+        DataSet data = new DataSet();
+        Node a = node(data, 4.000);
+        Node b = node(data, 4.001);
+        Node c = node(data, 4.002);
+        Way toStop = way(data, a, b);
+        Way beyond = way(data, b, c);
+        Way loop = way(data, c, node(data, 4.003), node(data, 4.004), c);
+        Relation route = route(data, stop(a), stop(b), List.of(toStop, beyond, loop, beyond));
+
+        assertEquals(List.of(), endWayErrors(route));
+    }
+
+    @Test
+    void aRouteThatGoesOnAfterItsLastStopIsStillReported() {
+        DataSet data = new DataSet();
+        Node a = node(data, 4.000);
+        Node b = node(data, 4.001);
+        Node c = node(data, 4.002);
+        Relation route = route(data, stop(a), stop(b),
+            List.of(way(data, a, b), way(data, b, c), way(data, c, node(data, 4.003))));
+
+        assertEquals(List.of("PT: The last stop of the route does not match the last way"), endWayErrors(route));
+    }
+
+    private static List<String> endWayErrors(Relation route) {
+        PTRouteDataManager manager = new PTRouteDataManager(route);
+        RouteChecker checker = new RouteChecker(route, new PTAssistantValidatorTest());
+        checker.setManager(manager);
+        checker.setAssigner(new StopToWayAssigner(manager.getPTWays()));
+        checker.performFirstLastWayStopTest();
+        return checker.getErrors().stream().map(TestError::getMessage).toList();
+    }
+
+    private static Node node(DataSet data, double lon) {
+        Node n = new Node(new LatLon(50, lon));
+        data.addPrimitive(n);
+        return n;
+    }
+
+    private static Node stop(Node n) {
+        n.put("public_transport", "stop_position");
+        n.put("bus", "yes");
+        return n;
+    }
+
+    private static Way way(DataSet data, Node... nodes) {
+        Way w = new Way();
+        w.setNodes(List.of(nodes));
+        w.put("highway", "residential");
+        data.addPrimitive(w);
+        return w;
+    }
+
+    private static Relation route(DataSet data, Node first, Node last, List<Way> ways) {
+        Relation r = new Relation();
+        r.put("type", "route");
+        r.put("route", "bus");
+        r.addMember(new RelationMember("stop_entry_only", first));
+        r.addMember(new RelationMember("stop_exit_only", last));
+        ways.forEach(w -> r.addMember(new RelationMember("", w)));
+        data.addPrimitive(r);
+        return r;
+    }
 }

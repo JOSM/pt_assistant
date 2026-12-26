@@ -34,8 +34,11 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
  */
 public final class StopToWayAssigner {
 
-    /* contains assigned stops */
-    public static Map<PTStop, List<Way>> stopToWay = new HashMap<>();
+    /*
+     * The ways found so far. They are kept no longer than this assigner: when a way is split, the part next to the
+     * stop can be the new one, and the way found before may still be in the route.
+     */
+    private final Map<PTStop, Way> stopToWay = new HashMap<>();
 
     /*
      * contains all PTWays of the route relation for which this assigner was created
@@ -67,59 +70,34 @@ public final class StopToWayAssigner {
 
         // 1) Search if this stop has already been assigned:
         if (stopToWay.containsKey(stop)) {
-            List<Way> assignedWays = stopToWay.get(stop);
-            for (Way assignedWay : assignedWays) {
-                if (this.ways.contains(assignedWay)) {
-                    return assignedWay;
-                }
-            }
+            return stopToWay.get(stop);
         }
 
         // 2) Search if the stop has a stop position:
         Way wayOfStopPosition = findWayForNode(stop.getStopPosition());
         if (wayOfStopPosition != null) {
-            addAssignedWayToMap(stop, wayOfStopPosition);
+            stopToWay.put(stop, wayOfStopPosition);
             return wayOfStopPosition;
         }
 
         // 3) Search if the stop has a stop_area:
-        List<OsmPrimitive> stopElements = new ArrayList<>(2);
-        if (stop.getStopPosition() != null) {
-            stopElements.add(stop.getStopPosition());
-        }
-        if (stop.getPlatform() != null) {
-            stopElements.add(stop.getPlatform());
-        }
-        Set<Relation> parents = Node.getParentRelations(stopElements);
-        for (Relation parentRelation : parents) {
-            if (StopUtils.isStopArea(parentRelation)) {
-                for (RelationMember rm : parentRelation.getMembers()) {
-                    if (StopUtils.isStopPosition(rm.getMember())) {
-                        Way rmWay = this.findWayForNode(rm.getNode());
-                        if (rmWay != null) {
-                            addAssignedWayToMap(stop, rmWay);
-                            return rmWay;
-                        }
-                    }
-                }
+        for (Node stopPosition : stopPositionsInArea(stop)) {
+            Way rmWay = findWayForNode(stopPosition);
+            if (rmWay != null) {
+                stopToWay.put(stop, rmWay);
+                return rmWay;
             }
         }
 
         // 4) Search if a stop position is in the vicinity of a platform:
         if (stop.getPlatform() != null) {
-            List<Node> potentialStopPositionList = stop.findPotentialStopPositions();
-            final Optional<Node> closestStopPosition = potentialStopPositionList.stream()
-                .min(
-                    Comparator.comparingDouble(stopPosition ->
-                        GeometryUtils.distanceSquared(stopPosition, stop.getPlatform().getBBox().getCenter())
-                    )
-                );
+            final Optional<Node> closestStopPosition = closestStopPosition(stop);
             if (closestStopPosition.isPresent()) {
                 final Optional<Way> closestWay = this.ways.stream()
                     .filter(way -> way.containsNode(closestStopPosition.get()))
                     .collect(WayUtils.nearestToPointCollector(stop.getPlatform().getBBox().getCenter()));
                 if (closestWay.isPresent()) {
-                    addAssignedWayToMap(stop, closestWay.get());
+                    stopToWay.put(stop, closestWay.get());
                     return closestWay.get();
                 }
             }
@@ -132,21 +110,78 @@ public final class StopToWayAssigner {
             Way foundWay = this.findNearestWayInRadius(stop.getPlatform(), searchRadius);
 
             if (foundWay != null) {
-                addAssignedWayToMap(stop, foundWay);
+                stopToWay.put(stop, foundWay);
                 return foundWay;
             }
 
             foundWay = this.findNearestWayInRadius(stop.getStopPosition(), searchRadius);
 
             if (foundWay != null) {
-                addAssignedWayToMap(stop, foundWay);
+                stopToWay.put(stop, foundWay);
                 return foundWay;
             }
 
             searchRadius = searchRadius + 0.001;
         }
 
+        stopToWay.put(stop, null); // not searched for again
         return null;
+    }
+
+    /**
+     * Returns whether the stop is on the given way of the route. A stop where ways meet is on each of them, whichever
+     * one {@link #get} returns for it: a route can start and end at the same stop_position, or pass the last stop
+     * before it ends there.
+     *
+     * @param stop stop
+     * @param way a way of the route
+     * @return whether the stop is on that way
+     */
+    public boolean isOn(PTStop stop, Way way) {
+        Way assigned = get(stop);
+        if (assigned == null || assigned.equals(way)) {
+            return assigned != null;
+        }
+        // the node of the assigned way at which the vehicle stops, found in the same order as the way:
+        List<Node> stopPositions = new ArrayList<>();
+        if (stop.getStopPosition() != null) {
+            stopPositions.add(stop.getStopPosition());
+        }
+        if (stopPositions.stream().noneMatch(assigned::containsNode)) {
+            stopPositions.addAll(stopPositionsInArea(stop));
+        }
+        if (stopPositions.stream().noneMatch(assigned::containsNode) && stop.getPlatform() != null) {
+            closestStopPosition(stop).ifPresent(stopPositions::add);
+        }
+        return stopPositions.stream().anyMatch(n -> assigned.containsNode(n) && way.containsNode(n));
+    }
+
+    private static Optional<Node> closestStopPosition(PTStop stop) {
+        return stop.findPotentialStopPositions().stream()
+            .min(Comparator.comparingDouble(stopPosition ->
+                GeometryUtils.distanceSquared(stopPosition, stop.getPlatform().getBBox().getCenter())));
+    }
+
+    /** Returns the stop_positions in the stop_area relations of the stop. */
+    private static List<Node> stopPositionsInArea(PTStop stop) {
+        List<OsmPrimitive> stopElements = new ArrayList<>(2);
+        if (stop.getStopPosition() != null) {
+            stopElements.add(stop.getStopPosition());
+        }
+        if (stop.getPlatform() != null) {
+            stopElements.add(stop.getPlatform());
+        }
+        List<Node> found = new ArrayList<>();
+        for (Relation parentRelation : Node.getParentRelations(stopElements)) {
+            if (StopUtils.isStopArea(parentRelation)) {
+                for (RelationMember rm : parentRelation.getMembers()) {
+                    if (StopUtils.isStopPosition(rm.getMember())) {
+                        found.add(rm.getNode());
+                    }
+                }
+            }
+        }
+        return found;
     }
 
     /**
@@ -224,23 +259,5 @@ public final class StopToWayAssigner {
             .filter(this.ways::contains)
             .collect(WayUtils.nearestToPointCollector(platformNode)) // find the way that is closest to the platformNode
             .orElse(null);
-    }
-
-    /**
-     * Adds the given way to the map of assigned ways. Assumes that the given
-     * way is not contained in the map.
-     *
-     * @param stop stop
-     * @param way way
-     */
-    private void addAssignedWayToMap(PTStop stop, Way way) {
-        if (stopToWay.containsKey(stop)) {
-            List<Way> assignedWays = stopToWay.get(stop);
-            assignedWays.add(way);
-        } else {
-            List<Way> assignedWays = new ArrayList<>();
-            assignedWays.add(way);
-            stopToWay.put(stop, assignedWays);
-        }
     }
 }
