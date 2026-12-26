@@ -91,7 +91,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.TrackRoa
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton.Bar;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Problem;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Row;
-import org.openstreetmap.josm.plugins.pt_assistant.gui.LegMixPlanner;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.LegLanePlanner;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopWayFetcher;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.tools.ImageProvider;
@@ -973,9 +973,9 @@ public final class StopsBesideWaysTab extends JPanel {
                     : tr("This way comes after the last stop of the route"));
             }
             if (ofStops && column == 0 && layout.leg(row) >= 0) {
-                Color leg = LegMixPlanner.legColour(layout.leg(row));
+                Color leg = LegLanePlanner.legColour(layout.leg(row));
                 c.setBackground(leg);
-                c.setForeground(LegMixPlanner.readableOn(leg));
+                c.setForeground(LegLanePlanner.readableOn(leg));
             }
             return c;
         }

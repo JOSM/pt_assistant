@@ -227,4 +227,35 @@ class SpiderOffsetCalculatorTest {
         assertTrue(SpiderOffsetCalculator.shouldShowWayForMinLength(street, 2.0));
         assertFalse(SpiderOffsetCalculator.shouldShowWayForMinLength(street, 200.0));
     }
+
+    private static void assertLine(List<SpiderOffsetCalculator.OffsetPoint> line, double... xy) {
+        assertEquals(xy.length / 2, line.size(), line::toString);
+        for (int i = 0; i < line.size(); i++) {
+            assertEquals(xy[2 * i], line.get(i).x(), 1e-6, line::toString);
+            assertEquals(xy[2 * i + 1], line.get(i).y(), 1e-6, line::toString);
+        }
+    }
+
+    /** On the screen y goes down: to the right of a line that goes east is below it. */
+    @Test
+    void theLineBesideARoadKeepsItsDistance() {
+        var a = new SpiderOffsetCalculator.OffsetPoint(0, 0);
+        var b = new SpiderOffsetCalculator.OffsetPoint(100, 0);
+        var c = new SpiderOffsetCalculator.OffsetPoint(100, 100);
+        assertLine(SpiderOffsetCalculator.offsetStretches(List.of(a, b), List.of(7.0)), 0, 7, 100, 7);
+        assertLine(SpiderOffsetCalculator.offsetStretches(List.of(b, a), List.of(7.0)), 100, -7, 0, -7);
+        assertLine(SpiderOffsetCalculator.offsetStretches(List.of(a, b), List.of(-7.0)), 0, -7, 100, -7);
+        // a corner
+        assertLine(SpiderOffsetCalculator.offsetStretches(List.of(a, b, c), List.of(7.0, 7.0)), 0, 7, 93, 7, 93, 100);
+        // a corner after which the line is in the next lane
+        assertLine(SpiderOffsetCalculator.offsetStretches(List.of(a, b, c), List.of(7.0, 14.0)), 0, 7, 86, 7, 86, 100);
+        // back over the same road: around its end, to the other side
+        assertLine(SpiderOffsetCalculator.offsetStretches(List.of(a, b, a), List.of(7.0, 7.0)),
+            0, 7, 100, 7, 100, -7, 0, -7);
+        // to the next lane
+        assertLine(SpiderOffsetCalculator.offsetStretches(List.of(a, b, new SpiderOffsetCalculator.OffsetPoint(200, 0)),
+            List.of(7.0, 14.0)), 0, 7, 100, 7, 100, 14, 200, 14);
+        assertTrue(SpiderOffsetCalculator.offsetStretches(List.of(a, new SpiderOffsetCalculator.OffsetPoint(1, 0)),
+            List.of(7.0)).isEmpty(), "too short to see");
+    }
 }
