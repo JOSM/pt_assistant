@@ -17,6 +17,9 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.LegMixPlanner;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.NetworkLevelsPlanner;
+import org.openstreetmap.josm.plugins.pt_assistant.network.Leg;
 import org.openstreetmap.josm.plugins.pt_assistant.network.LineColors;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
 import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
@@ -59,6 +62,10 @@ final class StopsBesideWays {
     private final boolean[] isStop;
     private final int[] numbers;
     private final List<Row> rows = new ArrayList<>();
+    /** The leg that starts at a stop, by the number of the stop; the last stop has the leg that ends there. */
+    private final Map<Integer, Integer> legFrom = new HashMap<>();
+    private int lastStop;
+    private final int[] legs;
 
     /**
      * Arranges the members of a route.
@@ -88,6 +95,7 @@ final class StopsBesideWays {
             misplaced.addAll(order.misplaced());
         }
         arrange(places(copy, order), misplaced);
+        this.legs = legsOfRows();
     }
 
     /** Returns whether a member goes in the column of the stops: a stop, or a node of which that is not known. */
@@ -120,6 +128,7 @@ final class StopsBesideWays {
         Map<Integer, Place> places = new HashMap<>();
         Trip trip = PtNetwork.build(List.of(copy)).trip(copy);
         if (trip != null) {
+            numberLegs(trip);
             RouteStrip strip = new RouteStrip(trip, false);
             for (RouteStrip.StopMark mark : strip.marks()) {
                 TripWay way = trip.ways().get(mark.row());
@@ -154,6 +163,53 @@ final class StopsBesideWays {
             }
         }
         return places;
+    }
+
+    /** Numbers the legs as they are on the map, where a leg without any length is not drawn. */
+    private void numberLegs(Trip trip) {
+        List<Leg> drawn = NetworkLevelsPlanner.plan(trip).legs().stream().map(NetworkLevelsPlanner.LegPiece::leg).toList();
+        int next = 0;
+        for (Leg leg : trip.legs()) {
+            if (next < drawn.size()) {
+                legFrom.put(numbers[leg.from().memberIndex()], next);
+            }
+            if (next < drawn.size() && drawn.get(next) == leg) {
+                next++;
+            }
+            lastStop = numbers[leg.to().memberIndex()];
+        }
+        if (!drawn.isEmpty()) {
+            legFrom.put(lastStop, drawn.size() - 1);
+        }
+    }
+
+    private int[] legsOfRows() {
+        int[] found = new int[rows.size()];
+        int current = -1;
+        for (int r = 0; r < found.length; r++) {
+            int stop = rows.get(r).stop();
+            Integer leg = stop < 0 ? null : legFrom.get(numbers[stop]);
+            if (leg != null) {
+                current = leg;
+            }
+            found[r] = current;
+            boolean ends = leg != null && numbers[stop] == lastStop;
+            if (ends) {
+                current = -1;
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Returns the leg that a row is part of: from the row of a stop up to the one before the next stop.
+     *
+     * @param row the row
+     * @return the number of the leg, which has {@link LegMixPlanner#legColour} on the map; -1 before the first and
+     * after the last stop
+     */
+    int leg(int row) {
+        return legs[row];
     }
 
     /** Returns the member that is this way, the one closest to another member if the route takes it more than once. */

@@ -151,6 +151,25 @@ class StopsBesideWaysTest {
         assertEquals(List.of(1, 3), layout.rows().stream().map(Row::stop).filter(s -> s >= 0).sorted().toList());
     }
 
+    @Test
+    void rowsHaveTheLegTheyArePartOf() {
+        // a at the first way, b and c at the third one: nothing before a, and nothing after c
+        StopsBesideWays layout = arrange(b, c, ways.get(0), ways.get(1), ways.get(2), ways.get(3));
+        assertEquals(List.of(-1, -1, 0, 0, -1), legs(layout));
+        layout = arrange(a, b, c, ways.get(0), ways.get(1), ways.get(2), ways.get(3));
+        // c is where the last leg ends
+        assertEquals(List.of(0, 0, 1, 1, -1), legs(layout));
+        assertEquals(List.of(-1), legs(arrange(ways.get(0))));
+    }
+
+    private static List<Integer> legs(StopsBesideWays layout) {
+        List<Integer> legs = new ArrayList<>();
+        for (int r = 0; r < layout.rows().size(); r++) {
+            legs.add(layout.leg(r));
+        }
+        return legs;
+    }
+
     private static WayConnectionType connection(boolean previous, boolean next) {
         return new WayConnectionType(previous, next, WayConnectionType.Direction.FORWARD);
     }

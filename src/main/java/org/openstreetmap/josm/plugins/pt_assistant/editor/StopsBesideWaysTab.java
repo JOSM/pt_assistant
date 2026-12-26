@@ -7,8 +7,12 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.Graphics;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
@@ -66,6 +70,7 @@ import org.openstreetmap.josm.gui.util.TableHelper;
 import org.openstreetmap.josm.gui.widgets.PopupMenuLauncher;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Problem;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Row;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.LegMixPlanner;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.tools.Logging;
 
@@ -81,6 +86,7 @@ public final class StopsBesideWaysTab extends JPanel {
     static final BooleanProperty SHOWN = new BooleanProperty("pt_assistant.relation-editor.stops-beside-ways", false);
 
     private static final Color PROBLEM_COLOR = new Color(0xB71C1C);
+    private static final String LONG_ROLE = "platform_entry_only";
     private static final String ORIGINAL_ADD_ACTIONS = "AddSelected";
 
     private final transient IRelationEditorActionAccess access;
@@ -267,7 +273,7 @@ public final class StopsBesideWaysTab extends JPanel {
                 // this only works once the panes have a size
                 SwingUtilities.invokeLater(() -> {
                     horizontal.setDividerLocation(0.7);
-                    SwingUtilities.invokeLater(() -> columns.setDividerLocation(0.5));
+                    SwingUtilities.invokeLater(() -> columns.setDividerLocation(0.45));
                 });
             }
         } else {
@@ -446,6 +452,8 @@ public final class StopsBesideWaysTab extends JPanel {
         try {
             ((AbstractTableModel) ways.getModel()).fireTableDataChanged();
             ((AbstractTableModel) stops.getModel()).fireTableDataChanged();
+            ways.fitRoles();
+            stops.fitRoles();
         } finally {
             syncing = false;
         }
@@ -548,13 +556,19 @@ public final class StopsBesideWaysTab extends JPanel {
             putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
             getColumnModel().getColumn(roleColumn()).setCellEditor(new MemberRoleCellEditor(
                 AutoCompletionManager.of(access.getEditor().getLayer().getDataSet()), access.getEditor().getRelation()));
-            int[] widths = ofStops ? new int[] {30, 70, 260} : new int[] {50, 260, 30};
+            // ways hardly ever have a role, those of stops can be long
+            int role = ofStops ? roleWidth(LONG_ROLE) : 38;
+            int[] widths = ofStops ? new int[] {32, role, 200} : new int[] {role, 260, 30};
             for (int i = 0; i < widths.length; i++) {
                 getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
             }
+            getColumnModel().getColumn(ofStops ? 0 : 2).setMinWidth(widths[ofStops ? 0 : 2]);
             getColumnModel().getColumn(ofStops ? 0 : 2).setMaxWidth(45);
-            getColumnModel().getColumn(roleColumn()).setMaxWidth(160);
-            getColumnModel().getColumn(roleColumn()).setMinWidth(ofStops ? 65 : 35);
+            getColumnModel().getColumn(roleColumn()).setMinWidth(38);
+            getColumnModel().getColumn(roleColumn()).setMaxWidth(2 * roleWidth(LONG_ROLE));
+            // see paintComponent()
+            setShowGrid(false);
+            setIntercellSpacing(new Dimension(0, 0));
             setFillsViewportHeight(true);
             // the same keys as in the first tab, such as copy and paste
             for (int when : new int[] {WHEN_FOCUSED, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT}) {
@@ -566,6 +580,21 @@ public final class StopsBesideWaysTab extends JPanel {
             getActionMap().put("historyAction", memberTable.getActionMap().get("historyAction"));
             getSelectionModel().addListSelectionListener(e -> useSelection());
             addMouseListener(new Mouse());
+        }
+
+        private int roleWidth(String role) {
+            return getFontMetrics(getFont().deriveFont(Font.PLAIN)).stringWidth(role) + 10;
+        }
+
+        /** Keeps the column of the roles wide enough for those there are, also in a small window. */
+        void fitRoles() {
+            int needed = 38;
+            for (int row = 0; row < getRowCount(); row++) {
+                if (memberAt(row) >= 0) {
+                    needed = Math.max(needed, roleWidth(String.valueOf(getValueAt(row, roleColumn()))));
+                }
+            }
+            getColumnModel().getColumn(roleColumn()).setMinWidth(Math.min(needed, 2 * roleWidth(LONG_ROLE)));
         }
 
         private int roleColumn() {
@@ -636,7 +665,44 @@ public final class StopsBesideWaysTab extends JPanel {
                 label.setText(tr("no way for this stop"));
                 label.setForeground(PROBLEM_COLOR);
             }
+            if (ofStops && column == 0 && layout.leg(row) >= 0) {
+                Color leg = LegMixPlanner.legColour(layout.leg(row));
+                c.setBackground(leg);
+                c.setForeground(LegMixPlanner.readableOn(leg));
+            }
             return c;
+        }
+
+        /** Draws the borders of the cells that hold something; the rows of a way, and those between stops, have none. */
+        @Override
+        protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            Graphics lines = g.create();
+            lines.setColor(getGridColor());
+            Rectangle clip = g.getClipBounds() == null ? getVisibleRect() : g.getClipBounds();
+            int from = Math.max(0, rowAtPoint(clip.getLocation()) - 1);
+            for (int row = from; row < getRowCount() && getCellRect(row, 0, true).y <= clip.y + clip.height; row++) {
+                Rectangle cell = getCellRect(row, 0, true);
+                int bottom = cell.y + cell.height - 1;
+                if (hasBorderBelow(row)) {
+                    lines.drawLine(0, bottom, getWidth(), bottom);
+                }
+                if (!ofStops || memberAt(row) >= 0) {
+                    int x = -1;
+                    for (int column = 0; column < getColumnCount(); column++) {
+                        x += getColumnModel().getColumn(column).getWidth();
+                        lines.drawLine(x, cell.y, x, bottom);
+                    }
+                }
+            }
+            lines.dispose();
+        }
+
+        private boolean hasBorderBelow(int row) {
+            if (ofStops) {
+                return memberAt(row) >= 0 || memberAt(row + 1) >= 0;
+            }
+            return memberAt(row) < 0 || memberAt(row + 1) != memberAt(row) || layout.rows().get(row + 1).first();
         }
 
         /** Returns the line that shows how the ways are connected, which goes on over all rows of a way. */

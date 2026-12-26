@@ -40,6 +40,12 @@ public final class LegMixPlanner {
         return Color.getHSBColor(hue, 0.8f, brightness);
     }
 
+    /** Returns black or white, whichever can be read better on this colour. */
+    public static Color readableOn(Color background) {
+        double luminance = 0.2126 * background.getRed() + 0.7152 * background.getGreen() + 0.0722 * background.getBlue();
+        return luminance > 150 ? Color.BLACK : Color.WHITE;
+    }
+
     /** Returns the same hue, a little lighter: for the cache's version of a leg. */
     public static Color lighter(Color colour) {
         return new Color(colour.getRed() + (255 - colour.getRed()) * 55 / 100,
