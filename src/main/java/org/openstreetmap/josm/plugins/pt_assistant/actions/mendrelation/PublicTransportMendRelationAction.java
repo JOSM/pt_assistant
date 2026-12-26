@@ -95,6 +95,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperCh
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtStop;
@@ -176,7 +177,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     List<Node> missingStops = List.of();
     Node previousCurrentNode = null;
     HashMap<Way, Character> wayColoring;
-    HashMap<Character, List<Way>> wayListColoring;
     AbstractMapViewPaintable temporaryLayer = null;
     /** The listener for the keys of the choices that are shown, or that were shown last. */
     private KeyListener choiceKeys;
@@ -3574,6 +3574,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             if (from < 0) {
                 from = to == 0 ? nodes.size() - 1 : 0;
             }
+            if (w.isClosed() && nodes.size() > 2) {
+                // around a roundabout the way it is drawn; all around it if there is no place to leave it
+                int around = nodes.size() - 1;
+                int steps = to < 0 ? around : Math.floorMod(to - from, around);
+                for (int k = 0; k <= (steps == 0 ? around : steps); k++) {
+                    Node node = nodes.get((from + k) % around);
+                    if (out.isEmpty() || out.get(out.size() - 1) != node) {
+                        out.add(node);
+                    }
+                }
+                entry = out.get(out.size() - 1);
+                continue;
+            }
             if (to < 0) {
                 to = from == 0 ? nodes.size() - 1 : 0;
             }
@@ -5024,11 +5037,20 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         choices.sort(Comparator.comparingInt(choice -> alongGpx(choice) > 0 ? 0 : 1));
     }
 
+    /** Returns the node at which a proposal starts that begins with this way; null if that is not known. */
+    private Node entryOf(Way first) {
+        Node entry = candidateEntries.getOrDefault(first, currentNode);
+        if (entry != null && first.containsNode(entry)) {
+            return entry;
+        }
+        return currentWay == null ? null : first.getNodes().stream().filter(currentWay::containsNode).findFirst().orElse(null);
+    }
+
     void displayFixVariantsWithOverlappingWays(List<List<Way>> fixVariants) {
         // find the letters of the fix variants:
         char alphabet = 'A';
         boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
-        wayListColoring = new HashMap<>();
+        List<ProposalLines.Proposal> proposals = new ArrayList<>();
         final List<Character> allowedCharacters = new ArrayList<>();
 
         if (numeric) {
@@ -5048,7 +5070,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         for (int i = 0; i < 5 && i < fixVariants.size(); i++) {
             allowedCharacters.add(alphabet);
-            wayListColoring.put(alphabet, fixVariants.get(i));
+            List<Way> ways = fixVariants.get(i);
+            if (!ways.isEmpty()) {
+                proposals.add(new ProposalLines.Proposal(alphabet, ColorPalette.FIVE_COLORS.get(i),
+                    pathNodes(entryOf(ways.get(0)), ways, wayToReachAfterGap)));
+            }
             alphabet++;
         }
 
@@ -5062,8 +5088,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         zoomToProposals(fixVariants, fixVariants.stream().flatMap(Collection::stream).collect(Collectors.toList()));
 
         // display the fix variants:
-        temporaryLayer = MendRelationOverlay.addMultipleLayer(() -> wayListColoring, this::findCurrentEdge,
-            () -> wayToReachAfterGap, CHARACTER_COLOR_MAP, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
+        temporaryLayer = MendRelationOverlay.proposalsLayer(proposals, DrivingSide.isLeftHand(relation),
+            this::findCurrentEdge, () -> wayToReachAfterGap, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         List<List<Way>> candidates = fixVariants.stream().limit(5).toList();
