@@ -7,6 +7,7 @@ import java.awt.Font;
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.awt.Point;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
@@ -39,6 +40,15 @@ final class ProposalLines {
      * @param path its nodes in the direction of travel
      */
     record Proposal(char key, Color colour, List<Node> path) {
+    }
+
+    /**
+     * What a choice is about, where no direction of travel is known or meant.
+     *
+     * @param key what to press to choose it
+     * @param paths the nodes of each of its ways
+     */
+    record OnRoad(char key, Color colour, List<List<Node>> paths) {
     }
 
     private static final float WIDTH = 7f;
@@ -125,10 +135,80 @@ final class ProposalLines {
         List<OffsetPoint> discs = new ArrayList<>();
         for (int k = 0; k < ends.size(); k++) {
             if (!ends.get(k).isEmpty()) {
-                drawDisc(g2, proposals.get(insideFirst.get(k)), ends.get(k).get(0), ends.get(k).get(1), discs);
+                Proposal proposal = proposals.get(insideFirst.get(k));
+                drawDisc(g2, proposal.key(), proposal.colour(), ends.get(k).get(0), ends.get(k).get(1), discs);
             }
         }
         g2.dispose();
+    }
+
+    /**
+     * Draws choices as lines on the road itself, each with one disc, on the longest of its ways, in the middle of what
+     * can be seen of it.
+     *
+     * @param view what can be seen of the map
+     * @param onScreen gives the place of a node on the map view
+     */
+    static void drawOnRoad(Graphics2D g, List<OnRoad> choices, Rectangle view, Function<Node, Point> onScreen) {
+        Graphics2D g2 = (Graphics2D) g.create();
+        g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2.setFont(new Font(Font.SANS_SERIF, Font.BOLD, 13));
+        List<List<List<OffsetPoint>>> lines = new ArrayList<>();
+        for (OnRoad choice : choices) {
+            List<List<OffsetPoint>> own = choice.paths().stream().map(path -> onScreen(path, onScreen))
+                .filter(line -> line.size() >= 2).toList();
+            own.forEach(line -> drawLine(g2, line, solid(choice.colour())));
+            lines.add(own);
+        }
+        List<OffsetPoint> discs = new ArrayList<>();
+        for (int k = 0; k < choices.size(); k++) {
+            OnRoad choice = choices.get(k);
+            lines.get(k).stream().max(Comparator.comparingDouble(ProposalLines::pixels)).ifPresent(line -> {
+                Line2D at = middle(line, view);
+                drawDisc(g2, choice.key(), choice.colour(), new OffsetPoint(at.getX1(), at.getY1()),
+                    new OffsetPoint(at.getX2(), at.getY2()), discs);
+            });
+        }
+        g2.dispose();
+    }
+
+    private static double pixels(List<OffsetPoint> line) {
+        double sum = 0;
+        for (int k = 0; k + 1 < line.size(); k++) {
+            sum += Math.hypot(line.get(k + 1).x() - line.get(k).x(), line.get(k + 1).y() - line.get(k).y());
+        }
+        return sum;
+    }
+
+    /**
+     * Returns the middle of the part of a line that can be seen, or of the whole line if nothing of it can.
+     *
+     * @return a line of one pixel that ends there, across the line: the direction in which a disc can make place
+     */
+    static Line2D middle(List<OffsetPoint> line, Rectangle view) {
+        double step = Math.max(1e-6, pixels(line) / 400);
+        List<Line2D> all = new ArrayList<>();
+        double next = 0;
+        double done = 0;
+        for (int k = 0; k + 1 < line.size(); k++) {
+            OffsetPoint a = line.get(k);
+            OffsetPoint b = line.get(k + 1);
+            double length = Math.hypot(b.x() - a.x(), b.y() - a.y());
+            for (; length > 0 && next <= done + length; next += step) {
+                double part = (next - done) / length;
+                double x = a.x() + part * (b.x() - a.x());
+                double y = a.y() + part * (b.y() - a.y());
+                all.add(new Line2D.Double(x + (b.y() - a.y()) / length, y - (b.x() - a.x()) / length, x, y));
+            }
+            done += length;
+        }
+        if (all.isEmpty()) {
+            OffsetPoint only = line.get(0);
+            return new Line2D.Double(only.x(), only.y() - 1, only.x(), only.y());
+        }
+        List<Line2D> seen = all.stream().filter(at -> view.contains(at.getP2())).toList();
+        List<Line2D> from = seen.isEmpty() ? all : seen;
+        return from.get(from.size() / 2);
     }
 
     private static List<OffsetPoint> onScreen(List<Node> nodes, Function<Node, Point> onScreen) {
@@ -203,11 +283,11 @@ final class ProposalLines {
      * Draws the disc at the end of a line. Where several lines end at the same place it goes further from the road,
      * with a line towards it.
      */
-    private static void drawDisc(Graphics2D g, Proposal proposal, OffsetPoint road, OffsetPoint end,
+    private static void drawDisc(Graphics2D g, char key, Color lineColour, OffsetPoint road, OffsetPoint end,
             List<OffsetPoint> discs) {
         OffsetPoint at = discPlace(road, end, discs);
         discs.add(at);
-        Color colour = solid(proposal.colour());
+        Color colour = solid(lineColour);
         if (!at.equals(end)) {
             g.setColor(colour);
             g.setStroke(new BasicStroke(3f));
@@ -220,7 +300,7 @@ final class ProposalLines {
         g.setStroke(new BasicStroke(BORDER));
         g.draw(disc);
         g.setColor(LegLanePlanner.readableOn(colour));
-        String text = String.valueOf(proposal.key());
+        String text = String.valueOf(key);
         FontMetrics metrics = g.getFontMetrics();
         g.drawString(text, (float) (at.x() - metrics.stringWidth(text) / 2.0),
             (float) (at.y() + (metrics.getAscent() - metrics.getDescent()) / 2.0));
