@@ -82,9 +82,41 @@ class CachedLegsTest {
         List<CachedLegs.Leg> legs = CachedLegs.read(10);
         assertEquals(1, legs.size());
         assertEquals(3, legs.get(0).ways().size());
-        List<LatLon> second = legs.get(0).ways().get(1);
+        List<LatLon> second = legs.get(0).ways().get(1).points();
         assertTrue(second.get(0).lon() < second.get(second.size() - 1).lon(),
             "the second way is driven from b to c, against its drawing direction");
         assertTrue(CachedLegs.read(999).isEmpty(), "a route the cache does not have");
+    }
+
+    private static final LatLon A = new LatLon(51.0, 4.0);
+    /** About 5 m beside the straight line, too little for the simplified shape. */
+    private static final LatLon BEND = new LatLon(51.00005, 4.001);
+    private static final LatLon B = new LatLon(51.0, 4.002);
+
+    private static DataSet data(LatLon... points) {
+        DataSet ds = new DataSet();
+        Way way = new Way(7, 1);
+        for (LatLon p : points) {
+            Node node = new Node(p);
+            ds.addPrimitive(node);
+            way.addNode(node);
+        }
+        ds.addPrimitive(way);
+        return ds;
+    }
+
+    @Test
+    void theLineFollowsTheBendsOfTheWayInTheData() {
+        List<LatLon> stored = ShapeCodec.simplify(List.of(A, BEND, B), ShapeCodec.TOLERANCE_M);
+        assertEquals(List.of(A, B), stored, "the bend is not in the cache");
+        assertEquals(List.of(A, BEND, B), new CachedLegs.CachedWay(7, true, stored).line(data(A, BEND, B)));
+        assertEquals(List.of(B, BEND, A), new CachedLegs.CachedWay(7, false, List.of(B, A)).line(data(A, BEND, B)));
+    }
+
+    @Test
+    void theStoredShapeIsUsedWhenTheDataHasNotTheSameWay() {
+        CachedLegs.CachedWay way = new CachedLegs.CachedWay(7, true, List.of(A, B));
+        assertEquals(List.of(A, B), way.line(new DataSet()), "not loaded");
+        assertEquals(List.of(A, B), way.line(data(A, BEND)), "split");
     }
 }
