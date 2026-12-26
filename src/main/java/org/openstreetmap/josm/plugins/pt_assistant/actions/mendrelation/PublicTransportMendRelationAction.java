@@ -2983,6 +2983,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     variants.add(option);
                 }
             }
+            // the search also takes roads some way off the track, to get past a place where the track is off
+            sortAlongGpxFirst(variants);
             showOption0 = false;
             nextIndex = false;
             displayFixVariantsWithOverlappingWays(variants);
@@ -3034,7 +3036,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     .comparingInt((List<Way> path) -> gpxGuide != null && gpxGuide.followsPath(path) ? 0 : 1)
                     .thenComparingDouble(path -> path.stream().mapToDouble(Way::getLength).sum()));
             if (bridge.isEmpty()) {
-                displayFixVariantsWithOverlappingWays(directRoute);
+                List<List<Way>> variants = new ArrayList<>(directRoute);
+                // the other routes can leave the track here: a road that follows it stays on offer
+                parentWays.stream()
+                    .filter(parent -> alongGpx(Collections.singletonList(parent)) > 0)
+                    .filter(parent -> directRoute.stream().filter(path -> !path.isEmpty()).map(path -> path.get(0))
+                        .noneMatch(first -> first == parent || first == previewSources.get(parent)))
+                    .forEach(parent -> variants.add(Collections.singletonList(parent)));
+                sortAlongGpxFirst(variants);
+                displayFixVariantsWithOverlappingWays(variants);
                 return;
             }
         }
@@ -3055,9 +3065,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     variants.add(option);
                 }
             }
-            if (gpxGuide != null) {
-                variants.sort(Comparator.comparingInt(path -> gpxGuide.followsPath(path) ? 0 : 1));
-            }
+            sortAlongGpxFirst(variants);
             // in turn by turn mode the way back to the longer proposals stays on offer
             showOption0 = turnByTurn && directRoute != null && !directRoute.isEmpty();
             nextIndex = false;
@@ -4991,18 +4999,29 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     private String gpxBadge(List<Way> candidate) {
+        int along = alongGpx(candidate);
+        return along == 0 ? "" : along < 0 ? " " + tr("\u21C5 against GPX") : " " + tr("\u2713 GPX");
+    }
+
+    /** Returns 1 if the choice follows the GPX track, -1 if it is driven against it, and 0 if it is not on it. */
+    private int alongGpx(List<Way> candidate) {
         if (gpxGuide == null || candidate.isEmpty()) {
-            return "";
+            return 0;
         }
         if (candidate.size() > 1) {
-            return gpxGuide.followsPath(candidate) ? " " + tr("\u2713 GPX") : "";
+            return gpxGuide.followsPath(candidate) ? 1 : 0;
         }
         Way first = candidate.get(0);
         Node entry = candidateEntries.getOrDefault(first, currentNode);
         if (!gpxGuide.follows(first, entry)) {
-            return "";
+            return 0;
         }
-        return gpxGuide.travelDirection(first, entry) < 0 ? " " + tr("\u21C5 against GPX") : " " + tr("\u2713 GPX");
+        return gpxGuide.travelDirection(first, entry) < 0 ? -1 : 1;
+    }
+
+    /** Puts the choices that follow the GPX track first, and leaves the order as it is otherwise. */
+    private void sortAlongGpxFirst(List<List<Way>> choices) {
+        choices.sort(Comparator.comparingInt(choice -> alongGpx(choice) > 0 ? 0 : 1));
     }
 
     void displayFixVariantsWithOverlappingWays(List<List<Way>> fixVariants) {

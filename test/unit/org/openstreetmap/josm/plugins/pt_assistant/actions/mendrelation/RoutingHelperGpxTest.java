@@ -198,4 +198,52 @@ class RoutingHelperGpxTest {
 
         assertEquals(nodesOf(ways), nodesOf(StopLegConnector.routeWays(h.members)));
     }
+
+    /**
+     * Another route takes the straight roads to the next way, but the track leaves by the detour, whose far end is not
+     * connected here. The road on the track was only offered after "Shorter" (recording of 2026-12-26, 8:14).
+     */
+    @Test
+    void theRoadAlongTheTrackIsOfferedNextToThePathOfAnotherRoute() throws Exception {
+        detourB.setDeleted(true);
+        RoutingHelperHarness.busRoute(ds, before, straightA, straightB, next).put("ref", "313");
+        RoutingHelperHarness h = helper(track(0, 0, 0, 0.001, 0.0015, 0.002, 0.003, 0.003));
+        h.currentNode = n1;
+
+        h.findNextWayAfterDownload(before, n1, null);
+
+        assertEquals(List.of(List.of(detourA), List.of(straightA, straightB)), h.multiWayProposals);
+    }
+
+    @Test
+    void aRoadOnTheTrackThatThePathOfTheOtherRouteStartsWithIsNotOfferedAgain() throws Exception {
+        RoutingHelperHarness.busRoute(ds, before, straightA, straightB, next).put("ref", "313");
+        RoutingHelperHarness h = helper(track(0, 0, 0, 0.0016));
+        h.currentNode = n1;
+
+        h.findNextWayAfterDownload(before, n1, null);
+
+        assertEquals(List.of(List.of(straightA, straightB)), h.multiWayProposals);
+    }
+
+    /**
+     * The path that reaches the next way is within the corridor of the search, but most of it is too far from the track
+     * to count as following it: the road that does follow it comes first (recording of 2026-12-26, 6:47).
+     */
+    @Test
+    void aPathThatLeavesTheTrackComesAfterTheRoadThatFollowsIt() throws Exception {
+        // the straight roads lie some 45 m beside the track, and only the first road of the detour is on it
+        detourB.setDeleted(true);
+        Node aside = node(0.0004, 0.0029);
+        Way along = way(n1, node(0.0004, 0.0012), aside);
+        RoutingHelperHarness h = helper(track(0, 0, 0, 0.001, 0.0004, 0.0012, 0.0004, 0.0029, 0, 0.003, 0, 0.004));
+        h.currentNode = n1;
+        List<Way> path = h.findGpxPath(before, n1, next);
+        assertEquals(nodesOf(List.of(straightA, straightB)), nodesOf(path));
+
+        h.findNextWayAfterDownload(before, n1, null);
+
+        assertEquals(List.of(nodesOf(List.of(along)), nodesOf(path)),
+            h.multiWayProposals.subList(0, 2).stream().map(RoutingHelperGpxTest::nodesOf).toList());
+    }
 }
