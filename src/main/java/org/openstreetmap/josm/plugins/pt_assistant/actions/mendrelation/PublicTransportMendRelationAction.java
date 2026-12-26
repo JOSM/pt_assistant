@@ -5057,15 +5057,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
         };
 
-        char duplicatesKey = numeric ? '6' : 'U';
+        char duplicatesKey = duplicatesKey(numeric, allowedCharacters);
+        // the key can differ from one choice to the next
+        mapKeyActions().remove('6');
+        mapKeyActions().remove('U');
         int duplicates = duplicateWayMembers(members).size();
         if (duplicates > 0) {
             mapKeyActions().put(duplicatesKey, () -> {
                 removeKeyListenerAndTemporaryLayer(keyListener);
                 removeDuplicateWays();
             });
-        } else {
-            mapKeyActions().remove(duplicatesKey);
         }
 
         char firstChar = numeric ? '1' : 'A';
@@ -5134,6 +5135,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         MainApplication.getMap().mapView.requestFocus();
         listenForChoice(keyListener);
         return keyListener;
+    }
+
+    /**
+     * Returns the key of the button that removes the duplicates. With number keys it is 6, or U when the choice itself
+     * uses 6 already, as it does for the oneway exception beside four or more ways: the other numbers can all be taken.
+     */
+    static char duplicatesKey(boolean numeric, List<Character> usedByChoice) {
+        return numeric && !usedByChoice.contains('6') ? '6' : 'U';
     }
 
     /** Keys of buttons that are offered with every choice, beside those of the choice itself. */
