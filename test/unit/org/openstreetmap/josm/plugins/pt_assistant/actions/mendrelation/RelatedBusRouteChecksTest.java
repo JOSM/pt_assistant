@@ -229,6 +229,92 @@ class RelatedBusRouteChecksTest {
                 new RelationMember("", sharedSuffix)), other.getMembers());
     }
 
+    @Test
+    void theWaysOfAnotherRouteCanBeTakenOverInThisOne() {
+        DataSet data = new DataSet();
+        Node from = stop(data, "Engels Plein");
+        Node to = stop(data, "Station");
+        Node n1 = node(data);
+        Node n2 = node(data);
+        Way shared = way(data, from, n1);
+        Way own = way(data, n1, to);
+        Way other1 = way(data, n1, n2);
+        Way other2 = way(data, n2, to);
+        Relation active = route(data, shared, own);
+        addStops(active, from, to);
+        Relation first = route(data, shared, other1, other2);
+        first.put("ref", "12");
+        addStops(first, from, to);
+        Relation second = route(data, shared, other1, other2);
+        second.put("ref", "14");
+        addStops(second, from, to);
+
+        List<RelatedBusRouteChecks.Comparison> comparisons = RelatedBusRouteChecks.Comparison.of(active,
+                RelatedBusRouteChecks.findAlternatives(active, List.of(shared)));
+        assertEquals(1, comparisons.size(), "one for the stretch, not one for each route");
+        RelatedBusRouteChecks.Comparison comparison = comparisons.get(0);
+        assertTrue(comparison.toString().contains("12, 14"), comparison.toString());
+        assertEquals(List.of(List.of(shared, own), List.of(shared, other1, other2)),
+                comparison.solutions().stream().map(LegSolutions.Solution::ways).toList());
+        assertEquals(2, comparison.commandsForOthers(List.of()).size());
+
+        comparison.commandForThisRoute(comparison.solutions().get(1)).orElseThrow().executeCommand();
+        assertEquals(List.of(shared, other1, other2), ways(active));
+        assertEquals(List.of(), RelatedBusRouteChecks.findAlternatives(active, List.of(shared)));
+    }
+
+    @Test
+    void aSolutionTheMapperRejectedIsNotOfferedAgain() {
+        LegSolutions.forgetRejected();
+        DataSet data = new DataSet();
+        Node from = stop(data, "Engels Plein");
+        Node to = stop(data, "Station");
+        Way in = way(data, node(data), from);
+        Way own = way(data, from, to);
+        Way other = way(data, from, to);
+        Relation active = route(data, in, own);
+        addStops(active, from, to);
+        addStops(route(data, in, other), from, to);
+        Relation third = route(data, in, other);
+        addStops(third, from, to);
+        assertEquals(2, RelatedBusRouteChecks.findAlternatives(active, List.of(own)).size());
+        LegSolutions.reject(active, List.of(other));
+        assertEquals(List.of(), RelatedBusRouteChecks.findAlternatives(active, List.of(own)));
+        assertEquals(1, RelatedBusRouteChecks.findAlternatives(third, List.of(other)).size(), "only for that route");
+        LegSolutions.forgetRejected();
+    }
+
+    @Test
+    void offersToRepairAnotherRouteThatHasAGapThere() {
+        DataSet data = new DataSet();
+        Node from = stop(data, "Engels Plein");
+        Node to = stop(data, "Station");
+        Node n1 = node(data);
+        Node n2 = node(data);
+        Way in = way(data, node(data), from);
+        Way out = way(data, to, node(data));
+        Way first = way(data, from, n1);
+        Way middle = way(data, n1, n2);
+        Way last = way(data, n2, to);
+        Relation active = route(data, in, first, middle, last, out);
+        addStops(active, from, to);
+        Relation connected = route(data, in, first, middle, last, out);
+        addStops(connected, from, to);
+        Relation broken = route(data, in, first, last, out);
+        addStops(broken, from, to);
+
+        List<RelatedBusRouteChecks.Issue> gaps = RelatedBusRouteChecks.findGaps(active, List.of(middle), List.of());
+        assertEquals(List.of(broken), gaps.stream().map(issue -> issue.route).toList());
+        assertTrue(gaps.get(0).gap);
+        assertEquals(List.of(), RelatedBusRouteChecks.findAlternatives(active, List.of(middle)), "a gap is no solution");
+        gaps.get(0).createReplacementCommand().orElseThrow().executeCommand();
+        assertEquals(List.of(in, first, middle, last, out), ways(broken));
+    }
+
+    private static List<Way> ways(Relation route) {
+        return route.getMembers().stream().filter(RelationMember::isWay).map(RelationMember::getWay).toList();
+    }
+
     private static Node platform(DataSet data, String name, double lat, double lon) {
         Node platform = node(data, lat, lon);
         platform.put("public_transport", "platform");
