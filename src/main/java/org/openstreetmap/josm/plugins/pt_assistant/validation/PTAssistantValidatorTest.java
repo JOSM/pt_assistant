@@ -376,6 +376,7 @@ public class PTAssistantValidatorTest extends Test {
                 || testError.getCode() == ERROR_CODE_STUB_GAP
                 || testError.getCode() == ERROR_CODE_END_STOP
                 || testError.getCode() == ERROR_CODE_END_STOP_WAY
+                || testError.getCode() == ERROR_CODE_SOLITARY_STOP_POSITION
                 || testError.getCode() == ERROR_CODE_PLATFORM_PART_OF_HIGHWAY
                 || testError.getCode() == ERROR_CODE_FIRST_LAST_STOP_WAY_TAG
                 || testError.getCode() == ERROR_CODE_STOP_NOT_SERVED) {
