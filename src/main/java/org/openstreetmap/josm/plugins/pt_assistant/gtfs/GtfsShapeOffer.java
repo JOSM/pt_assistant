@@ -8,7 +8,9 @@ import java.awt.BorderLayout;
 import java.awt.Dialog.ModalityType;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CancellationException;
@@ -78,21 +80,22 @@ public final class GtfsShapeOffer {
         }
         int tracks = found.shapes();
         String wholeLine = trn("Load the line with {0} GPX track", "Load the line with {0} GPX tracks", tracks, tracks);
-        String onlyThis = tr("Only the track of this route");
-        Object[] options = tracks > 1 ? new Object[] {wholeLine, onlyThis, tr("Not now")}
-            : new Object[] {wholeLine, tr("Not now")};
-        int answer = JOptionPane.showOptionDialog(MainApplication.getMainFrame(),
+        Map<GpxQuestion.Load, String> options = new LinkedHashMap<>();
+        options.put(GpxQuestion.Load.LINE, wholeLine);
+        if (tracks > 1) {
+            options.put(GpxQuestion.Load.ROUTE, tr("Only the track of this route"));
+        }
+        options.put(GpxQuestion.Load.NO, GpxQuestion.Load.NO.toString());
+        GpxQuestion.Load answer = GpxQuestion.ask(GpxQuestion.LOAD, GpxQuestion.Load.ASK, tr("Load the GPX track of the GTFS shape?"),
             tr("This route refers to the GTFS shape {0}, but its GPX track is not loaded.", shapeId) + "\n"
                 + tr("It belongs to line {0} in the feed {1}.", found.line().getDisplayLabel(), found.feed().source()) + "\n"
-                + tr("Load it, so that the routing helper follows the track?"),
-            tr("Load the GPX track of the GTFS shape?"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
-            options, options[0]);
-        if (answer < 0 || answer == options.length - 1) {
+                + tr("Load it, so that the routing helper follows the track?"), options);
+        if (answer != GpxQuestion.Load.LINE && answer != GpxQuestion.Load.ROUTE) {
             return;
         }
         long relationId = route.getId();
         Result<GtfsReferenceSnapshot> captured = waitFor(tr("Loading line {0}…", found.line().getDisplayLabel()),
-            () -> found.capture(answer == 0, relationId));
+            () -> found.capture(answer == GpxQuestion.Load.LINE || tracks == 1, relationId));
         if (captured != null && captured.value() != null) {
             addLayers(captured.value(), found.shapeId());
         }

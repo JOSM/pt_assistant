@@ -97,6 +97,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWaysTab;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GpxQuestion;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtStop;
@@ -1030,15 +1031,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (layer == null || layer.isVisible()) {
             return;
         }
-        Object[] options = {tr("Show it"), tr("Show only this one"), tr("Leave it hidden")};
-        int answer = JOptionPane.showOptionDialog(MainApplication.getMainFrame(),
+        Map<GpxQuestion.Show, String> options = new LinkedHashMap<>();
+        for (GpxQuestion.Show option : List.of(GpxQuestion.Show.SHOW, GpxQuestion.Show.ONLY, GpxQuestion.Show.NO)) {
+            options.put(option, option.toString());
+        }
+        GpxQuestion.Show answer = GpxQuestion.ask(GpxQuestion.SHOW, GpxQuestion.Show.ASK, tr("Show the GPX track?"),
             tr("The GPX track {0} of this route is hidden.", layer.getName()) + "\n"
-                + tr("Show it, so that you see the track the routing helper follows?"),
-            tr("Show the GPX track?"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options,
-            options[0]);
-        if (answer == 0) {
+                + tr("Show it, so that you see the track the routing helper follows?"), options);
+        if (answer == GpxQuestion.Show.SHOW) {
             layer.setVisible(true);
-        } else if (answer == 1) {
+        } else if (answer == GpxQuestion.Show.ONLY) {
             layer.setVisible(true);
             org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper.showOnlyGpxLayer(layer);
         }
@@ -1047,11 +1049,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /**
      * A route that names a GTFS shape ({@code gtfs:shape_id}) whose GPX track is not loaded: offers to load it, so
      * that the helper follows it. The shape comes from a GTFS reference layer, which keeps it, or else, with its whole
-     * line, from a feed that was opened before. Asked once per start.
+     * line, from a feed that was opened before. Asked once per start, unless the mapper answered for good.
      */
     private void offerShapeGpx() {
         String shapeId = relation == null ? null : relation.get("gtfs:shape_id");
-        if (shapeId == null || shapeId.isBlank()
+        if (shapeId == null || shapeId.isBlank() || GpxQuestion.LOAD.get() == GpxQuestion.Load.NO
             || GpxGuide.forRelation(relation, GpxItineraryChecker.collectLoadedGpxTracks()) != null) {
             return;
         }
@@ -1062,11 +1064,13 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsShapeOffer.propose(relation);
             return;
         }
-        int answer = JOptionPane.showConfirmDialog(MainApplication.getMainFrame(),
+        Map<GpxQuestion.Load, String> options = new LinkedHashMap<>();
+        options.put(GpxQuestion.Load.ROUTE, tr("Load it"));
+        options.put(GpxQuestion.Load.NO, GpxQuestion.Load.NO.toString());
+        GpxQuestion.Load answer = GpxQuestion.ask(GpxQuestion.LOAD, GpxQuestion.Load.ASK, tr("Load the GPX track of the GTFS shape?"),
             tr("This route refers to the GTFS shape {0}, but its GPX track is not loaded.", shapeId) + "\n"
-                + tr("Load it, so that the routing helper follows the track?"),
-            tr("Load the GPX track of the GTFS shape?"), JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
-        if (answer == JOptionPane.YES_OPTION) {
+                + tr("Load it, so that the routing helper follows the track?"), options);
+        if (answer == GpxQuestion.Load.ROUTE || answer == GpxQuestion.Load.LINE) {
             shape.load();
         }
     }
