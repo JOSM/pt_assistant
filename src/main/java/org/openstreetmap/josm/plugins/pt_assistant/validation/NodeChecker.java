@@ -168,7 +168,8 @@ public class NodeChecker extends Checker {
         for (OsmPrimitive parent : primitive.getReferrers()) {
             if (parent.getType().equals(OsmPrimitiveType.RELATION)) {
                 Relation relation = (Relation) parent;
-                if (RouteUtils.isVersionTwoPTRoute(relation) && relation.get("ref") != null
+                // route_ref lists all lines that call at the stop, whichever version their relations have
+                if (RouteUtils.isPTRoute(relation) && relation.get("ref") != null
                         && !relation.get("ref").equals("")) {
 
                     boolean stringFound = false;
@@ -197,7 +198,7 @@ public class NodeChecker extends Checker {
         else if (primitive.hasTag("route_ref:TECX")) route_ref = primitive.get("route_ref:TECX");
 
         if (route_ref != null) {
-            String[] splitted = route_ref.split("[|;]");
+            String[] splitted = route_ref.trim().split("\\s*[|;]\\s*");
             if (splitted.length != parentsLabelList.size()) {
                 TestError.Builder builder = TestError.builder(this.test, Severity.OTHER, PTAssistantValidatorTest.ERROR_CODE_ROUTE_REF);
             builder.message(tr("PT: Refs of the routes do not match with the route_ref tag of the primitive"));
