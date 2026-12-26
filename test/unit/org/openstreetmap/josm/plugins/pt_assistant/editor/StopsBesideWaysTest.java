@@ -179,6 +179,40 @@ class StopsBesideWaysTest {
         assertEquals(List.of(List.of(3, 4, 5), List.of(0, 1, 2)), layout.toReverse(Set.of(2)));
     }
 
+    @Test
+    void gapsAreBetweenTheWaysOnly() {
+        // the stops between the ways are no gaps
+        StopsBesideWays layout = arrange(ways.get(0), a, ways.get(1), b, ways.get(2), ways.get(3));
+        assertEquals(List.of(), layout.gaps());
+        assertTrue(layout.allWaysKnown());
+        assertTrue(layout.connection(2).linkPrev && layout.connection(2).linkNext);
+        assertEquals(-1, layout.nextGap(Set.of(), true));
+
+        // without the second way there is one
+        layout = arrange(a, ways.get(0), ways.get(2), ways.get(3));
+        assertEquals(List.of(1), layout.gaps());
+        // and nothing is known about a way that is not downloaded
+        layout = arrange(ways.get(0), new Way(99), ways.get(2));
+        assertEquals(List.of(), layout.gaps());
+        assertFalse(layout.allWaysKnown());
+        assertFalse(arrange(a, b).allWaysKnown());
+    }
+
+    @Test
+    void oneGoesFromGapToGap() {
+        // gaps after 1 and 2; a is on way 1
+        StopsBesideWays layout = arrange(a, ways.get(0), ways.get(2), ways.get(0), ways.get(1));
+        assertEquals(List.of(1, 2), layout.gaps());
+        assertEquals(1, layout.nextGap(Set.of(), true));
+        assertEquals(2, layout.nextGap(Set.of(), false));
+        assertEquals(1, layout.nextGap(Set.of(0), true));
+        assertEquals(2, layout.nextGap(Set.of(1), true));
+        assertEquals(-1, layout.nextGap(Set.of(2), true));
+        assertEquals(2, layout.nextGap(Set.of(3, 4), false));
+        assertEquals(1, layout.nextGap(Set.of(2), false));
+        assertEquals(-1, layout.nextGap(Set.of(1), false));
+    }
+
     private static WayConnectionType connection(boolean previous, boolean next) {
         return new WayConnectionType(previous, next, WayConnectionType.Direction.FORWARD);
     }

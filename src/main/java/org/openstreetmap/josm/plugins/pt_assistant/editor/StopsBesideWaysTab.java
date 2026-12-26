@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.editor;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -50,6 +51,7 @@ import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
 import javax.swing.table.AbstractTableModel;
+import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellRenderer;
 
 import org.openstreetmap.josm.actions.AutoScaleAction;
@@ -80,6 +82,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Proble
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Row;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.LegMixPlanner;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.tools.ImageProvider;
 import org.openstreetmap.josm.tools.Logging;
 
 /**
@@ -235,7 +238,8 @@ public final class StopsBesideWaysTab extends JPanel {
         });
 
         JToolBar memberTools = new JToolBar(SwingConstants.VERTICAL);
-        Map<Bar, List<AbstractButton>> buttons = buttons(original.memberTools());
+        Map<Bar, List<AbstractButton>> buttons = buttons(original.memberTools(),
+            List.of(new GapAction(false), new GapAction(true)));
         boolean windowHasTools = original.windowTools() != null;
         if (windowHasTools) {
             relationTools.addSeparator();
@@ -347,7 +351,7 @@ public final class StopsBesideWaysTab extends JPanel {
     }
 
     /** Returns the buttons of the first tab, also those of other plugins, for each bar in the order they get here. */
-    private static Map<Bar, List<AbstractButton>> buttons(JToolBar from) {
+    private static Map<Bar, List<AbstractButton>> buttons(JToolBar from, List<Action> more) {
         Map<Bar, List<AbstractButton>> found = new EnumMap<>(Bar.class);
         for (Bar bar : Bar.values()) {
             found.put(bar, new ArrayList<>());
@@ -357,6 +361,7 @@ public final class StopsBesideWaysTab extends JPanel {
                 found.get(EditorButton.of(button.getAction()).bar()).add(button);
             }
         }
+        more.forEach(action -> found.get(EditorButton.of(action).bar()).add(new JButton(action)));
         found.values().forEach(list -> list.sort(Comparator.comparing(b -> EditorButton.of(b.getAction()))));
         return found;
     }
@@ -472,6 +477,43 @@ public final class StopsBesideWaysTab extends JPanel {
         }
     }
 
+    /** Goes to the way before the next or the previous gap. */
+    private final class GapAction extends AbstractAction implements EditorButton.Placed {
+        private static final long serialVersionUID = 1L;
+        private final boolean forward;
+
+        GapAction(boolean forward) {
+            this.forward = forward;
+            putValue(NAME, forward ? tr("Next gap") : tr("Previous gap"));
+            putValue(SHORT_DESCRIPTION, forward ? tr("Go to the next gap between the ways")
+                : tr("Go to the previous gap between the ways"));
+            new ImageProvider("dialogs/relation", forward ? "gap_next.svg" : "gap_previous.svg").getResource()
+                .attachImageIcon(this, true);
+            members.getSelectionModel().addListSelectionListener(e -> update());
+            ways.getModel().addTableModelListener(e -> update());
+            update();
+        }
+
+        @Override
+        public EditorButton place() {
+            return EditorButton.GAP;
+        }
+
+        private void update() {
+            setEnabled(layout.nextGap(selected(), forward) >= 0);
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            refresh();
+            int way = layout.nextGap(selected(), forward);
+            if (way >= 0) {
+                members.setSelectedMembersIdx(List.of(way));
+                ways.showWithNext(way);
+            }
+        }
+    }
+
     /** Reverses the ways among the ways and the stops among the stops. */
     private final class ReverseColumns extends ColumnAction {
         private static final long serialVersionUID = 1L;
@@ -574,6 +616,7 @@ public final class StopsBesideWaysTab extends JPanel {
             ((AbstractTableModel) stops.getModel()).fireTableDataChanged();
             ways.fitRoles();
             stops.fitRoles();
+            ways.getTableHeader().repaint();
         } finally {
             syncing = false;
         }
@@ -690,6 +733,12 @@ public final class StopsBesideWaysTab extends JPanel {
             setShowGrid(false);
             setIntercellSpacing(new Dimension(0, 0));
             setFillsViewportHeight(true);
+            if (!ofStops) {
+                // one of its own, as what is set here would stay for the other columns
+                TableCellRenderer header = new JTableHeader().getDefaultRenderer();
+                getColumnModel().getColumn(2).setHeaderRenderer((t, value, isSelected, hasFocus, row, column) ->
+                    lineHeader(header, column));
+            }
             // the same keys as in the first tab, such as copy and paste
             for (int when : new int[] {WHEN_FOCUSED, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT}) {
                 InputMap from = memberTable.getInputMap(when);
@@ -825,12 +874,50 @@ public final class StopsBesideWaysTab extends JPanel {
             return memberAt(row) < 0 || memberAt(row + 1) != memberAt(row) || layout.rows().get(row + 1).first();
         }
 
+        /** Shows a way and the one after it. */
+        void showWithNext(int way) {
+            for (int row = 0; row < getRowCount(); row++) {
+                if (memberAt(row) == way) {
+                    int next = row + 1;
+                    while (next < getRowCount() - 1 && memberAt(next) < 0) {
+                        next++;
+                    }
+                    Rectangle place = getCellRect(row, 0, true);
+                    place.add(getCellRect(Math.min(next, getRowCount() - 1), 0, true));
+                    scrollRectToVisible(place);
+                    return;
+                }
+            }
+        }
+
+        /** Shows above the line whether it goes on from the first way to the last one, or how many gaps it has. */
+        private Component lineHeader(TableCellRenderer renderer, int column) {
+            Component c = renderer.getTableCellRendererComponent(this, "", false, false, -1, column);
+            if (c instanceof JLabel label) {
+                int gaps = layout.gaps().size();
+                label.setHorizontalAlignment(SwingConstants.CENTER);
+                label.setIcon(null);
+                label.setToolTipText(null);
+                if (gaps > 0) {
+                    label.setText(String.valueOf(gaps));
+                    label.setForeground(PROBLEM_COLOR);
+                    label.setFont(label.getFont().deriveFont(Font.BOLD));
+                    label.setToolTipText(trn("There is {0} gap between the ways", "There are {0} gaps between the ways", gaps, gaps));
+                } else if (layout.allWaysKnown()) {
+                    label.setIcon(ImageProvider.get("misc", "green_check", ImageProvider.ImageSizes.SMALLICON));
+                    label.setToolTipText(tr("The ways are connected from the first one to the last one"));
+                } else if (layout.rows().stream().anyMatch(r -> r.way() >= 0)) {
+                    label.setText("?");
+                    label.setToolTipText(tr("Not all ways are downloaded, so there may be gaps"));
+                }
+            }
+            return c;
+        }
+
         /** Returns the line that shows how the ways are connected, which goes on over all rows of a way. */
         private Component line(int row) {
             int way = layout.wayOfLine(row);
-            // the members can have changed since the last refresh
-            WayConnectionType whole = way >= 0 && way < members.getRowCount()
-                && members.getValueAt(way, 2) instanceof WayConnectionType type ? type : new WayConnectionType();
+            WayConnectionType whole = layout.connection(way);
             WayConnectionType part = layout.partOfLine(row, whole);
             boolean isSelected = memberAt(row) >= 0 && members.getSelectionModel().isSelectedIndex(memberAt(row));
             Component c = linkRenderer.getTableCellRendererComponent(memberTable,

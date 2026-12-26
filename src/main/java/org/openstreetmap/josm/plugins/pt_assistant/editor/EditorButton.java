@@ -30,6 +30,8 @@ public enum EditorButton {
 
     /** Moves the selected members. */
     MOVE(Bar.WAYS, 0),
+    /** Goes to a gap between the ways. */
+    GAP(Bar.WAYS, 1),
     /** The routing helper. */
     ROUTING(Bar.WAYS, 1),
     /** Sorts from the selected member on. */

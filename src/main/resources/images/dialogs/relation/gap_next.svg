@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <title>Next gap</title>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#475569" stroke-width="2.5" d="M7 2v5M7 17v5"/>
+    <path stroke="#C43548" stroke-width="1.6" d="M4.5 9.8h5v4.4h-5z"/>
+    <path stroke="#305FC9" stroke-width="2.4" d="M17 4v15M12.8 14.8 17 19l4.2-4.2"/>
+  </g>
+</svg>

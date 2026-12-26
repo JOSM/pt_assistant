@@ -3,6 +3,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.editor;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -10,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
@@ -17,6 +19,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
+import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
 import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.LegMixPlanner;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.NetworkLevelsPlanner;
@@ -67,6 +70,11 @@ final class StopsBesideWays {
     private final Map<Integer, Integer> legFrom = new HashMap<>();
     private int lastStop;
     private final int[] legs;
+    /** How each way is connected to the ways before and after it; null for a stop. */
+    private final WayConnectionType[] connections;
+    /** The ways after which there is a gap. */
+    private final List<Integer> gaps = new ArrayList<>();
+    private boolean allWaysKnown = true;
 
     /**
      * Arranges the members of a route.
@@ -97,6 +105,23 @@ final class StopsBesideWays {
         }
         arrange(places(copy, order), misplaced);
         this.legs = legsOfRows();
+        this.connections = connect(copy);
+    }
+
+    /** Connects the ways as JOSM does, but as if there were no stops between them. */
+    private WayConnectionType[] connect(Relation copy) {
+        WayConnectionType[] found = new WayConnectionType[isStop.length];
+        List<Integer> own = IntStream.range(0, isStop.length).filter(i -> !isStop[i]).boxed().toList();
+        List<WayConnectionType> links = new WayConnectionTypeCalculator().updateLinks(copy, own.stream().map(members::get).toList());
+        for (int k = 0; k < own.size(); k++) {
+            WayConnectionType link = links.get(k);
+            found[own.get(k)] = link;
+            allWaysKnown &= link.isValid();
+            if (k > 0 && link.isValid() && links.get(k - 1).isValid() && !link.linkPrev) {
+                gaps.add(own.get(k - 1));
+            }
+        }
+        return found;
     }
 
     /** Returns whether a member goes in the column of the stops: a stop, or a node of which that is not known. */
@@ -289,6 +314,50 @@ final class StopsBesideWays {
     }
 
     // ------------------------------------------------------------------ the line along the ways
+
+    /** Returns how a way is connected to the ways before and after it. */
+    WayConnectionType connection(int way) {
+        return way < 0 || connections[way] == null ? new WayConnectionType() : connections[way];
+    }
+
+    /** Returns the ways after which the next way does not follow on. */
+    List<Integer> gaps() {
+        return Collections.unmodifiableList(gaps);
+    }
+
+    /** Returns whether there are ways, and all of them are downloaded, so that every gap is known. */
+    boolean allWaysKnown() {
+        return allWaysKnown && IntStream.range(0, isStop.length).anyMatch(i -> !isStop[i]);
+    }
+
+    /**
+     * Returns the gap to go to.
+     *
+     * @param selected the selected members; without any, it is about the first or the last gap
+     * @param forward whether to go down
+     * @return the way before the gap; -1 if there is none
+     */
+    int nextGap(Collection<Integer> selected, boolean forward) {
+        if (selected.isEmpty()) {
+            return gaps.isEmpty() ? -1 : gaps.get(forward ? 0 : gaps.size() - 1);
+        }
+        int member = forward ? Collections.max(selected) : Collections.min(selected);
+        int from = member;
+        if (isStop[member]) {
+            int row = IntStream.range(0, rows.size()).filter(r -> rows.get(r).stop() == member).findFirst().orElse(0);
+            // the gap after the way of the stop is still to come
+            from = wayOfLine(row) - (forward ? 1 : 0);
+        }
+        int best = -1;
+        for (int gap : gaps) {
+            if (forward && gap > from) {
+                return gap;
+            } else if (!forward && gap < from) {
+                best = gap;
+            }
+        }
+        return best;
+    }
 
     /** Returns the way whose line goes through a row: the one of the row, else the one above it; -1 if there is none. */
     int wayOfLine(int row) {
