@@ -6,6 +6,8 @@ import java.util.Map;
 import jakarta.json.Json;
 import jakarta.json.JsonBuilderFactory;
 import jakarta.json.JsonReaderFactory;
+import jakarta.json.JsonWriterFactory;
+import jakarta.json.stream.JsonGenerator;
 
 /**
  * JSON factories, created once. Every {@code Json.createReader}, {@code Json.createObjectBuilder} and the like looks
@@ -18,6 +20,9 @@ public final class JsonFactories {
     public static final JsonReaderFactory READER = Json.createReaderFactory(Map.of());
     /** Creates JSON object and array builders. */
     public static final JsonBuilderFactory BUILDER = Json.createBuilderFactory(Map.of());
+
+    /** Creates writers of indented JSON. */
+    public static final JsonWriterFactory PRETTY_WRITER = Json.createWriterFactory(Map.of(JsonGenerator.PRETTY_PRINTING, true));
 
     private JsonFactories() {
     }

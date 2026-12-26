@@ -25,7 +25,6 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import jakarta.json.Json;
 import jakarta.json.JsonArray;
 import jakarta.json.JsonArrayBuilder;
 import jakarta.json.JsonObject;
@@ -34,14 +33,13 @@ import jakarta.json.JsonReader;
 import jakarta.json.JsonString;
 import jakarta.json.JsonValue;
 import jakarta.json.JsonWriter;
-import jakarta.json.JsonWriterFactory;
-import jakarta.json.stream.JsonGenerator;
 
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.CityOmission;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.Rule;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.JsonFactories;
 import org.openstreetmap.josm.plugins.pt_assistant.stoparea.MappingAreas;
 import org.openstreetmap.josm.spi.preferences.Config;
 import org.openstreetmap.josm.tools.Logging;
@@ -1304,36 +1302,36 @@ public final class GtfsOperatorProfile implements Cloneable {
     }
 
     public String toJsonString() {
-        JsonArrayBuilder stopRefs = Json.createArrayBuilder();
+        JsonArrayBuilder stopRefs = JsonFactories.BUILDER.createArrayBuilder();
         for (String key : stopRefKeys) {
             stopRefs.add(key);
         }
 
-        JsonObjectBuilder netMap = Json.createObjectBuilder();
+        JsonObjectBuilder netMap = JsonFactories.BUILDER.createObjectBuilder();
         for (Map.Entry<String, String> e : networkByLinePrefix.entrySet()) {
             netMap.add(e.getKey(), e.getValue());
         }
 
-        JsonArrayBuilder keepZones = Json.createArrayBuilder();
+        JsonArrayBuilder keepZones = JsonFactories.BUILDER.createArrayBuilder();
         for (String z : nameConverter.getKeepCityZones().stream().sorted().toList()) {
             keepZones.add(z);
         }
 
-        JsonArrayBuilder keepSubs = Json.createArrayBuilder();
+        JsonArrayBuilder keepSubs = JsonFactories.BUILDER.createArrayBuilder();
         for (String s : nameConverter.getKeepCitySubstrings()) {
             keepSubs.add(s);
         }
 
-        JsonArrayBuilder omissions = Json.createArrayBuilder();
+        JsonArrayBuilder omissions = JsonFactories.BUILDER.createArrayBuilder();
         for (CityOmission o : nameConverter.getCityOmissions()) {
-            omissions.add(Json.createObjectBuilder()
+            omissions.add(JsonFactories.BUILDER.createObjectBuilder()
                 .add("city", o.getCity())
                 .add("replacement", o.getReplacement()));
         }
 
-        JsonArrayBuilder rulesArr = Json.createArrayBuilder();
+        JsonArrayBuilder rulesArr = JsonFactories.BUILDER.createArrayBuilder();
         for (Rule r : nameConverter.getRules()) {
-            rulesArr.add(Json.createObjectBuilder()
+            rulesArr.add(JsonFactories.BUILDER.createObjectBuilder()
                 .add("priority", r.getPriority())
                 .add("final", r.isFinal())
                 .add("regex", r.isRegex())
@@ -1342,25 +1340,25 @@ public final class GtfsOperatorProfile implements Cloneable {
                 .add("replacement", r.getReplacement()));
         }
 
-        JsonObjectBuilder netDisplayObj = Json.createObjectBuilder();
+        JsonObjectBuilder netDisplayObj = JsonFactories.BUILDER.createObjectBuilder();
         for (Map.Entry<String, String> e : networkDisplayNames.entrySet()) {
             netDisplayObj.add(e.getKey(), e.getValue());
         }
 
-        JsonObjectBuilder stopTagsObj = Json.createObjectBuilder();
+        JsonObjectBuilder stopTagsObj = JsonFactories.BUILDER.createObjectBuilder();
         for (Map.Entry<String, String> e : stopDefaultTags.entrySet()) {
             stopTagsObj.add(e.getKey(), e.getValue());
         }
 
-        JsonArrayBuilder stopTagsToRemoveArr = Json.createArrayBuilder();
+        JsonArrayBuilder stopTagsToRemoveArr = JsonFactories.BUILDER.createArrayBuilder();
         for (String key : stopTagsToRemove) {
             stopTagsToRemoveArr.add(key);
         }
 
-        JsonArrayBuilder platformWordsArr = Json.createArrayBuilder();
+        JsonArrayBuilder platformWordsArr = JsonFactories.BUILDER.createArrayBuilder();
         platformInName.words().forEach(platformWordsArr::add);
 
-        JsonObjectBuilder root = Json.createObjectBuilder()
+        JsonObjectBuilder root = JsonFactories.BUILDER.createObjectBuilder()
             .add("id", id)
             .add("name", name)
             .add("autoDetectRouteIdPrefix", autoDetectRouteIdPrefix)
@@ -1400,8 +1398,8 @@ public final class GtfsOperatorProfile implements Cloneable {
             .add("cityNamesToOmit", omissions)
             .add("nameRules", rulesArr);
         if (!agencies.isEmpty()) {
-            JsonObjectBuilder agenciesObj = Json.createObjectBuilder();
-            agencies.forEach((agencyId, t) -> agenciesObj.add(agencyId, Json.createObjectBuilder()
+            JsonObjectBuilder agenciesObj = JsonFactories.BUILDER.createObjectBuilder();
+            agencies.forEach((agencyId, t) -> agenciesObj.add(agencyId, JsonFactories.BUILDER.createObjectBuilder()
                 .add("name", t.name())
                 .add("operator", t.operator())
                 .add("refKey", t.refKey())));
@@ -1409,8 +1407,7 @@ public final class GtfsOperatorProfile implements Cloneable {
         }
 
         StringWriter sw = new StringWriter();
-        JsonWriterFactory factory = Json.createWriterFactory(Map.of(JsonGenerator.PRETTY_PRINTING, Boolean.TRUE));
-        try (JsonWriter writer = factory.createWriter(sw)) {
+        try (JsonWriter writer = JsonFactories.PRETTY_WRITER.createWriter(sw)) {
             writer.writeObject(root.build());
         }
         return sw.toString();
@@ -1582,7 +1579,7 @@ public final class GtfsOperatorProfile implements Cloneable {
     }
 
     public static GtfsOperatorProfile fromJson(InputStream in) throws IOException {
-        try (JsonReader reader = Json.createReader(in)) {
+        try (JsonReader reader = JsonFactories.READER.createReader(in)) {
             JsonObject obj = reader.readObject();
             String id = obj.getString("id", "custom");
             String name = obj.getString("name", id);
