@@ -470,6 +470,18 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         return partAnswer == null ? PartAnswer.WHOLE_ROUTE : partAnswer;
     }
 
+    /** The legs that were compared with other routes, and the solution to choose for each; by default no comparing. */
+    List<LegQuestion> comparedLegs;
+    java.util.function.ToIntFunction<LegQuestion> solutionAnswers;
+
+    @Override
+    void askSolution(LegQuestion question, int number, int count, java.util.function.IntConsumer answer) {
+        if (comparedLegs != null) {
+            comparedLegs.add(question);
+        }
+        answer.accept(solutionAnswers == null ? -1 : solutionAnswers.applyAsInt(question));
+    }
+
     @Override
     LegAnswer askLeg(StopLegConnector.LegPlan leg, int number, int count) {
         askedLegs.add(leg);

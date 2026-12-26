@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -26,6 +27,7 @@ import org.openstreetmap.josm.actions.AutoScaleAction;
 import org.openstreetmap.josm.actions.relation.DownloadSelectedIncompleteMembersAction;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.Command;
+import org.openstreetmap.josm.command.SequenceCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DefaultNameFormatter;
@@ -38,6 +40,7 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.Route;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.StopCall;
@@ -45,6 +48,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.WayOcc
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
+import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker;
@@ -56,24 +61,43 @@ import org.openstreetmap.josm.tools.Utils;
 final class RelatedBusRouteChecks {
     private static final double MAX_PLATFORM_OFFSET_METRES = 50;
 
-    private RelatedBusRouteChecks() {
+    private final OsmDataLayer layer;
+    private final Relation activeRoute;
+    /** The ways that were added or changed in this run. */
+    private final Collection<Way> mendedWays;
+    /** The ways of the route around which other routes are compared with it. */
+    private final Collection<Way> comparedWays;
+    /** Saves what the relation editor has not saved yet: it must not have changes when the route is changed here. */
+    private final Runnable saveEditor;
+    private final HelperJournal journal;
+    /** The comparisons that the mapper has answered. */
+    private final Set<Comparison> answered = new HashSet<>();
+
+    RelatedBusRouteChecks(OsmDataLayer layer, Relation activeRoute, Collection<Way> mendedWays,
+            Collection<Way> comparedWays, Runnable saveEditor, HelperJournal journal) {
+        this.layer = layer;
+        this.activeRoute = activeRoute;
+        this.mendedWays = mendedWays;
+        this.comparedWays = comparedWays;
+        this.saveEditor = saveEditor;
+        this.journal = journal;
     }
 
     /** Called on the event dispatch thread after the routing assistant has released its controls. */
-    static void offer(OsmDataLayer layer, Relation activeRoute, Collection<Way> mendedWays) {
+    void offer() {
         if (layer == null || activeRoute == null || activeRoute.getDataSet() == null) {
             return;
         }
         List<Relation> incompleteRoutes = candidateRoutesWithIncompleteMembers(activeRoute, mendedWays);
         if (incompleteRoutes.isEmpty()) {
-            showIssuesDialog(layer, activeRoute, mendedWays);
+            showIssuesDialog();
             return;
         }
         Collection<OsmPrimitive> missingMembers = Utils.filteredCollection(
                 DownloadSelectedIncompleteMembersAction.buildSetOfIncompleteMembers(new ArrayList<>(incompleteRoutes)),
                 OsmPrimitive.class);
         if (missingMembers.isEmpty()) {
-            showIssuesDialog(layer, activeRoute, mendedWays);
+            showIssuesDialog();
             return;
         }
         Future<?> future = MainApplication.worker
@@ -89,7 +113,7 @@ final class RelatedBusRouteChecks {
             }
             SwingUtilities.invokeLater(() -> {
                 if (MainApplication.getLayerManager().getEditDataSet() == activeRoute.getDataSet()) {
-                    showIssuesDialog(layer, activeRoute, mendedWays);
+                    showIssuesDialog();
                 }
             });
         });
@@ -129,17 +153,26 @@ final class RelatedBusRouteChecks {
         return incomplete;
     }
 
-    private static void showIssuesDialog(OsmDataLayer layer, Relation activeRoute, Collection<Way> mendedWays) {
-        List<Issue> issues = findIssues(activeRoute, mendedWays);
-        issues.addAll(findAlternatives(activeRoute, mendedWays));
-        if (issues.isEmpty()) {
+    private void showIssuesDialog() {
+        List<Comparison> comparisons = Comparison.of(activeRoute, findAlternatives(activeRoute, comparedWays)).stream()
+                .filter(comparison -> !answered.contains(comparison)).toList();
+        List<Issue> issues = findGaps(activeRoute, comparedWays);
+        Set<Relation> repairable = issues.stream().map(issue -> issue.route).collect(Collectors.toSet());
+        findIssues(activeRoute, mendedWays).stream().filter(issue -> !issue.gap || !repairable.contains(issue.route))
+                .forEach(issues::add);
+        issues.sort(Comparator.comparing(Issue::toString));
+        List<Object> rows = new ArrayList<>(comparisons);
+        rows.addAll(issues);
+        if (rows.isEmpty()) {
             return;
         }
-        issues.sort(Comparator.comparing(Issue::toString));
         Object choice = JOptionPane.showInputDialog(MainApplication.getMainFrame(),
-                tr("Review route differences near the repaired section. Select a route to open its relation editor."),
-                tr("Review related bus routes"), JOptionPane.QUESTION_MESSAGE, null, issues.toArray(), issues.get(0));
-        if (choice instanceof Issue issue) {
+                tr("Other routes differ from this one, or have a gap or a wrong direction where this one is all right. "
+                    + "Select one to compare or repair."),
+                tr("Review related bus routes"), JOptionPane.QUESTION_MESSAGE, null, rows.toArray(), rows.get(0));
+        if (choice instanceof Comparison comparison) {
+            compare(comparison);
+        } else if (choice instanceof Issue issue) {
             Optional<Command> replacement = issue.createReplacementCommand();
             if (replacement.isPresent()) {
                 String applyOption = tr("Apply repaired segment");
@@ -166,6 +199,58 @@ final class RelatedBusRouteChecks {
         }
     }
 
+    /** Shows the ways of this route and of the others next to each other on the map, and lets the mapper choose. */
+    private void compare(Comparison comparison) {
+        List<TrackEntry> tracks = GpxItineraryChecker.collectLoadedGpxTracks();
+        List<LegSolutions.Solution> solutions = comparison.solutions();
+        boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
+        List<ChoiceOption> actions = new ArrayList<>();
+        List<Command> forOthers = comparison.commandsForOthers(tracks);
+        if (!forOthers.isEmpty()) {
+            actions.add(new ChoiceOption(numeric ? '6' : 'O', trn("Put the ways of this route in the other route",
+                    "Put the ways of this route in {0} other routes", forOthers.size(), forOthers.size()), null, () -> {
+                        UndoRedoHandler.getInstance().add(new SequenceCommand(
+                            tr("Take the ways between {0} and {1} from another route", comparison.from(), comparison.to()),
+                            forOthers));
+                        next(comparison);
+                    }));
+        }
+        SolutionComparison.show(activeRoute, tr("Which way does this route go from {0} to {1}?", comparison.from(),
+                comparison.to()), solutions.stream().map(LegSolutions.Solution::ways).toList(),
+                LegSolutions.labels(activeRoute, solutions, tr("This route now"), tracks), actions,
+                new ChoiceOption('\u238B', tr("Close"), null, this::showLog), null, chosen -> {
+                    for (int i = 1; i < solutions.size(); i++) {
+                        if (i != chosen) {
+                            LegSolutions.reject(activeRoute, solutions.get(i).ways());
+                        }
+                    }
+                    if (chosen > 0) {
+                        LegSolutions.reject(activeRoute, solutions.get(0).ways());
+                        saveEditor.run();
+                        Optional<Command> command = comparison.commandForThisRoute(solutions.get(chosen));
+                        if (command.isEmpty()) {
+                            openEditorAndZoom(layer, activeRoute, comparison.own());
+                            return;
+                        }
+                        UndoRedoHandler.getInstance().add(command.get());
+                    }
+                    next(comparison);
+                });
+    }
+
+    private void next(Comparison comparison) {
+        answered.add(comparison);
+        showLog();
+        SwingUtilities.invokeLater(this::showIssuesDialog);
+    }
+
+    /** Puts what the helper did back on the map, where the comparison was shown in its place. */
+    private void showLog() {
+        if (journal.verbosity() != HelperJournal.Verbosity.OFF && !journal.entries().isEmpty()) {
+            RoutingHelperChoicePanel.showLogOnly(journal);
+        }
+    }
+
     private static void openEditorAndZoom(OsmDataLayer layer, Relation route, List<Way> focusWays) {
         if (!focusWays.isEmpty()) {
             if (layer.data != null) {
@@ -185,30 +270,76 @@ final class RelatedBusRouteChecks {
         if (activeRoute.getDataSet() == null || mendedWays.isEmpty() || !RouteUtils.isBusRoute(activeRoute)) {
             return alternatives;
         }
+        forSharedSpans(activeRoute, mendedWays, (route, other, span) -> {
+            List<Way> different = other.findDifferentPath(span);
+            if (!different.isEmpty() && !sameButForTheEnds(different, span.ways)
+                    && !LegSolutions.rejected(activeRoute, different)) {
+                Issue alternative = trimmedAlternative(route, different, span.ways, span.from.name(), span.to.name());
+                alternative.span = span.ways;
+                alternative.otherSpan = different;
+                // each of the two can be right for its own route
+                if (!contradictsGpx(alternative, tracks) || !contradictsGpx(alternative.reversed(activeRoute), tracks)) {
+                    alternatives.add(alternative);
+                }
+            }
+        });
+        return alternatives;
+    }
+
+    /** What to do with a stretch between two stops that the active route has in common with another route. */
+    private interface SpanVisitor {
+        void visit(Relation route, RoutePath other, StopSpan span);
+    }
+
+    private static void forSharedSpans(Relation activeRoute, Collection<Way> around, SpanVisitor visitor) {
         ComposedBusRoutes model = ComposedBusRoutes.forDataSet(activeRoute.getDataSet());
         Route active = model.routes().stream().filter(route -> route.relation().equals(activeRoute)).findFirst().orElse(null);
         if (active == null) {
-            return alternatives;
+            return;
         }
-        Set<Way> repaired = new LinkedHashSet<>(mendedWays);
+        Set<Way> ways = new LinkedHashSet<>(around);
         RoutePath activePath = new RoutePath(active);
+        Set<OsmPrimitive> stops = activePath.stops.stream().flatMap(stop -> stop.identity.stream()).collect(Collectors.toSet());
         for (Route route : model.routes()) {
-            if (route == active) {
-                continue;
-            }
-            RoutePath other = new RoutePath(route);
-            for (StopSpan span : activePath.sharedSpans(other, repaired)) {
-                List<Way> different = other.findDifferentPath(span);
-                if (!different.isEmpty() && !sameButForTheEnds(different, span.ways)) {
-                    Issue alternative = trimmedAlternative(route.relation(), different, span.ways,
-                            span.from.name(), span.to.name());
-                    if (!contradictsGpx(alternative, tracks)) {
-                        alternatives.add(alternative);
-                    }
+            // finding where the stops lie takes time: only for routes with a stop of this one
+            if (route != active && route.stops().stream().anyMatch(call -> isOneOf(call, stops))) {
+                RoutePath other = new RoutePath(route);
+                for (StopSpan span : activePath.sharedSpans(other, ways)) {
+                    visitor.visit(route.relation(), other, span);
                 }
             }
         }
-        return alternatives;
+    }
+
+    private static boolean isOneOf(StopCall call, Set<OsmPrimitive> stops) {
+        OsmPrimitive member = call.member().getMember();
+        return stops.contains(member) || (call.node() != null && stops.contains(call.node()))
+            || member.getReferrers().stream().anyMatch(stops::contains)
+            || (call.node() != null && call.node().getReferrers().stream().anyMatch(stops::contains));
+    }
+
+    /** Finds the other routes that have a gap between two stops where the active route is connected. */
+    static List<Issue> findGaps(Relation activeRoute, Collection<Way> around) {
+        return findGaps(activeRoute, around, GpxItineraryChecker.collectLoadedGpxTracks());
+    }
+
+    static List<Issue> findGaps(Relation activeRoute, Collection<Way> around, List<TrackEntry> tracks) {
+        List<Issue> gaps = new ArrayList<>();
+        if (activeRoute.getDataSet() == null || around.isEmpty() || !RouteUtils.isBusRoute(activeRoute)) {
+            return gaps;
+        }
+        forSharedSpans(activeRoute, around, (route, other, span) -> {
+            Gap broken = other.findGap(span);
+            if (broken != null) {
+                Issue issue = trimmedAlternative(route, broken.ways(), broken.repaired(), span.from.name(), span.to.name());
+                Issue gap = new Issue(route, issue.ways, issue.replacementWays, issue.from, issue.to, true);
+                GpxGuide guide = tracks.isEmpty() ? null : GpxGuide.forRelation(route, tracks);
+                if (guide == null || guide.followsPath(gap.replacementWays)) {
+                    gaps.add(gap);
+                }
+            }
+        });
+        return gaps;
     }
 
     /**
@@ -461,6 +592,32 @@ final class RelatedBusRouteChecks {
             return spans;
         }
 
+        /** Returns the gap between the two stops if this route passes there once and does not join up; else null. */
+        Gap findGap(StopSpan span) {
+            List<LocatedStop> allFrom = stops.stream().filter(stop -> stop.matches(span.from)).toList();
+            List<LocatedStop> allTo = stops.stream().filter(stop -> stop.matches(span.to)).toList();
+            if (allFrom.size() != 1 || allTo.size() != 1) {
+                return null;
+            }
+            LocatedStop from = allFrom.get(0);
+            LocatedStop to = allTo.get(0);
+            if (stops.indexOf(to) != stops.indexOf(from) + 1 || from.wayIndex >= to.wayIndex
+                    || !waysBetween(from, to).isEmpty()) {
+                return null;
+            }
+            List<Way> ways = occurrences.subList(from.wayIndex, to.wayIndex + 1).stream().map(WayOccurrence::way).toList();
+            List<Way> repaired = new ArrayList<>(span.ways);
+            // a stop at a junction can be on the way before it, or on the way after it: such a way stays
+            if (from.offset == occurrences.get(from.wayIndex).nodes().size() - 1 && !ways.get(0).equals(repaired.get(0))) {
+                repaired.add(0, ways.get(0));
+            }
+            Way last = ways.get(ways.size() - 1);
+            if (to.offset == 0 && !last.equals(repaired.get(repaired.size() - 1))) {
+                repaired.add(last);
+            }
+            return new Gap(ways, repaired);
+        }
+
         List<Way> findDifferentPath(StopSpan span) {
             List<LocatedStop> origins = new ArrayList<>();
             List<Way> result = List.of();
@@ -485,6 +642,64 @@ final class RelatedBusRouteChecks {
                 }
             }
             return result;
+        }
+    }
+
+    /**
+     * The ways of the active route between two stops, and the other ways that other routes take there.
+     *
+     * @param route the active route
+     * @param own its ways between the two stops
+     * @param others by path, the routes that take it, each with what to replace
+     */
+    record Comparison(Relation route, String from, String to, List<Way> own, Map<List<Way>, List<Issue>> others) {
+
+        static List<Comparison> of(Relation route, List<Issue> alternatives) {
+            Map<List<Object>, Comparison> out = new LinkedHashMap<>();
+            for (Issue issue : alternatives) {
+                Comparison comparison = out.computeIfAbsent(List.of(issue.from, issue.to, issue.span),
+                    key -> new Comparison(route, issue.from, issue.to, issue.span, new LinkedHashMap<>()));
+                if (comparison.others.containsKey(issue.otherSpan) || comparison.others.size() < SolutionComparison.MOST - 1) {
+                    comparison.others.computeIfAbsent(issue.otherSpan, key -> new ArrayList<>()).add(issue);
+                }
+            }
+            return List.copyOf(out.values());
+        }
+
+        /** Returns all there is to choose from: first the ways of the active route. */
+        List<LegSolutions.Solution> solutions() {
+            List<LegSolutions.Solution> out = new ArrayList<>();
+            out.add(new LegSolutions.Solution(own, List.of()));
+            others.forEach((ways, issues) -> out.add(new LegSolutions.Solution(ways,
+                issues.stream().map(issue -> issue.route).toList())));
+            return out;
+        }
+
+        /** Returns the command that gives the active route these ways; empty if it is not clear where they go. */
+        Optional<Command> commandForThisRoute(LegSolutions.Solution solution) {
+            return others.get(solution.ways()).get(0).reversed(route).createReplacementCommand();
+        }
+
+        /** Returns the commands that give the other routes the ways of this one, except where their track is against it. */
+        List<Command> commandsForOthers(List<TrackEntry> tracks) {
+            return others.values().stream().flatMap(List::stream).filter(issue -> !contradictsGpx(issue, tracks))
+                .map(Issue::createReplacementCommand).flatMap(Optional::stream).toList();
+        }
+
+        @Override
+        public String toString() {
+            return tr("Compare from {0} to {1}: {2} goes another way", from, to, LegSolutions.lines(others.values().stream()
+                .flatMap(List::stream).map(issue -> issue.route).toList()));
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof Comparison c && c.from.equals(from) && c.to.equals(to) && c.own.equals(own);
+        }
+
+        @Override
+        public int hashCode() {
+            return own.hashCode();
         }
     }
 
@@ -528,6 +743,15 @@ final class RelatedBusRouteChecks {
         }
     }
 
+    /**
+     * A gap in a route between two stops.
+     *
+     * @param ways the ways the route lists there, which do not join up
+     * @param repaired the ways that take their place
+     */
+    private record Gap(List<Way> ways, List<Way> repaired) {
+    }
+
     private static final class StopSpan {
         private final LocatedStop from;
         private final LocatedStop to;
@@ -547,6 +771,10 @@ final class RelatedBusRouteChecks {
         final List<Way> replacementWays;
         private final String from;
         private final String to;
+        /** All ways of the active route between the two stops, not only where the routes differ. */
+        private List<Way> span = List.of();
+        /** All ways of the other route between the two stops. */
+        private List<Way> otherSpan = List.of();
 
         Issue(Relation route, Way way, boolean gap) {
             this.route = route;
@@ -562,12 +790,21 @@ final class RelatedBusRouteChecks {
         }
 
         Issue(Relation route, List<Way> ways, List<Way> replacementWays, String from, String to) {
+            this(route, ways, replacementWays, from, to, false);
+        }
+
+        Issue(Relation route, List<Way> ways, List<Way> replacementWays, String from, String to, boolean gap) {
             this.route = route;
             this.ways = List.copyOf(ways);
             this.replacementWays = List.copyOf(replacementWays);
             this.from = from;
             this.to = to;
-            gap = false;
+            this.gap = gap;
+        }
+
+        /** Returns the same difference seen from the active route: its ways, to be replaced by those of the other route. */
+        Issue reversed(Relation active) {
+            return new Issue(active, replacementWays, ways, from, to);
         }
 
         Optional<Command> createReplacementCommand() {
@@ -628,6 +865,9 @@ final class RelatedBusRouteChecks {
         @Override
         public String toString() {
             String name = route.getDisplayName(DefaultNameFormatter.getInstance());
+            if (from != null && gap) {
+                return tr("{0} has a gap between {1} and {2}", name, from, to);
+            }
             if (from != null) {
                 return tr("{0} uses different ways between {1} and {2}", name, from, to);
             }

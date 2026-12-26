@@ -95,6 +95,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperCh
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWaysTab;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
@@ -177,7 +178,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     List<Node> missingStops = List.of();
     Node previousCurrentNode = null;
     HashMap<Way, Character> wayColoring;
-    HashMap<Character, List<Way>> wayListColoring;
     AbstractMapViewPaintable temporaryLayer = null;
     /** The listener for the keys of the choices that are shown, or that were shown last. */
     private KeyListener choiceKeys;
@@ -1566,10 +1566,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (partTo != null && !stopsConnected) {
             // only the leg from the stop before the gap to the next stop: the other stops are left alone
             stopsConnected = true;
-            if (!selectionFirst) {
-                proposeLegs();
+            if (selectionFirst) {
+                walkMembers();
+            } else {
+                chooseLegs(() -> {
+                    proposeLegs();
+                    walkMembers();
+                });
             }
-            walkMembers();
             return;
         }
         if (!stopsConnected) {
@@ -1622,10 +1626,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             then.run();
             return;
         }
-        downloadBetweenStops(false, () -> {
+        downloadBetweenStops(false, () -> chooseLegs(() -> {
             proposeLegs();
             then.run();
-        });
+        }));
     }
 
     /**
@@ -1651,6 +1655,149 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         downloadBounds(needed, label, gpxGuide == null && !wide ? () -> downloadBetweenStops(true, then) : then);
     }
 
+    /** The legs for which the mapper compared the ways of other routes with those proposed, by their two stops. */
+    private Map<List<OsmPrimitive>, ChosenLeg> chosenLegs;
+
+    /**
+     * What the mapper chose for a leg.
+     *
+     * @param ways the ways another route takes there; null for the ways that the helper proposes itself
+     * @param from the id of that other route; 0 without one
+     */
+    private record ChosenLeg(List<Way> ways, long from) {
+    }
+
+    /** Made on first use, as the tests skip the constructor. */
+    private Map<List<OsmPrimitive>, ChosenLeg> chosenLegs() {
+        if (chosenLegs == null) {
+            chosenLegs = new HashMap<>();
+        }
+        return chosenLegs;
+    }
+
+    private static List<OsmPrimitive> stopsOf(StopLegConnector.LegPlan leg) {
+        return List.of(leg.from().stop(), leg.to().stop());
+    }
+
+    /**
+     * A leg that other routes connect in another way.
+     *
+     * @param leg the leg as the route has it, or as it is proposed
+     * @param others the ways other routes take
+     */
+    record LegQuestion(StopLegConnector.LegPlan leg, List<LegSolutions.Solution> others) {
+        /** Returns all there is to choose from, as ways between the stops' ways: first what the leg has itself. */
+        List<LegSolutions.Solution> all() {
+            return Stream.concat(Stream.of(new LegSolutions.Solution(leg.ways(), List.of())), others.stream()).toList();
+        }
+    }
+
+    /**
+     * Lets the mapper compare the legs that other routes connect in another way, one by one, and then runs
+     * {@code then}. A leg that the route itself has along its GPX track is right: that one is not asked about.
+     */
+    void chooseLegs(Runnable then) {
+        chosenLegs().clear();
+        if (abort || relation == null || relation.getDataSet() == null) {
+            then.run();
+            return;
+        }
+        List<LegQuestion> questions = new ArrayList<>();
+        for (StopLegConnector.LegPlan leg : legsOfPart(StopLegConnector.plan(relation, members, gpxGuide, stopWays()).legs())) {
+            if (leg.existing() && leg.followsGpx()) {
+                continue;
+            }
+            List<LegSolutions.Solution> others = LegSolutions.others(relation, leg.from(), leg.to(), leg.ways()).stream()
+                .filter(other -> !LegSolutions.rejected(relation, other.ways()))
+                .limit(SolutionComparison.MOST - 1L).toList();
+            if (!others.isEmpty()) {
+                questions.add(new LegQuestion(leg, others));
+            }
+        }
+        chooseLeg(questions, 0, then);
+    }
+
+    private void chooseLeg(List<LegQuestion> questions, int number, Runnable then) {
+        if (number >= questions.size()) {
+            then.run();
+            return;
+        }
+        LegQuestion question = questions.get(number);
+        askSolution(question, number + 1, questions.size(), chosen -> {
+            if (chosen < 0) {
+                then.run();
+                return;
+            }
+            List<LegSolutions.Solution> all = question.all();
+            for (int i = 1; i < all.size(); i++) {
+                if (i != chosen) {
+                    LegSolutions.reject(relation, all.get(i).ways());
+                }
+            }
+            if (chosen > 0) {
+                LegSolutions.reject(relation, all.get(0).ways());
+                chosenLegs().put(stopsOf(question.leg()), new ChosenLeg(all.get(chosen).ways(),
+                    all.get(chosen).routes().get(0).getUniqueId()));
+            } else if (question.leg().isNew()) {
+                chosenLegs().put(stopsOf(question.leg()), new ChosenLeg(null, 0));
+            }
+            chooseLeg(questions, number + 1, then);
+        });
+    }
+
+    /**
+     * Shows the solutions for a leg next to each other on the map and asks which one the route takes.
+     *
+     * @param answer gets the number of the solution, 0 for the one the leg has itself; -1 to compare no more legs
+     */
+    void askSolution(LegQuestion question, int number, int count, IntConsumer answer) {
+        removeTemporarylayers();
+        StopLegConnector.LegPlan leg = question.leg();
+        showInEditor(memberIndex(leg.from().stop()));
+        List<LegSolutions.Solution> all = question.all();
+        String own = leg.existing() ? tr("This route now") : leg.found() ? tr("Proposed for this route")
+            : leg.ways().isEmpty() ? tr("Leave the gap") : tr("This route now, with a gap");
+        List<List<Way>> paths = all.stream().map(solution -> Stream.of(List.of(leg.from().way()), solution.ways(),
+            List.of(leg.to().way())).flatMap(List::stream).toList()).toList();
+        boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
+        KeyListener[] holder = new KeyListener[1];
+        SolutionComparison shown = SolutionComparison.show(relation,
+            tr("Other routes go another way from {0} to {1}. Which way does this route go? ({2} of {3})",
+                leg.from().name(), leg.to().name(), number, count),
+            leg.found() || !leg.ways().isEmpty() ? paths : withoutGap(paths, leg),
+            LegSolutions.labels(relation, all, own, GpxItineraryChecker.collectLoadedGpxTracks()),
+            List.of(new ChoiceOption(numeric ? '9' : 'X', tr("Compare no more legs"), null, () -> answer.accept(-1))),
+            new ChoiceOption('\u238B', tr("Cancel"), null, () -> onEscapeKeyPressed(holder[0])), journal(), answer);
+        holder[0] = shown.keys();
+        choiceKeys = shown.keys();
+        temporaryLayer = shown.layer();
+    }
+
+    /** A leg without any ways ends at its first stop: no line is drawn over the gap. */
+    private static List<List<Way>> withoutGap(List<List<Way>> paths, StopLegConnector.LegPlan leg) {
+        List<List<Way>> out = new ArrayList<>(paths);
+        out.set(0, List.of(leg.from().way()));
+        return out;
+    }
+
+    /** Returns the plan with the ways that the mapper chose for its legs. */
+    private StopLegConnector.Plan withChosenLegs(StopLegConnector.Plan plan) {
+        Set<OsmPrimitive> changed = new HashSet<>();
+        List<StopLegConnector.LegPlan> legs = new ArrayList<>();
+        for (StopLegConnector.LegPlan leg : plan.legs()) {
+            ChosenLeg chosen = chosenLegs().get(stopsOf(leg));
+            if (chosen == null || chosen.ways() == null) {
+                legs.add(leg);
+                continue;
+            }
+            changed.add(leg.from().stop());
+            legs.add(new StopLegConnector.LegPlan(leg.from(), leg.to(), chosen.ways(), false, true,
+                gpxGuide != null && gpxGuide.followsPath(chosen.ways()), leg.replaced(), chosen.from()));
+        }
+        return new StopLegConnector.Plan(plan.anchors(), legs, plan.chain(), plan.added(), plan.removed(), plan.offTrack(),
+            plan.before(), plan.after(), plan.cuts().stream().filter(cut -> !changed.contains(cut.from().stop())).toList());
+    }
+
     /** An answer to the proposal of one leg. */
     enum LegAnswer {
         ADD, SKIP, ADD_ALL, STOP
@@ -1661,14 +1808,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (abort) {
             return;
         }
-        StopLegConnector.Plan plan = StopLegConnector.plan(relation, members, gpxGuide, stopWays());
+        StopLegConnector.Plan plan = withChosenLegs(StopLegConnector.plan(relation, members, gpxGuide, stopWays()));
         // only the roundabouts of the part that is being fixed, if it is a part
         StopLegConnector.Plan whole = plan;
         List<StopLegConnector.Cut> cuts = plan.cuts().stream().filter(c -> partTo == null
             || legsOfPart(whole.legs()).stream().anyMatch(l -> l.from().stop() == c.from().stop())).toList();
         if (!cuts.isEmpty() && splitRoundabouts(cuts)) {
             // the parts of the roundabout now end where the route leaves them: the legs are found again
-            plan = StopLegConnector.plan(relation, members, gpxGuide, stopWays());
+            plan = withChosenLegs(StopLegConnector.plan(relation, members, gpxGuide, stopWays()));
         }
         if (!plan.changes() || (legsOfPart(plan.newLegs()).isEmpty() && partTo != null)) {
             return;
@@ -1703,7 +1850,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     && legs.get(k + group.size()).runStart() == leg.runStart() && legs.get(k + group.size()).inRun()) {
                 group.add(legs.get(k + group.size()));
             }
-            LegAnswer answer = all ? LegAnswer.ADD
+            LegAnswer answer = all || group.stream().allMatch(l -> chosenLegs().containsKey(stopsOf(l))) ? LegAnswer.ADD
                 : askLeg(group.size() > 1 ? StopLegConnector.merged(group) : new StopLegConnector.LegPlan(leg.from(),
                     leg.to(), leg.ways(), leg.existing(), leg.found(), leg.followsGpx(), leg.replaced(),
                     leg.learnedFrom()), number, legs.size());
@@ -1727,7 +1874,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         List<Way> candidates = StopLegConnector.removals(members, StopLegConnector.chain(plan, accepted)).stream()
             .filter(way -> partTo == null || accepted.stream().anyMatch(leg -> leg.replaced().contains(way))).toList();
-        Collection<Way> removals = candidates.isEmpty() ? List.of() : askRemovals(candidates, plan.offTrack());
+        // what the mapper chose another route's ways for goes without asking again
+        Set<Way> replaced = accepted.stream().filter(leg -> chosenLegs().getOrDefault(stopsOf(leg), new ChosenLeg(null, 0))
+            .ways() != null).flatMap(leg -> leg.replaced().stream()).collect(Collectors.toSet());
+        List<Way> open = candidates.stream().filter(way -> !replaced.contains(way)).toList();
+        List<Way> removals = new ArrayList<>(candidates);
+        removals.removeAll(open);
+        if (!open.isEmpty()) {
+            removals.addAll(askRemovals(open, plan.offTrack()));
+        }
         if (relation.getDataSet() != null) {
             relation.getDataSet().clearSelection();
         }
@@ -2720,12 +2875,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         setEnable = true;
         setEnabled(true);
         halt = false;
-        if (!mendedWays.isEmpty() && !abort) {
+        if (!abort) {
             OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
             Set<Way> repaired = new LinkedHashSet<>(mendedWays);
             mendedWays.clear();
+            // the whole route is compared with the other routes, unless only a part of it was to be fixed
+            Set<Way> compared = partTo == null ? new LinkedHashSet<>(StopLegConnector.routeWays(members)) : repaired;
             if (layer != null && layer.data == relation.getDataSet()) {
-                SwingUtilities.invokeLater(() -> RelatedBusRouteChecks.offer(layer, relation, repaired));
+                HelperJournal log = journal();
+                SwingUtilities.invokeLater(() -> new RelatedBusRouteChecks(layer, relation, repaired, compared, () -> {
+                    if (!editorClosed) {
+                        save();
+                    }
+                }, log).offer());
             }
         }
     }
@@ -3605,6 +3767,19 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
             if (from < 0) {
                 from = to == 0 ? nodes.size() - 1 : 0;
+            }
+            if (w.isClosed() && nodes.size() > 2) {
+                // around a roundabout the way it is drawn; all around it if there is no place to leave it
+                int around = nodes.size() - 1;
+                int steps = to < 0 ? around : Math.floorMod(to - from, around);
+                for (int k = 0; k <= (steps == 0 ? around : steps); k++) {
+                    Node node = nodes.get((from + k) % around);
+                    if (out.isEmpty() || out.get(out.size() - 1) != node) {
+                        out.add(node);
+                    }
+                }
+                entry = out.get(out.size() - 1);
+                continue;
             }
             if (to < 0) {
                 to = from == 0 ? nodes.size() - 1 : 0;
@@ -5057,11 +5232,20 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         choices.sort(Comparator.comparingInt(choice -> alongGpx(choice) > 0 ? 0 : 1));
     }
 
+    /** Returns the node at which a proposal starts that begins with this way; null if that is not known. */
+    private Node entryOf(Way first) {
+        Node entry = candidateEntries.getOrDefault(first, currentNode);
+        if (entry != null && first.containsNode(entry)) {
+            return entry;
+        }
+        return currentWay == null ? null : first.getNodes().stream().filter(currentWay::containsNode).findFirst().orElse(null);
+    }
+
     void displayFixVariantsWithOverlappingWays(List<List<Way>> fixVariants) {
         // find the letters of the fix variants:
         char alphabet = 'A';
         boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
-        wayListColoring = new HashMap<>();
+        List<ProposalLines.Proposal> proposals = new ArrayList<>();
         final List<Character> allowedCharacters = new ArrayList<>();
 
         if (numeric) {
@@ -5081,7 +5265,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         for (int i = 0; i < 5 && i < fixVariants.size(); i++) {
             allowedCharacters.add(alphabet);
-            wayListColoring.put(alphabet, fixVariants.get(i));
+            List<Way> ways = fixVariants.get(i);
+            if (!ways.isEmpty()) {
+                proposals.add(new ProposalLines.Proposal(alphabet, ColorPalette.FIVE_COLORS.get(i),
+                    pathNodes(entryOf(ways.get(0)), ways, wayToReachAfterGap)));
+            }
             alphabet++;
         }
 
@@ -5095,8 +5283,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         zoomToProposals(fixVariants, fixVariants.stream().flatMap(Collection::stream).collect(Collectors.toList()));
 
         // display the fix variants:
-        temporaryLayer = MendRelationOverlay.addMultipleLayer(() -> wayListColoring, this::findCurrentEdge,
-            () -> wayToReachAfterGap, CHARACTER_COLOR_MAP, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
+        temporaryLayer = MendRelationOverlay.proposalsLayer(proposals, DrivingSide.isLeftHand(relation),
+            this::findCurrentEdge, () -> wayToReachAfterGap, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         List<List<Way>> candidates = fixVariants.stream().limit(5).toList();

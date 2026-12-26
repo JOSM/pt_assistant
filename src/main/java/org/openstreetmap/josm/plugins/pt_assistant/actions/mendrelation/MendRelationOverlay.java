@@ -4,12 +4,9 @@ package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.Point;
-import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -94,21 +91,22 @@ final class MendRelationOverlay {
         };
     }
 
-    static AbstractMapViewPaintable addMultipleLayer(
-        Supplier<Map<Character, List<Way>>> wayListColoring,
+    /** Proposals that can share ways: beside the road and next to each other, over the white and the grey way. */
+    static AbstractMapViewPaintable proposalsLayer(
+        List<ProposalLines.Proposal> proposals,
+        boolean leftHand,
         Supplier<List<Way>> currentEdge,
         Supplier<Way> wayToReachAfterGap,
-        Map<Character, Color> characterColorMap,
         Color currentWayColor,
         Color nextWayColor
     ) {
         return new Drawing() {
             @Override
             public void paint(Graphics2D g, MapView mv, Bounds bbox) {
-                new MendRelationPaintVisitor(g, mv).drawMultipleVariants(
-                    wayListColoring.get(), currentEdge.get(), wayToReachAfterGap.get(),
-                    characterColorMap, currentWayColor, nextWayColor
-                );
+                MendRelationPaintVisitor visitor = new MendRelationPaintVisitor(g, mv);
+                currentEdge.get().forEach(way -> visitor.drawWay(way, currentWayColor));
+                visitor.drawWay(wayToReachAfterGap.get(), nextWayColor);
+                ProposalLines.draw(g, proposals, leftHand, mv::getPoint);
             }
         };
     }
@@ -116,7 +114,6 @@ final class MendRelationOverlay {
     static final class MendRelationPaintVisitor extends PaintVisitor {
         private final Graphics2D g;
         private final MapView mv;
-        private Map<Way, List<Character>> waysColoring;
 
         MendRelationPaintVisitor(Graphics2D g, MapView mv) {
             super(g, mv);
@@ -129,18 +126,11 @@ final class MendRelationOverlay {
             ways.forEach((way, color) -> drawSegmentsWithParallelLines(way.getNodePairs(false), color));
         }
 
-        void drawMultipleVariants(
-            Map<Character, List<Way>> fixVariants,
-            List<Way> currentEdge,
-            Way wayToReachAfterGap,
-            Map<Character, Color> characterColorMap,
-            Color currentWayColor,
-            Color nextWayColor
-        ) {
-            waysColoring = new HashMap<>();
-            addFixVariants(fixVariants);
-            drawFixVariantsWithParallelLines(waysColoring, currentEdge, wayToReachAfterGap,
-                characterColorMap, currentWayColor, nextWayColor);
+        /** Draws a way in one colour, if there is one. */
+        void drawWay(Way way, Color color) {
+            if (way != null) {
+                drawSegmentsWithParallelLines(way.getNodePairs(false), color);
+            }
         }
 
         void drawFixVariantsWithParallelLines(
@@ -152,41 +142,16 @@ final class MendRelationOverlay {
             Color nextWayColor,
             boolean drawNextWay
         ) {
+            // the choices last: the white or the grey way must not hide one
+            drawWay(currentWay, currentWayColor);
+            if (drawNextWay) {
+                drawWay(wayToReachAfterGap, nextWayColor);
+            }
             wayColoring.entrySet().stream()
                 .flatMap(entry -> entry.getKey().getNodePairs(false).stream()
                     .map(it -> Pair.create(characterColorMap.get(entry.getValue()), it)))
                 .collect(Collectors.groupingBy(it -> it.a, Collectors.mapping(it -> it.b, Collectors.toList())))
                 .forEach((color, nodePairs) -> drawSegmentsWithParallelLines(nodePairs, color));
-            if (currentWay != null) {
-                drawSegmentsWithParallelLines(currentWay.getNodePairs(false), currentWayColor);
-            }
-            if (drawNextWay && wayToReachAfterGap != null) {
-                drawSegmentsWithParallelLines(wayToReachAfterGap.getNodePairs(false), nextWayColor);
-            }
-        }
-
-        void drawFixVariantsWithParallelLines(
-            Map<Way, List<Character>> waysColoring,
-            List<Way> currentEdge,
-            Way wayToReachAfterGap,
-            Map<Character, Color> characterColorMap,
-            Color currentWayColor,
-            Color nextWayColor
-        ) {
-            for (Entry<Way, List<Character>> entry : waysColoring.entrySet()) {
-                List<Color> wayColors = entry.getValue().stream().map(characterColorMap::get)
-                    .collect(Collectors.toList());
-                for (Pair<Node, Node> nodePair : entry.getKey().getNodePairs(false)) {
-                    drawSegmentWithParallelLines(nodePair.a, nodePair.b, wayColors);
-                }
-            }
-            drawSegmentsWithParallelLines(
-                currentEdge.stream().flatMap(it -> it.getNodePairs(false).stream()).collect(Collectors.toList()),
-                currentWayColor
-            );
-            if (wayToReachAfterGap != null) {
-                drawSegmentsWithParallelLines(wayToReachAfterGap.getNodePairs(false), nextWayColor);
-            }
         }
 
         private void drawSegmentsWithParallelLines(List<Pair<Node, Node>> nodePairs, Color color) {
@@ -200,18 +165,6 @@ final class MendRelationOverlay {
             }
 
             StripedSegment.draw(g, mv.getPoint(n1), mv.getPoint(n2), colors);
-        }
-
-        void addFixVariants(Map<Character, List<Way>> fixVariants) {
-            for (Entry<Character, List<Way>> entry : fixVariants.entrySet()) {
-                Character currentFixVariantLetter = entry.getKey();
-                for (Way way : entry.getValue()) {
-                    List<Character> letterList = waysColoring.computeIfAbsent(way, k -> new ArrayList<>());
-                    if (!letterList.contains(currentFixVariantLetter)) {
-                        letterList.add(currentFixVariantLetter);
-                    }
-                }
-            }
         }
     }
 }

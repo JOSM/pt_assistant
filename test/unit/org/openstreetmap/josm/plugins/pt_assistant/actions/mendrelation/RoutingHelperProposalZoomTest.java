@@ -140,4 +140,19 @@ class RoutingHelperProposalZoomTest {
         assertEquals(2, PublicTransportMendRelationAction.sharedPrefix(List.of(List.of(a, b, c, e),
             List.of(a, b, c, node(50.999, 4.002)))));
     }
+
+    @Test
+    void aPathGoesAroundARoundaboutTheWayItIsDrawn() {
+        Node a = node(51.0, 4.0);
+        Node b = node(51.001, 4.001);
+        Node c = node(51.0, 4.002);
+        Node d = node(50.999, 4.001);
+        Way ring = way(a, b, c, d, a);
+        Node out = node(51.002, 4.001);
+        Way exit = way(b, out);
+        assertEquals(List.of(c, d, a, b, out), PublicTransportMendRelationAction.pathNodes(c, List.of(ring, exit), null));
+        assertEquals(List.of(c, d, a, b), PublicTransportMendRelationAction.pathNodes(c, List.of(ring), exit));
+        assertEquals(List.of(c, d, a, b, c), PublicTransportMendRelationAction.pathNodes(c, List.of(ring), null),
+            "all around it");
+    }
 }
