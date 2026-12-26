@@ -18,8 +18,10 @@ import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.RoutePasses.Turn;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
-import org.openstreetmap.josm.tools.RightAndLefthandTraffic;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.TrafficSide;
 
 /**
  * Finds, for a stop, the way(s) next to it that a vehicle stopping there runs on, and its stop_position.
@@ -33,8 +35,10 @@ import org.openstreetmap.josm.tools.RightAndLefthandTraffic;
  * <li>Where ways meet there, the way the vehicle arrives on and the way it departs on are the ones the cached routes
  * serving the stop use; else the ones a vehicle keeping to the traffic side with the platform on that side would use,
  * respecting oneway streets, going as straight as possible. A stop on the other side of the street gets them the
- * other way round, or other ways where traffic is split. For rail, without routes, the straightest pair is chosen
+ * other way round, or other ways where traffic is split. A route that passes the stop twice, on its way to a loop and
+ * back, counts for the time it serves the stop ({@link RoutePasses}). For rail, without routes, the straightest pair is chosen
  * without saying which is which.</li>
+ * <li>For both ways it is found whether they are driven in their own direction or against it.</li>
  * </ul>
  * A platform can be a node or a way (its nodes count); a relation platform is skipped, as its outline is not
  * downloaded with it.
@@ -48,9 +52,28 @@ public final class StopAdjacency {
     /** How close to where two ways meet a stop must be for both to count as next to it. */
     static final double JOINT_METRES = 10;
 
-    /** What lies next to one stop. */
+    /** The modes for which the side that a platform is on tells nothing about the direction. */
+    private static final Set<String> RAIL = Set.of("tram", "train", "subway", "light_rail", "monorail");
+
+    /**
+     * What lies next to one stop.
+     *
+     * @param stop the stop
+     * @param candidates the ways near it, the nearest one first
+     * @param chosen the one or two that a vehicle stopping there uses
+     * @param arrive the way it arrives on; null if not known
+     * @param depart the way it departs on; null if not known
+     * @param arriveForward whether it arrives in the direction of that way, not against it; null if not known
+     * @param departForward whether it departs in the direction of that way; null if not known
+     * @param bothDirections whether routes also use the stop in the other direction
+     * @param waysFrom how the ways were found
+     * @param stopPosition its stop_position, or null
+     * @param stopPositionMetres how far that is from the stop
+     * @param inStopArea whether they are in one stop_area
+     */
     public record Result(OsmPrimitive stop, List<StopWayFinder.Candidate> candidates, List<Way> chosen,
-        Way arrive, Way depart, String waysFrom, Node stopPosition, double stopPositionMetres, boolean inStopArea) {
+        Way arrive, Way depart, Boolean arriveForward, Boolean departForward, boolean bothDirections, String waysFrom,
+        Node stopPosition, double stopPositionMetres, boolean inStopArea) {
     }
 
     /** How the ways were found: from the routes serving the stop. */
@@ -70,8 +93,9 @@ public final class StopAdjacency {
     /** Returns the results for every stop in {@code stops} that has a position; call under the read lock. */
     public static List<Result> of(Collection<? extends OsmPrimitive> stops) {
         List<Result> out = new ArrayList<>();
+        RoutePasses passes = new RoutePasses();
         for (OsmPrimitive s : stops) {
-            Result r = of(s);
+            Result r = of(s, passes);
             if (r != null) {
                 out.add(r);
             }
@@ -81,6 +105,10 @@ public final class StopAdjacency {
 
     /** Returns what lies next to the stop, or null if it has no known position or is a relation. */
     public static Result of(OsmPrimitive stop) {
+        return of(stop, new RoutePasses());
+    }
+
+    private static Result of(OsmPrimitive stop, RoutePasses passes) {
         DataSet ds = stop.getDataSet();
         List<LatLon> points = points(stop);
         if (ds == null || points.isEmpty()) {
@@ -112,7 +140,7 @@ public final class StopAdjacency {
                 }
             }
         }
-        Choice choice = choose(stop, points, mode, position, near);
+        Choice choice = choose(stop, points, mode, position, near, passes);
         for (Way w : choice.ways()) {
             near.putIfAbsent(w, distance(points, w));
         }
@@ -120,21 +148,26 @@ public final class StopAdjacency {
         near.forEach((w, d) -> candidates.add(new StopWayFinder.Candidate(w, d)));
         candidates.sort(Comparator.comparingDouble(StopWayFinder.Candidate::distanceMetres)
             .thenComparingLong(c -> c.way().getUniqueId()));
-        return new Result(stop, candidates, choice.ways(), choice.arrive(), choice.depart(), choice.source(),
+        return new Result(stop, candidates, choice.ways(), choice.arrive(), choice.depart(),
+            choice.arriveForward(), choice.departForward(), choice.bothDirections(), choice.source(),
             position == stop ? null : position, positionMetres, inArea);
     }
 
     /** The way(s) chosen for a stop, the arrival and departure way when known, and how they were found. */
-    record Choice(List<Way> ways, Way arrive, Way depart, String source) {
-        static final Choice NONE = new Choice(List.of(), null, null, SOURCE_NONE);
+    private record Choice(List<Way> ways, Way arrive, Way depart, Boolean arriveForward, Boolean departForward,
+        boolean bothDirections, String source) {
+        static final Choice NONE = new Choice(List.of(), null, null, null, null, false, SOURCE_NONE);
 
-        static Choice of(Way arrive, Way depart, String source) {
-            return new Choice(arrive == depart ? List.of(arrive) : List.of(arrive, depart), arrive, depart, source);
+        static Choice of(Turn turn, String source, boolean bothDirections) {
+            Way arrive = turn.arrive();
+            Way depart = turn.depart();
+            return new Choice(arrive == depart ? List.of(arrive) : List.of(arrive, depart), arrive, depart,
+                turn.arriveForward(), turn.departForward(), bothDirections, source);
         }
     }
 
     private static Choice choose(OsmPrimitive stop, List<LatLon> points, String mode, Node position,
-        Map<Way, Double> near) {
+        Map<Way, Double> near, RoutePasses passes) {
         Way best = near.entrySet().stream()
             .min(Map.Entry.<Way, Double>comparingByValue().thenComparing(e -> e.getKey().getUniqueId()))
             .map(Map.Entry::getKey).orElse(null);
@@ -147,9 +180,9 @@ public final class StopAdjacency {
             joint = nearJoint(best, points);
         }
         if (joint == null) {
-            return best == null ? Choice.NONE : Choice.of(best, best, SOURCE_SINGLE);
+            return best == null ? Choice.NONE : single(best, stop, points, mode, position, passes);
         }
-        Choice byRoutes = byRoutes(stop, position, joint);
+        Choice byRoutes = byRoutes(stop, points, mode, position, joint, null, passes);
         if (byRoutes != null) {
             return byRoutes;
         }
@@ -158,20 +191,22 @@ public final class StopAdjacency {
             .filter(w -> usable(w) && StopWayFinder.isWaySuitableForMode(mode, w))
             .sorted(Comparator.comparingLong(Way::getUniqueId)).toList();
         if (through.isEmpty()) {
-            return best == null ? Choice.NONE : Choice.of(best, best, SOURCE_SINGLE);
+            return best == null ? Choice.NONE : single(best, stop, points, mode, position, passes);
         }
         if (through.size() == 1) {
-            return Choice.of(through.get(0), through.get(0), SOURCE_SINGLE);
+            return single(through.get(0), stop, points, mode, position, passes);
         }
         return byDirection(points, mode, at, through);
     }
 
     /**
-     * Returns the arrival and departure ways at {@code joint} that the cached routes serving the stop use (the pair
-     * most of them use), or null if no route serving it passes the joint.
+     * Returns the arrival and departure ways that the cached routes serving the stop use (the pair most of them use),
+     * or null if no route serving it passes there.
+     *
+     * @param joint the node where the vehicle stops, or null for somewhere along {@code along}
      */
-    static Choice byRoutes(OsmPrimitive stop, Node position, Node joint) {
-        Map<List<Way>, Integer> votes = new LinkedHashMap<>();
+    private static Choice byRoutes(OsmPrimitive stop, List<LatLon> points, String mode, Node position, Node joint, Way along,
+        RoutePasses passes) {
         Set<Relation> routes = new LinkedHashSet<>();
         for (OsmPrimitive p : position == null || position == stop ? List.of(stop) : List.of(stop, position)) {
             for (OsmPrimitive ref : p.getReferrers()) {
@@ -180,48 +215,103 @@ public final class StopAdjacency {
                 }
             }
         }
-        Map<Way, Integer> arrivals = new LinkedHashMap<>();
-        Map<Way, Integer> departures = new LinkedHashMap<>();
+        Map<Turn, Integer> votes = new LinkedHashMap<>();
+        Map<Turn, Integer> arrivals = new LinkedHashMap<>();
+        Map<Turn, Integer> departures = new LinkedHashMap<>();
         for (Relation r : routes) {
-            List<Way> ways = r.getMembers().stream()
-                .filter(m -> m.isWay() && usable(m.getWay())).map(RelationMember::getWay).toList();
-            for (int i = 0; i < ways.size(); i++) {
-                Way w = ways.get(i);
-                if (!w.containsNode(joint)) {
-                    continue;
-                }
-                boolean end = w.isFirstLastNode(joint);
-                if (end && i + 1 < ways.size() && ways.get(i + 1).containsNode(joint) && ways.get(i + 1) != w) {
-                    votes.merge(List.of(w, ways.get(i + 1)), 1, Integer::sum); // turns onto the next way here
-                } else if (!end) {
-                    votes.merge(List.of(w, w), 1, Integer::sum); // drives through on one way
-                } else if (i == 0 && ways.size() > 1) {
-                    departures.merge(w, 1, Integer::sum); // the route starts here: it only departs on w
-                } else if (i == ways.size() - 1 && ways.size() > 1) {
-                    arrivals.merge(w, 1, Integer::sum); // the route ends here: it only arrives on w
-                }
-                break;
+            for (Turn t : passes.turns(r, stop, position, joint, along, t -> side(points, mode, joint, t))) {
+                (t.arrive() == null ? departures : t.depart() == null ? arrivals : votes).merge(t, 1, Integer::sum);
             }
         }
-        Choice full = votes.entrySet().stream()
-            .max(Map.Entry.<List<Way>, Integer>comparingByValue()
-                .thenComparing(e -> -e.getKey().get(0).getUniqueId())
-                .thenComparing(e -> -e.getKey().get(1).getUniqueId()))
-            .map(e -> Choice.of(e.getKey().get(0), e.getKey().get(1), SOURCE_ROUTES)).orElse(null);
-        if (full != null) {
-            return full;
+        Turn turn = mostVoted(votes);
+        if (turn != null) {
+            return Choice.of(turn, SOURCE_ROUTES, votes.keySet().stream().anyMatch(turn::isReverseOf));
         }
         // routes that start or end here each tell one way: the arrival way is not the departure way of a route
         // that starts here, nor the other way round
-        Way arrive = mostVoted(arrivals);
-        Way depart = mostVoted(departures);
-        return arrive != null && depart != null ? Choice.of(arrive, depart, SOURCE_ROUTES) : null;
+        Turn arrive = mostVoted(arrivals);
+        Turn depart = mostVoted(departures);
+        return arrive == null || depart == null ? null : Choice.of(new Turn(arrive.arrive(), arrive.arriveForward(),
+            depart.depart(), depart.departForward()), SOURCE_ROUTES, false);
     }
 
-    private static Way mostVoted(Map<Way, Integer> votes) {
+    private static Turn mostVoted(Map<Turn, Integer> votes) {
         return votes.entrySet().stream()
-            .max(Map.Entry.<Way, Integer>comparingByValue().thenComparing(e -> -e.getKey().getUniqueId()))
+            .max(Map.Entry.<Turn, Integer>comparingByValue().thenComparing(e -> e.getKey().departForward() != null
+                || e.getKey().arriveForward() != null).thenComparing(e -> -idOf(e.getKey().arrive()))
+                .thenComparing(e -> -idOf(e.getKey().depart())))
             .map(Map.Entry::getKey).orElse(null);
+    }
+
+    private static long idOf(Way way) {
+        return way == null ? 0 : way.getUniqueId();
+    }
+
+    /** Returns the choice of the only way there, with the direction that a vehicle stopping there drives in. */
+    private static Choice single(Way way, OsmPrimitive stop, List<LatLon> points, String mode, Node position,
+        RoutePasses passes) {
+        Choice byRoutes = byRoutes(stop, points, mode, position, null, way, passes);
+        if (byRoutes != null && byRoutes.arriveForward() != null) {
+            return new Choice(byRoutes.ways(), way, way, byRoutes.arriveForward(), byRoutes.departForward(),
+                byRoutes.bothDirections(), SOURCE_SINGLE);
+        }
+        Boolean forward = RoutePasses.onewayForward(way);
+        if (forward == null) {
+            int side = side(points, mode, null, new Turn(way, true, way, true));
+            forward = side == 0 ? null : (Boolean) (side > 0);
+        }
+        return Choice.of(new Turn(way, forward, way, forward), SOURCE_SINGLE, false);
+    }
+
+    /**
+     * Returns on which side of a vehicle that drives so the stop is: 1 for the side of the road it drives on, -1 for
+     * the other side, 0 if that is not known or, as for rail, says nothing.
+     */
+    private static int side(List<LatLon> points, String mode, Node joint, Turn turn) {
+        if (RAIL.contains(mode)) {
+            return 0;
+        }
+        int arriving = turn.arrive() == null || turn.arriveForward() == null ? 0
+            : side(points, joint, turn.arrive(), turn.arriveForward(), true);
+        int departing = turn.depart() == null || turn.departForward() == null ? 0
+            : side(points, joint, turn.depart(), turn.departForward(), false);
+        return arriving < 0 || departing < 0 ? -1 : Math.max(arriving, departing);
+    }
+
+    private static int side(List<LatLon> points, Node joint, Way way, boolean forward, boolean arriving) {
+        List<Node> nodes = way.getNodes();
+        // the segment that is driven just before or after the node, else the one nearest to the stop
+        int segment = -1;
+        LatLon platform = points.get(0);
+        if (joint != null) {
+            segment = arriving == forward ? nodes.lastIndexOf(joint) - 1 : nodes.indexOf(joint);
+            platform = nearest(points, joint.getCoor());
+        } else {
+            double best = Double.POSITIVE_INFINITY;
+            for (int i = 0; i + 1 < nodes.size(); i++) {
+                if (nodes.get(i).isLatLonKnown() && nodes.get(i + 1).isLatLonKnown()) {
+                    for (LatLon p : points) {
+                        double d = GeometryUtils.segmentMetres(p, nodes.get(i).getCoor(), nodes.get(i + 1).getCoor());
+                        if (d < best) {
+                            best = d;
+                            segment = i;
+                            platform = p;
+                        }
+                    }
+                }
+            }
+        }
+        if (segment < 0 || segment + 1 >= nodes.size() || !nodes.get(segment).isLatLonKnown()
+            || !nodes.get(segment + 1).isLatLonKnown()) {
+            return 0;
+        }
+        LatLon a = nodes.get(segment).getCoor();
+        LatLon b = nodes.get(segment + 1).getCoor();
+        return TrafficSide.of(forward ? a : b, forward ? b : a, platform, TrafficSide.isRightHand(platform));
+    }
+
+    private static LatLon nearest(List<LatLon> points, LatLon to) {
+        return points.stream().min(Comparator.comparingDouble(p -> p.greatCircleDistance(to))).orElseThrow();
     }
 
     /** One side of a way leaving the joint: toward its last node or toward its first. */
@@ -239,7 +329,7 @@ public final class StopAdjacency {
      * their direction of travel); when neither tells (rail, or a platform right on the line) the straightest pair,
      * without saying which is which.
      */
-    static Choice byDirection(List<LatLon> points, String mode, Node joint, List<Way> through) {
+    private static Choice byDirection(List<LatLon> points, String mode, Node joint, List<Way> through) {
         List<Arm> arms = new ArrayList<>();
         for (Way w : through) {
             List<Node> nodes = w.getNodes();
@@ -256,9 +346,9 @@ public final class StopAdjacency {
             }
         }
         LatLon at = joint.getCoor();
-        LatLon platform = points.stream().min(Comparator.comparingDouble(p -> p.greatCircleDistance(at))).orElseThrow();
-        boolean road = !List.of("tram", "train", "subway", "light_rail", "monorail").contains(mode);
-        boolean rightHand = rightHandTraffic(at);
+        LatLon platform = nearest(points, at);
+        boolean road = !RAIL.contains(mode);
+        boolean rightHand = TrafficSide.isRightHand(at);
         double best = Double.POSITIVE_INFINITY;
         Arm[] pair = new Arm[2];
         for (boolean useSide : List.of(true, false)) {
@@ -270,8 +360,8 @@ public final class StopAdjacency {
                     // heading arriving along "in" (toward the joint) and leaving along "out"
                     double[] hIn = vector(in.neighbour(), at);
                     double[] hOut = vector(at, out.neighbour());
-                    if (useSide && !(road && onTrafficSide(hIn, at, platform, rightHand)
-                        && onTrafficSide(hOut, at, platform, rightHand))) {
+                    if (useSide && !(road && TrafficSide.of(in.neighbour(), at, platform, rightHand) > 0
+                        && TrafficSide.of(at, out.neighbour(), platform, rightHand) > 0)) {
                         continue;
                     }
                     double score = turn(hIn, hOut);
@@ -285,40 +375,21 @@ public final class StopAdjacency {
             if (pair[0] != null) {
                 boolean directed = useSide || through.stream().anyMatch(w -> w.isOneway() != 0);
                 if (directed) {
-                    return Choice.of(pair[0].way(), pair[1].way(), SOURCE_DIRECTION);
+                    return Choice.of(new Turn(pair[0].way(), !pair[0].towardLast(), pair[1].way(), pair[1].towardLast()),
+                        SOURCE_DIRECTION, false);
                 }
                 Way a = pair[0].way();
                 Way b = pair[1].way();
-                return new Choice(a == b ? List.of(a) : List.of(a, b), null, null, SOURCE_STRAIGHTEST);
+                return new Choice(a == b ? List.of(a) : List.of(a, b), null, null, null, null, false,
+                    SOURCE_STRAIGHTEST);
             }
         }
         return Choice.NONE;
     }
 
-    private static boolean rightHandTraffic(LatLon at) {
-        try {
-            return RightAndLefthandTraffic.isRightHandTraffic(at);
-        } catch (RuntimeException e) {
-            // the territories are not loaded (tests): most of the world drives on the right
-            return true;
-        }
-    }
-
     /** Returns an east/north vector in metres from {@code a} to {@code b}. */
     private static double[] vector(LatLon a, LatLon b) {
-        return org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.eastNorthMetres(a, b);
-    }
-
-    /** Returns whether the platform is on the traffic side (right or left) of a vehicle heading {@code h} at the joint. */
-    private static boolean onTrafficSide(double[] h, LatLon at, LatLon platform, boolean rightHand) {
-        double[] p = vector(at, platform);
-        double cross = h[0] * p[1] - h[1] * p[0];
-        // a platform right on the line tells nothing
-        double len = Math.hypot(h[0], h[1]);
-        if (len == 0 || Math.abs(cross) / len < 0.5) {
-            return false;
-        }
-        return rightHand ? cross < 0 : cross > 0;
+        return GeometryUtils.eastNorthMetres(a, b);
     }
 
     /** Returns the change of heading between two vectors, in degrees (0 = straight on), or +Infinity if either is zero-length. */
@@ -436,7 +507,14 @@ public final class StopAdjacency {
         return p instanceof Node && p.hasTag("public_transport", "stop_position");
     }
 
-    private static boolean usable(Way w) {
+    /** Returns whether the way is close enough to the stop for a vehicle on it to stop there. */
+    static boolean isNextTo(OsmPrimitive stop, Way way) {
+        List<LatLon> points = points(stop);
+        return !points.isEmpty() && box(points, WAY_RADIUS_METRES).intersects(way.getBBox())
+            && distance(points, way) <= WAY_RADIUS_METRES;
+    }
+
+    static boolean usable(Way w) {
         return !w.isDeleted() && !w.isIncomplete() && w.getNodesCount() >= 2;
     }
 

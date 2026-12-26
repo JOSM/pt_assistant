@@ -26,6 +26,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.WayOcc
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.TrafficSide;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
 /** Builds a {@link PtNetwork} on top of {@link ComposedBusRoutes} (directions of travel and stop placement). */
@@ -33,6 +35,8 @@ final class PtNetworkBuilder {
 
     /** A platform without a placed stop_position is put on the nearest node of the path within this distance. */
     static final double PLATFORM_SNAP_METRES = 30;
+    /** Leaving a stop out costs more than any place for it. */
+    private static final double NOT_PLACED_COST = 1000;
 
     private static final Comparator<String> REF_ORDER = new PTAssistantPaintVisitor.RefTagComparator();
 
@@ -322,85 +326,141 @@ final class PtNetworkBuilder {
         return new StopVisit(stop, memberIndex, wayIndex, node, arrival, departure);
     }
 
+    /** A place on a way of the path where a stop can be; the lower the cost, the better it fits. */
+    private record Spot(int way, int node, double cost) {
+    }
+
     /**
      * Places the stops that {@link ComposedBusRoutes} could not place (e.g. beyond a gap), keeping the order: a
      * stop_position on a node of the path, else a platform within {@link #PLATFORM_SNAP_METRES} of the path, at the
      * nearer node of the closest segment. The distance is to the segment, not to its nodes: on a long way a platform
-     * next to the road can be far from every node.
+     * next to the road can be far from every node. Where the path takes a road in both directions, as to a loop and
+     * back, the time with the platform on the side that vehicles drive on is better. All stops in a row are placed
+     * together, as the best place for one of them can leave none for the next.
      */
     private static void snapUnplacedPlatforms(Trip trip) {
         List<StopVisit> visits = trip.mutableVisits();
         List<TripWay> ways = trip.mutableWays();
+        if (ways.isEmpty()) {
+            return;
+        }
+        int lo = 0;
         for (int v = 0; v < visits.size(); v++) {
-            StopVisit visit = visits.get(v);
-            if (visit.placed() || ways.isEmpty()) {
+            if (visits.get(v).placed()) {
+                lo = visits.get(v).wayIndex();
                 continue;
             }
-            Node position = visit.stop().stopPosition();
-            LatLon at = visit.stop().platform() == null ? null : center(visit.stop().platform());
-            if (position == null && at == null) {
-                continue;
+            int end = v;
+            while (end < visits.size() && !visits.get(end).placed()) {
+                end++;
             }
-            int lo = 0;
-            for (int p = v - 1; p >= 0; p--) {
-                if (visits.get(p).placed()) {
-                    lo = visits.get(p).wayIndex();
-                    break;
+            int hi = end < visits.size() ? visits.get(end).wayIndex() : ways.size() - 1;
+            List<Map<Integer, Spot>> spots = new ArrayList<>();
+            for (int i = v; i < end; i++) {
+                spots.add(spots(visits.get(i).stop(), trip, lo, hi));
+            }
+            Spot[] best = inOrder(spots, lo, hi);
+            for (int i = v; i < end; i++) {
+                Spot spot = best[i - v];
+                if (spot != null) {
+                    visits.set(i, visit(visits.get(i).stop(), visits.get(i).memberIndex(), ways, spot.way(), spot.node()));
                 }
             }
-            int hi = ways.size() - 1;
-            for (int n = v + 1; n < visits.size(); n++) {
-                if (visits.get(n).placed()) {
-                    hi = visits.get(n).wayIndex();
-                    break;
-                }
-            }
-            double best = PLATFORM_SNAP_METRES;
-            int bestWay = -1;
-            int bestNode = -1;
-            for (int w = lo; w <= hi; w++) {
-                List<Node> nodes = pathNodes(ways.get(w));
-                for (int i = 0; i < nodes.size(); i++) {
-                    Node n = nodes.get(i);
-                    if (n == position && best >= 0) {
-                        best = -1;
-                        bestWay = w;
-                        bestNode = i;
-                    } else if (at != null && best >= 0 && n.isLatLonKnown()) {
-                        double d = at.greatCircleDistance(n.getCoor());
-                        if (d < best) {
-                            best = d;
-                            bestWay = w;
-                            bestNode = i;
-                        }
-                        Node m = i + 1 < nodes.size() ? nodes.get(i + 1) : null;
-                        if (m != null && m.isLatLonKnown()) {
-                            double ds = segmentMetres(at, n.getCoor(), m.getCoor());
-                            if (ds < best) {
-                                best = ds;
-                                bestWay = w;
-                                bestNode = at.greatCircleDistance(n.getCoor()) <= at.greatCircleDistance(m.getCoor())
-                                    ? i : i + 1;
-                            }
-                        }
-                    }
-                }
-            }
-            if (bestWay >= 0) {
-                visits.set(v, visit(visit.stop(), visit.memberIndex(), ways, bestWay, bestNode));
-            }
+            v = end - 1;
         }
     }
 
-    /** Returns the distance in metres from {@code p} to the segment {@code a}-{@code b}. */
-    static double segmentMetres(LatLon p, LatLon a, LatLon b) {
-        double scale = Math.cos(Math.toRadians(p.lat()));
-        double dx = (b.lon() - a.lon()) * scale;
-        double dy = b.lat() - a.lat();
-        double lenSq = dx * dx + dy * dy;
-        double t = lenSq == 0 ? 0
-            : Math.max(0, Math.min(1, ((p.lon() - a.lon()) * scale * dx + (p.lat() - a.lat()) * dy) / lenSq));
-        return p.greatCircleDistance(new LatLon(a.lat() + t * (b.lat() - a.lat()), a.lon() + t * (b.lon() - a.lon())));
+    /** Returns the best place of the stop on each of the ways from {@code lo} to {@code hi} that it is near to. */
+    private static Map<Integer, Spot> spots(PtStop stop, Trip trip, int lo, int hi) {
+        List<TripWay> ways = trip.mutableWays();
+        Node position = stop.stopPosition();
+        LatLon at = stop.platform() == null ? null : center(stop.platform());
+        boolean road = !trip.relation().hasTag("route", "tram", "train", "subway", "light_rail", "monorail");
+        Map<Integer, Spot> found = new HashMap<>();
+        for (int w = lo; w <= hi; w++) {
+            TripWay tw = ways.get(w);
+            List<Node> nodes = pathNodes(tw);
+            Spot best = null;
+            for (int i = 0; i < nodes.size(); i++) {
+                Node n = nodes.get(i);
+                Node m = i + 1 < nodes.size() ? nodes.get(i + 1) : null;
+                if (!n.isLatLonKnown()) {
+                    continue;
+                }
+                double metres = Double.POSITIVE_INFINITY;
+                int node = i;
+                if (n == position) {
+                    metres = 0;
+                } else if (at != null && m != null && m.isLatLonKnown()) {
+                    metres = GeometryUtils.segmentMetres(at, n.getCoor(), m.getCoor());
+                    node = at.greatCircleDistance(n.getCoor()) <= at.greatCircleDistance(m.getCoor()) ? i : i + 1;
+                }
+                if (metres >= PLATFORM_SNAP_METRES) {
+                    continue;
+                }
+                double cost = metres;
+                int segment = m != null ? i : i - 1;
+                if (road && at != null && segment >= 0 && nodes.get(segment).isLatLonKnown() && nodes.get(segment + 1).isLatLonKnown()
+                    && TrafficSide.of(nodes.get(segment).getCoor(), nodes.get(segment + 1).getCoor(), at,
+                        TrafficSide.isRightHand(at)) < 0 && isDrivenBothWays(ways, tw, lo, hi)) {
+                    cost += PLATFORM_SNAP_METRES;
+                }
+                // the place of a stop_position is known: a platform nearer to another node does not change that
+                boolean known = n == position;
+                if (best == null || known && nodes.get(best.node()) != position
+                    || cost < best.cost() && (known || nodes.get(best.node()) != position)) {
+                    best = new Spot(w, node, cost);
+                }
+            }
+            if (best != null) {
+                found.put(w, best);
+            }
+        }
+        if (position != null && found.values().stream().anyMatch(s -> pathNodes(ways.get(s.way())).get(s.node()) == position)) {
+            found.values().removeIf(s -> pathNodes(ways.get(s.way())).get(s.node()) != position);
+        }
+        return found;
+    }
+
+    private static boolean isDrivenBothWays(List<TripWay> ways, TripWay tw, int lo, int hi) {
+        if (!tw.way().known()) {
+            return false;
+        }
+        for (int i = lo; i <= hi; i++) {
+            DirectedWay other = ways.get(i).way();
+            if (other.way() == tw.way().way() && other.known() && other.forward() != tw.way().forward()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Returns a place for each stop, none before that of the stop before it, so that together they cost least. */
+    private static Spot[] inOrder(List<Map<Integer, Spot>> spots, int lo, int hi) {
+        int n = spots.size();
+        // cost[i][w]: of the stops from i on, if they are on the ways from lo + w on
+        double[][] cost = new double[n + 1][hi - lo + 2];
+        for (int i = n - 1; i >= 0; i--) {
+            cost[i][hi - lo + 1] = NOT_PLACED_COST + cost[i + 1][hi - lo + 1];
+            for (int w = hi - lo; w >= 0; w--) {
+                Spot spot = spots.get(i).get(lo + w);
+                double here = spot == null ? Double.POSITIVE_INFINITY : spot.cost() + cost[i + 1][w];
+                cost[i][w] = Math.min(Math.min(here, NOT_PLACED_COST + cost[i + 1][w]), cost[i][w + 1]);
+            }
+        }
+        Spot[] out = new Spot[n];
+        int from = 0;
+        for (int i = 0; i < n; i++) {
+            for (int w = from; w <= hi - lo; w++) {
+                Spot spot = spots.get(i).get(lo + w);
+                if (spot != null && spot.cost() + cost[i + 1][w] <= cost[i][from] + 1e-6) {
+                    out[i] = spot;
+                    from = w;
+                    break;
+                }
+            }
+        }
+        return out;
     }
 
     /** Returns the way's nodes in the direction of travel, or in its own order if that is unknown. */
