@@ -45,12 +45,12 @@ public enum EditorButton {
     /** A button that is not known here, such as that of another plugin. */
     OTHER(Bar.WAYS, 3),
 
+    /** Removes the selected members. */
+    REMOVE(Bar.WAYS_BOTTOM, 0),
     /** Sorts all members. */
     SORT_ALL(Bar.WAYS_BOTTOM, 0),
     /** Edits a member that is a relation. */
     EDIT(Bar.WAYS_BOTTOM, 0),
-    /** Removes the selected members. */
-    REMOVE(Bar.WAYS_BOTTOM, 0),
 
     /** Sorts the stops, and the ways too. */
     SORT_STOPS(Bar.STOPS, 0),

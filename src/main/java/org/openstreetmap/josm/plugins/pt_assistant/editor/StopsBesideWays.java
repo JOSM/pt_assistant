@@ -338,6 +338,15 @@ final class StopsBesideWays {
     }
 
     /**
+     * Returns whether the route is ready: its ways are connected from the first one to the last one, and each of its
+     * stops is at one of them, in the right order.
+     */
+    boolean isComplete() {
+        return gaps.isEmpty() && allWaysKnown() && rows.stream().anyMatch(r -> r.stop() >= 0)
+            && rows.stream().allMatch(r -> r.problem() == Problem.NONE);
+    }
+
+    /**
      * Returns the gap to go to.
      *
      * @param selected the selected members; without any, it is about the first or the last gap
