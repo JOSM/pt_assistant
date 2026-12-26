@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <title>Add the ways next to the stops</title>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#475569" stroke-width="4" d="M6 2.5v19"/>
+    <path stroke="#fff" stroke-width="1" stroke-dasharray="2.5 3" d="M6 4v16"/>
+    <circle cx="16" cy="6.5" r="3.6" fill="#305FC9" stroke="#1E3F8A" stroke-width="1"/>
+    <path stroke="#2E8B3D" stroke-width="2.8" d="M16 13.5v8M12 17.5h8"/>
+  </g>
+</svg>

@@ -56,6 +56,8 @@ public enum EditorButton {
     SORT_STOPS(Bar.STOPS, 0),
     /** Adds stops along the ways. */
     ADD_STOPS(Bar.STOPS, 0),
+    /** Adds the ways next to the stops. */
+    ADD_WAYS(Bar.STOPS, 0),
     /** Changes the stops with the timetable. */
     UPDATE_STOPS(Bar.STOPS, 0);
 

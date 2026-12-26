@@ -24,7 +24,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
  * road the helper proposes first, and takes without asking: the nearest road, a parallel service road or a dead
  * end, is not necessarily the one the route uses.
  */
-final class TrackRoads {
+public final class TrackRoads {
 
     /** The track must pass this near a stop for it to say which road the stop is on. */
     static final double TRACK_NEAR_STOP_METRES = 50;
@@ -70,6 +70,30 @@ final class TrackRoads {
         StopWayFinder.Pick plain = StopWayFinder.pick(route, near);
         Way onTrack = roadAt(guide, stop, near);
         return onTrack == null || onTrack == plain.way() ? plain : new StopWayFinder.Pick(onTrack, null);
+    }
+
+    /**
+     * Returns the way chosen for the stop among the loaded ones: the road the track runs on if there is one, else what
+     * {@link StopWayFinder#pick} says.
+     *
+     * @param route the route
+     * @param guide the track of the route, or null
+     * @param stop the member that is the stop
+     * @param metres how far from the stop the way may be
+     * @return the way, which is null if there is none
+     */
+    public static StopWayFinder.Pick pick(Relation route, GpxGuide guide, RelationMember stop, double metres) {
+        return pick(route, guide, StopLegConnector.position(stop.getMember()), StopWayFinder.candidates(route, stop, metres));
+    }
+
+    /**
+     * Returns the track of a route: a loaded GPX track, or else its GTFS shape.
+     *
+     * @param route the route
+     * @return the track, or null if there is none
+     */
+    public static GpxGuide guideFor(Relation route) {
+        return PublicTransportMendRelationAction.guideFor(route);
     }
 
     /**
