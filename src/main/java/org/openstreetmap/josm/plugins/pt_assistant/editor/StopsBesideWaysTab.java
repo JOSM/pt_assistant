@@ -1,0 +1,748 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.editor;
+
+import static org.openstreetmap.josm.tools.I18n.tr;
+
+import java.awt.BorderLayout;
+import java.awt.Color;
+import java.awt.Component;
+import java.awt.Container;
+import java.awt.GridBagConstraints;
+import java.awt.GridBagLayout;
+import java.awt.event.ActionEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.beans.PropertyChangeListener;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.function.IntSupplier;
+
+import javax.swing.AbstractAction;
+import javax.swing.AbstractButton;
+import javax.swing.Action;
+import javax.swing.BorderFactory;
+import javax.swing.InputMap;
+import javax.swing.JButton;
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JPanel;
+import javax.swing.JPopupMenu;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTable;
+import javax.swing.JToolBar;
+import javax.swing.KeyStroke;
+import javax.swing.ListSelectionModel;
+import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
+import javax.swing.table.AbstractTableModel;
+import javax.swing.table.TableCellRenderer;
+
+import org.openstreetmap.josm.actions.AutoScaleAction;
+import org.openstreetmap.josm.actions.ExpertToggleAction;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.preferences.BooleanProperty;
+import org.openstreetmap.josm.gui.ScrollViewport;
+import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
+import org.openstreetmap.josm.gui.dialogs.relation.MemberRoleCellEditor;
+import org.openstreetmap.josm.gui.dialogs.relation.MemberTable;
+import org.openstreetmap.josm.gui.dialogs.relation.MemberTableLinkedCellRenderer;
+import org.openstreetmap.josm.gui.dialogs.relation.MemberTableMemberCellRenderer;
+import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
+import org.openstreetmap.josm.gui.dialogs.relation.SelectionTable;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEditorAction;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.MoveDownAction;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.MoveUpAction;
+import org.openstreetmap.josm.gui.tagging.ac.AutoCompletionManager;
+import org.openstreetmap.josm.gui.util.TableHelper;
+import org.openstreetmap.josm.gui.widgets.PopupMenuLauncher;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Problem;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Row;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.tools.Logging;
+
+/**
+ * A tab in JOSM's relation editor for a PTv2 route, laid out as the first one, but with the ways and the stops in a
+ * column of their own, each stop next to the way it is on. It works on the members of the editor, so both tabs show
+ * the same changes, and OK, Apply and Cancel do what they always do.
+ */
+public final class StopsBesideWaysTab extends JPanel {
+    private static final long serialVersionUID = 1L;
+
+    /** Whether the tab was the last one that was used for a route, so that the next route opens with it. */
+    static final BooleanProperty SHOWN = new BooleanProperty("pt_assistant.relation-editor.stops-beside-ways", false);
+
+    private static final Color PROBLEM_COLOR = new Color(0xB71C1C);
+    private static final String ORIGINAL_ADD_ACTIONS = "AddSelected";
+
+    private final transient IRelationEditorActionAccess access;
+    private final MemberTable memberTable;
+    private final MemberTableModel members;
+    private final transient Original original;
+    private transient StopsBesideWays layout;
+    private final ColumnTable ways;
+    private final ColumnTable stops;
+    private final JSplitPane vertical = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
+    private final JPanel left = new JPanel(new GridBagLayout());
+    private final JSplitPane columns;
+    private final JSplitPane horizontal;
+    private boolean syncing;
+    private boolean refreshing;
+    private boolean placed;
+
+    /** The parts of the first tab. */
+    private record Original(JTabbedPane tabs, Component page, JSplitPane vertical, Component tags, JSplitPane horizontal,
+        JPanel memberPanel, Component role, JToolBar memberTools, JToolBar selectionTools) {
+
+        /** Finds the parts; null if this version of JOSM has another layout. */
+        static Original of(IRelationEditorActionAccess access) {
+            JSplitPane horizontal = ancestor(JSplitPane.class, access.getMemberTable());
+            JSplitPane vertical = horizontal == null ? null : ancestor(JSplitPane.class, horizontal);
+            JTabbedPane tabs = vertical == null ? null : ancestor(JTabbedPane.class, vertical);
+            Container role = access.getTextFieldRole().getParent();
+            if (tabs == null || role == null || !(horizontal.getLeftComponent() instanceof JPanel panel)
+                    || role.getParent() != panel || !(panel.getLayout() instanceof GridBagLayout)) {
+                return null;
+            }
+            JToolBar tools = first(JToolBar.class, panel);
+            JToolBar selectionTools = first(JToolBar.class, (Container) horizontal.getRightComponent());
+            Component page = vertical;
+            while (page.getParent() != tabs) {
+                page = page.getParent();
+            }
+            return tools == null || selectionTools == null ? null : new Original(tabs, page, vertical,
+                vertical.getTopComponent(), horizontal, panel, role, tools, selectionTools);
+        }
+
+        private static <T> T ancestor(Class<T> type, Component c) {
+            return type.cast(SwingUtilities.getAncestorOfClass(type, c));
+        }
+
+        private static <T> T first(Class<T> type, Container in) {
+            for (Component c : in.getComponents()) {
+                T found = type.isInstance(c) ? type.cast(c) : c instanceof Container k ? first(type, k) : null;
+                if (found != null) {
+                    return found;
+                }
+            }
+            return null;
+        }
+    }
+
+    /**
+     * Adds the tab to an editor that is being made, if it is for a PTv2 route.
+     *
+     * @param access the editor
+     */
+    public static void addTo(IRelationEditorActionAccess access) {
+        if (RouteUtils.isVersionTwoPTRoute(access.getEditor().getRelation())) {
+            // the editor makes its tabs after its buttons
+            SwingUtilities.invokeLater(() -> install(access));
+        }
+    }
+
+    static StopsBesideWaysTab install(IRelationEditorActionAccess access) {
+        try {
+            Original original = Original.of(access);
+            if (original == null) {
+                Logging.warn("PT Assistant: this relation editor has another layout, so there is no tab with the stops");
+                return null;
+            }
+            StopsBesideWaysTab tab = new StopsBesideWaysTab(access, original);
+            JTabbedPane tabs = original.tabs();
+            int index = tabs.indexOfComponent(original.page()) + 1;
+            tabs.insertTab(tr("Ways and Stops"), null, tab, tr("The stops next to the ways they are on"), index);
+            tabs.addChangeListener(e -> {
+                tab.takeParts();
+                if (tabs.isShowing() && (tabs.getSelectedComponent() == tab || tabs.getSelectedComponent() == original.page())) {
+                    SHOWN.put(tabs.getSelectedComponent() == tab);
+                }
+            });
+            if (SHOWN.get()) {
+                tabs.setSelectedComponent(tab);
+            }
+            return tab;
+        } catch (RuntimeException e) {
+            // the editor itself must go on working
+            Logging.error(e);
+            return null;
+        }
+    }
+
+    private StopsBesideWaysTab(IRelationEditorActionAccess access, Original original) {
+        super(new BorderLayout());
+        this.access = access;
+        this.original = original;
+        this.memberTable = access.getMemberTable();
+        this.members = access.getMemberTableModel();
+        this.layout = arrange();
+        ways = new ColumnTable(false);
+        stops = new ColumnTable(true);
+
+        JScrollPane wayScroll = new JScrollPane(ways, JScrollPane.VERTICAL_SCROLLBAR_NEVER,
+            JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        JScrollPane stopScroll = new JScrollPane(stops, JScrollPane.VERTICAL_SCROLLBAR_ALWAYS,
+            JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        // the rows of both columns stay next to each other
+        wayScroll.getVerticalScrollBar().setModel(stopScroll.getVerticalScrollBar().getModel());
+        wayScroll.setWheelScrollingEnabled(false);
+        wayScroll.addMouseWheelListener(e -> stopScroll.dispatchEvent(SwingUtilities.convertMouseEvent(wayScroll, e, stopScroll)));
+        columns = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, wayScroll, stopScroll);
+        columns.setResizeWeight(0.5);
+
+        JToolBar memberTools = new JToolBar(SwingConstants.VERTICAL);
+        copy(original.memberTools(), memberTools);
+        left.add(new JLabel(tr("Members")), at(0, 0, 2, 1, 1, 0));
+        left.add(new ScrollViewport(memberTools, ScrollViewport.VERTICAL_DIRECTION), at(0, 1, 1, 2, 0, 1));
+        left.add(columns, at(1, 1, 1, 1, 1, 1));
+
+        JToolBar selectionTools = new JToolBar(SwingConstants.VERTICAL);
+        copy(original.selectionTools(), selectionTools);
+        SelectionTable selection = new SelectionTable(access.getSelectionTableModel(), members);
+        selection.setRowHeight(memberTable.getRowHeight());
+        selection.setFocusable(false);
+        JPanel right = new JPanel(new GridBagLayout());
+        right.add(new JLabel(tr("Selection")), at(0, 0, 2, 1, 1, 0));
+        right.add(new ScrollViewport(selectionTools, ScrollViewport.VERTICAL_DIRECTION), at(0, 1, 1, 1, 0, 1));
+        right.add(new JScrollPane(selection), at(1, 1, 1, 1, 1, 1));
+
+        horizontal = new JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right);
+        horizontal.setResizeWeight(0.75);
+        vertical.setBottomComponent(horizontal);
+        vertical.setOneTouchExpandable(true);
+        setBorder(BorderFactory.createRaisedBevelBorder());
+        add(vertical, BorderLayout.CENTER);
+
+        members.addTableModelListener(e -> refreshLater());
+        members.getSelectionModel().addListSelectionListener(e -> showSelection());
+        members.addMemberModelListener(this::makeVisible);
+        // which objects are selected on the map
+        access.getSelectionTableModel().addTableModelListener(e -> repaint());
+    }
+
+    private static GridBagConstraints at(int x, int y, int width, int height, double weightX, double weightY) {
+        GridBagConstraints c = new GridBagConstraints();
+        c.gridx = x;
+        c.gridy = y;
+        c.gridwidth = width;
+        c.gridheight = height;
+        c.weightx = weightX;
+        c.weighty = weightY;
+        c.fill = GridBagConstraints.BOTH;
+        c.anchor = GridBagConstraints.NORTHWEST;
+        return c;
+    }
+
+    // ------------------------------------------------------------------ the parts that both tabs have
+
+    /**
+     * Moves the tags and the field for the role to the tab that is shown. There is one of each, so that what was typed
+     * but not confirmed is not lost.
+     */
+    private void takeParts() {
+        boolean here = original.tabs().getSelectedComponent() == this;
+        if (here == (original.tags().getParent() == vertical)) {
+            return;
+        }
+        if (memberTable.isEditing()) {
+            memberTable.getCellEditor().stopCellEditing();
+        }
+        ways.stopEditing();
+        stops.stopEditing();
+        int divider = here ? original.vertical().getDividerLocation() : vertical.getDividerLocation();
+        if (here) {
+            vertical.setTopComponent(original.tags());
+            left.add(original.role(), at(1, 2, 1, 1, 1, 0));
+            refresh();
+            if (!placed) {
+                placed = true;
+                // this only works once the panes have a size
+                SwingUtilities.invokeLater(() -> {
+                    horizontal.setDividerLocation(0.7);
+                    SwingUtilities.invokeLater(() -> columns.setDividerLocation(0.5));
+                });
+            }
+        } else {
+            original.vertical().setTopComponent(original.tags());
+            GridBagConstraints c = at(1, 2, 1, 1, 1, 0);
+            c.fill = GridBagConstraints.HORIZONTAL;
+            c.anchor = GridBagConstraints.LAST_LINE_START;
+            original.memberPanel().add(original.role(), c);
+        }
+        (here ? vertical : original.vertical()).setDividerLocation(divider);
+        revalidate();
+        repaint();
+    }
+
+    /** Copies the buttons of the first tab, also those of other plugins. */
+    private void copy(JToolBar from, JToolBar to) {
+        to.setFloatable(false);
+        for (Component c : from.getComponents()) {
+            if (c instanceof JToolBar.Separator) {
+                to.addSeparator();
+            } else if (c instanceof AbstractButton button && button.getAction() != null) {
+                Action action = replacement(button.getAction());
+                JButton copy = to.add(action);
+                if (button.getAction() instanceof AbstractRelationEditorAction a && a.isExpertOnly()) {
+                    ExpertToggleAction.addVisibilitySwitcher(copy);
+                }
+                if (action.getValue(Action.ACCELERATOR_KEY) instanceof KeyStroke key) {
+                    bind(key, action);
+                }
+            }
+        }
+    }
+
+    private void bind(KeyStroke key, Action action) {
+        for (ColumnTable table : List.of(ways, stops)) {
+            table.getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(key, action);
+            table.getActionMap().put(action, action);
+        }
+    }
+
+    /** Returns an action of ours for the ones that would put stops among the ways or the other way round. */
+    private Action replacement(Action action) {
+        if (action instanceof MoveUpAction) {
+            return new ColumnAction(action, true, () -> layout.canMove(selected(), -1));
+        } else if (action instanceof MoveDownAction) {
+            return new ColumnAction(action, true, () -> layout.canMove(selected(), 1));
+        }
+        String name = action.getClass().getSimpleName();
+        if (!name.startsWith(ORIGINAL_ADD_ACTIONS)) {
+            return action;
+        }
+        return switch (name.substring(ORIGINAL_ADD_ACTIONS.length())) {
+            case "AtStartAction" -> new AddAction(action, true, false,
+                tr("Add the selected ways before the first way, and the selected stops before the first stop"));
+            case "BeforeSelection" -> new AddAction(action, true, true,
+                tr("Add the selected ways and stops to their column, before the first selected member"));
+            case "AfterSelection" -> new AddAction(action, false, true,
+                tr("Add the selected ways and stops to their column, after the last selected member"));
+            case "AtEndAction" -> new AddAction(action, false, false,
+                tr("Add the selected ways after the last way, and the selected stops after the last stop"));
+            default -> action;
+        };
+    }
+
+    /** An action of the first tab that is not always possible here. */
+    private class ColumnAction extends AbstractAction {
+        private static final long serialVersionUID = 1L;
+        protected final transient Action wrapped;
+        private final boolean needsSelection;
+        private final transient java.util.function.BooleanSupplier possible;
+
+        ColumnAction(Action wrapped, boolean needsSelection, java.util.function.BooleanSupplier possible) {
+            this.wrapped = wrapped;
+            this.needsSelection = needsSelection;
+            this.possible = possible;
+            for (String key : List.of(NAME, SHORT_DESCRIPTION, SMALL_ICON, LARGE_ICON_KEY, ACCELERATOR_KEY)) {
+                putValue(key, wrapped.getValue(key));
+            }
+            PropertyChangeListener changed = e -> update();
+            wrapped.addPropertyChangeListener(changed);
+            members.getSelectionModel().addListSelectionListener(e -> update());
+            // once the rows are those of the members as they are now
+            ways.getModel().addTableModelListener(e -> update());
+            update();
+        }
+
+        private void update() {
+            setEnabled(wrapped.isEnabled() && possible.getAsBoolean()
+                && (!needsSelection || !members.getSelectionModel().isSelectionEmpty()));
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            refresh();
+            if (possible.getAsBoolean()) {
+                wrapped.actionPerformed(e);
+            }
+        }
+    }
+
+    /** Adds what is selected on the map, the ways to the ways and the stops to the stops. */
+    private final class AddAction extends ColumnAction {
+        private static final long serialVersionUID = 1L;
+        private final boolean before;
+        private final boolean atSelection;
+
+        AddAction(Action wrapped, boolean before, boolean atSelection, String tooltip) {
+            super(wrapped, atSelection, () -> true);
+            this.before = before;
+            this.atSelection = atSelection;
+            putValue(SHORT_DESCRIPTION, tooltip);
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            refresh();
+            Collection<Integer> selected = atSelection ? selected() : Set.of();
+            List<OsmPrimitive> newWays = new ArrayList<>();
+            List<OsmPrimitive> newStops = new ArrayList<>();
+            try {
+                for (OsmPrimitive p : access.getSelectionTableModel().getSelection()) {
+                    if (p == access.getEditor().getRelation() || members.hasMembersReferringTo(Set.of(p))
+                            && !GenericRelationEditor.confirmAddingPrimitive(p)) {
+                        continue;
+                    }
+                    (StopsBesideWays.isStop(p) ? newStops : newWays).add(p);
+                }
+            } catch (GenericRelationEditor.AddAbortException ex) {
+                Logging.trace(ex);
+                return;
+            }
+            int wayAt = layout.insertAt(false, before, selected);
+            int stopAt = layout.insertAt(true, before, selected);
+            members.addMembersBeforeIdx(newWays, wayAt);
+            int shift = stopAt > wayAt ? newWays.size() : 0;
+            members.addMembersBeforeIdx(newStops, stopAt + shift);
+        }
+    }
+
+    // ------------------------------------------------------------------ the two columns
+
+    private StopsBesideWays arrange() {
+        List<RelationMember> list = new ArrayList<>();
+        for (int i = 0; i < members.getRowCount(); i++) {
+            list.add(members.getValue(i));
+        }
+        Relation route = access.getEditor().getRelation();
+        return new StopsBesideWays(route == null ? new Relation() : route, list);
+    }
+
+    /** Several changes that follow on each other are shown at once. */
+    private void refreshLater() {
+        if (!refreshing) {
+            refreshing = true;
+            SwingUtilities.invokeLater(() -> {
+                if (refreshing && isShown()) {
+                    refresh();
+                }
+                refreshing = false;
+            });
+        }
+    }
+
+    private boolean isShown() {
+        return original.tabs().getSelectedComponent() == this;
+    }
+
+    /** Shows the members as they are now. */
+    void refresh() {
+        refreshing = false;
+        ways.stopEditing();
+        stops.stopEditing();
+        refreshing = false;
+        layout = arrange();
+        syncing = true;
+        try {
+            ((AbstractTableModel) ways.getModel()).fireTableDataChanged();
+            ((AbstractTableModel) stops.getModel()).fireTableDataChanged();
+        } finally {
+            syncing = false;
+        }
+        showSelection();
+    }
+
+    private Set<Integer> selected() {
+        Set<Integer> selected = new TreeSet<>();
+        for (int i : memberTable.getSelectedRows()) {
+            selected.add(i);
+        }
+        return selected;
+    }
+
+    /** Selects the members of the selected cells in the editor, for its buttons and for the map. */
+    private void useSelection() {
+        if (syncing) {
+            return;
+        }
+        syncing = true;
+        try {
+            Set<Integer> chosen = new TreeSet<>();
+            for (ColumnTable table : List.of(ways, stops)) {
+                for (int row : table.getSelectedRows()) {
+                    if (table.memberAt(row) >= 0) {
+                        chosen.add(table.memberAt(row));
+                    }
+                }
+            }
+            members.setSelectedMembersIdx(chosen);
+        } finally {
+            syncing = false;
+        }
+        repaint();
+    }
+
+    /** Selects the cells of the members that are selected in the editor. */
+    private void showSelection() {
+        if (syncing || refreshing || !isShown()) {
+            return;
+        }
+        syncing = true;
+        try {
+            for (ColumnTable table : List.of(ways, stops)) {
+                ListSelectionModel model = table.getSelectionModel();
+                model.setValueIsAdjusting(true);
+                model.clearSelection();
+                for (int row = 0; row < table.getRowCount(); row++) {
+                    int member = table.memberAt(row);
+                    if (member >= 0 && members.getSelectionModel().isSelectedIndex(member)) {
+                        model.addSelectionInterval(row, row);
+                    }
+                }
+                model.setValueIsAdjusting(false);
+            }
+        } finally {
+            syncing = false;
+        }
+        repaint();
+    }
+
+    private void makeVisible(int member) {
+        if (syncing) {
+            // it was selected here, so it is visible
+            return;
+        }
+        SwingUtilities.invokeLater(() -> {
+            for (int row = 0; isShown() && row < layout.rows().size(); row++) {
+                if (layout.rows().get(row).way() == member || layout.rows().get(row).stop() == member) {
+                    ColumnTable table = layout.rows().get(row).stop() == member ? stops : ways;
+                    table.scrollRectToVisible(table.getCellRect(row, 0, true));
+                    return;
+                }
+            }
+        });
+    }
+
+    ColumnTable ways() {
+        return ways;
+    }
+
+    ColumnTable stops() {
+        return stops;
+    }
+
+    /** The ways, or the stops. */
+    final class ColumnTable extends JTable {
+        private static final long serialVersionUID = 1L;
+        private final boolean ofStops;
+        private final transient TableCellRenderer memberRenderer = new MemberTableMemberCellRenderer();
+        private final transient TableCellRenderer linkRenderer = new MemberTableLinkedCellRenderer();
+
+        ColumnTable(boolean ofStops) {
+            this.ofStops = ofStops;
+            setModel(new Cells(ofStops));
+            TableHelper.setFont(this, MemberTable.class);
+            setRowHeight(memberTable.getRowHeight());
+            setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+            getTableHeader().setReorderingAllowed(false);
+            putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+            getColumnModel().getColumn(roleColumn()).setCellEditor(new MemberRoleCellEditor(
+                AutoCompletionManager.of(access.getEditor().getLayer().getDataSet()), access.getEditor().getRelation()));
+            int[] widths = ofStops ? new int[] {30, 70, 260} : new int[] {50, 260, 30};
+            for (int i = 0; i < widths.length; i++) {
+                getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
+            }
+            getColumnModel().getColumn(ofStops ? 0 : 2).setMaxWidth(45);
+            getColumnModel().getColumn(roleColumn()).setMaxWidth(160);
+            getColumnModel().getColumn(roleColumn()).setMinWidth(ofStops ? 65 : 35);
+            setFillsViewportHeight(true);
+            // the same keys as in the first tab, such as copy and paste
+            for (int when : new int[] {WHEN_FOCUSED, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT}) {
+                InputMap from = memberTable.getInputMap(when);
+                for (KeyStroke key : from.keys() == null ? new KeyStroke[0] : from.keys()) {
+                    getInputMap(when).put(key, from.get(key));
+                }
+            }
+            getActionMap().put("historyAction", memberTable.getActionMap().get("historyAction"));
+            getSelectionModel().addListSelectionListener(e -> useSelection());
+            addMouseListener(new Mouse());
+        }
+
+        private int roleColumn() {
+            return ofStops ? 1 : 0;
+        }
+
+        /** Returns the index of the member in a row, or -1. */
+        int memberAt(int row) {
+            if (row < 0 || row >= layout.rows().size()) {
+                return -1;
+            }
+            Row r = layout.rows().get(row);
+            return ofStops ? r.stop() : r.way();
+        }
+
+        private void stopEditing() {
+            if (isEditing() && !getCellEditor().stopCellEditing()) {
+                getCellEditor().cancelCellEditing();
+            }
+        }
+
+        @Override
+        public void changeSelection(int row, int column, boolean toggle, boolean extend) {
+            if (!toggle && !extend) {
+                // a plain click or arrow key starts a new selection, for both columns
+                boolean before = syncing;
+                syncing = true;
+                (ofStops ? ways : stops).clearSelection();
+                syncing = before;
+            }
+            super.changeSelection(row, column, toggle, extend);
+            // also if the row was the selected one already
+            useSelection();
+        }
+
+        @Override
+        public Component prepareRenderer(TableCellRenderer renderer, int row, int column) {
+            int member = memberAt(row);
+            Row r = layout.rows().get(row);
+            boolean blank = member < 0 || !ofStops && !r.first();
+            // all rows of a way are shown as selected
+            boolean isSelected = member >= 0 && members.getSelectionModel().isSelectedIndex(member);
+            TableCellRenderer used = blank ? renderer : column == (ofStops ? 2 : 1) ? memberRenderer
+                : !ofStops && column == 2 ? linkRenderer : renderer;
+            // the renderers of JOSM only work for its own table
+            Component c = used == renderer
+                ? renderer.getTableCellRendererComponent(this, blank ? "" : getValueAt(row, column), isSelected, false, row, column)
+                : used.getTableCellRendererComponent(memberTable, getValueAt(row, column), isSelected, false,
+                    Math.min(member, Math.max(0, memberTable.getRowCount() - 1)), 1);
+            if (used == renderer) {
+                c.setForeground(isSelected ? getSelectionForeground() : getForeground());
+                c.setBackground(isSelected ? getSelectionBackground() : getBackground());
+                ((JComponent) c).setToolTipText(null);
+            }
+            if (r.problem() == Problem.NOT_LOADED) {
+                if (!ofStops && column == 1 && c instanceof JLabel label) {
+                    label.setText(tr("not downloaded"));
+                    label.setForeground(Color.GRAY);
+                }
+            } else if (ofStops && r.problem() != Problem.NONE) {
+                c.setForeground(PROBLEM_COLOR);
+                ((JComponent) c).setToolTipText(r.problem() == Problem.NO_WAY
+                    ? tr("None of the ways of this route was found to pass this stop")
+                    : tr("The route passes this stop earlier or later than it is listed"));
+            } else if (!ofStops && r.way() < 0 && column == 1 && c instanceof JLabel label) {
+                label.setText(tr("no way for this stop"));
+                label.setForeground(PROBLEM_COLOR);
+            }
+            return c;
+        }
+
+        /** Shows the menu of the first tab, and zooms to a member. */
+        private final class Mouse extends MouseAdapter {
+            @Override
+            public void mousePressed(MouseEvent e) {
+                popup(e);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent e) {
+                popup(e);
+            }
+
+            private void popup(MouseEvent e) {
+                int row = rowAtPoint(e.getPoint());
+                if (!e.isPopupTrigger() || memberAt(row) < 0) {
+                    return;
+                }
+                if (!isRowSelected(row)) {
+                    changeSelection(row, 0, false, false);
+                }
+                for (java.awt.event.MouseListener l : memberTable.getMouseListeners()) {
+                    if (l instanceof PopupMenuLauncher launcher) {
+                        JPopupMenu menu = launcher.getMenu();
+                        menu.show(ColumnTable.this, e.getX(), e.getY());
+                        return;
+                    }
+                }
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                int member = memberAt(rowAtPoint(e.getPoint()));
+                if (SwingUtilities.isLeftMouseButton(e) && e.getClickCount() == 2 && member >= 0
+                        && columnAtPoint(e.getPoint()) != roleColumn()) {
+                    OsmPrimitive p = layout.member(member).getMember();
+                    if (p.getDataSet() != null && p.isUsable()) {
+                        p.getDataSet().setSelected(p);
+                        AutoScaleAction.zoomTo(List.of(p));
+                    }
+                }
+            }
+        }
+    }
+
+    /** What is in the cells of a column. */
+    private final class Cells extends AbstractTableModel {
+        private static final long serialVersionUID = 1L;
+        private final boolean ofStops;
+        private final transient IntSupplier rows = () -> layout.rows().size();
+
+        Cells(boolean ofStops) {
+            this.ofStops = ofStops;
+        }
+
+        private int member(int row) {
+            Row r = layout.rows().get(row);
+            return ofStops ? r.stop() : r.first() ? r.way() : -1;
+        }
+
+        @Override
+        public int getRowCount() {
+            return rows.getAsInt();
+        }
+
+        @Override
+        public int getColumnCount() {
+            return 3;
+        }
+
+        @Override
+        public String getColumnName(int column) {
+            if (ofStops) {
+                return column == 0 ? tr("No.") : column == 1 ? tr("Role") : tr("Stops");
+            }
+            return column == 0 ? tr("Role") : column == 1 ? tr("Ways") : "";
+        }
+
+        @Override
+        public Object getValueAt(int row, int column) {
+            int member = member(row);
+            if (member < 0) {
+                return null;
+            }
+            if (ofStops && column == 0) {
+                int number = layout.number(member);
+                return number == 0 ? "" : String.valueOf(number);
+            } else if (column == (ofStops ? 1 : 0)) {
+                return layout.member(member).getRole();
+            } else if (!ofStops && column == 2) {
+                // the members can have changed since the last refresh
+                return member < members.getRowCount() ? members.getValueAt(member, 2) : null;
+            }
+            return layout.member(member).getMember();
+        }
+
+        @Override
+        public boolean isCellEditable(int row, int column) {
+            return column == (ofStops ? 1 : 0) && member(row) >= 0;
+        }
+
+        @Override
+        public void setValueAt(Object value, int row, int column) {
+            int member = row < getRowCount() ? member(row) : -1;
+            if (member >= 0 && member < members.getRowCount()
+                    && members.getValue(member).getMember() == layout.member(member).getMember()) {
+                members.setValueAt(value, member, 0);
+            }
+        }
+    }
+}

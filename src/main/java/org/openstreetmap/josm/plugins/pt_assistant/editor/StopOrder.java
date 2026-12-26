@@ -72,8 +72,9 @@ public final class StopOrder {
      * @param at the distance from the start of the route, in metres
      * @param metres how far the object is from the way
      * @param side 1 if it is on the side of the road where one gets on, -1 on the other side, 0 unknown
+     * @param way the way that passes it
      */
-    public record Place(double at, double metres, int side) {
+    public record Place(double at, double metres, int side, Way way) {
     }
 
     /** A segment of the route's path. */
@@ -152,7 +153,7 @@ public final class StopOrder {
 
     /** Returns the places where the route passes an object, whether that is one of its stops or not. */
     public List<Place> places(OsmPrimitive p) {
-        return fits(p, center(p), false).stream().map(f -> new Place(f.at(), f.metres(), f.side())).toList();
+        return fits(p, center(p), false).stream().map(f -> new Place(f.at(), f.metres(), f.side(), f.way())).toList();
     }
 
     /**

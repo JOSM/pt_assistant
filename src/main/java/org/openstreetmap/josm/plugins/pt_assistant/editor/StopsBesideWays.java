@@ -1,0 +1,281 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.editor;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
+import org.openstreetmap.josm.plugins.pt_assistant.network.LineColors;
+import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
+import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
+import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
+import org.openstreetmap.josm.plugins.pt_assistant.network.TripWay;
+
+/**
+ * The members of a route in two columns: its ways in the order in which they are listed, and each stop next to the way
+ * it is on. The members need not be the ones the relation has now, so that changes that are not saved are shown too.
+ */
+final class StopsBesideWays {
+
+    /** What is wrong with a stop. */
+    enum Problem {
+        NONE,
+        /** None of the ways of the route passes it. */
+        NO_WAY,
+        /** The stop or some of the ways are not downloaded, so its way is not known. */
+        NOT_LOADED,
+        /** It is listed before or after another stop, but the route passes them the other way round. */
+        OUT_OF_ORDER
+    }
+
+    /**
+     * One row.
+     *
+     * @param way the index of the way among the members, -1 if there is none here
+     * @param first whether it is the first row of the way; the next ones are for more stops at the same way
+     * @param stop the index of the stop among the members, -1 if there is none here
+     * @param problem what is wrong with the stop
+     */
+    record Row(int way, boolean first, int stop, Problem problem) {
+    }
+
+    /** Where a stop is: at a way, 0 being where the route enters it and 1 where it leaves it. */
+    private record Place(int way, double fraction) {
+    }
+
+    private final List<RelationMember> members;
+    private final boolean[] isStop;
+    private final int[] numbers;
+    private final List<Row> rows = new ArrayList<>();
+
+    /**
+     * Arranges the members of a route.
+     *
+     * @param route the route; only its tags are used
+     * @param members its members, as they are or as they will be
+     */
+    StopsBesideWays(Relation route, List<RelationMember> members) {
+        this.members = List.copyOf(members);
+        this.isStop = new boolean[members.size()];
+        for (int i = 0; i < isStop.length; i++) {
+            isStop[i] = isStop(members.get(i));
+        }
+        this.numbers = StopRoles.numbers(members);
+        // a route that is not in the data, so that nothing of the real one is changed
+        Relation copy = new Relation();
+        copy.setKeys(route.getKeys());
+        Relation master = LineColors.routeMaster(route);
+        if (!copy.hasKey("operator") && master != null) {
+            // it tells on which side of the road the stops are
+            copy.put("operator", master.get("operator"));
+        }
+        copy.setMembers(members);
+        Set<Integer> misplaced = new HashSet<>();
+        StopOrder order = StopOrder.of(copy);
+        if (order.state() == StopOrder.State.MISPLACED) {
+            misplaced.addAll(order.misplaced());
+        }
+        arrange(places(copy, order), misplaced);
+    }
+
+    /** Returns whether a member goes in the column of the stops: a stop, or a node of which that is not known. */
+    static boolean isStop(RelationMember member) {
+        return member.isNode() || StopRoles.kindOf(member) != null;
+    }
+
+    /** Returns the same for an object that is no member yet. */
+    static boolean isStop(OsmPrimitive p) {
+        return isStop(new RelationMember("", p));
+    }
+
+    List<Row> rows() {
+        return rows;
+    }
+
+    RelationMember member(int index) {
+        return members.get(index);
+    }
+
+    /** Returns the number of the stop, which a stop_position shares with its platform; 0 if it has none. */
+    int number(int index) {
+        return numbers[index];
+    }
+
+    // ------------------------------------------------------------------ the rows
+
+    private Map<Integer, Place> places(Relation copy, StopOrder order) {
+        Map<Integer, Place> byNumber = new HashMap<>();
+        Map<Integer, Place> places = new HashMap<>();
+        Trip trip = PtNetwork.build(List.of(copy)).trip(copy);
+        if (trip != null) {
+            RouteStrip strip = new RouteStrip(trip, false);
+            for (RouteStrip.StopMark mark : strip.marks()) {
+                TripWay way = trip.ways().get(mark.row());
+                StopVisit visit = mark.visit();
+                Place place = new Place(way.memberIndex(), mark.fraction());
+                places.put(visit.memberIndex(), place);
+                if (numbers[visit.memberIndex()] > 0) {
+                    byNumber.putIfAbsent(numbers[visit.memberIndex()], place);
+                }
+            }
+        }
+        int previous = -1;
+        for (int i = 0; i < isStop.length; i++) {
+            if (!isStop[i]) {
+                continue;
+            }
+            Place place = places.get(i);
+            if (place == null && numbers[i] > 0) {
+                place = byNumber.get(numbers[i]);
+            }
+            if (place == null) {
+                // it could not be placed between the stops before and after it, but it can be at another way
+                Way passing = order.places(members.get(i).getMember()).stream()
+                    .min(Comparator.comparing((StopOrder.Place p) -> p.side() < 0)
+                        .thenComparingDouble(StopOrder.Place::metres)).map(StopOrder.Place::way).orElse(null);
+                int way = nearestPass(passing, previous);
+                place = way < 0 ? null : new Place(way, 0.5);
+            }
+            if (place != null) {
+                places.put(i, place);
+                previous = place.way();
+            }
+        }
+        return places;
+    }
+
+    /** Returns the member that is this way, the one closest to another member if the route takes it more than once. */
+    private int nearestPass(Way way, int near) {
+        int best = -1;
+        for (int i = 0; way != null && i < isStop.length; i++) {
+            if (!isStop[i] && members.get(i).getMember() == way
+                    && (best < 0 || Math.abs(i - near) < Math.abs(best - near))) {
+                best = i;
+            }
+        }
+        return best;
+    }
+
+    private void arrange(Map<Integer, Place> places, Set<Integer> misplaced) {
+        Map<Integer, List<Integer>> atWay = new HashMap<>();
+        // stops without a way come after the stop they are listed after
+        Map<Integer, List<Integer>> after = new LinkedHashMap<>();
+        int previous = -1;
+        for (int i = 0; i < isStop.length; i++) {
+            if (isStop[i]) {
+                Place place = places.get(i);
+                if (place == null || isStop[place.way()]) {
+                    after.computeIfAbsent(previous, k -> new ArrayList<>()).add(i);
+                } else {
+                    atWay.computeIfAbsent(place.way(), k -> new ArrayList<>()).add(i);
+                    previous = i;
+                }
+            }
+        }
+        addWithoutWay(after.get(-1));
+        for (int i = 0; i < isStop.length; i++) {
+            if (isStop[i]) {
+                continue;
+            }
+            List<Integer> stops = atWay.getOrDefault(i, List.of());
+            if (stops.isEmpty()) {
+                rows.add(new Row(i, true, -1, Problem.NONE));
+                continue;
+            }
+            // a stop_position stays with its platform, as both have the same place
+            List<Integer> sorted = stops.stream().sorted(Comparator.comparingDouble((Integer s) -> places.get(s).fraction())
+                .thenComparingInt(s -> s)).toList();
+            boolean first = true;
+            for (int s : sorted) {
+                rows.add(new Row(i, first, s, misplaced.contains(s) ? Problem.OUT_OF_ORDER : Problem.NONE));
+                first = false;
+                addWithoutWay(after.get(s));
+            }
+        }
+    }
+
+    private void addWithoutWay(List<Integer> stops) {
+        if (stops != null) {
+            boolean waysMissing = members.stream().anyMatch(m -> m.isWay() && m.getMember().isIncomplete());
+            stops.forEach(s -> rows.add(new Row(-1, false, s,
+                waysMissing || members.get(s).getMember().isIncomplete() ? Problem.NOT_LOADED : Problem.NO_WAY)));
+        }
+    }
+
+    // ------------------------------------------------------------------ where new members go
+
+    /**
+     * Returns where to insert among the members, so that stops come between stops and ways between ways. If only
+     * members of the other column are selected, it is at the place next to them.
+     *
+     * @param stops whether stops are to be inserted, else ways
+     * @param before whether they come before the selected members, else after them
+     * @param selected the selected members; if there are none, it is before the first or after the last one
+     */
+    int insertAt(boolean stops, boolean before, Collection<Integer> selected) {
+        List<Integer> own = selected.stream().filter(i -> isStop[i] == stops).sorted().toList();
+        if (!own.isEmpty()) {
+            return before ? own.get(0) : own.get(own.size() - 1) + 1;
+        }
+        List<Integer> column = new ArrayList<>();
+        int firstRow = -1;
+        int lastRow = -1;
+        for (int r = 0; r < rows.size(); r++) {
+            if (selected.contains(stops ? rows.get(r).way() : rows.get(r).stop())) {
+                firstRow = firstRow < 0 ? r : firstRow;
+                lastRow = r;
+            }
+        }
+        for (int r = 0; r < rows.size(); r++) {
+            int member = stops ? rows.get(r).stop() : rows.get(r).way();
+            boolean counts = firstRow < 0 || (before ? r >= firstRow : r <= lastRow);
+            if (member >= 0 && counts) {
+                column.add(member);
+            }
+        }
+        if (column.isEmpty()) {
+            // nothing on that side: at the other end of the column
+            return end(stops, !before);
+        }
+        return before ? column.stream().min(Integer::compare).orElseThrow()
+            : column.stream().max(Integer::compare).orElseThrow() + 1;
+    }
+
+    /** Returns the place before the first or after the last member of a column; stops go before all ways. */
+    private int end(boolean stops, boolean first) {
+        int from = -1;
+        int to = -1;
+        for (int i = 0; i < isStop.length; i++) {
+            if (isStop[i] == stops) {
+                from = from < 0 ? i : from;
+                to = i + 1;
+            }
+        }
+        if (from < 0) {
+            return stops ? 0 : isStop.length;
+        }
+        return first ? from : to;
+    }
+
+    /** Returns whether the selected members can move by one place without getting among those of the other column. */
+    boolean canMove(Collection<Integer> selected, int delta) {
+        for (int i : selected) {
+            int to = i + delta;
+            if (to < 0 || Math.max(i, to) >= isStop.length || !selected.contains(to) && isStop[to] != isStop[i]) {
+                return false;
+            }
+        }
+        return !selected.isEmpty();
+    }
+}
