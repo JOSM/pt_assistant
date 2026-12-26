@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -213,6 +214,34 @@ class StopsBesideWaysTest {
         assertFalse(arrange(ways.get(0), ways.get(1)).isComplete());
         assertFalse(arrange(a, b).isComplete());
         assertFalse(arrange(a, ways.get(0), new Way(99)).isComplete());
+    }
+
+    /** Asked for in the recording of 2026-12-26: ways that go on beyond the last platform. */
+    @Test
+    void theWaysBeyondTheFirstAndTheLastStopAreKnown() {
+        Node b2 = platform(4.0075, "B2"); // at the second way
+        StopsBesideWays layout = arrange(b2, c, ways.get(0), ways.get(1), ways.get(2), ways.get(3));
+        assertEquals(List.of(-1, 0, 0, 1), IntStream.range(2, 6).map(layout::beyondStops).boxed().toList());
+        assertFalse(layout.isComplete(), "there are ways that the route does not need");
+        // each way is between the stops, or at one of them
+        layout = arrange(a, c, ways.get(0), ways.get(1), ways.get(2));
+        assertEquals(List.of(0, 0, 0), IntStream.range(2, 5).map(layout::beyondStops).boxed().toList());
+        assertEquals(0, layout.beyondStops(0), "a stop");
+        // the bus turns after the last stop and passes it again
+        layout = arrange(a, c, ways.get(0), ways.get(1), ways.get(2), ways.get(3), ways.get(2), ways.get(1));
+        assertEquals(List.of(0, 0, 0, 0, 0, 1), IntStream.range(2, 8).map(layout::beyondStops).boxed().toList());
+    }
+
+    @Test
+    void nothingIsBeyondAStopWhoseWayIsNotKnown() {
+        // the last stop has no way yet: the ways after the stop before it lead there
+        StopsBesideWays layout = arrange(a, b, platform(4.03, "D"), ways.get(0), ways.get(1), ways.get(2), ways.get(3));
+        assertEquals(0, IntStream.range(3, 7).filter(i -> layout.beyondStops(i) != 0).count());
+        // the stops are listed the other way round
+        StopsBesideWays reversed = arrange(c, a, ways.get(0), ways.get(1), ways.get(2), ways.get(3));
+        assertEquals(0, IntStream.range(2, 6).filter(i -> reversed.beyondStops(i) != 0).count());
+        StopsBesideWays noStops = arrange(ways.get(0), ways.get(1));
+        assertEquals(0, noStops.beyondStops(0));
     }
 
     @Test

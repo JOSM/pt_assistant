@@ -78,6 +78,9 @@ final class StopsBesideWays {
     /** The ways after which there is a gap. */
     private final List<Integer> gaps = new ArrayList<>();
     private boolean allWaysKnown = true;
+    /** The ways of the first and the last stop; -1 if these are not known, or not in this order. */
+    private int firstStopWay = -1;
+    private int lastStopWay = -1;
 
     /**
      * Arranges the members of a route.
@@ -106,9 +109,47 @@ final class StopsBesideWays {
         if (order.state() == StopOrder.State.MISPLACED) {
             misplaced.addAll(order.misplaced());
         }
-        arrange(places(copy, order), misplaced);
+        Map<Integer, Place> places = places(copy, order);
+        findEnds(places);
+        arrange(places, misplaced);
         this.legs = legsOfRows();
         this.connections = connect(copy);
+    }
+
+    private void findEnds(Map<Integer, Place> places) {
+        int[] stops = IntStream.range(0, isStop.length).filter(i -> isStop[i]).toArray();
+        Place first = stops.length < 2 ? null : places.get(stops[0]);
+        Place last = stops.length < 2 ? null : places.get(stops[stops.length - 1]);
+        if (first != null && last != null && first.way() <= last.way()) {
+            // a loop at the end can pass the stop twice: all of it belongs to the route
+            firstStopWay = passes(first.way()).min().orElse(first.way());
+            lastStopWay = passes(last.way()).max().orElse(last.way());
+        }
+    }
+
+    /** Returns the members that are the same way as this one. */
+    private IntStream passes(int way) {
+        return IntStream.range(0, isStop.length)
+            .filter(i -> !isStop[i] && members.get(i).getMember() == members.get(way).getMember());
+    }
+
+    /**
+     * Returns whether a way is beyond the first or the last stop, so that the route does not need it, or lacks stops.
+     *
+     * @param way the index of the way among the members
+     * @return -1 for a way before the one of the first stop, 1 for a way after the one of the last stop, and 0 for
+     *     any other member, or if the ways of these stops are not known
+     */
+    int beyondStops(int way) {
+        if (way < 0 || lastStopWay < 0 || isStop[way]) {
+            return 0;
+        }
+        return way < firstStopWay ? -1 : way > lastStopWay ? 1 : 0;
+    }
+
+    /** Returns whether there are ways before the one of the first stop or after the one of the last stop. */
+    boolean hasWaysBeyondStops() {
+        return IntStream.range(0, isStop.length).anyMatch(i -> beyondStops(i) != 0);
     }
 
     /** Connects the ways as JOSM does, but as if there were no stops between them. */
@@ -356,10 +397,10 @@ final class StopsBesideWays {
 
     /**
      * Returns whether the route is ready: its ways are connected from the first one to the last one, and each of its
-     * stops is at one of them, in the right order.
+     * stops is at one of them, in the right order, and no way goes on beyond the first or the last stop.
      */
     boolean isComplete() {
-        return gaps.isEmpty() && allWaysKnown() && rows.stream().anyMatch(r -> r.stop() >= 0)
+        return gaps.isEmpty() && allWaysKnown() && !hasWaysBeyondStops() && rows.stream().anyMatch(r -> r.stop() >= 0)
             && rows.stream().allMatch(r -> r.problem() == Problem.NONE);
     }
 

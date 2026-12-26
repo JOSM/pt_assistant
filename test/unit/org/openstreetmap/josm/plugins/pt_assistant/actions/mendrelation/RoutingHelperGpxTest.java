@@ -246,4 +246,26 @@ class RoutingHelperGpxTest {
         assertEquals(List.of(nodesOf(List.of(along)), nodesOf(path)),
             h.multiWayProposals.subList(0, 2).stream().map(RoutingHelperGpxTest::nodesOf).toList());
     }
+
+    /** The helper asks about ways that go on beyond the last stop, where the track ends. */
+    @Test
+    void theWaysBeyondTheLastStopAreOfferedForRemoval() throws Exception {
+        List<org.openstreetmap.josm.data.osm.RelationMember> list = new ArrayList<>();
+        for (double lon : new double[] {0.0005, 0.0015}) {
+            Node stop = node(-0.00005, lon);
+            stop.put("highway", "bus_stop");
+            stop.put("public_transport", "platform");
+            list.add(new org.openstreetmap.josm.data.osm.RelationMember("platform", stop));
+        }
+        for (Way way : List.of(before, straightA, straightB, next)) {
+            list.add(new org.openstreetmap.josm.data.osm.RelationMember("", way));
+        }
+        route.setMembers(list);
+        RoutingHelperHarness h = RoutingHelperHarness.on(route);
+        h.useGpx(track(0, 0, 0, 0.0015));
+
+        h.proposeLegs();
+
+        assertEquals(List.of(straightB, next), h.offeredRemovals);
+    }
 }
