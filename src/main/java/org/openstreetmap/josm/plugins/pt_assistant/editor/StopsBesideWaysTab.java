@@ -894,7 +894,7 @@ public final class StopsBesideWaysTab extends JPanel {
             }
         }
 
-        /** Shows above the line whether it goes on from the first way to the last one, or how many gaps it has. */
+        /** Shows above the line how many gaps it has, or that the route is ready; nothing if only stops are not right yet. */
         private Component lineHeader(TableCellRenderer renderer, int column) {
             Component c = renderer.getTableCellRendererComponent(this, "", false, false, -1, column);
             if (c instanceof JLabel label) {
@@ -907,9 +907,11 @@ public final class StopsBesideWaysTab extends JPanel {
                     label.setForeground(PROBLEM_COLOR);
                     label.setFont(label.getFont().deriveFont(Font.BOLD));
                     label.setToolTipText(trn("There is {0} gap between the ways", "There are {0} gaps between the ways", gaps, gaps));
-                } else if (layout.allWaysKnown()) {
+                } else if (layout.isComplete()) {
                     label.setIcon(ImageProvider.get("misc", "green_check", ImageProvider.ImageSizes.SMALLICON));
-                    label.setToolTipText(tr("The ways are connected from the first one to the last one"));
+                    label.setToolTipText(tr("The ways are connected from the first one to the last one, and all stops are at one of them"));
+                } else if (layout.allWaysKnown()) {
+                    label.setToolTipText(tr("The ways are connected, but not all stops are at one of them in the right order yet"));
                 } else if (layout.rows().stream().anyMatch(r -> r.way() >= 0)) {
                     label.setText("?");
                     label.setToolTipText(tr("Not all ways are downloaded, so there may be gaps"));

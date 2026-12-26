@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -196,6 +197,28 @@ class StopsBesideWaysTest {
         assertEquals(List.of(), layout.gaps());
         assertFalse(layout.allWaysKnown());
         assertFalse(arrange(a, b).allWaysKnown());
+    }
+
+    @Test
+    void theRouteIsReadyWhenEachStopIsAtItsWayToo() {
+        assertTrue(arrange(a, b, c, ways.get(0), ways.get(1), ways.get(2)).isComplete());
+        // the ways are connected, but one stop is not at any of them
+        StopsBesideWays layout = arrange(a, b, c, ways.get(0), ways.get(1));
+        assertEquals(List.of(), layout.gaps());
+        assertTrue(layout.allWaysKnown());
+        assertFalse(layout.isComplete());
+        // a gap, stops in the wrong order, no stops, no ways, a way that is not downloaded
+        assertFalse(arrange(a, b, c, ways.get(0), ways.get(2)).isComplete());
+        assertFalse(arrange(b, a, c, ways.get(0), ways.get(1), ways.get(2)).isComplete());
+        assertFalse(arrange(ways.get(0), ways.get(1)).isComplete());
+        assertFalse(arrange(a, b).isComplete());
+        assertFalse(arrange(a, ways.get(0), new Way(99)).isComplete());
+    }
+
+    @Test
+    void theRemoveButtonIsTheFirstOneAtTheBottom() {
+        assertEquals(EditorButton.REMOVE, Stream.of(EditorButton.values())
+            .filter(button -> button.bar() == EditorButton.Bar.WAYS_BOTTOM).findFirst().orElseThrow());
     }
 
     @Test
