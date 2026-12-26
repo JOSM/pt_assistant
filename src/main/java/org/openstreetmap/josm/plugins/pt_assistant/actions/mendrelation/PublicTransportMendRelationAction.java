@@ -1703,10 +1703,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 questions.add(new LegQuestion(leg, others));
             }
         }
-        chooseLeg(questions, 0, then);
+        chooseLeg(questions, 0, new HashMap<>(), then);
     }
 
-    private void chooseLeg(List<LegQuestion> questions, int number, Runnable then) {
+    /**
+     * Asks about one leg and then about the next.
+     *
+     * @param differing the other routes that do not go the way that was chosen for an earlier leg, with their ways there
+     */
+    private void chooseLeg(List<LegQuestion> questions, int number, Map<Relation, Set<Way>> differing, Runnable then) {
         if (number >= questions.size()) {
             then.run();
             return;
@@ -1730,8 +1735,23 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             } else if (question.leg().isNew()) {
                 chosenLegs().put(stopsOf(question.leg()), new ChosenLeg(null, 0));
             }
-            chooseLeg(questions, number + 1, then);
+            if (chosen > 0 || question.leg().existing() || question.leg().found()) {
+                Map<Relation, Set<Way>> open = DifferingRoutes.without(all, chosen,
+                    List.of(question.leg().from().way(), question.leg().to().way()));
+                // an editor that opened for an earlier leg keeps the ways of that leg selected
+                open.forEach((route, ways) -> {
+                    differing.computeIfAbsent(route, k -> new LinkedHashSet<>()).addAll(ways);
+                    ways.addAll(differing.get(route));
+                });
+                openDifferingRoutes(open);
+            }
+            chooseLeg(questions, number + 1, differing, then);
         });
+    }
+
+    /** Opens the relation editors of other routes that do not go the way that the mapper chose. */
+    void openDifferingRoutes(Map<Relation, Set<Way>> routes) {
+        DifferingRoutes.open(routes);
     }
 
     /**

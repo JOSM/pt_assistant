@@ -152,6 +152,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         h.downloadsAtStart = -1;
         h.apiLabels = new ArrayList<>();
         h.askedLegs = new ArrayList<>();
+        h.openedRoutes = new HashMap<>();
         h.offeredRemovals = new ArrayList<>();
         h.noLinkToPreviousWay = true;
         h.downloadBetweenStops = true; // allocateInstance skips the field initialisers
@@ -480,6 +481,14 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
             comparedLegs.add(question);
         }
         answer.accept(solutionAnswers == null ? -1 : solutionAnswers.applyAsInt(question));
+    }
+
+    /** The other routes whose relation editors were to open, with the ways to select. */
+    java.util.Map<Relation, java.util.Set<Way>> openedRoutes;
+
+    @Override
+    void openDifferingRoutes(java.util.Map<Relation, java.util.Set<Way>> routes) {
+        openedRoutes.putAll(routes);
     }
 
     @Override

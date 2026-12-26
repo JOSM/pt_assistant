@@ -38,7 +38,7 @@ import org.openstreetmap.josm.tools.Utils;
  * open for the route comes to the front. Several errors can be fixed in one go, so this is done once, shortly after
  * the last fix.
  */
-final class FixDisplay {
+public final class FixDisplay {
 
     /** With more routes than this, no editors are opened: the routes are selected and named in the message. */
     static final int MAX_EDITORS = 3;
@@ -273,6 +273,19 @@ final class FixDisplay {
      * @return false if the editor has changes that are not applied: it then keeps showing those
      */
     static boolean openEditor(OsmDataLayer layer, Relation route, Set<Integer> rows) {
+        return openEditor(layer, route, rows, true);
+    }
+
+    /**
+     * Opens the relation editor of a route with members selected, or brings the one that is open to the front.
+     *
+     * @param layer the layer of the route
+     * @param route the route
+     * @param rows the rows of the members to select
+     * @param focus whether the editor gets the keyboard
+     * @return false if the editor has changes that are not applied: it then keeps showing those
+     */
+    public static boolean openEditor(OsmDataLayer layer, Relation route, Set<Integer> rows, boolean focus) {
         RelationEditor editor = RelationDialogManager.getRelationDialogManager().getEditorForRelation(layer, route);
         boolean unapplied = false;
         if (editor == null) {
@@ -284,15 +297,20 @@ final class FixDisplay {
                 editor.reloadDataFromRelation();
             }
         }
+        boolean autoFocus = editor.isAutoRequestFocus();
+        editor.setAutoRequestFocus(focus);
         editor.setVisible(true);
         editor.toFront();
-        editor.requestFocus();
+        editor.setAutoRequestFocus(autoFocus);
+        if (focus) {
+            editor.requestFocus();
+        }
         GtfsStopRepair.selectRows(editor, route, rows, true);
         return !unapplied;
     }
 
     /** Returns the data layer of the route, or null. */
-    static OsmDataLayer layerOf(Relation route) {
+    public static OsmDataLayer layerOf(Relation route) {
         return MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class).stream()
             .filter(layer -> layer.data == route.getDataSet()).findFirst().orElse(null);
     }
