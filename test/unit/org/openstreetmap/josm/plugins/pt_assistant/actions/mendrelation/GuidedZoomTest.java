@@ -27,9 +27,21 @@ class GuidedZoomTest {
     }
 
     @Test
-    void theDefaultsAreFiveStepsOfOneSecond() {
+    void theDefaultsAreThreeStepsOfOneSecond() {
         assertTrue(PTAssistantPluginPreferences.ZOOM_ON_GREEN.get());
-        org.junit.jupiter.api.Assertions.assertEquals(5, PTAssistantPluginPreferences.ZOOM_OUT_STEPS.get());
+        org.junit.jupiter.api.Assertions.assertEquals(3, PTAssistantPluginPreferences.zoomOutSteps());
         org.junit.jupiter.api.Assertions.assertEquals(1.0, PTAssistantPluginPreferences.ZOOM_OUT_SECONDS.get());
+    }
+
+    @Test
+    void moreStepsSetBeforeBecomeThree() {
+        PTAssistantPluginPreferences.ZOOM_OUT_STEPS.put(5);
+        try {
+            org.junit.jupiter.api.Assertions.assertEquals(3, PTAssistantPluginPreferences.zoomOutSteps());
+            PTAssistantPluginPreferences.ZOOM_OUT_STEPS.put(1);
+            org.junit.jupiter.api.Assertions.assertEquals(1, PTAssistantPluginPreferences.zoomOutSteps());
+        } finally {
+            PTAssistantPluginPreferences.ZOOM_OUT_STEPS.remove();
+        }
     }
 }

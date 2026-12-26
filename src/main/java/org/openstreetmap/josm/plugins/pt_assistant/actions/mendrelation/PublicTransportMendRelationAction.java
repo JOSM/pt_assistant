@@ -2045,8 +2045,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 "\"Add all\" adds this leg and the {0} after it without showing them first.",
                 count - number, count - number)
                 + "\n" + tr("The routing helper''s log then lists each leg it added.")
-                + "\n" + tr("\"Stop asking\" adds neither this leg nor the ones after it."));
-        Object[] options = {tr("Add"), trc("verb: leave this one out", "Skip"), tr("Add all"), tr("Stop asking")};
+                + "\n" + tr("\"Interactive\" adds neither this leg nor the ones after it: you then choose their ways one by one."));
+        Object[] options = {tr("Add"), trc("verb: leave this one out", "Skip"), tr("Add all"), tr("Interactive")};
         int choice = JOptionPane.showOptionDialog(MainApplication.getMainFrame(), message, tr("Connect the stops"),
             JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
         return switch (choice) {
