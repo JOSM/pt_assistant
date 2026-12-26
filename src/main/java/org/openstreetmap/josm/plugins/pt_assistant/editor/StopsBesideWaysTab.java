@@ -60,6 +60,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEdito
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.MoveDownAction;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.MoveUpAction;
+import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.gui.tagging.ac.AutoCompletionManager;
 import org.openstreetmap.josm.gui.util.TableHelper;
 import org.openstreetmap.josm.gui.widgets.PopupMenuLauncher;
@@ -602,13 +603,15 @@ public final class StopsBesideWaysTab extends JPanel {
 
         @Override
         public Component prepareRenderer(TableCellRenderer renderer, int row, int column) {
+            if (!ofStops && column == 2) {
+                return line(row);
+            }
             int member = memberAt(row);
             Row r = layout.rows().get(row);
             boolean blank = member < 0 || !ofStops && !r.first();
             // all rows of a way are shown as selected
             boolean isSelected = member >= 0 && members.getSelectionModel().isSelectedIndex(member);
-            TableCellRenderer used = blank ? renderer : column == (ofStops ? 2 : 1) ? memberRenderer
-                : !ofStops && column == 2 ? linkRenderer : renderer;
+            TableCellRenderer used = !blank && column == (ofStops ? 2 : 1) ? memberRenderer : renderer;
             // the renderers of JOSM only work for its own table
             Component c = used == renderer
                 ? renderer.getTableCellRendererComponent(this, blank ? "" : getValueAt(row, column), isSelected, false, row, column)
@@ -633,6 +636,20 @@ public final class StopsBesideWaysTab extends JPanel {
                 label.setText(tr("no way for this stop"));
                 label.setForeground(PROBLEM_COLOR);
             }
+            return c;
+        }
+
+        /** Returns the line that shows how the ways are connected, which goes on over all rows of a way. */
+        private Component line(int row) {
+            int way = layout.wayOfLine(row);
+            // the members can have changed since the last refresh
+            WayConnectionType whole = way >= 0 && way < members.getRowCount()
+                && members.getValueAt(way, 2) instanceof WayConnectionType type ? type : new WayConnectionType();
+            WayConnectionType part = layout.partOfLine(row, whole);
+            boolean isSelected = memberAt(row) >= 0 && members.getSelectionModel().isSelectedIndex(memberAt(row));
+            Component c = linkRenderer.getTableCellRendererComponent(memberTable,
+                part == null ? new WayConnectionType() : part, isSelected, false, 0, 2);
+            ((JComponent) c).setToolTipText(memberAt(row) < 0 || !whole.isValid() ? null : whole.getTooltip());
             return c;
         }
 
@@ -725,8 +742,8 @@ public final class StopsBesideWaysTab extends JPanel {
             } else if (column == (ofStops ? 1 : 0)) {
                 return layout.member(member).getRole();
             } else if (!ofStops && column == 2) {
-                // the members can have changed since the last refresh
-                return member < members.getRowCount() ? members.getValueAt(member, 2) : null;
+                // see line()
+                return null;
             }
             return layout.member(member).getMember();
         }

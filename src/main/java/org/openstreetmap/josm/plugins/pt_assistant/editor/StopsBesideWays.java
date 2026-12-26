@@ -15,6 +15,7 @@ import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.network.LineColors;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
@@ -211,6 +212,54 @@ final class StopsBesideWays {
             stops.forEach(s -> rows.add(new Row(-1, false, s,
                 waysMissing || members.get(s).getMember().isIncomplete() ? Problem.NOT_LOADED : Problem.NO_WAY)));
         }
+    }
+
+    // ------------------------------------------------------------------ the line along the ways
+
+    /** Returns the way whose line goes through a row: the one of the row, else the one above it; -1 if there is none. */
+    int wayOfLine(int row) {
+        for (int r = row; r >= 0; r--) {
+            if (rows.get(r).way() >= 0) {
+                return rows.get(r).way();
+            }
+        }
+        return -1;
+    }
+
+    /**
+     * Returns the part of the line of a way that goes in a row, so that it goes on over all rows of the way.
+     *
+     * @param row the row
+     * @param whole how the way of {@link #wayOfLine} is connected
+     * @return what to draw; null for nothing
+     */
+    WayConnectionType partOfLine(int row, WayConnectionType whole) {
+        int way = wayOfLine(row);
+        if (way < 0 || !whole.isValid()) {
+            return null;
+        }
+        boolean first = rows.get(row).first();
+        boolean last = rows.subList(row + 1, rows.size()).stream().noneMatch(r -> r.way() == way);
+        // a stop without a way, between two ways
+        boolean between = last && rows.get(row).way() < 0;
+        if (first && last) {
+            return whole;
+        } else if (between && !whole.linkNext) {
+            return null;
+        }
+        WayConnectionType part = new WayConnectionType(!first || whole.linkPrev, !last || whole.linkNext,
+            first ? whole.direction : WayConnectionType.Direction.NONE);
+        part.ignoreOneway = whole.ignoreOneway;
+        part.onewayFollowsPrevious = !first || whole.onewayFollowsPrevious;
+        part.onewayFollowsNext = !last || whole.onewayFollowsNext;
+        part.isLoop = whole.isLoop && !between;
+        // where the directions meet again there is one line
+        boolean split = !(between && whole.isOnewayTail);
+        part.isOnewayLoopForwardPart = whole.isOnewayLoopForwardPart && split;
+        part.isOnewayLoopBackwardPart = whole.isOnewayLoopBackwardPart && split;
+        part.isOnewayHead = whole.isOnewayHead && first;
+        part.isOnewayTail = whole.isOnewayTail && last && !between;
+        return part;
     }
 
     // ------------------------------------------------------------------ where new members go

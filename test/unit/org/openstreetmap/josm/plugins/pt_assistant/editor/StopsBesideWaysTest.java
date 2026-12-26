@@ -22,6 +22,7 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.projection.ProjectionRegistry;
 import org.openstreetmap.josm.data.projection.Projections;
+import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Problem;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Row;
 import org.openstreetmap.josm.spi.preferences.Config;
@@ -148,6 +149,46 @@ class StopsBesideWaysTest {
         StopsBesideWays layout = arrange(ways.get(3), c, ways.get(0), a, ways.get(2), ways.get(0), route);
         assertEquals(List.of(0, 2, 4, 5, 6), layout.rows().stream().filter(Row::first).map(Row::way).toList());
         assertEquals(List.of(1, 3), layout.rows().stream().map(Row::stop).filter(s -> s >= 0).sorted().toList());
+    }
+
+    private static WayConnectionType connection(boolean previous, boolean next) {
+        return new WayConnectionType(previous, next, WayConnectionType.Direction.FORWARD);
+    }
+
+    private static String line(StopsBesideWays layout, int row, WayConnectionType whole) {
+        WayConnectionType part = layout.partOfLine(row, whole);
+        return part == null ? "" : part.linkPrev + " " + part.linkNext + " " + part.direction;
+    }
+
+    @Test
+    void theLineGoesOnOverAllRowsOfAWay() {
+        // way 3 has a and b, then there is a stop without a way, and way 4 has none
+        Node second = platform(4.003, "A2");
+        Node far = node(4.004, 51.05);
+        far.put("highway", "bus_stop");
+        StopsBesideWays layout = arrange(a, second, far, ways.get(0), ways.get(1));
+        assertEquals(List.of(3, 3, -1, 4), layout.rows().stream().map(Row::way).toList());
+        assertEquals(3, layout.wayOfLine(2));
+        assertEquals("true true FORWARD", line(layout, 0, connection(true, true)));
+        assertEquals("true true NONE", line(layout, 1, connection(true, true)));
+        assertEquals("true true NONE", line(layout, 2, connection(true, true)));
+        // gaps are only at the ends of the way
+        assertEquals("false true FORWARD", line(layout, 0, connection(false, false)));
+        assertEquals("true false NONE", line(layout, 1, connection(false, false)));
+        assertEquals("", line(layout, 2, connection(false, false)));
+        // one row: as in the first tab
+        WayConnectionType single = connection(true, false);
+        assertTrue(single == layout.partOfLine(3, single));
+        assertEquals("", line(arrange(far, ways.get(0)), 0, new WayConnectionType()));
+
+        // the directions part in the first row and meet again in the last one
+        WayConnectionType split = connection(true, true);
+        split.isOnewayLoopForwardPart = true;
+        split.isOnewayHead = true;
+        split.isOnewayTail = true;
+        assertTrue(layout.partOfLine(0, split).isOnewayHead && !layout.partOfLine(0, split).isOnewayTail);
+        assertTrue(!layout.partOfLine(1, split).isOnewayHead && layout.partOfLine(1, split).isOnewayTail);
+        assertFalse(layout.partOfLine(2, split).isOnewayLoopForwardPart);
     }
 
     @Test
