@@ -6,12 +6,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.openstreetmap.josm.TestUtils;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
@@ -159,6 +162,80 @@ class SortPTRouteMembersActionTest {
         assertEquals("Edegem J. Notestraat", rel.getMember(29).getNode().getName());
         assertEquals("Edegem Elsbos", rel.getMember(30).getNode().getName());
         assertEquals("Edegem Sint-Goriksplein", rel.getMember(31).getNode().getName());
+    }
+
+    /** See #21084: the second time a route serves a stop was lost, and the last stop moved to the front. */
+    @Test
+    void testRouteInOrderIsNotChanged() throws IllegalDataException {
+        Relation rel = roundtrip();
+        List<RelationMember> before = rel.getMembers();
+        SortPTRouteMembersAction.sortPTRouteMembers(rel);
+        assertEquals(before, rel.getMembers());
+    }
+
+    /** See #21084 */
+    @Test
+    void testMisplacedStopOfRouteWithRepeatedStops() throws IllegalDataException {
+        Relation rel = roundtrip();
+        List<RelationMember> before = rel.getMembers();
+        List<RelationMember> moved = new ArrayList<>(before);
+        // stop_position and platform of the sixth stop, after the tenth one
+        moved.add(18, moved.remove(10));
+        moved.add(18, moved.remove(10));
+        rel.setMembers(moved);
+        SortPTRouteMembersAction.sortPTRouteMembers(rel);
+        assertEquals(before, rel.getMembers());
+    }
+
+    @Test
+    void testMembersThatAreNoStopOrWayAreKept() throws IllegalDataException {
+        Relation rel = roundtrip();
+        Relation nested = TestUtils.newRelation("type=route route=bus");
+        rel.getDataSet().addPrimitive(nested);
+        rel.addMember(new RelationMember("", nested));
+        List<RelationMember> before = rel.getMembers();
+        SortPTRouteMembersAction.sortPTRouteMembers(rel);
+        assertEquals(before, rel.getMembers());
+
+        // without the stops that are served twice, and in the wrong order
+        List<RelationMember> once = before.stream().filter(m -> before.indexOf(m) == before.lastIndexOf(m)
+            || m.isWay()).collect(Collectors.toCollection(ArrayList::new));
+        once.add(8, once.remove(0));
+        once.add(8, once.remove(0));
+        rel.setMembers(once);
+        SortPTRouteMembersAction.zooming = false;
+        SortPTRouteMembersAction.sortPTRouteMembers(rel);
+        assertTrue(rel.getMembers().contains(new RelationMember("", nested)));
+    }
+
+    @Test
+    void testStopOnTheOtherSideOfTheRoadDoesNotChangeTheOthers() throws IllegalDataException {
+        Relation rel = OsmReader.parseDataSet(TestFiles.DL286_AFTER(), null).getRelations().stream()
+            .filter(r -> r.getUniqueId() == 5199887L).findFirst().orElseThrow();
+        List<RelationMember> before = rel.getMembers();
+        SortPTRouteMembersAction.zooming = false;
+        SortPTRouteMembersAction.sortPTRouteMembers(rel);
+        assertEquals(before.stream().map(RelationMember::getMember).toList(),
+            rel.getMembers().stream().map(RelationMember::getMember).toList());
+    }
+
+    /** See #21084: JOSM's sorter breaks up the ways of these routes, which have no gap. */
+    @ParameterizedTest
+    @ValueSource(longs = {4021018, 4037900})
+    void testConnectedWaysStayAsTheyAre(long id) throws IllegalDataException {
+        Relation rel = OsmReader.parseDataSet(TestFiles.ROUNDABOUT1_AFTER(), null).getRelations().stream()
+            .filter(r -> r.getUniqueId() == id).findFirst().orElseThrow();
+        List<OsmPrimitive> before = rel.getMembers().stream().map(RelationMember::getMember).toList();
+        SortPTRouteMembersAction.zooming = false;
+        SortPTRouteMembersAction.sortPTRouteMembers(rel);
+        List<OsmPrimitive> after = rel.getMembers().stream().map(RelationMember::getMember).toList();
+        assertEquals(before.stream().filter(p -> p.hasKey("highway") && p instanceof Way).toList(),
+            after.stream().filter(p -> p.hasKey("highway") && p instanceof Way).toList());
+        assertEquals(before.size(), after.size());
+    }
+
+    private static Relation roundtrip() throws IllegalDataException {
+        return OsmReader.parseDataSet(TestFiles.ROUNDTRIP_WITH_REPEATED_STOPS(), null).getRelations().iterator().next();
     }
 
     private static Relation createMalformedRelation() {
