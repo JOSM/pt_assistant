@@ -239,7 +239,7 @@ final class StopLegConnector {
                 // the road that would be taken first, then what else is within reach of the stop, to choose from
                 List<StopWayFinder.Candidate> choice = new ArrayList<>(roads);
                 choice.sort(Comparator.comparingInt(c -> c.way() == pick.way() ? 0 : 1));
-                out.add(new StopDoubt(m, StopWayFinder.onePerRoad(route, choice), doubt));
+                out.add(new StopDoubt(m, choice, doubt));
             }
         }
         return out;

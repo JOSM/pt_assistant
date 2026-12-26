@@ -892,7 +892,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 // the road that would be taken comes first
                 List<StopWayFinder.Candidate> choice = new ArrayList<>(near);
                 choice.sort(Comparator.comparingInt(c -> c.way() == pick.way() ? 0 : 1));
-                out.add(new StopLegConnector.StopDoubt(member, StopWayFinder.onePerRoad(relation, choice), pick.doubt()));
+                out.add(new StopLegConnector.StopDoubt(member, choice, pick.doubt()));
             }
         }
         return out;

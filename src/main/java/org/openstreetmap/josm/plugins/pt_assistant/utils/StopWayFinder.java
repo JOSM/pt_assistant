@@ -134,10 +134,10 @@ public final class StopWayFinder {
     }
 
     /**
-     * Returns the roads to choose from: of a road that is split near the stop only the piece that comes first in
-     * the list, as the route gets the other pieces with it.
+     * Returns the ways to compare to find out whether there is a doubt: of ways that go on as each other only the one
+     * that comes first in the list. They all belong to the stop, so there is nothing to choose between them.
      */
-    public static List<Candidate> onePerRoad(Relation route, List<Candidate> near) {
+    private static List<Candidate> withoutContinuations(Relation route, List<Candidate> near) {
         List<Candidate> out = new ArrayList<>();
         Set<Way> pieces = new LinkedHashSet<>();
         for (Candidate candidate : near) {
@@ -163,13 +163,13 @@ public final class StopWayFinder {
      * mode, it is closed to all traffic but buses (the nearest such road wins), or other routes of the same mode
      * run over it already (that road wins over a nearer one). It is a guess
      * when none of that holds and the nearest road is a dead end or a service road, or when two roads are about as
-     * near, among those other routes use if there are any. The pieces of a road that is split near the stop are one
-     * road.
+     * near, among those other routes use if there are any. Two ways that go on as each other near the stop
+     * both belong to it: that is no doubt.
      *
      * @param near the roads near a stop, nearest first, as {@link #candidates} gives them
      */
     public static Pick pick(Relation route, List<Candidate> near) {
-        List<Candidate> nearestFirst = onePerRoad(route, near);
+        List<Candidate> nearestFirst = withoutContinuations(route, near);
         if (nearestFirst.isEmpty()) {
             return new Pick(null, null);
         }
@@ -182,8 +182,8 @@ public final class StopWayFinder {
         if (reserved != null) {
             return new Pick(reserved.way(), null);
         }
-        // another route can use only one piece of a road that is split
-        List<Candidate> used = onePerRoad(route, near.stream().filter(c -> isUsedByOtherRoute(route, c.way())).toList());
+        // another route can use only one of two ways that belong to the stop
+        List<Candidate> used = withoutContinuations(route, near.stream().filter(c -> isUsedByOtherRoute(route, c.way())).toList());
         if (!used.isEmpty()) {
             boolean close = used.size() > 1
                 && used.get(1).distanceMetres() - used.get(0).distanceMetres() < CLOSE_CALL_METRES;

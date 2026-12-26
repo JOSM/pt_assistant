@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.Bounds;
@@ -127,11 +129,12 @@ class SplitRoadAtStopTest {
     }
 
     @Test
-    void aSplitRoadIsOfferedOnce() {
-        way(node(49.99990, 4.0035), node(49.99990, 4.0045));
+    void withAnotherRoadNearAllWaysAreOffered() {
+        Way other = way(node(49.99990, 4.0035), node(49.99990, 4.0045));
         Relation route = route(atB, atC, atD);
         List<StopLegConnector.StopDoubt> doubts = StopLegConnector.doubtfulStops(route, route.getMembers(), null);
         assertEquals(1, doubts.size());
-        assertEquals(2, doubts.get(0).candidates().size(), "the road next to it, and the split one");
+        assertEquals(Set.of(other, bc, cd), doubts.get(0).candidates().stream().map(StopWayFinder.Candidate::way)
+            .collect(Collectors.toSet()));
     }
 }
