@@ -83,6 +83,7 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JTextField keepZonesField;
     private final JTextField keepSubstringsField;
     private final JCheckBox platformToLocalRefBox;
+    private final JCheckBox platformFromMappedBox;
     private final JTextField platformWordsField;
 
     private final AgencyTableModel agencyTableModel;
@@ -158,6 +159,10 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.platformToLocalRefBox.setToolTipText(tr("\"Oostende Station perron 4\" becomes name=Oostende Station and "
             + "local_ref=4, and the operator''s stop name keeps it whole. Off: the name stays as the rules make it. "
             + "Stops already mapped either way are left so."));
+        this.platformFromMappedBox = new JCheckBox(mappedPlatformsText(profile.getStopOperatorNameKey()), platform.mappedToo());
+        this.platformFromMappedBox.setToolTipText(tr("The stop changes then propose to take the number out of the names of "
+            + "stops that are mapped already. Otherwise those stay as they are."));
+        this.platformFromMappedBox.setEnabled(platform.toLocalRef());
         this.platformWordsField = new JTextField(String.join(", ", platform.words()), 40);
         this.platformWordsField.setToolTipText(tr("The words before a platform number in the stop names, "
             + "abbreviations too (perron, perr., p.), comma-separated"));
@@ -230,7 +235,10 @@ public class GtfsProfileEditorDialog extends JDialog {
         addDocListener(keepZonesField, this::updateLiveTest);
         addDocListener(keepSubstringsField, this::updateLiveTest);
         addDocListener(platformWordsField, this::updateLiveTest);
-        platformToLocalRefBox.addActionListener(e -> updateLiveTest());
+        platformToLocalRefBox.addActionListener(e -> {
+            platformFromMappedBox.setEnabled(platformToLocalRefBox.isSelected());
+            updateLiveTest();
+        });
 
         updateLiveTest();
         pack();
@@ -293,6 +301,7 @@ public class GtfsProfileEditorDialog extends JDialog {
         topBar.add(ruleFilterField);
         JPanel platformBar = new JPanel(new GridBagLayout());
         platformBar.add(platformToLocalRefBox, GBC.eol().insets(0, 0, 4, 2));
+        platformBar.add(platformFromMappedBox, GBC.eol().insets(16, 0, 4, 2));
         platformBar.add(new JLabel(tr("Platform words:")), GBC.std().insets(4, 0, 6, 4));
         platformBar.add(platformWordsField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 0, 4, 4));
         JPanel north = new JPanel(new BorderLayout());
@@ -547,8 +556,15 @@ public class GtfsProfileEditorDialog extends JDialog {
         }
     }
 
+    /** Returns what the choice for the stops that are mapped already does. */
+    static String mappedPlatformsText(String operatorNameKey) {
+        return operatorNameKey.isEmpty() ? tr("Also for the stops that are mapped with the number in their name")
+            : tr("Also for the stops that are mapped with the number in their name, and put the whole name in {0}", operatorNameKey);
+    }
+
     private PlatformInName platformSetting() {
-        return new PlatformInName(platformToLocalRefBox.isSelected(), splitCsv(platformWordsField.getText()));
+        return new PlatformInName(platformToLocalRefBox.isSelected(), platformFromMappedBox.isSelected(),
+            splitCsv(platformWordsField.getText()));
     }
 
     private GtfsNameConverter buildConverter() {

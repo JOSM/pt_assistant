@@ -652,6 +652,9 @@ public final class GtfsOsmIntegrator {
                 target.put(entry.getKey(), entry.getValue());
             }
         }
+        fromName = activeProfile.getPlatformInName().nameOnly(fromName);
+        toName = activeProfile.getPlatformInName().nameOnly(toName);
+        Map<String, String> before = target.getKeys();
         target.put("type", "route");
         target.put("route", mode);
         target.put("public_transport:version", "2");
@@ -684,9 +687,14 @@ public final class GtfsOsmIntegrator {
             if (!route.getShortName().isEmpty() && !fromName.isEmpty() && !toName.isEmpty()) {
                 target.put("name", names.compose(target.getKeys()));
             }
-        } else if (names.nameTag() == RouteNames.NameTag.REMOVE && target.hasKey("name")
-            && RouteNames.isComposed(target.get("name"), target.getKeys())) {
-            target.remove("name");
+        } else if (names.removesName()) {
+            if (target.hasKey("name") && RouteNames.isComposed(target.get("name"), target.getKeys())) {
+                target.remove("name");
+            }
+            String note = names.note(before, target.getKeys());
+            if (note != null) {
+                target.put("note", note);
+            }
         }
         target.put("gtfs:route_id", variant.getRouteId());
         if (!variant.getShapeId().isEmpty()) {

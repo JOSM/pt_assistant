@@ -41,7 +41,9 @@ public record RouteNames(NameTag nameTag, Layout layout, String separator, boole
         /** It stays as it is; a new route has none. */
         KEEP,
         /** It is removed if it only repeats other tags; a new route has none. */
-        REMOVE
+        REMOVE,
+        /** As with {@link #REMOVE}, and the name that follows from the other tags goes in {@code note}. */
+        NOTE
     }
 
     /** What comes in front of the termini. */
@@ -78,6 +80,25 @@ public record RouteNames(NameTag nameTag, Layout layout, String separator, boole
         }
         String operator = value(tags, "operator").isEmpty() ? value(tags, "network") : value(tags, "operator");
         return (operator.isEmpty() ? "" : operator + " - ") + ref + " - " + way;
+    }
+
+    /** Returns whether a name tag that only repeats other tags is removed. */
+    boolean removesName() {
+        return nameTag == NameTag.REMOVE || nameTag == NameTag.NOTE;
+    }
+
+    /**
+     * Returns the note for a route, if its name goes there.
+     *
+     * @param before the tags the route has now
+     * @param after the tags it gets
+     * @return the note; null if it stays as it is, also because a mapper wrote something else in it
+     */
+    String note(Map<String, String> before, Map<String, String> after) {
+        String note = value(before, "note");
+        String name = nameTag == NameTag.NOTE ? compose(after) : "";
+        boolean ours = note.isEmpty() || isComposed(note, before) || isComposed(note, after);
+        return name.isEmpty() || name.equals(note) || !ours ? null : name;
     }
 
     /**
@@ -121,6 +142,7 @@ public record RouteNames(NameTag nameTag, Layout layout, String separator, boole
             case WRITE -> tr("Routes get a name tag such as {0}", example);
             case KEEP -> tr("The name tag of routes stays as it is; JOSM shows routes without one as {0}", example);
             case REMOVE -> tr("Routes get no name tag; JOSM shows them as {0}", example);
+            case NOTE -> tr("Routes get no name tag, but a note such as {0}", example);
         }, via ? tr("Routes that differ only on the way get a via tag") : tr("Routes get no via tag"));
     }
 }

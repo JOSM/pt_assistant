@@ -268,8 +268,16 @@ final class GtfsFeedWizard {
                 names.get(0)));
             JCheckBox box = new JCheckBox(tr("Put it in local_ref: name={0}, local_ref={1}", split.name(),
                 split.platform()), setup.platformToLocalRef);
-            box.addActionListener(e -> setup.platformToLocalRef = box.isSelected());
-            panel.add(box, GBC.eol().insets(8, 0, 0, 4));
+            JCheckBox mapped = new JCheckBox(GtfsProfileEditorDialog.mappedPlatformsText(setup.result().getStopOperatorNameKey()),
+                setup.platformFromMapped);
+            mapped.setEnabled(setup.platformToLocalRef);
+            mapped.addActionListener(e -> setup.platformFromMapped = mapped.isSelected());
+            box.addActionListener(e -> {
+                setup.platformToLocalRef = box.isSelected();
+                mapped.setEnabled(box.isSelected());
+            });
+            panel.add(box, GBC.eol().insets(8, 0, 0, 0));
+            panel.add(mapped, GBC.eol().insets(24, 0, 0, 4));
         }
         heading(panel, tr("First and last stop"));
         paragraph(panel, GtfsFeedSetup.endStopRolesHelp());

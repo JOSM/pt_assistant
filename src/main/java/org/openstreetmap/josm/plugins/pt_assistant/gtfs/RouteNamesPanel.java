@@ -21,7 +21,8 @@ class RouteNamesPanel extends JPanel {
 
     private final JComboBox<String> nameTag = new JComboBox<>(new String[] {
         tr("write the name that follows from the other tags"), tr("leave as it is; new routes get none"),
-        tr("remove if it only repeats other tags; new routes get none")});
+        tr("remove if it only repeats other tags; new routes get none"),
+        tr("the same, and write the name that follows from the other tags in note")});
     private final JComboBox<String> layout = new JComboBox<>(new String[] {
         tr("vehicle and number: Bus 5: ..."), tr("operator and number: Operator - 5 - ...")});
     private final JComboBox<String> separator = new JComboBox<>(RouteNames.SEPARATORS.toArray(new String[0]));

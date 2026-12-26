@@ -22,7 +22,7 @@ import org.openstreetmap.josm.spi.preferences.Config;
 
 class PlatformInNameTest {
 
-    private static final PlatformInName DUTCH = new PlatformInName(true,
+    private static final PlatformInName DUTCH = new PlatformInName(true, false,
         List.of("perron", "tramperron", "perr.", "p.", "quai"));
 
     @BeforeAll
@@ -60,7 +60,7 @@ class PlatformInNameTest {
         assertNull(split("Kerkstraat 12"));
         assertNull(split("Sp. 3"));
         assertNull(split("Perron 3"));
-        assertNull(new PlatformInName(true, List.of()).split("Oostende Station perron 4"));
+        assertNull(new PlatformInName(true, false, List.of()).split("Oostende Station perron 4"));
     }
 
     @Test
@@ -92,6 +92,37 @@ class PlatformInNameTest {
         GtfsStopChangeAnalyzer.nameEdit(Map.of("name", "Oostende"), "", "Oostende Station perron 4",
             DUTCH.withToLocalRef(false), edits);
         assertEquals(Map.of("name", "Oostende Station perron 4"), edits);
+    }
+
+    private static Map<String, String> edit(Map<String, String> tags, String gtfsName) {
+        Map<String, String> edits = new HashMap<>();
+        GtfsStopChangeAnalyzer.nameEdit(tags, "name:De_Lijn", gtfsName, DUTCH.withMappedToo(true), edits);
+        TagEdits.dropNoOps(tags, edits);
+        return edits;
+    }
+
+    @Test
+    void aMappedStopLosesTheNumberInItsNameIfTheProfileSaysSo() {
+        String whole = "Oostende Station perron 4";
+        Map<String, String> all = Map.of("name", "Oostende Station", "local_ref", "4", "name:De_Lijn", whole);
+        assertEquals(all, edit(Map.of("name", whole), whole));
+        // only what is not there yet
+        assertEquals(Map.of("name:De_Lijn", whole), edit(Map.of("name", "Oostende Station", "local_ref", "4"), whole));
+        assertEquals(Map.of(), edit(all, whole));
+        // a name of its own stays, without the number
+        assertEquals(Map.of("name", "Seaside Terminal", "local_ref", "4"),
+            edit(Map.of("name", "Seaside Terminal perron 4", "name:De_Lijn", whole), whole));
+        // without a platform number nothing is added
+        assertEquals(Map.of(), edit(Map.of("name", "Oostende Markt"), "Oostende Markt"));
+        // it does not go without the other switch
+        assertFalse(DUTCH.withMappedToo(true).withToLocalRef(false).mappedToo());
+    }
+
+    @Test
+    void theTerminiOfARouteHaveTheNameOfTheStop() {
+        assertEquals("Oostende Station", DUTCH.nameOnly("Oostende Station perron 4"));
+        assertEquals("Oostende Station perron 4", DUTCH.withToLocalRef(false).nameOnly("Oostende Station perron 4"));
+        assertEquals("", DUTCH.nameOnly(""));
     }
 
     @Test

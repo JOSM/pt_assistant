@@ -43,6 +43,7 @@ class GtfsFeedSetup {
     String pattern = "";
     String replacement = "$1";
     boolean platformToLocalRef;
+    boolean platformFromMapped;
     boolean leftHand;
     RouteNames routeNames;
 
@@ -69,6 +70,7 @@ class GtfsFeedSetup {
         }
         agencies = new GtfsProfileEditorDialog.AgencyTableModel(known, agencyNames);
         platformToLocalRef = base.getPlatformInName().toLocalRef();
+        platformFromMapped = base.getPlatformInName().mappedToo();
         leftHand = base.isLeftHandTraffic();
         routeNames = base.getRouteNames();
         GtfsStopRefRule rule = base.getStopRefRule();
@@ -161,7 +163,8 @@ class GtfsFeedSetup {
         if (ruleError() == null) {
             p = p.withStopRefRule(rule());
         }
-        return p.withPlatformInName(p.getPlatformInName().withToLocalRef(platformToLocalRef))
+        return p.withPlatformInName(p.getPlatformInName().withToLocalRef(platformToLocalRef)
+            .withMappedToo(platformFromMapped))
             .withLeftHandTraffic(leftHand).withRouteNames(routeNames);
     }
 
@@ -202,6 +205,10 @@ class GtfsFeedSetup {
         if (platformToLocalRef != base.getPlatformInName().toLocalRef()) {
             out.add(platformToLocalRef ? tr("Platform numbers in stop names go to local_ref")
                 : tr("Platform numbers stay in the stop names"));
+        }
+        if (p.getPlatformInName().mappedToo() != base.getPlatformInName().mappedToo()) {
+            out.add(p.getPlatformInName().mappedToo() ? tr("Stops that are mapped with a platform number in their name lose it too")
+                : tr("Stops that are mapped with a platform number in their name keep it"));
         }
         if (leftHand != base.isLeftHandTraffic()) {
             out.add(leftHand ? tr("Vehicles drive on the left") : tr("Vehicles drive on the right"));

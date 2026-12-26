@@ -570,12 +570,13 @@ public final class GtfsStopChangeAnalyzer {
         }
         String osmName = safe(tags.get("name"));
         String osmOpName = opNameKey.isEmpty() ? "" : safe(tags.get(opNameKey));
-        // a stop mapped with the platform number in its name, or in local_ref, stays so; the profile only decides
-        // which way a name goes that changes anyway
+        // a stop mapped with the platform number in its name, or in local_ref, stays so, unless the profile says that
+        // these change too; else it only decides which way a name goes that changes anyway
         PlatformInName.Split split = platform.split(gtfsName);
+        boolean move = split != null && platform.mappedToo();
         String name = gtfsName;
-        if (split != null && !osmName.equalsIgnoreCase(gtfsName)
-            && (platform.toLocalRef() || osmName.equalsIgnoreCase(split.name()))) {
+        if (split != null && (move || !osmName.equalsIgnoreCase(gtfsName)
+            && (platform.toLocalRef() || osmName.equalsIgnoreCase(split.name())))) {
             name = split.name();
             if (!split.platform().equalsIgnoreCase(safe(tags.get("local_ref")))) {
                 edits.put("local_ref", split.platform());
@@ -584,8 +585,11 @@ public final class GtfsStopChangeAnalyzer {
         boolean ownOpName = !osmOpName.isEmpty() && !osmOpName.equals(osmName);
         if (!ownOpName || shouldUpdateBaseName(osmName, osmOpName, name)) {
             edits.put("name", name);
+        } else if (move) {
+            // a name of its own, which only loses the number
+            edits.put("name", platform.nameOnly(osmName));
         }
-        if (!osmOpName.isEmpty()) {
+        if (!osmOpName.isEmpty() || move && !opNameKey.isEmpty()) {
             edits.put(opNameKey, gtfsName);
         }
     }

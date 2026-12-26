@@ -15,6 +15,7 @@ import org.openstreetmap.josm.data.osm.IPrimitive;
 import org.openstreetmap.josm.data.osm.IRelation;
 import org.openstreetmap.josm.data.osm.IWay;
 import org.openstreetmap.josm.data.osm.NameFormatterHook;
+import org.openstreetmap.josm.data.preferences.StringProperty;
 import org.openstreetmap.josm.gui.tagging.presets.TaggingPresetNameTemplateList;
 
 /**
@@ -25,6 +26,8 @@ public final class TransportNameFormat implements NameFormatterHook {
 
     private static final Set<String> MODES = Set.of("bus", "coach", "trolleybus", "share_taxi", "tram", "light_rail",
         "subway", "train", "monorail", "ferry", "funicular", "aerialway");
+    /** How the platform number is written behind the name of a stop. */
+    static final StringProperty PLATFORM_FORMAT = new StringProperty("pt_assistant.stop-name.platform-format", "({0})");
     private static volatile Known known;
 
     /** How routes are named, by operator, by reference key and for those of no known feed. */
@@ -167,7 +170,7 @@ public final class TransportNameFormat implements NameFormatterHook {
         int before = name.length() - platform.length() - 1;
         boolean there = before >= 0 && !Character.isLetterOrDigit(name.charAt(before))
             && name.regionMatches(true, before + 1, platform, 0, platform.length());
-        return there ? name : name + " (" + platform + ")";
+        return there ? name : name + " " + PLATFORM_FORMAT.get().replace("{0}", platform);
     }
 
     private static boolean isStop(IPrimitive p) {
