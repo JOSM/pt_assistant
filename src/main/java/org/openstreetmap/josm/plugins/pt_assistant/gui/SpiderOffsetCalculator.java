@@ -108,6 +108,85 @@ public final class SpiderOffsetCalculator {
         return result;
     }
 
+    /** Stretches shorter than this on the screen, in pixels, are left out: beside the line they only make it wild. */
+    private static final double SHORTEST_PX = 2;
+    /** At a corner the line is at most this many times further away than beside the stretches there. */
+    private static final double LONGEST_CORNER = 1.5;
+
+    /**
+     * Returns the line beside a polyline, which can be at another distance for each of its stretches. It stays at
+     * that distance in a bend, and goes around the end where the polyline turns back.
+     *
+     * @param points the points of the polyline
+     * @param offsets for each stretch, how far beside it the line is in pixels: to the right on the screen, seen in the
+     *        direction of the polyline, or to the left if negative
+     * @return the points of the line beside it
+     */
+    public static List<OffsetPoint> offsetStretches(List<OffsetPoint> points, List<Double> offsets) {
+        List<OffsetPoint> kept = new ArrayList<>();
+        List<Double> keptOffsets = new ArrayList<>();
+        for (int i = 0; i < points.size(); i++) {
+            OffsetPoint p = points.get(i);
+            OffsetPoint last = kept.isEmpty() ? null : kept.get(kept.size() - 1);
+            if (last != null && Math.hypot(p.x() - last.x(), p.y() - last.y()) < SHORTEST_PX) {
+                continue;
+            }
+            kept.add(p);
+            if (last != null) {
+                keptOffsets.add(offsets.get(i - 1));
+            }
+        }
+        List<OffsetPoint> out = new ArrayList<>();
+        for (int i = 0; i < kept.size() && kept.size() > 1; i++) {
+            OffsetPoint p = kept.get(i);
+            OffsetPoint before = i == 0 ? null : normal(kept.get(i - 1), p);
+            OffsetPoint after = i == kept.size() - 1 ? null : normal(p, kept.get(i + 1));
+            OffsetPoint corner = before == null || after == null ? null
+                : corner(before, keptOffsets.get(i - 1), after, keptOffsets.get(i));
+            if (corner != null) {
+                out.add(new OffsetPoint(p.x() + corner.x(), p.y() + corner.y()));
+                continue;
+            }
+            if (before != null) {
+                double d = keptOffsets.get(i - 1);
+                out.add(new OffsetPoint(p.x() + before.x() * d, p.y() + before.y() * d));
+            }
+            if (after != null) {
+                double d = keptOffsets.get(i);
+                out.add(new OffsetPoint(p.x() + after.x() * d, p.y() + after.y() * d));
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Returns where the lines beside two stretches meet, as seen from the point between the stretches.
+     *
+     * @return null if they do not meet, or too far away
+     */
+    private static OffsetPoint corner(OffsetPoint before, double beforeOffset, OffsetPoint after, double afterOffset) {
+        double turn = before.x() * after.y() - before.y() * after.x();
+        boolean straight = Math.abs(turn) < 0.2 && before.x() * after.x() + before.y() * after.y() > 0;
+        if (straight) {
+            double x = (before.x() + after.x()) / 2;
+            double y = (before.y() + after.y()) / 2;
+            double scale = beforeOffset / (x * x + y * y);
+            return beforeOffset == afterOffset ? new OffsetPoint(x * scale, y * scale) : null;
+        }
+        double x = (beforeOffset * after.y() - afterOffset * before.y()) / turn;
+        double y = (afterOffset * before.x() - beforeOffset * after.x()) / turn;
+        return Math.hypot(x, y) <= LONGEST_CORNER * Math.max(Math.abs(beforeOffset), Math.abs(afterOffset))
+            ? new OffsetPoint(x, y) : null;
+    }
+
+    /** Returns the vector of length 1 that points to the right of the way from one point to another. */
+    private static OffsetPoint normal(OffsetPoint from, OffsetPoint to) {
+        double dx = to.x() - from.x();
+        double dy = to.y() - from.y();
+        double length = Math.hypot(dx, dy);
+        return new OffsetPoint(-dy / length, dx / length);
+    }
+
     /**
      * Collects the sorted list of route relations traversing each {@link Way}.
      */

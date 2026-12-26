@@ -24,7 +24,7 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
 import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
-import org.openstreetmap.josm.plugins.pt_assistant.gui.LegMixPlanner;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.LegLanePlanner;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.NetworkLevelsPlanner;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Leg;
 import org.openstreetmap.josm.plugins.pt_assistant.network.LineColors;
@@ -291,7 +291,7 @@ final class StopsBesideWays {
      * Returns the leg that a row is part of: from the row of a stop up to the one before the next stop.
      *
      * @param row the row
-     * @return the number of the leg, which has {@link LegMixPlanner#legColour} on the map; -1 before the first and
+     * @return the number of the leg, which has {@link LegLanePlanner#legColour} on the map; -1 before the first and
      * after the last stop
      */
     int leg(int row) {
