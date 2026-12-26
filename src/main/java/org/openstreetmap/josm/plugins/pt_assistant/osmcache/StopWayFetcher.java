@@ -28,12 +28,25 @@ public final class StopWayFetcher {
 
     /** Returns the ways near the points (with their nodes), downloaded now; never null. */
     public static DataSet fetch(List<LatLon> points, String routeMode) throws IOException {
+        return fetch(points, routeMode, RADIUS_METRES);
+    }
+
+    /**
+     * Downloads the ways near the points, with their nodes.
+     *
+     * @param points the points
+     * @param routeMode the value of the {@code route} tag, which says what ways are suitable
+     * @param metres how far from the points the ways may be
+     * @return the ways; never null
+     * @throws IOException if they cannot be downloaded
+     */
+    public static DataSet fetch(List<LatLon> points, String routeMode, double metres) throws IOException {
         DataSet ds = new DataSet();
         if (points.isEmpty()) {
             return ds;
         }
         try {
-            OsmCacheUpdater.OverpassResult result = OsmCacheUpdater.runOverpass(buildQuery(points, routeMode));
+            OsmCacheUpdater.OverpassResult result = OsmCacheUpdater.runOverpass(buildQuery(points, routeMode, metres));
             if (result.error() == null) {
                 return result.dataSet();
             }
@@ -45,7 +58,7 @@ public final class StopWayFetcher {
             // stops close together share one area
             for (OsmCacheDb.BBox area : OsmApiFallback.clusterBoxes(
                     points.stream().map(p -> new double[] {p.lat(), p.lon()}).toList(),
-                    API_BOX_METRES, OsmApiFallback.MAX_SPAN_DEG)) {
+                    Math.max(API_BOX_METRES, metres), OsmApiFallback.MAX_SPAN_DEG)) {
                 OsmApiFallback.download(area, ds);
             }
         } catch (org.openstreetmap.josm.io.OsmTransferException e) {
@@ -55,10 +68,14 @@ public final class StopWayFetcher {
     }
 
     static String buildQuery(List<LatLon> points, String routeMode) {
+        return buildQuery(points, routeMode, RADIUS_METRES);
+    }
+
+    private static String buildQuery(List<LatLon> points, String routeMode, double metres) {
         StringBuilder q = new StringBuilder("[out:xml][timeout:60];\n(\n");
         List<String> filters = StopWayFinder.overpassWayFilters(routeMode);
         for (LatLon p : points) {
-            String around = String.format(Locale.ROOT, "(around:%.0f,%.7f,%.7f)", RADIUS_METRES, p.lat(), p.lon());
+            String around = String.format(Locale.ROOT, "(around:%.0f,%.7f,%.7f)", metres, p.lat(), p.lon());
             for (String f : filters) {
                 q.append("  way").append(around).append(f).append(";\n");
             }

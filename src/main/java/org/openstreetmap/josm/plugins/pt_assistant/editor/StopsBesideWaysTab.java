@@ -20,15 +20,18 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.beans.PropertyChangeListener;
+import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.IntSupplier;
+import java.util.stream.IntStream;
 
 import javax.swing.AbstractAction;
 import javax.swing.AbstractButton;
@@ -39,6 +42,7 @@ import javax.swing.InputMap;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
@@ -56,10 +60,15 @@ import javax.swing.table.TableCellRenderer;
 
 import org.openstreetmap.josm.actions.AutoScaleAction;
 import org.openstreetmap.josm.actions.ExpertToggleAction;
+import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.preferences.BooleanProperty;
+import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.ScrollViewport;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.MemberRoleCellEditor;
@@ -74,13 +83,16 @@ import org.openstreetmap.josm.gui.dialogs.relation.actions.MoveDownAction;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.MoveUpAction;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.ReverseAction;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
+import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.tagging.ac.AutoCompletionManager;
 import org.openstreetmap.josm.gui.util.TableHelper;
 import org.openstreetmap.josm.gui.widgets.PopupMenuLauncher;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.TrackRoads;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton.Bar;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Problem;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Row;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.LegMixPlanner;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopWayFetcher;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.tools.ImageProvider;
 import org.openstreetmap.josm.tools.Logging;
@@ -239,7 +251,7 @@ public final class StopsBesideWaysTab extends JPanel {
 
         JToolBar memberTools = new JToolBar(SwingConstants.VERTICAL);
         Map<Bar, List<AbstractButton>> buttons = buttons(original.memberTools(),
-            List.of(new GapAction(false), new GapAction(true)));
+            List.of(new GapAction(false), new GapAction(true), new AddWaysAction()));
         boolean windowHasTools = original.windowTools() != null;
         if (windowHasTools) {
             relationTools.addSeparator();
@@ -514,6 +526,118 @@ public final class StopsBesideWaysTab extends JPanel {
         }
     }
 
+    /** Adds the ways next to the stops that are not at any way of the route yet. */
+    private final class AddWaysAction extends AbstractAction implements EditorButton.Placed {
+        private static final long serialVersionUID = 1L;
+        private boolean busy;
+
+        AddWaysAction() {
+            putValue(NAME, tr("Add the ways next to the stops"));
+            putValue(SHORT_DESCRIPTION, tr("Add the ways next to the stops that have none yet: "
+                + "to the selected ones of these stops, or to all of them if none is selected"));
+            new ImageProvider("dialogs/relation", "ways_at_stops.svg").getResource().attachImageIcon(this, true);
+            ways.getModel().addTableModelListener(e -> update());
+            update();
+        }
+
+        @Override
+        public EditorButton place() {
+            return EditorButton.ADD_WAYS;
+        }
+
+        private void update() {
+            setEnabled(!busy && !layout.stopsWithoutWay(Set.of()).isEmpty());
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            refresh();
+            Relation route = access.getEditor().getRelation();
+            if (route == null || route.getDataSet() == null) {
+                return;
+            }
+            List<List<Integer>> without = layout.stopsWithoutWay(selected());
+            Set<OsmPrimitive> chosen = new HashSet<>();
+            without.forEach(stop -> stop.forEach(i -> chosen.add(layout.member(i).getMember())));
+            List<LatLon> points = WaysAtStops.toDownload(route, currentMembers(), without);
+            if (points.isEmpty()) {
+                add(route, chosen);
+                return;
+            }
+            busy = true;
+            update();
+            String mode = route.get("route");
+            new Notification(trn("Downloading the ways next to {0} stop…", "Downloading the ways next to {0} stops…",
+                without.size(), without.size())).setIcon(JOptionPane.INFORMATION_MESSAGE).show();
+            MainApplication.worker.submit(() -> {
+                DataSet fresh = null;
+                try {
+                    fresh = StopWayFetcher.fetch(points, mode, WaysAtStops.METRES);
+                } catch (IOException | RuntimeException ex) {
+                    Logging.warn(ex);
+                }
+                DataSet downloaded = fresh;
+                SwingUtilities.invokeLater(() -> downloaded(route, chosen, downloaded));
+            });
+        }
+
+        private void downloaded(Relation route, Set<OsmPrimitive> chosen, DataSet fresh) {
+            busy = false;
+            update();
+            OsmDataLayer layer = MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class).stream()
+                .filter(l -> l.getDataSet() == route.getDataSet()).findFirst().orElse(null);
+            // the editor or the layer can be closed in the meantime
+            if (layer == null || route.isDeleted() || !StopsBesideWaysTab.this.original.tabs().isShowing()) {
+                return;
+            }
+            if (fresh == null) {
+                new Notification(tr("Could not download the ways next to the stops, so only those that are loaded are used."))
+                    .setIcon(JOptionPane.WARNING_MESSAGE).show();
+            } else {
+                layer.mergeFrom(fresh);
+            }
+            add(route, chosen);
+        }
+
+        /** Adds the ways to the members in the editor, where they are not saved yet. */
+        private void add(Relation route, Set<OsmPrimitive> chosen) {
+            // the members can be others than before the download
+            refresh();
+            List<List<Integer>> without = layout.stopsWithoutWay(Set.of()).stream()
+                .filter(stop -> stop.stream().anyMatch(i -> chosen.contains(layout.member(i).getMember()))).toList();
+            WaysAtStops.Result found = WaysAtStops.find(route, currentMembers(), without, TrackRoads.guideFor(route));
+            Set<Way> added = new HashSet<>(found.added());
+            List<Integer> places = IntStream.range(0, found.members().size())
+                .filter(i -> found.members().get(i).isWay() && added.contains(found.members().get(i).getWay())).boxed().toList();
+            // from the first one on, as each place is that among the members with the ones before it
+            places.forEach(i -> members.addMembersBeforeIdx(List.of(found.members().get(i).getMember()), i));
+            // JOSM may have taken a role from a preset
+            members.updateRole(places.stream().mapToInt(Integer::intValue).toArray(), "");
+            refresh();
+            if (!places.isEmpty()) {
+                members.setSelectedMembersIdx(places);
+                ways.showWithNext(places.get(0));
+            }
+            new Notification(message(found)).setIcon(JOptionPane.INFORMATION_MESSAGE).show();
+        }
+
+        private String message(WaysAtStops.Result found) {
+            int count = found.added().size();
+            List<String> text = new ArrayList<>();
+            text.add(count == 0 ? tr("No ways were added.")
+                : trn("Added {0} way. It is selected.", "Added {0} ways. They are selected.", count, count));
+            if (found.guesses() > 0) {
+                text.add(trn("For {0} stop it is a guess, as there is more than one way near it.",
+                    "For {0} stops it is a guess, as there is more than one way near them.", found.guesses(), found.guesses()));
+            }
+            if (found.without() > 0) {
+                text.add(trn("There is no suitable way near {0} stop.", "There is no suitable way near {0} stops.",
+                    found.without(), found.without()));
+            }
+            return String.join(" ", text);
+        }
+    }
+
     /** Reverses the ways among the ways and the stops among the stops. */
     private final class ReverseColumns extends ColumnAction {
         private static final long serialVersionUID = 1L;
@@ -578,12 +702,17 @@ public final class StopsBesideWaysTab extends JPanel {
     // ------------------------------------------------------------------ the two columns
 
     private StopsBesideWays arrange() {
+        Relation route = access.getEditor().getRelation();
+        return new StopsBesideWays(route == null ? new Relation() : route, currentMembers());
+    }
+
+    /** Returns the members as they are in the editor. */
+    private List<RelationMember> currentMembers() {
         List<RelationMember> list = new ArrayList<>();
         for (int i = 0; i < members.getRowCount(); i++) {
             list.add(members.getValue(i));
         }
-        Relation route = access.getEditor().getRelation();
-        return new StopsBesideWays(route == null ? new Relation() : route, list);
+        return list;
     }
 
     /** Several changes that follow on each other are shown at once. */

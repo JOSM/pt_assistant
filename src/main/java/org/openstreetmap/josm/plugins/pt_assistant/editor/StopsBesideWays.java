@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
@@ -147,6 +148,22 @@ final class StopsBesideWays {
     /** Returns the number of the stop, which a stop_position shares with its platform; 0 if it has none. */
     int number(int index) {
         return numbers[index];
+    }
+
+    /**
+     * Returns the stops that are not at any way of the route.
+     *
+     * @param selected the selected members; if stops without a way are among them, it is only about those
+     * @return the members, a stop_position together with its platform
+     */
+    List<List<Integer>> stopsWithoutWay(Collection<Integer> selected) {
+        Map<Integer, List<Integer>> found = new TreeMap<>();
+        rows.stream().filter(r -> r.problem() == Problem.NO_WAY).map(Row::stop).sorted().forEach(i ->
+            // one that has no number is on its own
+            found.computeIfAbsent(numbers[i] > 0 ? numbers[i] : -1 - i, k -> new ArrayList<>()).add(i));
+        List<List<Integer>> all = found.values().stream().sorted(Comparator.comparing(stop -> stop.get(0))).toList();
+        List<List<Integer>> own = all.stream().filter(stop -> stop.stream().anyMatch(selected::contains)).toList();
+        return own.isEmpty() ? all : own;
     }
 
     // ------------------------------------------------------------------ the rows
