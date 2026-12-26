@@ -483,10 +483,10 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
             .map(org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedLegs.Leg::ways).toList());
         for (int i = 0; i < cached.size(); i++) {
             Color colour = withOpacity(LegLanePlanner.lighter(LegLanePlanner.legColour(i)), Math.max(opacity, 70));
-            List<List<org.openstreetmap.josm.data.coor.LatLon>> ways = cached.get(i).ways();
+            List<org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedLegs.CachedWay> ways = cached.get(i).ways();
             for (int w = 0; w < ways.size(); w++) {
                 List<SpiderOffsetCalculator.OffsetPoint> points = new ArrayList<>();
-                for (org.openstreetmap.josm.data.coor.LatLon p : ways.get(w)) {
+                for (org.openstreetmap.josm.data.coor.LatLon p : ways.get(w).line(r.getDataSet())) {
                     Point pt = mv.getPoint(p);
                     points.add(new SpiderOffsetCalculator.OffsetPoint(pt.x, pt.y));
                 }
