@@ -966,6 +966,11 @@ public final class StopsBesideWaysTab extends JPanel {
             } else if (!ofStops && r.way() < 0 && column == 1 && c instanceof JLabel label) {
                 label.setText(tr("no way for this stop"));
                 label.setForeground(PROBLEM_COLOR);
+            } else if (!ofStops && !blank && layout.beyondStops(member) != 0) {
+                c.setForeground(PROBLEM_COLOR);
+                ((JComponent) c).setToolTipText(layout.beyondStops(member) < 0
+                    ? tr("This way comes before the first stop of the route")
+                    : tr("This way comes after the last stop of the route"));
             }
             if (ofStops && column == 0 && layout.leg(row) >= 0) {
                 Color leg = LegMixPlanner.legColour(layout.leg(row));
@@ -1039,6 +1044,8 @@ public final class StopsBesideWaysTab extends JPanel {
                 } else if (layout.isComplete()) {
                     label.setIcon(ImageProvider.get("misc", "green_check", ImageProvider.ImageSizes.SMALLICON));
                     label.setToolTipText(tr("The ways are connected from the first one to the last one, and all stops are at one of them"));
+                } else if (layout.allWaysKnown() && layout.hasWaysBeyondStops()) {
+                    label.setToolTipText(tr("The ways are connected, but there are ways before the first or after the last stop"));
                 } else if (layout.allWaysKnown()) {
                     label.setToolTipText(tr("The ways are connected, but not all stops are at one of them in the right order yet"));
                 } else if (layout.rows().stream().anyMatch(r -> r.way() >= 0)) {

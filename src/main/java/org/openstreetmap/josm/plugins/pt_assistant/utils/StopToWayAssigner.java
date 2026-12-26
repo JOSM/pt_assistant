@@ -217,8 +217,7 @@ public final class StopToWayAssigner {
             platformNode = platform.getBBox().getCenter();
         }
 
-        return platform.getDataSet().getNodes().stream()
-            .filter(node -> platformBBox.bounds(node.getBBox())) // only nodes in BBox
+        return platform.getDataSet().searchNodes(platformBBox).stream()
             .flatMap(node -> node.getReferrers().stream()) // operate on the referrers of the nodes
             .map(referrer -> OsmPrimitiveType.WAY.equals(referrer.getType()) ? (Way) referrer : null) // keep only the ways
             .filter(Objects::nonNull)

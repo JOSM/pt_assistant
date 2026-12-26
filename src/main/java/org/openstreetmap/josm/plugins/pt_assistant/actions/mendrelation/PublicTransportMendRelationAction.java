@@ -1752,15 +1752,18 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 + "members first, in the order they had, then the ways in the order they are driven"));
         }
     }
-    /** Puts {@code updated} in the editor's member list, and starts the walk over from the first member. */
-    private void applyMembers(List<RelationMember> updated) {
-        memberTableModel.remove(java.util.stream.IntStream.range(0, memberTableModel.getRowCount()).toArray());
-        List<OsmPrimitive> primitives = new ArrayList<>();
-        updated.forEach(m -> primitives.add(m.getMember()));
-        memberTableModel.addMembersAtEnd(primitives);
+
+    private void listInEditor(List<RelationMember> updated) {
+        memberTableModel.remove(IntStream.range(0, memberTableModel.getRowCount()).toArray());
+        memberTableModel.addMembersAtEnd(updated.stream().map(RelationMember::getMember).collect(Collectors.toList()));
         for (int i = 0; i < updated.size(); i++) {
             memberTableModel.setValue(i, updated.get(i));
         }
+    }
+
+    /** Puts {@code updated} in the editor's member list, and starts the walk over from the first member. */
+    private void applyMembers(List<RelationMember> updated) {
+        listInEditor(updated);
         members = new ArrayList<>(updated);
         waysAlreadyPresent.clear();
         getListOfAllWays();
@@ -2102,7 +2105,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 last++;
             }
             if (last > first && progressOf(members.get(first).getWay()) - progressOf(members.get(last).getWay())
-                    >= MIN_BACKWARD_RUN_METRES) {
+                    >= MIN_BACKWARD_RUN_METRES && !isDrivenAsListed(first, last)) {
                 double back = progressOf(members.get(first).getWay()) - progressOf(members.get(last).getWay());
                 List<Way> ways = new ArrayList<>();
                 for (int i = last; i >= first; i--) {
@@ -2122,6 +2125,44 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             first = last + 1;
         }
         return turned;
+    }
+
+    /**
+     * Returns whether the track drives the ways one after the other in the order they are listed. On a road that it
+     * drives in both directions the nearest place on the track can be the one of the other direction, so that the
+     * way back looks as if it was listed backwards.
+     */
+    private boolean isDrivenAsListed(int first, int last) {
+        for (double start : passesOf(members.get(first).getWay())) {
+            double at = start;
+            double toNext = 0;
+            boolean follows = true;
+            for (int i = first + 1; i <= last && follows; i++) {
+                Way way = members.get(i).getWay();
+                toNext += (members.get(i - 1).getWay().getLength() + way.getLength()) / 2;
+                List<Double> passes = passesOf(way);
+                if (passes.isEmpty()) {
+                    continue; // its middle is not on the track; the ways around it tell
+                }
+                double from = at - SAME_PLACE_METRES;
+                // not a later round of the track: from one way to the next it is about as far as over the road
+                double to = at + toNext * 1.5 + 100;
+                Double next = passes.stream().filter(p -> p >= from && p <= to).findFirst().orElse(null);
+                follows = next != null;
+                at = follows ? Math.max(at, next) : at;
+                toNext = 0;
+            }
+            if (follows) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Returns the places on the track where it passes the middle of the way. */
+    private List<Double> passesOf(Way way) {
+        return gpxGuide.track().passesMetres(way.getNode(way.getNodesCount() / 2).getCoor(),
+            GpxGuide.FOLLOW_THRESHOLD_METRES);
     }
 
     private boolean isOnTrack(int index) {
@@ -2942,6 +2983,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     variants.add(option);
                 }
             }
+            // the search also takes roads some way off the track, to get past a place where the track is off
+            sortAlongGpxFirst(variants);
             showOption0 = false;
             nextIndex = false;
             displayFixVariantsWithOverlappingWays(variants);
@@ -2993,7 +3036,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     .comparingInt((List<Way> path) -> gpxGuide != null && gpxGuide.followsPath(path) ? 0 : 1)
                     .thenComparingDouble(path -> path.stream().mapToDouble(Way::getLength).sum()));
             if (bridge.isEmpty()) {
-                displayFixVariantsWithOverlappingWays(directRoute);
+                List<List<Way>> variants = new ArrayList<>(directRoute);
+                // the other routes can leave the track here: a road that follows it stays on offer
+                parentWays.stream()
+                    .filter(parent -> alongGpx(Collections.singletonList(parent)) > 0)
+                    .filter(parent -> directRoute.stream().filter(path -> !path.isEmpty()).map(path -> path.get(0))
+                        .noneMatch(first -> first == parent || first == previewSources.get(parent)))
+                    .forEach(parent -> variants.add(Collections.singletonList(parent)));
+                sortAlongGpxFirst(variants);
+                displayFixVariantsWithOverlappingWays(variants);
                 return;
             }
         }
@@ -3014,9 +3065,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     variants.add(option);
                 }
             }
-            if (gpxGuide != null) {
-                variants.sort(Comparator.comparingInt(path -> gpxGuide.followsPath(path) ? 0 : 1));
-            }
+            sortAlongGpxFirst(variants);
             // in turn by turn mode the way back to the longer proposals stays on offer
             showOption0 = turnByTurn && directRoute != null && !directRoute.isEmpty();
             nextIndex = false;
@@ -4573,12 +4622,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     public Way findWayAfterChunk(Way way) {
         int others = otherRelationsOf(way);
-        SplitWayCommand result = SplitWayCommand.split(way, Collections.singletonList(currentNode),
-                Collections.emptyList());
+        SplitWayCommand result = splitMember(() -> SplitWayCommand.split(way, Collections.singletonList(currentNode),
+                Collections.emptyList()));
         if (result == null) {
             return null;
         }
-        UndoRedoHandler.getInstance().add(result);
         noteSplit(way, others, () -> tr("the route turns off in the middle of this way; only the part it travels stays "
             + "in the route"));
         List<Way> parts = Stream.concat(Stream.of(result.getOriginalWay()), result.getNewWays().stream())
@@ -4594,7 +4642,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     private void findWayafterchunkRoundabout(final Way way) {
         int others = otherRelationsOf(way);
-        final SplitWayCommand result = SplitWayCommand.splitWay(
+        final SplitWayCommand result = splitMember(() -> SplitWayCommand.splitWay(
             way,
             SplitWayCommand.buildSplitChunks(way, Collections.singletonList(currentNode)),
             Collections.emptyList(),
@@ -4602,9 +4650,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 .filter(w -> w.containsNode(way.lastNode()))
                 .findFirst()
                 .orElse(null)
-        );
+        ));
         if (result != null) {
-            UndoRedoHandler.getInstance().add(result);
             noteSplit(way, others, () -> tr("the route joins this way in the middle"));
         }
     }
@@ -4952,18 +4999,29 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     private String gpxBadge(List<Way> candidate) {
+        int along = alongGpx(candidate);
+        return along == 0 ? "" : along < 0 ? " " + tr("\u21C5 against GPX") : " " + tr("\u2713 GPX");
+    }
+
+    /** Returns 1 if the choice follows the GPX track, -1 if it is driven against it, and 0 if it is not on it. */
+    private int alongGpx(List<Way> candidate) {
         if (gpxGuide == null || candidate.isEmpty()) {
-            return "";
+            return 0;
         }
         if (candidate.size() > 1) {
-            return gpxGuide.followsPath(candidate) ? " " + tr("\u2713 GPX") : "";
+            return gpxGuide.followsPath(candidate) ? 1 : 0;
         }
         Way first = candidate.get(0);
         Node entry = candidateEntries.getOrDefault(first, currentNode);
         if (!gpxGuide.follows(first, entry)) {
-            return "";
+            return 0;
         }
-        return gpxGuide.travelDirection(first, entry) < 0 ? " " + tr("\u21C5 against GPX") : " " + tr("\u2713 GPX");
+        return gpxGuide.travelDirection(first, entry) < 0 ? -1 : 1;
+    }
+
+    /** Puts the choices that follow the GPX track first, and leaves the order as it is otherwise. */
+    private void sortAlongGpxFirst(List<List<Way>> choices) {
+        choices.sort(Comparator.comparingInt(choice -> alongGpx(choice) > 0 ? 0 : 1));
     }
 
     void displayFixVariantsWithOverlappingWays(List<List<Way>> fixVariants) {
@@ -5292,11 +5350,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return source.getNodes().equals(pieceNodes) ? source : null;
         }
         int others = otherRelationsOf(source);
-        SplitWayCommand split = SplitWayCommand.split(source, splitNodes, Collections.emptyList());
+        SplitWayCommand split = splitMember(() -> SplitWayCommand.split(source, splitNodes, Collections.emptyList()));
         if (split == null) {
             return null;
         }
-        UndoRedoHandler.getInstance().add(split);
         noteSplit(source, others, () -> tr("the route uses only the part of this way that you chose"));
         pendingSplitParts = Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
                 .collect(Collectors.toList());
@@ -5320,17 +5377,17 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         Node exit = approachExit != null && current.isFirstLastNode(approachExit) ? approachExit : current.lastNode();
         int others = otherRelationsOf(current);
-        SplitWayCommand split = SplitWayCommand.split(current, Collections.singletonList(join),
-                Collections.emptyList());
+        Command before = UndoRedoHandler.getInstance().getLastCommand();
+        SplitWayCommand split = splitMember(() -> SplitWayCommand.split(current, Collections.singletonList(join),
+                Collections.emptyList()));
         if (split == null) {
             return false;
         }
-        UndoRedoHandler.getInstance().add(split);
         List<Way> parts = Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream())
                 .collect(Collectors.toList());
         Way travelled = partConnectedToPreviousMember(parts, index, exit);
         if (travelled == null) {
-            UndoRedoHandler.getInstance().undo();
+            undoSplits(before);
             return false;
         }
         noteSplit(current, others, () -> tr("the way you chose leaves it in the middle; the part the route does not "
@@ -5377,6 +5434,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         boolean split = false;
         if (white.isInnerNode(join)) {
             int others = otherRelationsOf(white);
+            Command before = UndoRedoHandler.getInstance().getLastCommand();
             List<Way> parts = splitAt(white, join);
             if (parts.isEmpty()) {
                 return false;
@@ -5392,7 +5450,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 keep = partReaching(parts, join, prev >= 0 ? members.get(prev).getWay() : firstOrLastStop(true));
             }
             if (keep == null) {
-                UndoRedoHandler.getInstance().undo();
+                undoSplits(before);
                 return false;
             }
             journal().batch(tr("Split the ways where they meet, and kept the parts the route uses"));
@@ -5406,13 +5464,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         int greyIndex = getNextWayIndex(index);
         if (greyIndex < members.size() && grey.isInnerNode(join) && members.get(greyIndex).getWay() == grey) {
             int others = otherRelationsOf(grey);
+            save(); // the white way that was split: not to be undone with the grey one
+            Command before = UndoRedoHandler.getInstance().getLastCommand();
             List<Way> parts = splitAt(grey, join);
             if (!parts.isEmpty()) {
                 int after = getNextWayIndex(greyIndex);
                 Way keep = partReaching(parts, join,
                     after < members.size() ? members.get(after).getWay() : firstOrLastStop(false));
                 if (keep == null) {
-                    UndoRedoHandler.getInstance().undo();
+                    undoSplits(before);
                 } else {
                     if (!split) {
                         journal().batch(tr("Split the ways where they meet, and kept the parts the route uses"));
@@ -5437,8 +5497,54 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /** Splits {@code way} at {@code node} as one undoable step. @return all its parts, or empty if it failed */
-    private static List<Way> splitAt(Way way, Node node) {
-        return MendRelationWayOps.splitAt(way, node);
+    private List<Way> splitAt(Way way, Node node) {
+        SplitWayCommand split = splitMember(() -> SplitWayCommand.split(way, Collections.singletonList(node),
+            Collections.emptyList()));
+        return split == null ? List.of()
+            : Stream.concat(Stream.of(split.getOriginalWay()), split.getNewWays().stream()).collect(Collectors.toList());
+    }
+
+    /**
+     * Splits a way that may be in the route. JOSM then adds all parts to the relation, and an editor without unsaved
+     * changes reads the relation again; the helper goes on with the members it had, and then keeps one part of them.
+     * So the editor is made to list those members again: otherwise a part that is not kept stays in its list, or the
+     * part that is kept is in it twice. The members are saved first, as an editor with unsaved changes asks to create
+     * a conflict when the relation changes behind it.
+     *
+     * @param split makes the command, once the members are saved; it can be null
+     * @return the command, which was carried out
+     */
+    private SplitWayCommand splitMember(Supplier<SplitWayCommand> split) {
+        save();
+        boolean inStep = inStepWithEditor();
+        SplitWayCommand command = split.get();
+        if (command != null) {
+            UndoRedoHandler.getInstance().add(command);
+            if (inStep && !inStepWithEditor()) {
+                listInEditor(members);
+            }
+        }
+        return command;
+    }
+
+    /**
+     * Undoes splits of which no part was chosen, so that the editor lists the members as they were.
+     *
+     * @param before the last command before the splits; null if there was none
+     */
+    private void undoSplits(Command before) {
+        // without unsaved changes the editor follows the relation back
+        reloadEditor();
+        List<Command> commands = UndoRedoHandler.getInstance().getUndoCommands();
+        int count = commands.size() - 1 - commands.lastIndexOf(before);
+        if (count > 0) {
+            UndoRedoHandler.getInstance().undo(count);
+        }
+    }
+
+    /** Lets the editor read the members of the relation again. */
+    void reloadEditor() {
+        editor.reloadDataFromRelation();
     }
 
     /** Returns the one part joined end to end to the route way before member {@code index}, or null. */
@@ -5495,6 +5601,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      */
     private Map<Way, SplitSelection> prepareSplits(List<Way> ways, int approach, Node exit) {
         Map<Way, SplitSelection> selections = new HashMap<>();
+        save();
+        Command before = UndoRedoHandler.getInstance().getLastCommand();
         int splits = 0;
         for (Way preview : ways) {
             if (!previewSources.containsKey(preview)) {
@@ -5508,7 +5616,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
             if (selected == null) {
                 if (splits > 0) {
-                    UndoRedoHandler.getInstance().undo(splits);
+                    undoSplits(before);
                     noteSplitsUndone(splits);
                 }
                 return null;
@@ -5518,7 +5626,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         SplitSelection first = ways.isEmpty() ? null : selections.get(ways.get(0));
         if (first != null && !splitCurrentWayAtJunction(first.selected(), approach, exit)) {
             if (splits > 0) {
-                UndoRedoHandler.getInstance().undo(splits);
+                undoSplits(before);
                 noteSplitsUndone(splits);
             }
             return null;
@@ -5713,9 +5821,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
                     if (w1 != null && !brk) {
                         int others = otherRelationsOf(w1);
-                        SplitWayCommand result = SplitWayCommand.split(w1, breakNode, Collections.emptyList());
+                        Way whole = w1;
+                        List<Node> at = breakNode;
+                        SplitWayCommand result = splitMember(() -> SplitWayCommand.split(whole, at, Collections.emptyList()));
                         if (result != null) {
-                            UndoRedoHandler.getInstance().add(result);
                             noteSplit(w1, others, () -> tr("the route uses only the part of this way that you chose"));
                             if (result.getOriginalWay().getNodes().contains(w.firstNode())
                                     && result.getOriginalWay().getNodes().contains(w.lastNode()))

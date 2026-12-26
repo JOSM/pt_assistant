@@ -2,7 +2,6 @@
 package org.openstreetmap.josm.plugins.pt_assistant.data;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -183,8 +182,7 @@ public class PTStop extends RelationMember implements ILatLon {
         double by = platformCenter.getY() + 0.001;
         BBox platformBBox = new BBox(ax, ay, bx, by);
 
-        Collection<Node> allNodes = platform.getDataSet().getNodes();
-        for (Node currentNode : allNodes) {
+        for (Node currentNode : platform.getDataSet().searchNodes(platformBBox)) {
             if (checkNodeBelongstoWayorNot(platformBBox, currentNode)) {
                 potentialStopPositions.add(currentNode);
             }
@@ -290,8 +288,7 @@ public class PTStop extends RelationMember implements ILatLon {
 
         Set<Way> potentialWays = new HashSet<>();
 
-        Collection<Node> allNodes = platform.getDataSet().getNodes();
-        for (Node currentNode : allNodes) {
+        for (Node currentNode : platform.getDataSet().searchNodes(platformBBox)) {
             if (platformBBox.bounds(currentNode.getBBox())) {
                 Way referredWay = findWayForNode(currentNode, stop);
                 if (referredWay != null) {

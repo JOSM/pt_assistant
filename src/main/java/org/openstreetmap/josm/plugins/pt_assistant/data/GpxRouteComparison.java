@@ -110,6 +110,18 @@ public final class GpxRouteComparison {
             return indexed.project(point).progress;
         }
 
+        /**
+         * Returns how far along this track, in metres from its start, it passes {@code point}: more than one place
+         * for a road that is driven twice. One time that it passes can give several places next to each other.
+         *
+         * @param point the point
+         * @param within how close to the point the track has to come, in metres
+         * @return the places in ascending order
+         */
+        public List<Double> passesMetres(LatLon point, double within) {
+            return indexed.passes(point, within);
+        }
+
         private IndexedPolyline indexed() {
             return indexed;
         }
@@ -975,22 +987,8 @@ public final class GpxRouteComparison {
                     }
                 }
 
-                double ax = lon[i] * mPerDegLon;
-                double ay = lat[i] * METRES_PER_DEGREE_LAT;
-                double bx = lon[i + 1] * mPerDegLon;
-                double by = lat[i + 1] * METRES_PER_DEGREE_LAT;
-                double px = plon * mPerDegLon;
-                double py = plat * METRES_PER_DEGREE_LAT;
-
-                double dx = bx - ax;
-                double dy = by - ay;
-                double lenSq = dx * dx + dy * dy;
-                double t = lenSq == 0 ? 0.0 : Math.max(0.0, Math.min(1.0, ((px - ax) * dx + (py - ay) * dy) / lenSq));
-                double projX = ax + t * dx;
-                double projY = ay + t * dy;
-                double ex = px - projX;
-                double ey = py - projY;
-                double distSq = ex * ex + ey * ey;
+                double t = nearestOnSegment(i, plon * mPerDegLon, plat * METRES_PER_DEGREE_LAT, mPerDegLon);
+                double distSq = distanceSquared(i, t, plon * mPerDegLon, plat * METRES_PER_DEGREE_LAT, mPerDegLon);
 
                 if (distSq < bestDistSq) {
                     bestDistSq = distSq;
@@ -999,6 +997,37 @@ public final class GpxRouteComparison {
                 }
             }
             return new ProjectionResult(bestDist, bestProgress);
+        }
+
+        /** Returns the nearest point of each segment that comes close enough, as metres along the track. */
+        List<Double> passes(LatLon point, double within) {
+            double mPerDegLon = METRES_PER_DEGREE_LAT * Math.cos(Math.toRadians(point.lat()));
+            double px = point.lon() * mPerDegLon;
+            double py = point.lat() * METRES_PER_DEGREE_LAT;
+            List<Double> found = new ArrayList<>();
+            for (int i = 0; i < segLen.length; i++) {
+                double t = nearestOnSegment(i, px, py, mPerDegLon);
+                if (distanceSquared(i, t, px, py, mPerDegLon) <= within * within) {
+                    found.add(cumDist[i] + t * segLen[i]);
+                }
+            }
+            return found;
+        }
+
+        /** Returns where on segment {@code i}, from 0 to 1, the point nearest to a point in metres is. */
+        private double nearestOnSegment(int i, double px, double py, double mPerDegLon) {
+            double ax = lon[i] * mPerDegLon;
+            double ay = lat[i] * METRES_PER_DEGREE_LAT;
+            double dx = lon[i + 1] * mPerDegLon - ax;
+            double dy = lat[i + 1] * METRES_PER_DEGREE_LAT - ay;
+            double lenSq = dx * dx + dy * dy;
+            return lenSq == 0 ? 0.0 : Math.max(0.0, Math.min(1.0, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+        }
+
+        private double distanceSquared(int i, double t, double px, double py, double mPerDegLon) {
+            double ex = px - (lon[i] + t * (lon[i + 1] - lon[i])) * mPerDegLon;
+            double ey = py - (lat[i] + t * (lat[i + 1] - lat[i])) * METRES_PER_DEGREE_LAT;
+            return ex * ex + ey * ey;
         }
     }
 

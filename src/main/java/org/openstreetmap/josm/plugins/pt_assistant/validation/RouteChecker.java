@@ -341,7 +341,9 @@ public class RouteChecker extends Checker {
 
         PTStop stop = manager.getFirstStop();
         Way way = manager.getFirstWay();
-        if (way != null && !way.equals(assigner.get(stop))) {
+        // looked up once: a stop without a way nearby is searched for each time
+        Way wayOfStop = way == null ? null : assigner.get(stop);
+        if (way != null && !way.equals(wayOfStop)) {
             TestError.Builder builder = TestError.builder(this.test, Severity.WARNING,
                     PTAssistantValidatorTest.ERROR_CODE_FIRST_LAST_STOP_WAY_TAG);
             builder.message(tr("PT: The first stop of the route does not match the first way"));
@@ -350,7 +352,7 @@ public class RouteChecker extends Checker {
             for (int i = 0; i < relation.getMembers().size(); i++) {
                 RelationMember r = relation.getMembers().get(i);
                 if (r.isWay()) {
-                    if (r.getWay().equals(assigner.get(stop))) {
+                    if (r.getWay().equals(wayOfStop)) {
                         break;
                     } else {
                         wayList.add(r.getWay());
@@ -365,7 +367,8 @@ public class RouteChecker extends Checker {
 
         stop = manager.getLastStop();
         way = manager.getLastWay();
-        if (way != null && !way.equals(assigner.get(stop))) {
+        wayOfStop = way == null ? null : assigner.get(stop);
+        if (way != null && !way.equals(wayOfStop)) {
             TestError.Builder builder = TestError.builder(this.test, Severity.WARNING,
                     PTAssistantValidatorTest.ERROR_CODE_FIRST_LAST_STOP_WAY_TAG);
             builder.message(tr("PT: The last stop of the route does not match the last way"));
@@ -375,7 +378,7 @@ public class RouteChecker extends Checker {
             for (int i = 0; i < relation.getMembers().size(); i++) {
                     RelationMember r = relation.getMembers().get(i);
                     if (r.isWay()) {
-                        if (r.getWay().equals(assigner.get(stop))) {
+                        if (r.getWay().equals(wayOfStop)) {
                             addWays = true;
                         } else if (addWays) {
                             wayList.add(r.getWay());
