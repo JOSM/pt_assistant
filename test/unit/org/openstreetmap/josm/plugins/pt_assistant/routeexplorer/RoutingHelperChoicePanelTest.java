@@ -8,11 +8,14 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.awt.Color;
+import java.awt.Container;
+import java.awt.Rectangle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.JButton;
+import javax.swing.JLabel;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.Way;
@@ -95,5 +98,56 @@ class RoutingHelperChoicePanelTest {
             ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND
         );
         assertEquals(ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND, stopWayWithJournal.getBackground());
+    }
+
+    @Test
+    void testTheEscapeButtonIsAlwaysAtTheRight() {
+        ChoiceOption escape = new ChoiceOption('\u238B', "Close", null, () -> { });
+        List<ChoiceOption> many = new ArrayList<>();
+        for (char key = '1'; key <= '6'; key++) {
+            many.add(new ChoiceOption(key, "A road with a long name", Color.GREEN, () -> { }));
+        }
+        for (String info : new String[] {null, "Which way?"}) {
+            for (List<ChoiceOption> choices : List.of(List.<ChoiceOption>of(), many.subList(0, 1), many)) {
+                RoutingHelperChoicePanel panel = new RoutingHelperChoicePanel(info, choices, List.of(escape));
+                panel.setSize(700, 400);
+                panel.doLayout();
+                Container row = info == null ? panel : (Container) panel.getComponent(1);
+                row.setSize(700, 400);
+                row.doLayout();
+                int last = row.getComponentCount() - 1;
+                Rectangle close = row.getComponent(last).getBounds();
+                assertEquals(700 - 6, close.x + close.width);
+                assertEquals(4, close.y, "in the first row");
+                for (int i = 0; i < last; i++) {
+                    Rectangle other = row.getComponent(i).getBounds();
+                    assertTrue(other.x + other.width < close.x, "nothing else at the right");
+                    assertTrue(other.y + other.height <= row.getPreferredSize().height, "all rows fit");
+                }
+                assertEquals(choices.size() > 1, row.getPreferredSize().height > 2 * close.height, "more than one row");
+            }
+        }
+    }
+
+    @Test
+    void testPanelWithoutChoicesSaysThatItIsDownloading() {
+        HelperJournal journal = new HelperJournal().withVerbosity(() -> HelperJournal.Verbosity.BRIEF)
+            .withBubbles(new ArrayList<String>()::add);
+        journal.downloading(true);
+        ChoiceOption close = new ChoiceOption('\u238B', "Close", null, () -> { });
+        RoutingHelperChoicePanel waiting = new RoutingHelperChoicePanel(null, List.of(), List.of(close), journal);
+        assertTrue(waiting.saysDownloading());
+        Container row = (Container) waiting.getComponent(0);
+        assertEquals("Downloading...", ((JLabel) row.getComponent(1)).getText(), "where the first choice will be");
+        assertFalse(new RoutingHelperChoicePanel(null, List.of(new ChoiceOption('1', "Main Street", null, () -> { })),
+            List.of(close), journal).saysDownloading(), "there is something to choose");
+
+        journal.downloading(false);
+        assertFalse(new RoutingHelperChoicePanel(null, List.of(), List.of(close), journal).saysDownloading());
+        journal.downloading(true);
+        journal.finish("stopped");
+        assertFalse(journal.isDownloading(), "the run ended");
+        journal.downloading(true);
+        assertFalse(journal.isDownloading(), "the run ended");
     }
 }
