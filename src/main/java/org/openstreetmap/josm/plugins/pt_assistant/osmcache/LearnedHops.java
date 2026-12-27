@@ -137,9 +137,11 @@ public final class LearnedHops {
      */
     public static List<Hop> hopsOf(Relation route, double gpxShare) {
         TripSnap trip = TripSnap.of(route);
-        if (trip == null) {
-            return List.of();
-        }
+        return trip == null ? List.of() : hopsOf(trip, route.getUniqueId(), gpxShare);
+    }
+
+    /** Returns the hops of the route with this id, whose trip is {@code trip}. */
+    static List<Hop> hopsOf(TripSnap trip, long relationId, double gpxShare) {
         long now = System.currentTimeMillis();
         List<Hop> out = new ArrayList<>();
         for (TripSnap.LegRow leg : trip.legs()) {
@@ -161,7 +163,7 @@ public final class LearnedHops {
             TripSnap.StopRow from = trip.stops().get(leg.fromPos());
             TripSnap.StopRow to = trip.stops().get(leg.toPos());
             if (joined) {
-                out.add(new Hop(route.getUniqueId(), leg.fromPos(), stopKey(from.platformType(), from.platformId()),
+                out.add(new Hop(relationId, leg.fromPos(), stopKey(from.platformType(), from.platformId()),
                     stopKey("n", from.stopPositionId()), stopKey(to.platformType(), to.platformId()),
                     stopKey("n", to.stopPositionId()), ways, leg.lengthMetres(), gpxShare, now));
             }
@@ -270,7 +272,7 @@ public final class LearnedHops {
      * ways the two hops have in common (the stop's way, and a way next to it where the stop is at a junction) are
      * added once: the longest tail of {@code ways} that is the start of {@code next} is not repeated.
      */
-    static void join(List<Long> ways, List<Long> next) {
+    public static void join(List<Long> ways, List<Long> next) {
         for (int k = Math.min(ways.size(), next.size()); k >= 1; k--) {
             if (ways.subList(ways.size() - k, ways.size()).equals(next.subList(0, k))) {
                 ways.addAll(next.subList(k, next.size()));
@@ -282,6 +284,22 @@ public final class LearnedHops {
 
     private static boolean sameStop(List<String> a, List<String> b) {
         return a.stream().anyMatch(b::contains);
+    }
+
+    /**
+     * Finds the routes that were learned from and go over a way.
+     *
+     * @param wayId the id of the way
+     * @return the hops of each of those routes, by the id of the route
+     */
+    public static Map<Long, List<Hop>> over(long wayId) {
+        Map<Long, List<Hop>> out = new HashMap<>();
+        BY_RELATION.forEach((id, hops) -> {
+            if (hops.stream().anyMatch(hop -> hop.wayIds().contains(wayId))) {
+                out.put(id, hops);
+            }
+        });
+        return out;
     }
 
     /** Returns how many routes hops are known from. */

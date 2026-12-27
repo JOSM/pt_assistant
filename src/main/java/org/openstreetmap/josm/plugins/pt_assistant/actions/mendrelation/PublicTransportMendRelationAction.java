@@ -19,6 +19,7 @@ import java.awt.event.KeyListener;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.geom.Area;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -40,6 +41,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -97,6 +99,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWaysTab;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GpxQuestion;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
@@ -104,6 +107,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.PtStop;
 import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedHops;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
@@ -426,6 +431,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             previewSources.clear();
             candidateEntries.clear();
             autoFillAfter.clear();
+            cachedRoutes = null;
+            stretchWaysAsked = null;
             gpxGuide = null;
             aroundStops = false;
             aroundMissingStops = false;
@@ -966,7 +973,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         because(null);
         save();
         currentIndex = insertAfter + 1;
-        callNextWay(currentIndex);
+        withCachedRoutes(() -> callNextWay(currentIndex));
     }
 
     static List<Way> seedWaysFromStops(Relation relation) {
@@ -1608,7 +1615,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
         }
         alignMembersWithTrack();
-        callNextWay(currentIndex);
+        withCachedRoutes(() -> callNextWay(currentIndex));
     }
 
     /**
@@ -3141,10 +3148,245 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         downloadAreaAroundWay(way, node1, node2);
     }
 
+    /** The routes of the cache that have stops of this one, with their ways between the stops; null: not read yet. */
+    private List<CachedHops.Route> cachedRoutes;
+    /** The ways of other routes that were asked for already in this run, by id. */
+    private Set<Long> stretchWaysAsked;
+    /** The ways of another route over several stops that are offered at the current gap, or null. */
+    private LongStretch stretchOffer;
+    /** What the choices beside {@link #stretchOffer} lead to, for their labels. */
+    private Map<List<Way>, String> stretchLabels = Map.of();
+    /** How long the walk waits for the cache, which may be busy; what comes later is there for the next gap. */
+    private static final int CACHE_WAIT_MILLIS = 4000;
+
+    /** Reads from the cache which other routes go over the stops of this one; then runs {@code then}. */
+    void withCachedRoutes(Runnable then) {
+        if (cachedRoutes != null || !DuckDbBridge.isAvailable()) {
+            then.run();
+            return;
+        }
+        cachedRoutes = List.of();
+        String mode = relation.get("route");
+        List<String> stops = LongStretch.stopKeys(members);
+        long own = relation.getUniqueId();
+        AtomicBoolean waiting = new AtomicBoolean(true);
+        Runnable goOn = () -> {
+            if (waiting.getAndSet(false) && !abort) {
+                then.run();
+            }
+        };
+        javax.swing.Timer timer = new javax.swing.Timer(CACHE_WAIT_MILLIS, e -> goOn.run());
+        timer.setRepeats(false);
+        timer.start();
+        Thread reader = new Thread(() -> {
+            List<CachedHops.Route> found = List.of();
+            try {
+                found = CachedHops.read(mode, stops).stream().filter(r -> r.relationId() != own).toList();
+            } catch (SQLException | RuntimeException | LinkageError e) {
+                Logging.warn(e);
+            }
+            List<CachedHops.Route> routes = found;
+            SwingUtilities.invokeLater(() -> {
+                timer.stop();
+                cachedRoutes = routes;
+                goOn.run();
+            });
+        }, "pt_assistant-cached-routes");
+        reader.setDaemon(true);
+        reader.start();
+    }
+
+    /** Returns the other routes that may show the way from the white way on: loaded, edited before, or in the cache. */
+    private List<CachedHops.Route> otherRoutes(Way white) {
+        Map<Long, CachedHops.Route> out = new LinkedHashMap<>();
+        for (OsmPrimitive p : white.getReferrers()) {
+            if (p instanceof Relation other && other != relation && !other.isDeleted()
+                    && Objects.equals(other.get("route"), relation.get("route"))) {
+                List<LearnedHops.Hop> hops = LearnedHops.hopsOf(other, Double.NaN);
+                if (!hops.isEmpty()) {
+                    out.put(other.getUniqueId(), new CachedHops.Route(other.getUniqueId(), other.get("ref"), hops));
+                }
+            }
+        }
+        DataSet data = relation.getDataSet();
+        LearnedHops.over(white.getUniqueId()).forEach((id, hops) -> {
+            // of a new relation in another layer nothing is known but its ways
+            OsmPrimitive other = data.getPrimitiveById(id, OsmPrimitiveType.RELATION);
+            if (id != relation.getUniqueId() && (other == null || Objects.equals(other.get("route"), relation.get("route")))) {
+                out.putIfAbsent(id, new CachedHops.Route(id, other == null ? null : other.get("ref"), hops));
+            }
+        });
+        if (cachedRoutes != null) {
+            cachedRoutes.forEach(route -> out.putIfAbsent(route.relationId(), route));
+        }
+        return List.copyOf(out.values());
+    }
+
+    /**
+     * Finds the ways of another route over the stops that follow, past the next way of the route. Ways of it that
+     * are not loaded are downloaded first.
+     *
+     * @param again run after a download, to look again
+     * @return whether a download was started; the stretch is in {@link #stretchOffer}
+     */
+    private boolean findStretch(Way way, Runnable again) {
+        stretchOffer = null;
+        stretchLabels = Map.of();
+        if (partTo != null || relation.getDataSet() == null || currentIndex >= members.size()
+                || !isRouteWayMember(members.get(currentIndex)) || members.get(currentIndex).getWay() != way) {
+            return false;
+        }
+        List<CachedHops.Route> routes = otherRoutes(way);
+        Node exit = noLinkToPreviousWay ? null : currentNode;
+        LongStretch found = LongStretch.find(relation, members, currentIndex, exit, routes, gpxGuide, onFly);
+        if (found != null && !found.missing().isEmpty()) {
+            if (stretchWaysAsked == null) {
+                stretchWaysAsked = new HashSet<>();
+            }
+            List<Long> wanted = found.missing().stream().distinct().filter(stretchWaysAsked::add).toList();
+            if (!wanted.isEmpty()) {
+                String label = found.lines().isEmpty() ? tr("Ways of another route")
+                    : trn("Ways of line {0}", "Ways of lines {0}", found.lines().size(), String.join(", ", found.lines()));
+                journal().changed(HelperJournal.Kind.DOWNLOAD, 1, trn("Downloading {0} way from the OSM API: {1}",
+                    "Downloading {0} ways from the OSM API: {1}", wanted.size(), wanted.size(), label),
+                    () -> tr("another route goes over the next stops with these ways, and they are not loaded yet"));
+                downloadWays(wanted, label, again);
+                return true;
+            }
+            found = LongStretch.find(relation, members, currentIndex, exit, routes, gpxGuide, false);
+        }
+        stretchOffer = found;
+        return false;
+    }
+
+    /** Downloads ways by their id into the data of the route; then runs {@code next}, also if that failed. */
+    void downloadWays(List<Long> ids, String label, Runnable next) {
+        DataSet target = relation.getDataSet();
+        new Notification(tr("Download started: {0}", label)).setIcon(JOptionPane.INFORMATION_MESSAGE)
+            .setDuration(Notification.TIME_SHORT).show();
+        Thread waiter = new Thread(() -> {
+            DataSet answer = null;
+            List<String> errors = new ArrayList<>();
+            try {
+                answer = CachedHops.fetchWays(ids);
+            } catch (org.openstreetmap.josm.io.OsmTransferException | RuntimeException exception) {
+                Logging.error(exception);
+                errors.add(String.valueOf(exception.getMessage()));
+            }
+            DataSet arrived = answer;
+            SwingUtilities.invokeLater(() -> {
+                if (abort) {
+                    return;
+                }
+                if (arrived != null) {
+                    new org.openstreetmap.josm.data.osm.DataSetMerger(target, arrived).merge();
+                }
+                reportDownload(label, errors);
+                next.run();
+            });
+        }, "pt_assistant-download");
+        waiter.setDaemon(true);
+        waiter.start();
+    }
+
+    /**
+     * Shows the ways of the other route over several stops first, then the way to the next way of the route, then the
+     * one to the next intersection, and then the other roads that go on from here.
+     */
+    private void displayStretch(Way way, Node node1, Node node2, List<Way> parentWays, List<Way> gpxPath) {
+        LongStretch stretch = stretchOffer;
+        List<Way> toNext = stretch.ways().subList(0, stretch.toNext());
+        if (toNext.isEmpty()) {
+            toNext = gpxPath;
+        }
+        if (toNext.isEmpty()) {
+            List<List<Way>> direct = getDirectRouteBetweenWaysByLookingAtOtherRouteRelations(way, wayToReachAfterGap);
+            toNext = direct == null || direct.isEmpty() ? findSplitBridge(way, node1, node2) : direct.get(0);
+        }
+        Map<List<Way>, String> labels = new HashMap<>();
+        List<List<Way>> variants = new ArrayList<>();
+        variants.add(stretch.ways());
+        labels.put(stretch.ways(), stretchLabel(stretch));
+        if (!toNext.isEmpty() && !variants.contains(toNext)) {
+            variants.add(toNext);
+            labels.put(toNext, tr("to the next way of the route"));
+        }
+        List<Way> near = LongStretch.toNextIntersection(relation, stretch.ways(), members.get(stretch.target()).getWay());
+        if (!variants.contains(near) && (stretch.toNext() == 0 || near.size() < stretch.toNext())) {
+            variants.add(near);
+            labels.put(near, tr("to the next intersection"));
+        }
+        Set<Way> starts = variants.stream().map(variant -> variant.get(0))
+            .map(first -> previewSources.getOrDefault(first, first)).collect(Collectors.toSet());
+        for (Way parent : parentWays) {
+            if (starts.add(previewSources.getOrDefault(parent, parent))) {
+                variants.add(Collections.singletonList(parent));
+            }
+        }
+        stretchLabels = labels;
+        // "Shorter" shows the choices for this gap only
+        showOption0 = true;
+        nextIndex = false;
+        displayFixVariantsWithOverlappingWays(variants);
+        stretchLabels = Map.of();
+    }
+
+    /** Returns which lines take the stretch, how long it is and which stop it goes up to. */
+    private String stretchLabel(LongStretch stretch) {
+        String to = StopLegConnector.anchors(relation, members, gpxGuide, stopWays()).stream()
+            .filter(a -> a.routeIndex() > currentIndex && a.routeIndex() <= stretch.target()).reduce((a, b) -> b)
+            .map(StopLegConnector.Anchor::name).orElse(null);
+        String length = org.openstreetmap.josm.data.SystemOfMeasurement.getSystemOfMeasurement()
+            .getDistText(stretch.ways().stream().mapToDouble(Way::getLength).sum());
+        String far = to == null ? length : tr("{0}, up to {1}", length, to);
+        return stretch.lines().isEmpty() ? tr("as another route") + " \u00b7 " + far
+            : trn("as line {0}", "as lines {0}", stretch.lines().size(), String.join(", ", stretch.lines())) + " \u00b7 " + far;
+    }
+
+    /** Returns what the choice leads to where a long stretch is offered, else which lines take these ways. */
+    private String stretchBadge(List<Way> choice) {
+        String label = stretchLabels == null ? null : stretchLabels.get(choice);
+        return label == null ? donorBadge(choice) : " \u00b7 " + label;
+    }
+
+    /** Returns the way that a choice leads to: the next way of the route, or the one the long stretch ends at. */
+    private Way endOf(List<Way> choice) {
+        return stretchOffer != null && choice.equals(stretchOffer.ways()) ? members.get(stretchOffer.target()).getWay()
+            : wayToReachAfterGap;
+    }
+
+    /** Puts the ways of the stretch after the white way, in place of the route's ways up to where it ends. */
+    void applyStretch(int index, LongStretch stretch) {
+        List<Integer> between = IntStream.range(index + 1, stretch.target()).filter(i -> isRouteWayMember(members.get(i)))
+            .boxed().toList();
+        Set<Way> before = new HashSet<>(StopLegConnector.routeWays(members));
+        List<Way> replaced = between.stream().map(i -> members.get(i).getWay()).filter(w -> !stretch.ways().contains(w))
+            .toList();
+        memberTableModel.remove(between.stream().mapToInt(Integer::intValue).toArray());
+        for (int k = between.size() - 1; k >= 0; k--) {
+            members.remove(between.get(k).intValue());
+        }
+        memberTableModel.addMembersAfterIdx(stretch.ways(), index);
+        members.addAll(index + 1, stretch.ways().stream().map(w -> new RelationMember("", w)).toList());
+        because(HelperJournal.BY_MAPPER);
+        noteAdded(stretch.ways().stream().filter(w -> !before.contains(w)).distinct().toList());
+        because(null);
+        noteRemoved(replaced, () -> tr("the ways you chose go over the same stops without them"));
+        waysAlreadyPresent.clear();
+        getListOfAllWays();
+        mendedWays.add(members.get(index).getWay());
+        mendedWays.addAll(stretch.ways());
+        save();
+    }
+
     void findNextWayAfterDownload(Way way, Node node1, Node node2) {
         currentWay = way;
         if (abort)
             return;
+
+        if (findStretch(way, () -> findNextWayAfterDownload(way, node1, node2))) {
+            return;
+        }
 
         Map<Way, Node> entries = new LinkedHashMap<>();
         findNextWay(way, node1).forEach(candidate -> entries.put(candidate, node1));
@@ -3192,6 +3434,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             displayFixVariantsWithOverlappingWays(variants);
             return;
         }
+        if (stretchOffer != null && !turnByTurn) {
+            displayStretch(way, node1, node2, parentWays, gpxPath);
+            return;
+        }
+        boolean longer = stretchOffer != null;
+        stretchOffer = null;
         if (gpxPath.size() > 1) {
             // the GPX track leads along several ways to the next member: offer them all in one go
             List<List<Way>> variants = new ArrayList<>();
@@ -3204,7 +3452,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
             // the search also takes roads some way off the track, to get past a place where the track is off
             sortAlongGpxFirst(variants);
-            showOption0 = false;
+            showOption0 = longer;
             nextIndex = false;
             displayFixVariantsWithOverlappingWays(variants);
             return;
@@ -3223,17 +3471,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             List<Way> variants = new ArrayList<>(parentWays);
             variants.remove(lookBack);
             variants.add(0, lookBack);
-            showOption0 = false;
+            showOption0 = longer;
             nextIndex = false;
             displayFixVariants(variants);
             return;
         }
 
         List<List<Way>> directRoute = getDirectRouteBetweenWaysByLookingAtOtherRouteRelations(currentWay, wayToReachAfterGap);
-        if (directRoute == null || directRoute.size() == 0)
-            showOption0 = false;
-        else
-            showOption0 = true;
+        showOption0 = longer || directRoute != null && !directRoute.isEmpty();
 
         List<Way> bridge = findTurnBeforeNextMember(way, node1, node2, parentWays);
         if (!bridge.isEmpty() && gpxGuide != null && bypassedMembers.containsKey(bridge)
@@ -3286,7 +3531,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
             sortAlongGpxFirst(variants);
             // in turn by turn mode the way back to the longer proposals stays on offer
-            showOption0 = turnByTurn && directRoute != null && !directRoute.isEmpty();
+            showOption0 = turnByTurn && (longer || directRoute != null && !directRoute.isEmpty());
             nextIndex = false;
             displayFixVariantsWithOverlappingWays(variants);
             return;
@@ -4372,6 +4617,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void backtrackCurrentEdge() {
+        stretchOffer = null;
         // going back along the way means looking at the roads that leave it: all of them have to be loaded
         if (parentsDownloaded == null) {
             parentsDownloaded = new HashSet<>();
@@ -5089,7 +5335,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             variantOptions.add(new ChoiceOption(
                 key,
                 RoutingHelperChoicePanel.describeWays(candidates.get(i)) + gpxBadge(candidates.get(i))
-                    + donorBadge(candidates.get(i)) + pullUpBadge(candidates.get(i)),
+                    + stretchBadge(candidates.get(i)) + pullUpBadge(candidates.get(i)),
                 ColorPalette.FIVE_COLORS.get(i),
                 () -> {
                     downloadCounter = 0;
@@ -5303,7 +5549,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             List<Way> ways = fixVariants.get(i);
             if (!ways.isEmpty()) {
                 proposals.add(new ProposalLines.Proposal(alphabet, ColorPalette.FIVE_COLORS.get(i),
-                    pathNodes(entryOf(ways.get(0)), ways, wayToReachAfterGap)));
+                    pathNodes(entryOf(ways.get(0)), ways, endOf(ways))));
             }
             alphabet++;
         }
@@ -5919,6 +6165,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         PullUp move = pullUpOffer;
         pullUpOffer = null;
+        LongStretch stretch = stretchOffer;
+        stretchOffer = null;
+        if (ways != null && stretch != null && ways.equals(stretch.ways())) {
+            // the walk goes on from the white way, over the new ways, to where the stretch ends
+            applyStretch(currentIndex, stretch);
+            callNextWay(currentIndex);
+            return;
+        }
         if (ways != null && move != null && ways.equals(move.ways())) {
             // the ways are in the route already: they only change places, and the walk goes on from the white way
             applyPullUp(currentIndex, move);

@@ -164,7 +164,7 @@ final class StopLegConnector {
         return out;
     }
 
-    private static boolean isStopMember(RelationMember m) {
+    static boolean isStopMember(RelationMember m) {
         return PTStop.isPTStop(m) || m.getRole().startsWith("stop") || m.getRole().startsWith("platform");
     }
 

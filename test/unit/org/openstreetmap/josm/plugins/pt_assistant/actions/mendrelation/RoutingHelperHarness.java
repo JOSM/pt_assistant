@@ -370,6 +370,29 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         super.startMending();
     }
 
+    /** Answers the helper's downloads of ways by id, instead of the server; null: nothing arrives. */
+    java.util.function.Consumer<List<Long>> waySimulator;
+    /** The ids of the ways that the helper asked for. */
+    List<Long> waysAsked = new ArrayList<>();
+
+    @Override
+    void withCachedRoutes(Runnable then) {
+        then.run(); // the tests give the routes themselves
+    }
+
+    void useCachedRoutes(List<org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedHops.Route> routes) throws Exception {
+        set(this, "cachedRoutes", routes);
+    }
+
+    @Override
+    void downloadWays(List<Long> ids, String label, Runnable next) {
+        waysAsked = new ArrayList<>(ids);
+        if (waySimulator != null) {
+            waySimulator.accept(ids);
+        }
+        next.run();
+    }
+
     /** The nodes whose parent ways the helper asked the server for, one list per request. */
     final List<List<Node>> parentDownloads = new ArrayList<>();
 
