@@ -208,7 +208,7 @@ public final class GtfsNameConverter {
                 break;
             }
         }
-        return omitLargerCityNames(name, zone, trace);
+        return GtfsModels.singleSpaced(omitLargerCityNames(name, zone, trace));
     }
 
     public String omitLargerCityNames(String rawName, String zone) {

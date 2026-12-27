@@ -770,7 +770,8 @@ public final class GtfsStopChangeAnalyzer {
 
         // 1. name & name:<Op>
         for (GtfsOperatorProfile p : operators) {
-            nameEdit(tags, p.getStopOperatorNameKey(), safe(gtfs.normalizedName()), profile.getPlatformInName(), edits);
+            nameEdit(tags, p.getStopOperatorNameKey(), GtfsModels.singleSpaced(gtfs.normalizedName()),
+                profile.getPlatformInName(), edits);
         }
 
         // 2. route_ref:<Op> / route_ref
@@ -798,7 +799,8 @@ public final class GtfsStopChangeAnalyzer {
         boolean refChanged = !changedRefKeys.isEmpty();
 
         TagEdits.dropNoOps(tags, edits);
-        if (edits.isEmpty() && operators.stream().noneMatch(p -> hasRedundantOpName(tags, p.getStopOperatorNameKey()))) {
+        if (TagEdits.onlySpaces(tags, edits)
+            && operators.stream().noneMatch(p -> hasRedundantOpName(tags, p.getStopOperatorNameKey()))) {
             return null;
         }
         boolean removeRedundant = profile.completeStopEdit(tags, edits);
@@ -1172,8 +1174,8 @@ public final class GtfsStopChangeAnalyzer {
         if (proposesEdits) {
             // the stop takes over the GTFS stop's name too
             for (GtfsOperatorProfile p : operators) {
-                nameEdit(tags, p.getStopOperatorNameKey(), safe(gtfs.normalizedName()), profile.getPlatformInName(),
-                    edits);
+                nameEdit(tags, p.getStopOperatorNameKey(), GtfsModels.singleSpaced(gtfs.normalizedName()),
+                    profile.getPlatformInName(), edits);
                 if (!newRef.isEmpty()) {
                     proposedRef = replaceRefTokens(safe(tags.get(refKeyToWrite(p))), newRef, activeRefs);
                     edits.put(refKeyToWrite(p), proposedRef);

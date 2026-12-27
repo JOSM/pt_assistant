@@ -382,4 +382,20 @@ class GtfsTripChangeAnalyzerTest {
         assertTrue(GtfsTripChangeAnalyzer.anyStopInside(List.of("out", "in"), stops, box));
         assertFalse(GtfsTripChangeAnalyzer.anyStopInside(List.of("out", "missing"), stops, box));
     }
+
+    @Test
+    void doubleSpacesInTheNameOfARouteAreNoChangeOfTheirOwn() {
+        GtfsVariantInput variant = gtfsVariant("gr:delijn:3001", "2", "sh-a", 10, false, List.of("1", "2", "3"));
+        CachedRouteRow tidy = osmRoute(10, "2", "De Lijn", "sh-a", List.of("1", "2", "3"));
+        CachedRouteRow route = withTags(tidy, "bus", "gr:delijn:3001",
+            Map.of("name", "Bus 2: Stop  1 => Stop 3", "from", "Stop  1", "to", "Stop 3", "ref:De_Lijn", "3001"));
+        assertEquals(List.of(), GtfsTripChangeAnalyzer.analyze(List.of(route), List.of(variant), deLijn()).rows().stream()
+            .map(GtfsTripChangeAnalyzer.TripChangeRow::tagsToSet).toList());
+
+        CachedRouteRow other = withTags(route, "bus", "gr:delijn:3001", Map.of("to", "Elsewhere"));
+        Map<String, String> toSet = GtfsTripChangeAnalyzer.analyze(List.of(other), List.of(variant), deLijn()).rows()
+            .get(0).tagsToSet();
+        assertEquals("Stop 1", toSet.get("from"));
+        assertEquals("Bus 2: Stop 1 => Stop 3", toSet.get("name"));
+    }
 }

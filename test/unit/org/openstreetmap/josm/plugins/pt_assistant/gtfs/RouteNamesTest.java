@@ -305,4 +305,14 @@ class RouteNamesTest {
         assertEquals(REMOVE, setup.result().getRouteNames());
         assertTrue(setup.changes().stream().anyMatch(c -> c.contains(" - 5 - A - B - C")), setup.changes().toString());
     }
+
+    @Test
+    void aComposedNameHasNoDoubleSpaces() {
+        Map<String, String> tags = new HashMap<>(TAGS);
+        tags.put("from", "Rodovia  Station");
+        tags.put("via", "Old \u00a0Bridge ;  Park");
+        assertEquals("TestLines - 5 - Rodovia Station - Old Bridge - Park - Market", REMOVE.compose(tags));
+        assertTrue(RouteNames.isComposed("TestLines  5 Rodovia  Station", tags));
+        assertFalse(RouteNames.isComposed("TestLines 5 Rodovia  Station  Express", tags));
+    }
 }

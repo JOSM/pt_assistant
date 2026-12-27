@@ -51,6 +51,7 @@ import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.customizepublictransportstop.OSMTags;
 import org.openstreetmap.josm.plugins.pt_assistant.data.EndStopRoles;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
@@ -269,7 +270,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         final PTRouteDataManager route_manager = new PTRouteDataManager(rel);
 
         final String from = route_manager.get("from");
-        Optional.ofNullable(route_manager.getFirstStop()).map(PTStop::getName)
+        Optional.ofNullable(route_manager.getFirstStop()).map(PTStop::getName).map(GtfsModels::singleSpaced)
                 .filter(name -> !name.isEmpty()).ifPresent(name -> {
                     if (
                         (from.isEmpty() && DialogUtils.showYesNoQuestion(
@@ -287,7 +288,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                     }
                 });
 
-        Optional.ofNullable(route_manager.getLastStop()).map(PTStop::getName)
+        Optional.ofNullable(route_manager.getLastStop()).map(PTStop::getName).map(GtfsModels::singleSpaced)
                 .filter(name -> !name.isEmpty()).ifPresent(name -> {
                     final String to = route_manager.get("to");
                     if (

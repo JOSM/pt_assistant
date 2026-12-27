@@ -624,7 +624,7 @@ public class GtfsRawTablesPanel extends JPanel {
             : (matched.get("route_ref") == null ? "" : matched.get("route_ref").trim());
 
         boolean posConflict = distMeters > maxDist;
-        boolean nameConflict = !gtfsName.isEmpty() && !osmName.equals(gtfsName);
+        boolean nameConflict = !gtfsName.isEmpty() && !GtfsModels.singleSpaced(osmName).equals(gtfsName);
         boolean refConflict = !gtfsRouteRef.isEmpty() && !osmRouteRef.equals(gtfsRouteRef);
 
         if (posConflict || nameConflict || refConflict) {

@@ -32,6 +32,16 @@ class PTRouteDataManagerTest {
         assertSame(stopPosition, routeData.getLastStop().getStopPosition());
     }
 
+    @Test
+    void aMissingTagLeavesNoSpaceInTheComposedName() {
+        Relation route = new Relation();
+        route.put("from", "Central  Station");
+        route.put("to", "Market");
+        assertEquals("Central Station - Market", new PTRouteDataManager(route).getComposedName());
+        route.put("operator", "TestLines");
+        assertEquals("TestLines Central Station - Market", new PTRouteDataManager(route).getComposedName());
+    }
+
     private static Node stopElement(String type, double longitude) {
         Node node = new Node(new LatLon(0, longitude));
         node.put("public_transport", type);

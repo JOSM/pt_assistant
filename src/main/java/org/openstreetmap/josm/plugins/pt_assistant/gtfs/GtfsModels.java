@@ -19,6 +19,9 @@ import java.util.regex.Pattern;
  */
 public final class GtfsModels {
 
+    /** Several spaces, or one that is not an ordinary space, such as a tab or a no-break space. */
+    private static final Pattern SPACES = Pattern.compile("\\s{2,}|[\\t\\n\\r\\u00a0]", Pattern.UNICODE_CHARACTER_CLASS);
+
     private static final Pattern TRAILING_DIGITS = Pattern.compile("([0-9]+)$");
 
     private GtfsModels() {
@@ -71,7 +74,7 @@ public final class GtfsModels {
             this.agencyId = safe(agencyId);
             this.routeId = safe(routeId);
             this.shortName = safe(shortName);
-            this.longName = safe(longName);
+            this.longName = singleSpaced(longName);
             this.routeType = routeType;
             this.color = safe(color);
             this.textColor = safe(textColor);
@@ -148,7 +151,7 @@ public final class GtfsModels {
             this.lineId = safe(lineId);
             this.network = safe(network);
             this.shortName = safe(shortName);
-            this.longName = safe(longName);
+            this.longName = singleSpaced(longName);
             this.osmRouteType = safe(osmRouteType);
             this.routes = Collections.unmodifiableList(new ArrayList<>(routes));
         }
@@ -716,6 +719,17 @@ public final class GtfsModels {
 
     public static String safe(String s) {
         return s == null ? "" : s.trim();
+    }
+
+    /**
+     * Returns a name without the spaces that are too many: feeds have names such as "Rodovia  Régis Bittencourt", and
+     * a rule that takes a word out of a name can leave the spaces on both sides of it.
+     *
+     * @param name a name, may be null
+     * @return the name with one space wherever it has several, and none at its ends
+     */
+    public static String singleSpaced(String name) {
+        return name == null ? "" : SPACES.matcher(name).replaceAll(" ").trim();
     }
 
     public static String capitalize(String s) {

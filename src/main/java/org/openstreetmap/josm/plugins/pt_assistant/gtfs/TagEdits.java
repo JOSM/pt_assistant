@@ -84,6 +84,12 @@ final class TagEdits {
         edits.entrySet().removeIf(e -> Objects.equals(trimToNull(tags.get(e.getKey())), trimToNull(e.getValue())));
     }
 
+    /** Returns whether {@code edits} only take double spaces out of {@code tags}, which is no reason to report an object. */
+    static boolean onlySpaces(Map<String, String> tags, Map<String, String> edits) {
+        return edits.entrySet().stream().allMatch(e -> e.getValue() != null && tags.get(e.getKey()) != null
+            && GtfsModels.singleSpaced(tags.get(e.getKey())).equals(GtfsModels.singleSpaced(e.getValue())));
+    }
+
     /** Returns the value of {@code key} once {@code edits} are applied to {@code tags}, empty if it has none. */
     static String after(Map<String, String> tags, Map<String, String> edits, String key) {
         String v = edits.containsKey(key) ? edits.get(key) : tags.get(key);

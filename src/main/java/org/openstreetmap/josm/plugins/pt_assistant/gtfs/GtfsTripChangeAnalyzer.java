@@ -602,8 +602,8 @@ public final class GtfsTripChangeAnalyzer {
 
         String mode = primary.route().getOsmRouteType();
         String ref = safe(primary.route().getShortName());
-        String fromName = profile.getPlatformInName().nameOnly(safe(primary.fromName()));
-        String toName = profile.getPlatformInName().nameOnly(safe(primary.toName()));
+        String fromName = profile.getPlatformInName().nameOnly(GtfsModels.singleSpaced(primary.fromName()));
+        String toName = profile.getPlatformInName().nameOnly(GtfsModels.singleSpaced(primary.toName()));
 
         if (!ref.isEmpty() && !ref.equals(safe(r.tags().get("ref")))) {
             toSet.put("ref", ref);
@@ -691,7 +691,7 @@ public final class GtfsTripChangeAnalyzer {
         }
 
         boolean tagsChanged = !toSet.isEmpty() || !toRemove.isEmpty();
-        if (!stopsChanged && !subVariantsChanged && !tagsChanged) {
+        if (!stopsChanged && !subVariantsChanged && toRemove.isEmpty() && TagEdits.onlySpaces(r.tags(), toSet)) {
             return null;
         }
 
