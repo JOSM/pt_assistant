@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <title>Last stop</title>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#475569" stroke-width="2.5" d="M4 21h16"/>
+    <circle cx="12" cy="15.4" r="3" fill="#305FC9" stroke="#1E3F8A" stroke-width="1"/>
+    <path stroke="#305FC9" stroke-width="2.4" d="M12 3v6M9 6.8l3 3 3-3"/>
+  </g>
+</svg>

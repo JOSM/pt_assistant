@@ -283,13 +283,13 @@ class StopsBesideWaysTest {
 
     @Test
     void theLineGoesOnOverAllRowsOfAWay() {
-        // way 3 has a and b, then there is a stop without a way, and way 4 has none
+        // way 4 has two stops, then there is a stop without a way, way 5 has none, and way 6 has c
         Node second = platform(4.003, "A2");
         Node far = node(4.004, 51.05);
         far.put("highway", "bus_stop");
-        StopsBesideWays layout = arrange(a, second, far, ways.get(0), ways.get(1));
-        assertEquals(List.of(3, 3, -1, 4), layout.rows().stream().map(Row::way).toList());
-        assertEquals(3, layout.wayOfLine(2));
+        StopsBesideWays layout = arrange(a, second, far, c, ways.get(0), ways.get(1), ways.get(2));
+        assertEquals(List.of(4, 4, -1, 5, 6), layout.rows().stream().map(Row::way).toList());
+        assertEquals(4, layout.wayOfLine(2));
         assertEquals("true true FORWARD", line(layout, 0, connection(true, true)));
         assertEquals("true true NONE", line(layout, 1, connection(true, true)));
         assertEquals("true true NONE", line(layout, 2, connection(true, true)));
@@ -359,5 +359,52 @@ class StopsBesideWaysTest {
         assertEquals(List.of(3, 2, 2), layout.around(1), "a stop itself");
         assertEquals(List.of(), layout.around(99));
         assertEquals(List.of(), layout.around(-1));
+    }
+
+    @Test
+    void theFirstAndTheLastStopAreFoundWithTheirStopPosition() {
+        Node position = ways.get(0).getNode(1);
+        position.put("public_transport", "stop_position");
+        position.put("name", "A");
+        StopsBesideWays layout = arrange(position, a, b, c, ways.get(0), ways.get(1), ways.get(2));
+        assertEquals(List.of(0, 1), layout.endStop(false));
+        assertEquals(List.of(3), layout.endStop(true));
+        assertEquals(List.of(), arrange(ways.get(0)).endStop(true));
+    }
+
+    @Test
+    void tooManyAndTooFewWaysAtTheEndsAreFound() {
+        // a at the first way, b and c at the third one
+        StopsBesideWays right = arrange(a, b, c, ways.get(0), ways.get(1), ways.get(2));
+        assertFalse(right.isEndWrong(false));
+        assertFalse(right.isEndWrong(true));
+        StopsBesideWays tooMany = arrange(a, b, c, ways.get(0), ways.get(1), ways.get(2), ways.get(3));
+        assertFalse(tooMany.isEndWrong(false));
+        assertTrue(tooMany.isEndWrong(true));
+        StopsBesideWays tooFew = arrange(a, b, c, ways.get(0), ways.get(1));
+        assertFalse(tooFew.isEndWrong(false));
+        assertTrue(tooFew.isEndWrong(true));
+        StopsBesideWays manyAtTheStart = arrange(b, c, ways.get(1), ways.get(2));
+        assertTrue(manyAtTheStart.isEndWrong(false));
+        assertFalse(manyAtTheStart.isEndWrong(true));
+        assertTrue(arrange(a, b, c, ways.get(1), ways.get(2)).isEndWrong(false), "too few at the start");
+        assertFalse(arrange(ways.get(0)).isEndWrong(true), "no stops");
+        assertTrue(right.allMembersKnown());
+        Node unknown = new Node(123);
+        ds.addPrimitive(unknown);
+        assertFalse(arrange(a, unknown, ways.get(0)).allMembersKnown());
+    }
+
+    @Test
+    void aLastStopWithoutAWayIsBelowTheWays() {
+        // the ways end before c
+        StopsBesideWays layout = arrange(a, c, ways.get(0), ways.get(1));
+        assertEquals(List.of(row(2, true, 0, Problem.NONE), row(3, true, -1, Problem.NONE),
+            row(-1, false, 1, Problem.NO_WAY)), layout.rows());
+        assertEquals(4, layout.insertAt(false, true, Set.of(1)), "a way for it comes after the others");
+        // and a first stop is above them
+        layout = arrange(a, c, ways.get(1), ways.get(2));
+        assertEquals(row(-1, false, 0, Problem.NO_WAY), layout.rows().get(0));
+        assertEquals(2, layout.insertAt(false, false, Set.of(0)));
     }
 }
