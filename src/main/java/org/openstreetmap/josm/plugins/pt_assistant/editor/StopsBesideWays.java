@@ -343,7 +343,9 @@ final class StopsBesideWays {
                 }
             }
         }
-        addWithoutWay(after.get(-1));
+        addWithoutWay(after.remove(-1));
+        // those after the last stop that has a way come at the end, where their ways are to be added
+        List<Integer> atEnd = after.remove(previous);
         for (int i = 0; i < isStop.length; i++) {
             if (isStop[i]) {
                 continue;
@@ -363,6 +365,7 @@ final class StopsBesideWays {
                 addWithoutWay(after.get(s));
             }
         }
+        addWithoutWay(atEnd);
     }
 
     private void addWithoutWay(List<Integer> stops) {
@@ -465,6 +468,39 @@ final class StopsBesideWays {
             }
         }
         return best;
+    }
+
+    /**
+     * Returns the first or the last stop.
+     *
+     * @param last whether it is the last one
+     * @return its members, a stop_position together with its platform; empty if there are no stops
+     */
+    List<Integer> endStop(boolean last) {
+        int[] stops = IntStream.range(0, isStop.length).filter(i -> isStop[i]).toArray();
+        if (stops.length == 0) {
+            return List.of();
+        }
+        int end = stops[last ? stops.length - 1 : 0];
+        return numbers[end] == 0 ? List.of(end)
+            : IntStream.of(stops).filter(i -> numbers[i] == numbers[end]).boxed().toList();
+    }
+
+    /**
+     * Returns whether the ways do not end where the stops do: there are ways beyond the first or the last stop, or
+     * no way gets to it.
+     *
+     * @param last whether it is about the last stop
+     */
+    boolean isEndWrong(boolean last) {
+        List<Integer> stop = endStop(last);
+        return rows.stream().anyMatch(r -> r.problem() == Problem.NO_WAY && stop.contains(r.stop()))
+            || IntStream.range(0, isStop.length).anyMatch(i -> beyondStops(i) == (last ? 1 : -1));
+    }
+
+    /** Returns whether all members are downloaded. */
+    boolean allMembersKnown() {
+        return members.stream().noneMatch(m -> m.getMember().isIncomplete());
     }
 
     /** Returns the way whose line goes through a row: the one of the row, else the one above it; -1 if there is none. */

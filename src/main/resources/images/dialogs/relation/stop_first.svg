@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <title>First stop</title>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path stroke="#475569" stroke-width="2.5" d="M4 3h16"/>
+    <circle cx="12" cy="8.6" r="3" fill="#305FC9" stroke="#1E3F8A" stroke-width="1"/>
+    <path stroke="#305FC9" stroke-width="2.4" d="M12 21v-6M9 17.2l3-3 3 3"/>
+  </g>
+</svg>

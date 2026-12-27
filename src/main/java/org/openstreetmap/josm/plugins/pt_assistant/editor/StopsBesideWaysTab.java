@@ -129,6 +129,10 @@ public final class StopsBesideWaysTab extends JPanel {
     private boolean syncing;
     private boolean refreshing;
     private boolean placed;
+    /** Whether it was looked at whether the ways end where the stops do. */
+    private boolean endsChecked;
+    /** The stop to go to once there is room to show it, whether it is the last one; null for none. */
+    private transient Boolean endToShow;
 
     /** The parts of the first tab. */
     private record Original(JTabbedPane tabs, Component page, JSplitPane vertical, Component tags, JSplitPane horizontal,
@@ -276,12 +280,14 @@ public final class StopsBesideWaysTab extends JPanel {
             @Override
             public void componentResized(ComponentEvent e) {
                 placeRole();
+                SwingUtilities.invokeLater(StopsBesideWaysTab.this::showEnd);
             }
         });
 
         JToolBar memberTools = new JToolBar(SwingConstants.VERTICAL);
         Map<Bar, List<AbstractButton>> buttons = buttons(original.memberTools(),
-            List.of(new GapAction(false), new GapAction(true), new AddWaysAction()));
+            List.of(new GapAction(false), new GapAction(true), new EndStopAction(false), new EndStopAction(true),
+                new AddWaysAction()));
         boolean windowHasTools = original.windowTools() != null;
         if (windowHasTools) {
             relationTools.addSeparator();
@@ -372,6 +378,7 @@ public final class StopsBesideWaysTab extends JPanel {
             rolePlace.add(original.role(), BorderLayout.CENTER);
             placeRole();
             refresh();
+            checkEnds();
             if (!placed) {
                 placed = true;
                 // this only works once the panes have a size
@@ -552,6 +559,74 @@ public final class StopsBesideWaysTab extends JPanel {
             if (way >= 0) {
                 members.setSelectedMembersIdx(List.of(way));
                 ways.showWithNext(way);
+            }
+        }
+    }
+
+    /** Goes to the first or the last stop. */
+    private final class EndStopAction extends AbstractAction implements EditorButton.Placed {
+        private static final long serialVersionUID = 1L;
+        private final boolean last;
+
+        EndStopAction(boolean last) {
+            this.last = last;
+            putValue(NAME, last ? tr("Last stop") : tr("First stop"));
+            putValue(SHORT_DESCRIPTION, last ? tr("Go to the last stop") : tr("Go to the first stop"));
+            new ImageProvider("dialogs/relation", last ? "stop_last.svg" : "stop_first.svg").getResource()
+                .attachImageIcon(this, true);
+            ways.getModel().addTableModelListener(e -> update());
+            update();
+        }
+
+        @Override
+        public EditorButton place() {
+            return EditorButton.END_STOP;
+        }
+
+        private void update() {
+            setEnabled(!layout.endStop(last).isEmpty());
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            refresh();
+            members.setSelectedMembersIdx(layout.endStop(last));
+            endToShow = last;
+            // after JOSM has shown the selected members
+            SwingUtilities.invokeLater(StopsBesideWaysTab.this::showEnd);
+        }
+    }
+
+    /**
+     * Goes to the first stop if there are too many or too few ways there, else to the last one if that is so there.
+     * It does that once, when all members are known, and not if the editor was opened to show some members. Nothing
+     * is selected, as the routing helper looks at that.
+     */
+    private void checkEnds() {
+        if (endsChecked || !layout.allMembersKnown()) {
+            return;
+        }
+        endsChecked = true;
+        if (members.getSelectionModel().isSelectionEmpty()) {
+            endToShow = layout.isEndWrong(false) ? Boolean.FALSE : layout.isEndWrong(true) ? Boolean.TRUE : null;
+            SwingUtilities.invokeLater(this::showEnd);
+        }
+    }
+
+    /** Shows the stop to go to in the middle, if there is room, so that what is before and after it can be seen too. */
+    private void showEnd() {
+        int height = stops.getVisibleRect().height;
+        if (endToShow == null || !isShown() || height < 2 * stops.getRowHeight()) {
+            return;
+        }
+        List<Integer> stop = layout.endStop(endToShow);
+        endToShow = null;
+        for (int row = 0; row < stops.getRowCount(); row++) {
+            if (stop.contains(stops.memberAt(row))) {
+                Rectangle place = stops.getCellRect(row, 0, true);
+                place.grow(0, (height - place.height) / 2);
+                stops.scrollRectToVisible(place);
+                return;
             }
         }
     }
@@ -752,6 +827,7 @@ public final class StopsBesideWaysTab extends JPanel {
             SwingUtilities.invokeLater(() -> {
                 if (refreshing && isShown()) {
                     refresh();
+                    checkEnds();
                 }
                 refreshing = false;
             });

@@ -52,14 +52,16 @@ public enum EditorButton {
     /** Edits a member that is a relation. */
     EDIT(Bar.WAYS_BOTTOM, 0),
 
+    /** Goes to the first or the last stop. */
+    END_STOP(Bar.STOPS, 0),
     /** Sorts the stops, and the ways too. */
-    SORT_STOPS(Bar.STOPS, 0),
+    SORT_STOPS(Bar.STOPS, 1),
     /** Adds stops along the ways. */
-    ADD_STOPS(Bar.STOPS, 0),
+    ADD_STOPS(Bar.STOPS, 1),
     /** Adds the ways next to the stops. */
-    ADD_WAYS(Bar.STOPS, 0),
+    ADD_WAYS(Bar.STOPS, 1),
     /** Changes the stops with the timetable. */
-    UPDATE_STOPS(Bar.STOPS, 0);
+    UPDATE_STOPS(Bar.STOPS, 1);
 
     /** The bars with buttons. */
     enum Bar {
