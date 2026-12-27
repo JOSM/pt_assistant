@@ -233,9 +233,9 @@ public class NodeChecker extends Checker {
                 tr("Yes"), tr("No") };
         String message;
         if (e.getCode() == PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION) {
-            message = "Do you want to change the tag public_transport=stop_position to public_transport=platform?";
+            message = tr("Do you want to change the tag public_transport=stop_position to public_transport=platform?");
         } else {
-            message = "Do you want to change the tag public_transport=platform to public_transport=stop_position?";
+            message = tr("Do you want to change the tag public_transport=platform to public_transport=stop_position?");
         }
         return JOptionPane.showOptionDialog(null, message, tr("PT_Assistant Message"), JOptionPane.YES_NO_OPTION,
                 JOptionPane.QUESTION_MESSAGE, null, options, 0);

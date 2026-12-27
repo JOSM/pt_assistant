@@ -1146,6 +1146,32 @@ public class DuckDbGtfsFeed {
         int limit,
         GtfsOperatorProfile profile
     ) throws SQLException {
+        return queryRawTable(tableName, filterColumn, filterValue, searchQuery, limit, profile, false);
+    }
+
+    /**
+     * Returns rows of a table of the feed as they are, for {@code stops} with a {@code route_ref} column added.
+     *
+     * @param tableName the table
+     * @param filterColumn the column that has to have {@code filterValue}, or null
+     * @param filterValue the value of {@code filterColumn}, or null
+     * @param searchQuery text that has to be in one of the columns, or null
+     * @param limit the most rows to return
+     * @param profile the profile that says which route references don't count, or null
+     * @param onlyWithRouteRef whether to leave out stops without {@code route_ref}; they don't count for the limit.
+     *     Does nothing for other tables
+     * @return the rows
+     * @throws SQLException if the feed can't be read
+     */
+    RawTableResult queryRawTable(
+        String tableName,
+        String filterColumn,
+        String filterValue,
+        String searchQuery,
+        int limit,
+        GtfsOperatorProfile profile,
+        boolean onlyWithRouteRef
+    ) throws SQLException {
         if (tableName == null || !hasTable(tableName)) {
             return new RawTableResult(List.of(), List.of());
         }
@@ -1174,6 +1200,13 @@ public class DuckDbGtfsFeed {
                 }
                 whereParts.add("(" + String.join(" OR ", orParts) + ")");
             }
+            boolean withRouteRefs = "stops".equals(tableName) && cols.contains("stop_id");
+            boolean dropWithoutRef = withRouteRefs && onlyWithRouteRef;
+            if (dropWithoutRef && hasTable("stop_times")) {
+                // most stops without route_ref are not in stop_times: this saves looking up their references
+                whereParts.add("CAST(stop_id AS VARCHAR) IN (SELECT CAST(stop_id AS VARCHAR) FROM "
+                    + tableExpr("stop_times") + ")");
+            }
             String whereSql = whereParts.isEmpty() ? "" : " WHERE " + String.join(" AND ", whereParts);
             String orderSql = "";
             if ("stop_times".equals(tableName) && cols.contains("stop_sequence")) {
@@ -1181,7 +1214,8 @@ public class DuckDbGtfsFeed {
             } else if ("shapes".equals(tableName) && cols.contains("shape_pt_sequence")) {
                 orderSql = " ORDER BY TRY_CAST(shape_pt_sequence AS BIGINT)";
             }
-            String sql = "SELECT * FROM " + tableExpr(tableName) + whereSql + orderSql + " LIMIT " + safeLimit;
+            String sql = "SELECT * FROM " + tableExpr(tableName) + whereSql + orderSql
+                + (dropWithoutRef ? "" : " LIMIT " + safeLimit);
             try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
                 java.sql.ResultSetMetaData meta = rs.getMetaData();
                 int colCount = meta.getColumnCount();
@@ -1190,39 +1224,56 @@ public class DuckDbGtfsFeed {
                     colNames.add(meta.getColumnName(c));
                 }
                 List<List<String>> rows = new ArrayList<>();
-                int stopIdColIdx = -1;
-                if ("stops".equals(tableName)) {
-                    for (int c = 0; c < colNames.size(); c++) {
-                        if ("stop_id".equals(colNames.get(c))) {
-                            stopIdColIdx = c;
-                            break;
+                int stopIdColIdx = colNames.indexOf("stop_id");
+                // without the stops that have no route_ref, more than one batch may be needed to fill the table
+                int batchSize = safeLimit;
+                List<List<String>> batch;
+                do {
+                    batch = readRows(rs, colCount, batchSize);
+                    if (withRouteRefs) {
+                        addRouteRefs(conn, batch, stopIdColIdx, profile);
+                    }
+                    for (List<String> row : batch) {
+                        if (rows.size() < safeLimit && !(dropWithoutRef && row.get(colCount).isEmpty())) {
+                            rows.add(row);
                         }
                     }
-                }
-                while (rs.next()) {
-                    List<String> row = new ArrayList<>(colCount + 1);
-                    for (int c = 1; c <= colCount; c++) {
-                        String val = rs.getString(c);
-                        row.add(val == null ? "" : val);
-                    }
-                    rows.add(row);
-                }
-                if ("stops".equals(tableName) && stopIdColIdx >= 0 && !rows.isEmpty()) {
-                    List<String> stopIds = new ArrayList<>(rows.size());
-                    for (List<String> row : rows) {
-                        String sid = row.get(stopIdColIdx);
-                        if (!sid.isEmpty()) {
-                            stopIds.add(sid);
-                        }
-                    }
-                    Map<String, String> routeRefs = loadStopRouteRefs(conn, stopIds, profile);
+                    batchSize *= 2;
+                } while (dropWithoutRef && !batch.isEmpty() && rows.size() < safeLimit);
+                if (withRouteRefs) {
                     colNames.add("route_ref");
-                    for (List<String> row : rows) {
-                        row.add(routeRefs.getOrDefault(row.get(stopIdColIdx), ""));
-                    }
                 }
                 return new RawTableResult(colNames, rows);
             }
+        }
+    }
+
+    /** Returns the next rows of a result, at most {@code max}. */
+    private static List<List<String>> readRows(ResultSet rs, int colCount, int max) throws SQLException {
+        List<List<String>> rows = new ArrayList<>();
+        while (rows.size() < max && rs.next()) {
+            List<String> row = new ArrayList<>(colCount + 1);
+            for (int c = 1; c <= colCount; c++) {
+                String val = rs.getString(c);
+                row.add(val == null ? "" : val);
+            }
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    /** Adds the {@code route_ref} of each stop to the end of its row. */
+    private void addRouteRefs(Connection conn, List<List<String>> stops, int stopIdColIdx, GtfsOperatorProfile profile)
+        throws SQLException {
+        List<String> stopIds = new ArrayList<>(stops.size());
+        for (List<String> row : stops) {
+            if (!row.get(stopIdColIdx).isEmpty()) {
+                stopIds.add(row.get(stopIdColIdx));
+            }
+        }
+        Map<String, String> routeRefs = loadStopRouteRefs(conn, stopIds, profile);
+        for (List<String> row : stops) {
+            row.add(routeRefs.getOrDefault(row.get(stopIdColIdx), ""));
         }
     }
 

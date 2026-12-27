@@ -46,6 +46,7 @@ class SolitaryStopPositionTest {
         assertEquals(1, checkerStopPosition.getErrors().size());
         assertEquals(PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION,
                 checkerStopPosition.getErrors().get(0).getCode());
+        assertTrue(checkerStopPosition.getErrors().get(0).isFixable());
 
     }
 

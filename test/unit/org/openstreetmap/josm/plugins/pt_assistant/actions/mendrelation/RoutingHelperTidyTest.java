@@ -130,4 +130,12 @@ class RoutingHelperTidyTest {
 
         assertEquals("1 of 2 stretches between stops connected (50%)", h.progressText());
     }
+
+    /** Key 6 stood for both the oneway exception and removing the duplicates, and only did the first. */
+    @Test
+    void removingDuplicatesHasAKeyOfItsOwn() {
+        assertEquals('6', PublicTransportMendRelationAction.duplicatesKey(true, List.of('1', '2', '4', '7', '8', '9')));
+        assertEquals('U', PublicTransportMendRelationAction.duplicatesKey(true, List.of('1', '2', '3', '4', '6', '7', '8', '9')));
+        assertEquals('U', PublicTransportMendRelationAction.duplicatesKey(false, List.of('A', 'C', 'S', 'V', 'Q')));
+    }
 }
