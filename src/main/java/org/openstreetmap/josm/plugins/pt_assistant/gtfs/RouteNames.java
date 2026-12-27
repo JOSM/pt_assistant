@@ -108,14 +108,15 @@ public record RouteNames(NameTag nameTag, Layout layout, String separator, boole
      * @param tags its other tags
      */
     static boolean isComposed(String name, Map<String, String> tags) {
-        if (!hasOwnText(name, tags, List.of("ref", "from", "to", "via"))) {
+        String text = GtfsModels.singleSpaced(name);
+        if (!hasOwnText(text, tags, List.of("ref", "from", "to", "via"))) {
             return true;
         }
         // the termini may be written in another way than in from and to
         String ref = value(tags, "ref");
-        Matcher line = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(ref) + "(?![\\p{L}\\p{N}])").matcher(name);
-        return !ref.isEmpty() && line.find() && !hasOwnText(name.substring(0, line.start()), tags, List.of())
-            && BETWEEN_TERMINI.matcher(name.substring(line.end())).find();
+        Matcher line = Pattern.compile("(?<![\\p{L}\\p{N}])" + Pattern.quote(ref) + "(?![\\p{L}\\p{N}])").matcher(text);
+        return !ref.isEmpty() && line.find() && !hasOwnText(text.substring(0, line.start()), tags, List.of())
+            && BETWEEN_TERMINI.matcher(text.substring(line.end())).find();
     }
 
     private static boolean hasOwnText(String text, Map<String, String> tags, List<String> keys) {
@@ -131,8 +132,7 @@ public record RouteNames(NameTag nameTag, Layout layout, String separator, boole
     }
 
     private static String value(Map<String, String> tags, String key) {
-        String value = tags.get(key);
-        return value == null ? "" : value.trim();
+        return GtfsModels.singleSpaced(tags.get(key));
     }
 
     /** Returns what this does, for a list of changes. */

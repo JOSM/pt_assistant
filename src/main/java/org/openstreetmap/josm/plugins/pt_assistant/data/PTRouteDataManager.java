@@ -15,6 +15,7 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.RouteNames;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
@@ -154,7 +155,8 @@ public class PTRouteDataManager {
             composedName += " - " + get("to");
         }
 
-        return composedName;
+        // a tag that is not there leaves a space too many
+        return GtfsModels.singleSpaced(composedName);
     }
 
     /**

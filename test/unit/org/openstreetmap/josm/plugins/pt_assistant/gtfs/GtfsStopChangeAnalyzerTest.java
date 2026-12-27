@@ -798,4 +798,23 @@ class GtfsStopChangeAnalyzerTest {
         return new StopChangeRow(ChangeKind.TAG_CHANGE, osm, null, false, false, false, false,
             "", "", "", "", "", "", "", "", 0, Double.NaN, Double.NaN, 0, toSet, toRemove, "");
     }
+
+    @Test
+    void doubleSpacesGoWithOtherChangesButAreNoChangeOfTheirOwn() {
+        CachedStopRow onlySpaces = osmPlatform(1, 50.88, 4.70,
+            Map.of("ref:De_Lijn", "301001", "name", "Leuven  Station", "route_ref:De_Lijn", "2"));
+        CachedStopRow otherLines = osmPlatform(2, 50.89, 4.71,
+            Map.of("ref:De_Lijn", "301002", "name", "Leuven  Markt", "route_ref:De_Lijn", "2"));
+        CachedStopRow tidy = osmPlatform(3, 50.90, 4.72,
+            Map.of("ref:De_Lijn", "301003", "name", "Leuven Kerk", "route_ref:De_Lijn", "2"));
+        AnalysisResult res = GtfsStopChangeAnalyzer.analyze(List.of(onlySpaces, otherLines, tidy), List.of(
+            gtfsStop("dl:301001", "301001", "Leuven Station", 50.88, 4.70, "2", 90.0),
+            gtfsStop("dl:301002", "301002", "Leuven Markt", 50.89, 4.71, "2;3", 90.0),
+            // also a name that was cached with its double spaces
+            gtfsStop("dl:301003", "301003", "Leuven  Kerk", 50.90, 4.72, "2", 90.0)
+        ), Map.of(), Map.of(), deLijnProfile(), GtfsStopChangeAnalyzer.DEFAULT_REF_CHANGE_MAX_METERS);
+
+        assertEquals(List.of(2L), res.rows().stream().map(r -> r.osmStop().osmId()).toList());
+        assertEquals("Leuven Markt", res.rows().get(0).tagsToSet().get("name"));
+    }
 }
