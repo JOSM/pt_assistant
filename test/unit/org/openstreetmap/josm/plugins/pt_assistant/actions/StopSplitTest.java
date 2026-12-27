@@ -1,0 +1,205 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.actions;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.stream.IntStream;
+
+import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Tag;
+import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
+import org.openstreetmap.josm.gui.tagging.presets.TaggingPresetHandler;
+import org.openstreetmap.josm.testutils.annotations.BasicPreferences;
+import org.openstreetmap.josm.testutils.annotations.Projection;
+
+/**
+ * Which piece of a way that is split at a stop position stays in the route.
+ *
+ * <pre>
+ *   n0 --- n1 --- n2 --- n3 --- n4 ======== n5     the long way n0-n4, and the next one, n4-n5
+ * </pre>
+ */
+@BasicPreferences
+@Projection
+class StopSplitTest {
+    private final DataSet ds = new DataSet();
+    private final List<Node> n = new ArrayList<>();
+    private final Way longWay;
+    private final Way next;
+    private final Relation route = new Relation();
+    private boolean dirty = true;
+    private MemberTableModel model;
+
+    StopSplitTest() {
+        for (int i = 0; i < 6; i++) {
+            n.add(node(50.0, 4.0 + i * 0.002));
+        }
+        longWay = way(n.subList(0, 5));
+        next = way(n.subList(4, 6));
+        route.put("type", "route");
+        route.put("route", "bus");
+        ds.addPrimitive(route);
+    }
+
+    private Node node(double lat, double lon, String... tags) {
+        Node node = new Node(new LatLon(lat, lon));
+        for (int i = 0; i < tags.length; i += 2) {
+            node.put(tags[i], tags[i + 1]);
+        }
+        ds.addPrimitive(node);
+        return node;
+    }
+
+    private Way way(List<Node> nodes) {
+        Way w = new Way();
+        w.setNodes(nodes);
+        w.put("highway", "residential");
+        ds.addPrimitive(w);
+        return w;
+    }
+
+    private static RelationMember member(OsmPrimitive p) {
+        return new RelationMember(p instanceof Node ? "platform" : "", p);
+    }
+
+    /** A platform next to one of the nodes. */
+    private Node platformAt(int i) {
+        return node(50.00005, n.get(i).lon(), "public_transport", "platform", "highway", "bus_stop");
+    }
+
+    private void saved(OsmPrimitive... members) {
+        route.setMembers(java.util.Arrays.stream(members).map(StopSplitTest::member).toList());
+    }
+
+    /** An open editor in which the route has these members. */
+    private OpenRelationEditors.Editor editor(OsmPrimitive... members) {
+        model = new MemberTableModel(route, null, new TaggingPresetHandler() {
+            @Override
+            public Collection<OsmPrimitive> getSelection() {
+                return List.of(route);
+            }
+
+            @Override
+            public void updateTags(List<Tag> tags) {
+                // only the members matter here
+            }
+        });
+        Relation shown = new Relation();
+        shown.setMembers(java.util.Arrays.stream(members).map(StopSplitTest::member).toList());
+        model.populate(shown);
+        return new OpenRelationEditors.Editor() {
+            @Override
+            public DataSet dataSet() {
+                return ds;
+            }
+
+            @Override
+            public Relation relation() {
+                return route;
+            }
+
+            @Override
+            public boolean isDirty() {
+                return dirty;
+            }
+
+            @Override
+            public MemberTableModel members() {
+                return model;
+            }
+        };
+    }
+
+    private AddStopPositionAction.StopPositionEdit split(int at, OpenRelationEditors.Editor... editors) {
+        AddStopPositionAction.StopPositionEdit edit = AddStopPositionAction.addStopPosition(ds, n.get(at), null,
+            List.of(), true, false, List.of(editors));
+        edit.command().executeCommand();
+        return edit;
+    }
+
+    /** The ways as the numbers of their first and last node. */
+    private String ways(List<RelationMember> members) {
+        return String.join(" ", members.stream().filter(RelationMember::isWay).map(RelationMember::getWay)
+            .map(w -> w.getDataSet() == null ? "gone" : n.indexOf(w.firstNode()) + "-" + n.indexOf(w.lastNode())).toList());
+    }
+
+    private String shown() {
+        return ways(IntStream.range(0, model.getRowCount()).mapToObj(model::getValue).toList());
+    }
+
+    /** The way beside the first stop was only added in the editor: the longest piece kept its place, which was the wrong one. */
+    @Test
+    void aWayThatIsOnlyInTheEditorGetsTheDepartingPiece() {
+        saved(platformAt(3), next);
+        AddStopPositionAction.StopPositionEdit edit = split(3, editor(route.getMember(0).getMember(), longWay, next));
+        assertEquals("3-4 4-5", shown());
+        assertEquals("4-5", ways(route.getMembers()), "not applied yet");
+
+        edit.command().undoCommand();
+        assertEquals("0-4 4-5", shown());
+        edit.command().executeCommand();
+        assertEquals("3-4 4-5", shown());
+    }
+
+    @Test
+    void theLastStopKeepsTheArrivingPiece() {
+        // driven the other way: along the next way first, and then up to the stop
+        saved(next, longWay);
+        split(1, editor(next, longWay, platformAt(1)));
+        assertEquals("4-5 1-4", shown());
+        assertEquals("4-5 1-4", ways(route.getMembers()));
+    }
+
+    @Test
+    void aRouteThatPassesTheStopGetsBothPiecesInOrder() {
+        Way before = way(List.of(node(50.001, 4.0), n.get(0)));
+        saved(before, longWay, next);
+        split(3, editor(before, longWay, next));
+        assertEquals("-1-0 0-3 3-4 4-5", shown());
+        assertEquals("-1-0 0-3 3-4 4-5", ways(route.getMembers()));
+
+        split(1, editor(next, route.getMember(2).getMember(), route.getMember(1).getMember(), before));
+        assertEquals("4-5 3-4 1-3 0-1 -1-0", shown(), "and in the other direction");
+    }
+
+    @Test
+    void theFirstStopKeepsItsPieceWhenTheSplitIsAtTheSecondStop() {
+        saved(platformAt(0), platformAt(3), longWay, next);
+        split(3, editor(route.getMember(0).getMember(), route.getMember(1).getMember(), longWay, next));
+        assertEquals("0-3 3-4 4-5", shown());
+        assertEquals("0-3 3-4 4-5", ways(route.getMembers()));
+    }
+
+    @Test
+    void anEditorWithoutChangesIsLeftToJosm() {
+        saved(longWay, next);
+        dirty = false;
+        OpenRelationEditors.Editor editor = editor(longWay, next);
+        split(3, editor);
+        assertEquals("3-4 4-5", ways(route.getMembers()));
+        assertEquals("0-3 4-5", shown(), "JOSM reloads it");
+    }
+
+    /** What was changed in the editor after the split stays when the split is undone. */
+    @Test
+    void undoKeepsLaterChangesInTheEditor() {
+        saved(next);
+        AddStopPositionAction.StopPositionEdit edit = split(3, editor(longWay, next));
+        Way more = way(List.of(n.get(5), node(50.001, 4.01)));
+        Relation shown = new Relation();
+        shown.setMembers(List.of(model.getValue(0), model.getValue(1), member(more)));
+        model.populate(shown);
+        edit.command().undoCommand();
+        assertEquals("0-4 4-5 5--1", shown());
+    }
+}

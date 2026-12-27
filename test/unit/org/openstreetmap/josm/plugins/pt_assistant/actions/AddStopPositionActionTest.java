@@ -89,7 +89,7 @@ class AddStopPositionActionTest {
         route.addMember(new RelationMember("", nextWay));
         ds.addPrimitive(route);
 
-        AddStopPositionAction.removeStubFromRoute(route, innerConnected, outerStub, true);
+        route.setMembers(new StopSplit(innerConnected, outerStub, stopPos).withoutStubs(route.getMembers()));
 
         assertEquals(2, route.getMembersCount());
         assertTrue(route.getMemberPrimitivesList().contains(innerConnected));
@@ -142,7 +142,7 @@ class AddStopPositionActionTest {
         // a click between B and C, a little to the side of the way
         EastNorth click = new LatLon(50.003, 4.0001).getEastNorth(ProjectionRegistry.getProjection());
         AddStopPositionAction.StopPositionEdit edit = AddStopPositionAction.addStopPosition(f.ds, null, click,
-            List.of(new WaySegment(f.first, 1)), true, false);
+            List.of(new WaySegment(f.first, 1)), true, false, List.of());
         assertEquals(List.of(f.first, f.next), f.routeWays(), "nothing changes before the command is executed");
         edit.command().executeCommand();
 
@@ -161,7 +161,7 @@ class AddStopPositionActionTest {
         Fixture f = new Fixture();
         EastNorth click = new LatLon(50.003, 4.0001).getEastNorth(ProjectionRegistry.getProjection());
         AddStopPositionAction.StopPositionEdit edit = AddStopPositionAction.addStopPosition(f.ds, null, click,
-            List.of(new WaySegment(f.first, 1)), true, false);
+            List.of(new WaySegment(f.first, 1)), true, false, List.of());
         edit.command().executeCommand();
         int nodesBefore = 5;
         assertEquals(nodesBefore + 1, f.ds.getNodes().stream().filter(n -> !n.isDeleted()).count());

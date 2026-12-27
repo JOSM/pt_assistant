@@ -507,6 +507,33 @@ public final class StopAdjacency {
         return p instanceof Node && p.hasTag("public_transport", "stop_position");
     }
 
+    /**
+     * Finds the stops for which the ways next to them may be others now.
+     *
+     * @param ds the data set
+     * @param changed ways and stop positions that changed
+     * @return the stops, as they are on the server, that are close enough to one of them
+     */
+    static Set<OsmPrimitive> stopsNear(DataSet ds, Collection<? extends OsmPrimitive> changed) {
+        Set<OsmPrimitive> out = new LinkedHashSet<>();
+        for (OsmPrimitive p : changed) {
+            List<LatLon> of = points(p);
+            if (of.isEmpty()) {
+                continue;
+            }
+            BBox box = box(of, STOP_POSITION_RADIUS_METRES);
+            List<OsmPrimitive> found = new ArrayList<>(ds.searchNodes(box));
+            found.addAll(ds.searchWays(box));
+            for (OsmPrimitive stop : found) {
+                if (OsmCacheDb.isStop(stop) && OsmCacheDb.isServerState(stop) && (p instanceof Way w ? isNextTo(stop, w)
+                    : !points(stop).isEmpty() && distance(points(stop), of.get(0)) <= STOP_POSITION_RADIUS_METRES)) {
+                    out.add(stop);
+                }
+            }
+        }
+        return out;
+    }
+
     /** Returns whether the way is close enough to the stop for a vehicle on it to stop there. */
     static boolean isNextTo(OsmPrimitive stop, Way way) {
         List<LatLon> points = points(stop);

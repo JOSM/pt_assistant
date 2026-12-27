@@ -1016,6 +1016,41 @@ public final class OsmCacheDb {
     }
 
     /**
+     * Stores what lies next to the stops as {@link #storeStopAdjacency} does, but only for the stops of which that is
+     * known for certain from a data layer, which need not have all roads.
+     *
+     * @param results what lies next to the stops in the layer
+     * @param complete the stops around which everything was downloaded
+     * @param loaded the ids of the ways that are in the layer: a stop is also updated if they include all the ways that
+     *     the cache has for it
+     */
+    static void updateStopAdjacency(List<StopAdjacency.Result> results, Set<OsmPrimitive> complete, Set<Long> loaded)
+        throws SQLException {
+        if (results.isEmpty()) {
+            return;
+        }
+        Map<ObjRef, Boolean> known = new HashMap<>();
+        withTransaction(conn -> {
+            known.clear();
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT way_id FROM osm_stop_way WHERE stop_type = ? AND stop_id = ?")) {
+                for (StopAdjacency.Result r : results) {
+                    ObjRef ref = new ObjRef(typeCode(r.stop()), r.stop().getUniqueId());
+                    ps.setString(1, ref.type());
+                    ps.setLong(2, ref.id());
+                    try (ResultSet rs = ps.executeQuery()) {
+                        while (rs.next()) {
+                            known.merge(ref, loaded.contains(rs.getLong(1)), Boolean::logicalAnd);
+                        }
+                    }
+                }
+            }
+        });
+        storeStopAdjacency(results.stream().filter(r -> complete.contains(r.stop())
+            || known.getOrDefault(new ObjRef(typeCode(r.stop()), r.stop().getUniqueId()), false)).toList());
+    }
+
+    /**
      * Replaces, for each stop of {@code results}, the ways stored near it (the chosen ones marked) and its
      * stop_position; a stop with neither is still recorded as looked at.
      */

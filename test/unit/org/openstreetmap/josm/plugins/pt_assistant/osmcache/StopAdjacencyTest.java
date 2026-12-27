@@ -399,6 +399,68 @@ class StopAdjacencyTest {
         assertEquals(List.of(s[0]), StopAdjacency.of(platform).chosen());
     }
 
+    private static String stored(String columns, Node stop) throws Exception {
+        return String.join(" ", OsmCacheDb.select("SELECT " + columns + " FROM osm_stop_link WHERE stop_id = "
+            + stop.getUniqueId()).rows().stream().map(r -> String.join("/", r)).toList());
+    }
+
+    /** A way that was split at a stop is uploaded: the cache had it as the only way there. */
+    @Test
+    void anUploadedSplitGivesTheStopTheWayItArrivesOnAndTheOneItDepartsOn() throws Exception {
+        OsmCacheDb.useDatabase(tempDir.resolve("osm_cache.duckdb"));
+        ds = new DataSet();
+        Node a = node(51.0, 3.999);
+        Node j = node(51.0, 4.0);
+        Node b = node(51.0, 4.001);
+        Way road = way("highway", "residential", a, j, b);
+        Node p = platform(51.00006, 4.00002);
+        Node unknown = platform(50.99994, 4.00002);
+        OsmCacheDb.ingest(ds.allPrimitives());
+        OsmCacheDb.storeStopAdjacency(StopAdjacency.of(List.of(p)));
+        String single = road.getUniqueId() + "/" + road.getUniqueId();
+        assertEquals(single, stored("arrive_way_id, depart_way_id", p));
+
+        road.setNodes(List.of(a, j));
+        road.setModified(true);
+        Way piece = new Way();
+        piece.setNodes(List.of(j, b));
+        piece.put("highway", "residential");
+        ds.addPrimitive(piece);
+        UploadWatch.note(List.of(piece), List.of(road), List.of());
+        assertFalse(UploadWatch.dataSetChanged(ds), "not uploaded yet");
+        assertEquals(single, stored("arrive_way_id, depart_way_id", p));
+
+        piece.setOsmId(9000, 1);
+        piece.setModified(false);
+        road.setOsmId(road.getId(), 2);
+        road.setModified(false);
+        assertTrue(UploadWatch.dataSetChanged(ds), "only ways were uploaded");
+        java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+        OsmCacheUpdater.submitUpload(done::countDown);
+        assertTrue(done.await(30, java.util.concurrent.TimeUnit.SECONDS));
+
+        assertEquals("9000/" + road.getUniqueId(), stored("arrive_way_id, depart_way_id", p));
+        assertEquals("", stored("arrive_way_id", unknown),
+            "never looked at, and the layer may lack roads there: still to be asked for");
+    }
+
+    /** The cache knows a road near the stop that is not in the layer: what the layer has is not the whole picture. */
+    @Test
+    void aStopWithARoadThatIsNotLoadedKeepsWhatTheCacheHas() throws Exception {
+        OsmCacheDb.useDatabase(tempDir.resolve("osm_cache.duckdb"));
+        Way[] s = street();
+        Node p = platform(51.00006, 4.00002);
+        OsmCacheDb.storeStopAdjacency(StopAdjacency.of(List.of(p)));
+        List<StopAdjacency.Result> fresh = StopAdjacency.of(List.of(p));
+        String before = stored("checked_at", p);
+
+        OsmCacheDb.updateStopAdjacency(fresh, java.util.Set.of(), java.util.Set.of(s[0].getUniqueId()));
+        assertEquals(before, stored("checked_at", p));
+
+        OsmCacheDb.updateStopAdjacency(fresh, java.util.Set.of(p), java.util.Set.of(s[0].getUniqueId()));
+        assertFalse(before.equals(stored("checked_at", p)), "the area around it was downloaded");
+    }
+
     /** Stored in the cache, shown in the report, and asked for again only for stops never looked at. */
     @Test
     void storedAndShown() throws Exception {
