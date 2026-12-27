@@ -56,6 +56,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorTags;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopOrder;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.RouteNames;
@@ -96,7 +97,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
      * @param editorAccess access to relation editor
      */
     public SortPTRouteMembersAction(IRelationEditorActionAccess editorAccess) {
-        super(editorAccess, IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION);
+        super(editorAccess, IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION, EditorTags.EACH_CHANGE);
         putValue(NAME, tr("Sort PT route members"));
         putValue(SHORT_DESCRIPTION, tr("Sort PT Route Members Relation Editor"));
         new ImageProvider("icons", "sortptroutemembers").getResource().attachImageIcon(this, true);
@@ -998,6 +999,6 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
 
     @Override
     protected void updateEnabledState() {
-        setEnabled(editor != null && RouteUtils.isPTRoute(editor.getRelation()));
+        setEnabled(editor != null && editor.getRelation() != null && RouteUtils.isPTRoute(EditorTags.of(editorAccess)));
     }
 }

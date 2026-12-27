@@ -244,11 +244,11 @@ public class PTAssistantPlugin extends Plugin {
             @Override
             public List<AbstractRelationEditorAction> getActions(IRelationEditorActionAccess editorAccess) {
                 org.openstreetmap.josm.plugins.pt_assistant.actions.OpenRelationEditors.add(editorAccess);
+                org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWaysTab.addTo(editorAccess);
                 Relation relation = editorAccess.getEditor().getRelation();
                 if (relation == null || !org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils.isPTRoute(relation)) {
                     return List.of();
                 }
-                org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWaysTab.addTo(editorAccess);
                 List<AbstractRelationEditorAction> actions = new java.util.ArrayList<>();
                 actions.add(new SortPTRouteMembersAction(editorAccess));
                 if (GpxLayerContextActions.hasGpxForRelation(relation)) {

@@ -25,6 +25,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorAction
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorUpdateOn;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.PersonalTransportMendRelationAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.PublicTransportMendRelationAction;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorTags;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.tools.ImageProvider;
@@ -32,24 +33,23 @@ import org.openstreetmap.josm.tools.Logging;
 import org.openstreetmap.josm.tools.Utils;
 
 public class RoutingAction extends AbstractRelationEditorAction {
-    Relation relation;
     GenericRelationEditor editor;
 
     public RoutingAction(IRelationEditorActionAccess editorAccess) {
-        super(editorAccess, IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION);
+        super(editorAccess, IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION, EditorTags.EACH_CHANGE);
         putValue(SHORT_DESCRIPTION, tr("Routing Helper"));
         new ImageProvider("dialogs/relation", "routing_assistance.svg").getResource().attachImageIcon(this, true);
-        updateEnabledState();
         editor = (GenericRelationEditor) editorAccess.getEditor();
-        this.relation = editor.getRelation();
+        updateEnabledState();
         editor.addWindowListener(new WindowEventHandler());
     }
 
     @Override
     protected void updateEnabledState() {
-        final Relation curRel = relation;
+        // the tags as they are in the editor: the helper applies them before it starts
+        final Relation curRel = EditorTags.of(editorAccess);
         setEnabled(
-            curRel != null &&
+            getEditor() != null && getEditor().getRelation() != null &&
                 (
                     (RouteUtils.isBusRoute(curRel) && curRel.hasTag("public_transport:version", "2")) ||
                         (RouteUtils.isPTRoute(curRel) && !RouteUtils.isBusRoute(curRel)) || curRel.hasTag("route", "bicycle")
@@ -57,8 +57,8 @@ public class RoutingAction extends AbstractRelationEditorAction {
         );
     }
 
-    private void callAction(Relation relation) {
-        if (relation.hasTag("route", "bicycle")) {
+    private void callAction() {
+        if (EditorTags.of(editorAccess).hasTag("route", "bicycle")) {
             PersonalTransportMendRelationAction bike = new PersonalTransportMendRelationAction(editorAccess);
             bike.initialise();
         } else {
@@ -69,16 +69,17 @@ public class RoutingAction extends AbstractRelationEditorAction {
 
     @Override
     public void actionPerformed(ActionEvent e) {
+        Relation relation = editor.getRelation();
         if (relation.hasIncompleteMembers()) {
-            downloadIncompleteRelations();
+            downloadIncompleteRelations(relation);
             new Notification(tr("Downloading incomplete relation members. Please wait until the download has finished."))
                 .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(3600).show();
         } else {
-            callAction(relation);
+            callAction();
         }
     }
 
-    private void downloadIncompleteRelations() {
+    private void downloadIncompleteRelations(Relation relation) {
 
         List<Relation> parents = Collections.singletonList(relation);
 
@@ -91,7 +92,7 @@ public class RoutingAction extends AbstractRelationEditorAction {
         MainApplication.worker.submit(() -> {
             try {
                 NotificationUtils.downloadWithNotifications(future, tr("Incomplete relations"));
-                callAction(relation);
+                callAction();
             } catch (InterruptedException | ExecutionException e1) {
                 Logging.error(e1);
             }

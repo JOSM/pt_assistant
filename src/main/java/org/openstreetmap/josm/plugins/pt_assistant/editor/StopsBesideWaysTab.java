@@ -13,6 +13,7 @@ import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.KeyboardFocusManager;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.ComponentAdapter;
@@ -54,6 +55,8 @@ import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.event.TableModelEvent;
+import javax.swing.event.TableModelListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellRenderer;
@@ -87,6 +90,7 @@ import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.tagging.ac.AutoCompletionManager;
 import org.openstreetmap.josm.gui.util.TableHelper;
 import org.openstreetmap.josm.gui.widgets.PopupMenuLauncher;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.TrackRoads;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton.Bar;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Problem;
@@ -181,14 +185,35 @@ public final class StopsBesideWaysTab extends JPanel {
     }
 
     /**
-     * Adds the tab to an editor that is being made, if it is for a PTv2 route.
+     * Adds the tab to an editor that is being made, if it is for a PTv2 route, or else as soon as its tags are those of
+     * one.
      *
      * @param access the editor
      */
     public static void addTo(IRelationEditorActionAccess access) {
-        if (RouteUtils.isVersionTwoPTRoute(access.getEditor().getRelation())) {
+        if (RouteUtils.isVersionTwoPTRoute(EditorTags.of(access))) {
             // the editor makes its tabs after its buttons
             SwingUtilities.invokeLater(() -> install(access));
+            return;
+        }
+        access.getTagModel().addTableModelListener(new TableModelListener() {
+            @Override
+            public void tableChanged(TableModelEvent e) {
+                if (RouteUtils.isVersionTwoPTRoute(EditorTags.of(access))) {
+                    access.getTagModel().removeTableModelListener(this);
+                    // the table with the tags first has to be ready with this change
+                    SwingUtilities.invokeLater(() -> installWhileEditing(access));
+                }
+            }
+        });
+    }
+
+    /** Adds the tab while the tags are being edited, which can go on if the tags move to the tab. */
+    private static void installWhileEditing(IRelationEditorActionAccess access) {
+        Component focused = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
+        StopsBesideWaysTab tab = install(access);
+        if (tab != null && focused != null && SwingUtilities.isDescendingFrom(focused, tab)) {
+            focused.requestFocusInWindow();
         }
     }
 
@@ -400,7 +425,7 @@ public final class StopsBesideWaysTab extends JPanel {
     }
 
     /** Returns the buttons of the first tab, also those of other plugins, for each bar in the order they get here. */
-    private static Map<Bar, List<AbstractButton>> buttons(JToolBar from, List<Action> more) {
+    private Map<Bar, List<AbstractButton>> buttons(JToolBar from, List<Action> more) {
         Map<Bar, List<AbstractButton>> found = new EnumMap<>(Bar.class);
         for (Bar bar : Bar.values()) {
             found.put(bar, new ArrayList<>());
@@ -409,6 +434,11 @@ public final class StopsBesideWaysTab extends JPanel {
             if (c instanceof AbstractButton button && button.getAction() != null) {
                 found.get(EditorButton.of(button.getAction()).bar()).add(button);
             }
+        }
+        if (found.values().stream().flatMap(List::stream).noneMatch(b -> b.getAction() instanceof SortPTRouteMembersAction)) {
+            // the editor was opened when this was not a public transport route yet
+            Action sort = new SortPTRouteMembersAction(access);
+            found.get(EditorButton.of(sort).bar()).add(new JButton(sort));
         }
         more.forEach(action -> found.get(EditorButton.of(action).bar()).add(new JButton(action)));
         found.values().forEach(list -> list.sort(Comparator.comparing(b -> EditorButton.of(b.getAction()))));
@@ -808,7 +838,8 @@ public final class StopsBesideWaysTab extends JPanel {
 
     private StopsBesideWays arrange() {
         Relation route = access.getEditor().getRelation();
-        return new StopsBesideWays(route == null ? new Relation() : route, currentMembers());
+        // a new relation is not in the data before it is applied
+        return new StopsBesideWays(route == null ? EditorTags.of(access) : route, currentMembers());
     }
 
     /** Returns the members as they are in the editor. */
