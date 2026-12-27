@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.actions;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 import org.openstreetmap.josm.data.coor.LatLon;
@@ -24,6 +25,12 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
  * @param stopPosition the node where they meet
  */
 record StopSplit(Way original, Way added, Node stopPosition) {
+
+    /**
+     * How far the ways may go on past the first or last stop to be taken out with the piece there. Where they go on
+     * for longer, the route more likely has stops there that were not added to it yet.
+     */
+    static final double MAX_TAIL_METRES = 500;
 
     /** Returns the members with both pieces, in the order they are driven, wherever the way was before the split. */
     List<RelationMember> withBothPieces(List<RelationMember> members) {
@@ -70,17 +77,62 @@ record StopSplit(Way original, Way added, Node stopPosition) {
     /**
      * Returns the members without the piece before the first stop and the one after the last stop, if the route
      * starts or ends at the stop position. A piece stays if it is not known which of them the route goes on from, or
-     * if the first or last stop is beside it: then the split is at another stop on the same way.
+     * if the first or last stop is beside it: then the split is at another stop on the same way. A few more ways past
+     * the piece go with it, if the first or last stop is at the stop position.
      */
     List<RelationMember> withoutStubs(List<RelationMember> members) {
         List<RelationMember> out = new ArrayList<>(members);
         for (boolean atStart : new boolean[] {true, false}) {
             int stub = stub(out, atStart);
-            if (stub >= 0) {
-                out.remove(stub);
-            }
+            List<Integer> outside = stub >= 0 ? List.of(stub) : tail(out, atStart);
+            outside.stream().sorted(Comparator.reverseOrder()).forEach(i -> out.remove(i.intValue()));
         }
         return out;
+    }
+
+    /**
+     * Returns the indexes of the piece that lies outside the route at that end and of the ways past it, or nothing if
+     * no way follows the piece, or if it is not clear that the route starts or ends at the stop position.
+     */
+    private List<Integer> tail(List<RelationMember> members, boolean atStart) {
+        List<RelationMember> stops = members.stream().filter(RouteMembers::isStopOrPlatform).toList();
+        if (stops.isEmpty() || !isAtStopPosition(stops.get(atStart ? 0 : stops.size() - 1).getMember())
+            || stops.stream().allMatch(m -> isAtStopPosition(m.getMember()))) {
+            return List.of();
+        }
+        int step = atStart ? 1 : -1;
+        List<Integer> tail = new ArrayList<>();
+        int i = indexOfWay(members, atStart ? 0 : members.size() - 1, step);
+        while (i >= 0 && !isPiece(members.get(i))) {
+            tail.add(i);
+            i = indexOfWay(members, i + step, step);
+        }
+        int inner = i < 0 ? -1 : indexOfWay(members, i + step, step);
+        if (tail.isEmpty() || inner < 0 || !isPiece(members.get(inner))) {
+            return List.of();
+        }
+        Way next = members.get(tail.get(tail.size() - 1)).getWay();
+        tail.add(i);
+        Way outerPiece = members.get(i).getWay();
+        Way innerPiece = members.get(inner).getWay();
+        if (outerPiece.equals(innerPiece) || !reaches(outerPiece, innerPiece, next) || reaches(innerPiece, outerPiece, next)
+            || tail.stream().anyMatch(t -> members.get(t).getWay().isIncomplete())) {
+            return List.of();
+        }
+        double length = tail.stream().mapToDouble(t -> members.get(t).getWay().getLength()).sum();
+        double all = members.stream().filter(m -> m.isWay() && !PTStop.isPTPlatform(m))
+            .mapToDouble(m -> m.getWay().getLength()).sum();
+        return length <= MAX_TAIL_METRES && length < all - length ? tail : List.of();
+    }
+
+    private boolean isAtStopPosition(OsmPrimitive stop) {
+        return stopPosition.isLatLonKnown() && points(stop).stream()
+            .anyMatch(p -> p.greatCircleDistance(stopPosition.getCoor()) <= StopAdjacency.STOP_POSITION_RADIUS_METRES);
+    }
+
+    private static List<LatLon> points(OsmPrimitive stop) {
+        return (stop instanceof Node n ? List.of(n) : stop instanceof Way w ? w.getNodes() : List.<Node>of())
+            .stream().filter(Node::isLatLonKnown).map(Node::getCoor).toList();
     }
 
     /** Returns the index of the piece that lies outside the route at that end, or -1. */
@@ -111,10 +163,8 @@ record StopSplit(Way original, Way added, Node stopPosition) {
             return false;
         }
         OsmPrimitive stop = stops.get(atStart ? 0 : stops.size() - 1).getMember();
-        List<LatLon> points = (stop instanceof Node n ? List.of(n) : stop instanceof Way w ? w.getNodes() : List.<Node>of())
-            .stream().filter(Node::isLatLonKnown).map(Node::getCoor).toList();
-        if (points.isEmpty() || !stopPosition.isLatLonKnown() || points.stream().anyMatch(p ->
-                p.greatCircleDistance(stopPosition.getCoor()) <= StopAdjacency.STOP_POSITION_RADIUS_METRES)) {
+        List<LatLon> points = points(stop);
+        if (points.isEmpty() || !stopPosition.isLatLonKnown() || isAtStopPosition(stop)) {
             return false;
         }
         return distance(points, stub) < distance(points, kept);

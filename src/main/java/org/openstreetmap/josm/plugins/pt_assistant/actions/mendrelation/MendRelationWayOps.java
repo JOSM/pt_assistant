@@ -107,13 +107,22 @@ final class MendRelationWayOps {
     }
 
     /**
-     * Of the parts a way was split into at {@code split}, the one whose other end is nearest to {@code target}.
+     * Of the parts a way was split into at {@code split}, the one that leads to {@code target}: the one that a target
+     * way joins, even if that part runs on further, or else the one whose other end is nearest to it.
      *
      * @return null if there is no target or no part
      */
     static Way partReaching(List<Way> parts, Node split, OsmPrimitive target) {
         if (target == null) {
             return null;
+        }
+        if (target instanceof Way way) {
+            List<Way> joined = parts.stream()
+                .filter(part -> part.getNodes().stream().anyMatch(n -> !n.equals(split) && way.containsNode(n)))
+                .toList();
+            if (joined.size() == 1) {
+                return joined.get(0);
+            }
         }
         Way best = null;
         double bestDistance = Double.MAX_VALUE;

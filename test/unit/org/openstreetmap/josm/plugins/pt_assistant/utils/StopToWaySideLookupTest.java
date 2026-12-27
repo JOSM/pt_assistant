@@ -100,4 +100,32 @@ class StopToWaySideLookupTest {
         assertEquals(road, assoc.get().way());
         assertEquals(StopSide.RIGHT, assoc.get().side());
     }
+
+    /** At 21:36 of the recording of 2026-12-27 20:40, undoing a new node ended in an exception. */
+    @Test
+    void aNodeOrWayThatIsTakenOutOfTheDataSetIsForgotten() {
+        DataSet ds = new DataSet();
+        Node a = new Node(new LatLon(50.0000, 4.0000));
+        Node b = new Node(new LatLon(50.0010, 4.0000));
+        Way road = new Way();
+        road.put("highway", "residential");
+        Node stop = new Node(new LatLon(50.0005, 4.0001));
+        stop.put("highway", "bus_stop");
+        Node otherStop = new Node(new LatLon(50.0006, 4.0001));
+        otherStop.put("highway", "bus_stop");
+        List.of(a, b, stop, otherStop).forEach(ds::addPrimitive);
+        road.setNodes(List.of(a, b));
+        ds.addPrimitive(road);
+
+        StopToWaySideLookup lookup = new StopToWaySideLookup(ds);
+        assertEquals(2, lookup.findStopsNearWay(road, SideFilter.RIGHT).size());
+        assertTrue(lookup.findWayForStop(otherStop).isPresent());
+
+        ds.removePrimitive(stop);
+        assertEquals(List.of(otherStop), lookup.findStopsNearWay(road, SideFilter.RIGHT).stream()
+            .map(StopWayAssociation::stop).toList());
+
+        ds.removePrimitive(road);
+        assertTrue(lookup.findWayForStop(otherStop).isEmpty());
+    }
 }

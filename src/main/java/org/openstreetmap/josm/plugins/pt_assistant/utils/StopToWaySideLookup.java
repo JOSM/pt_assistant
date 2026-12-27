@@ -312,7 +312,8 @@ public final class StopToWaySideLookup implements DataSetListener {
 
     @Override
     public void primitivesRemoved(PrimitivesRemovedEvent event) {
-        invalidateForPrimitives(event.getPrimitives());
+        // what is gone can be in any association, and no longer knows which ways it was in
+        clear();
     }
 
     @Override

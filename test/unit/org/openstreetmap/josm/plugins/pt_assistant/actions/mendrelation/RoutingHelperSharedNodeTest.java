@@ -154,4 +154,22 @@ class RoutingHelperSharedNodeTest {
             assertInStep(h, route, List.of(List.of(a, b), List.of(b, c), List.of(c, y)));
         }
     }
+
+    /**
+     * At 35:54 of the recording of 2026-12-27 20:40 the route turned onto a crossing way and left it again before its
+     * end. The other part of that way ended nearer to the next way of the route, and was kept.
+     */
+    @Test
+    void keepsThePartThatTheNextWayStartsOnEvenIfItRunsOnFurther() throws Exception {
+        Node far = node(50.0, 4.010);
+        Way prev = way(x, c);
+        Way crossing = way(b, c, d, far);
+        Way next = way(d, z);
+        Relation route = RoutingHelperHarness.busRoute(ds, way(a, x), prev, crossing, next);
+        RoutingHelperHarness h = RoutingHelperHarness.on(route);
+
+        h.callNextWay(0);
+
+        assertInStep(h, route, List.of(List.of(a, x), List.of(x, c), List.of(c, d), List.of(d, z)));
+    }
 }
