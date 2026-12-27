@@ -264,8 +264,8 @@ class RoutingHelperGpxTest {
         RoutingHelperHarness h = RoutingHelperHarness.on(route);
         h.useGpx(track(0, 0, 0, 0.0015));
 
-        h.proposeLegs();
+        h.proposeLegs(() -> { });
 
-        assertEquals(List.of(straightB, next), h.offeredRemovals);
+        assertEquals(List.of(straightB, next), h.offeredWays());
     }
 }

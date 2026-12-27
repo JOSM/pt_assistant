@@ -104,26 +104,17 @@ class RoutingHelperSelectedGapTest {
         // two gaps: one before Vinneweg, one on the way to Baalsebaan
         remove(SCHRIEKSEBAAN, ASTRIDSTRAAT, SCHRIEKSEBAAN_PAST);
         RoutingHelperHarness h = RoutingHelperHarness.on(route);
-        h.legAnswers = leg -> PublicTransportMendRelationAction.LegAnswer.ADD;
 
         h.fixOnlyPart(way(AFTER_GEMEENTEHUIS), way(ASTRIDSTRAAT_2));
         h.startMending();
-        // whatever the walk still asks: take the first proposal until it is done
-        for (int i = 0; i < 10 && h.ended == 0; i++) {
-            List<Way> choice = !h.multiWayProposals.isEmpty() ? h.multiWayProposals.get(0) : h.proposals.get(0);
-            h.multiWayProposals.clear();
-            h.proposals.clear();
-            h.getNextWayAfterSelection(choice);
-        }
+        h.walkWithFirstProposals(10);
 
         assertEquals(1, h.ended, h.journal().text());
         List<Long> after = ways(h.members);
         int from = after.indexOf(AFTER_GEMEENTEHUIS);
         assertEquals(List.of(AFTER_GEMEENTEHUIS, SCHRIEKSEBAAN, ASTRIDSTRAAT, ASTRIDSTRAAT_2, BAY),
             after.subList(from, from + 5), "the part is whole again");
-        assertEquals(1, h.askedLegs.size(), "only the leg from the stop before the gap to the next stop");
-        assertEquals("Tremelo Gemeentehuis", h.askedLegs.get(0).from().name());
-        assertEquals("Tremelo Vinneweg", h.askedLegs.get(0).to().name());
+        assertEquals(List.of(), h.askedLegs, "the walk asks about the gap");
         assertFalse(after.contains(SCHRIEKSEBAAN_PAST), "the gap further on is not touched: " + after);
         assertEquals(List.of(), h.offeredRemovals, "no ways of the rest of the route are offered for removal");
     }
@@ -132,7 +123,6 @@ class RoutingHelperSelectedGapTest {
     void theWalkFillsThePartWhenTheLegBetweenTheStopsIsNotTaken() throws Exception {
         remove(SCHRIEKSEBAAN, ASTRIDSTRAAT, SCHRIEKSEBAAN_PAST);
         RoutingHelperHarness h = RoutingHelperHarness.on(route);
-        h.legAnswers = leg -> PublicTransportMendRelationAction.LegAnswer.SKIP;
 
         h.fixOnlyPart(way(AFTER_GEMEENTEHUIS), way(ASTRIDSTRAAT_2));
         h.startMending();
@@ -159,8 +149,9 @@ class RoutingHelperSelectedGapTest {
 
         assertFalse(h.fixesOnlyPart());
         h.startMending();
+        h.walkWithFirstProposals(30);
 
-        assertTrue(h.askedLegs.size() >= 1);
+        assertEquals(List.of(), h.askedLegs, "the walk asks about the gaps");
         assertTrue(ways(h.members).contains(SCHRIEKSEBAAN_PAST), "all legs are connected: " + ways(h.members));
     }
 }
