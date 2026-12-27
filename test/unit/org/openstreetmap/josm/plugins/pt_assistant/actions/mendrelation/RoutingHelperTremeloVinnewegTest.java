@@ -150,7 +150,11 @@ class RoutingHelperTremeloVinnewegTest {
         h.currentIndex = indexOf(r, way(348402887));
         h.callNextWay(h.currentIndex);
 
-        assertEquals(List.of(List.of(SCHRIEKSEBAAN_BEFORE, ASTRIDSTRAAT, 26614159L)), offeredIds(h));
+        // the ways of the loop are gone on the way back too: first both gaps at once, then up to the next way, then
+        // up to the next intersection
+        assertEquals(List.of(List.of(SCHRIEKSEBAAN_BEFORE, ASTRIDSTRAAT, 26614159L, 255018557L, 520502050L, 255018553L,
+            845727172L, 255018560L, 26614159L, ASTRIDSTRAAT), List.of(SCHRIEKSEBAAN_BEFORE, ASTRIDSTRAAT, 26614159L),
+            List.of(SCHRIEKSEBAAN_BEFORE)), offeredIds(h));
     }
 
     @Test
