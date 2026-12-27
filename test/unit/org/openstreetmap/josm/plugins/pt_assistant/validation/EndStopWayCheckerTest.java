@@ -20,6 +20,7 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 import org.openstreetmap.josm.spi.preferences.Config;
 
 class EndStopWayCheckerTest {
@@ -152,5 +153,38 @@ class EndStopWayCheckerTest {
         List<Integer> codes = validator.getErrors().stream().map(TestError::getCode).toList();
         assertEquals(2, codes.stream().filter(c -> c == PTAssistantValidatorTest.ERROR_CODE_END_STOP_WAY).count());
         assertEquals(0, codes.stream().filter(c -> c == PTAssistantValidatorTest.ERROR_CODE_END_STOP).count());
+    }
+
+    /** Bays of a bus station in one stop_area, which has a stop_position for one of them only. */
+    @Test
+    void the_stop_position_of_another_bay_does_not_count() {
+        Node otherEnd = node(4.002, 50.9994);
+        Node position = node(4.001, 50.9994, "public_transport", "stop_position", "bus", "yes");
+        Way otherBay = new Way(id++, 1);
+        otherBay.setNodes(List.of(node(4.000, 50.9994), position, otherEnd));
+        otherBay.put("highway", "busway");
+        ds.addPrimitive(otherBay);
+        Node otherPlatform = node(4.001, 50.99943, "public_transport", "platform", "bus", "yes", "highway", "bus_stop");
+        Relation area = new Relation(id++, 1);
+        area.put("type", "public_transport");
+        area.put("public_transport", "stop_area");
+        area.setMembers(List.of(new RelationMember("stop", position), new RelationMember("platform", otherPlatform),
+            new RelationMember("platform", first)));
+        ds.addPrimitive(area);
+
+        RelationMember bay = new RelationMember("platform", first);
+        Relation r = route(bay, new RelationMember("platform", last), new RelationMember("", a),
+            new RelationMember("", b), new RelationMember("", c), new RelationMember("", d));
+        assertEquals(List.of(), check(r));
+        assertEquals(a, StopWayFinder.find(r, bay));
+        // another route from the other bay does not change that, one from this bay does not have to come first
+        route(new RelationMember("platform", otherPlatform), new RelationMember("", otherBay));
+        route(bay, new RelationMember("", a));
+        assertEquals(a, StopWayFinder.certain(r, bay));
+        assertEquals(otherBay, StopWayFinder.find(r, new RelationMember("platform", otherPlatform)));
+
+        // without the platform it belongs to, it is the one of this stop, however far away
+        area.setMembers(List.of(new RelationMember("stop", position), new RelationMember("platform", first)));
+        assertEquals(1, check(r).size());
     }
 }

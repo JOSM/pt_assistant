@@ -239,4 +239,35 @@ class MissingStopsTest {
         assertEquals(found.added().isEmpty() ? 1 : 0, found.unclear());
         assertEquals(1, MissingStops.of(route(List.of(), List.of(ways.get(1))), StopMembers.PLATFORMS, true, 35).added().size());
     }
+
+    /** A stop at the mouth of a side road, 11 m from the street and 2 m from the side road. */
+    private Node stopAtSideRoad(String name) {
+        way("service", List.of(street.get(4), node(4, 50.999)));
+        return busStop(4.0003, 50.9999, name);
+    }
+
+    @Test
+    void theLastStopOfTheRouteCanBeAtASideRoad() {
+        Node a = busStop(1.5, SOUTH, "A");
+        Node end = stopAtSideRoad("New Town");
+        Relation r = route(List.of(platform(a)), ways);
+        assertEquals(List.of(platform(a)), stopsAfter(r, StopMembers.PLATFORMS), "a stop of the side road");
+        r.put("to", "New town");
+        assertEquals(List.of(platform(a), platform(end)), stopsAfter(r, StopMembers.PLATFORMS));
+        r.remove("to");
+        r.put("from", "New Town");
+        assertEquals(List.of(platform(a)), stopsAfter(r, StopMembers.PLATFORMS), "the route has a stop before it");
+    }
+
+    @Test
+    void theFirstStopOfTheRouteCanBeAtASideRoad() {
+        Node b = busStop(4.5, SOUTH, "B");
+        Node start = stopAtSideRoad("New Town");
+        Relation r = route(List.of(platform(b)), ways);
+        r.put("from", "New Town");
+        assertEquals(List.of(platform(start), platform(b)), stopsAfter(r, StopMembers.PLATFORMS));
+        r.remove("from");
+        r.put("to", "New Town");
+        assertEquals(List.of(platform(b)), stopsAfter(r, StopMembers.PLATFORMS), "the route goes on after it");
+    }
 }

@@ -11,6 +11,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.DoublePredicate;
 
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.BBox;
@@ -253,7 +254,7 @@ public final class MissingStops {
                 if (places.stream().anyMatch(place -> place.side() == 0) && !isNearerToAnotherWay(p, places.get(0))) {
                     unclear++;
                 }
-            } else if (positions.containsKey(p) || !isNearerToAnotherWay(p, best)) {
+            } else if (positions.containsKey(p) || !isNearerToAnotherWay(p, best) || isEndOfRoute(p, best)) {
                 found.add(new Found(p, best));
             }
         }
@@ -272,6 +273,23 @@ public final class MissingStops {
         return nearby.stream().filter(Way.class::isInstance).map(Way.class::cast)
             .filter(w -> !routeWays.contains(w) && w != platform && w.getNodesCount() > 1 && isForVehicles(w))
             .anyMatch(w -> StopWayFinder.distanceMetres(at, w) + NEARER_METRES < place.metres());
+    }
+
+    /**
+     * Whether a stop is the one that the route starts or ends at, by its tags: it has the name in the from or the to
+     * tag, and the route has no stop before or after it. Such a stop can be around the corner, at a side road.
+     */
+    private boolean isEndOfRoute(OsmPrimitive platform, StopOrder.Place place) {
+        String name = platform.getName();
+        return name != null
+            && (name.equalsIgnoreCase(route.get("to")) && hasStopsOnlyOnOneSide(at -> at <= place.at())
+                || name.equalsIgnoreCase(route.get("from")) && hasStopsOnlyOnOneSide(at -> at >= place.at()));
+    }
+
+    /** Whether the route passes each of its stops at least once where the condition holds. */
+    private boolean hasStopsOnlyOnOneSide(DoublePredicate condition) {
+        return order.stops().stream().map(stop -> order.places(stop.get(0).getMember()))
+            .allMatch(places -> places.isEmpty() || places.stream().mapToDouble(StopOrder.Place::at).anyMatch(condition));
     }
 
     /** Whether the route has this stop already, maybe as another object: the bay next to it, or the outline of it. */

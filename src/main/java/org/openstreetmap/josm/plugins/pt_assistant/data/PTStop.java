@@ -216,7 +216,8 @@ public class PTStop extends RelationMember implements ILatLon {
         for (Relation parentRelation : parents) {
             if (StopUtils.isStopArea(parentRelation)) {
                 for (RelationMember rm : parentRelation.getMembers()) {
-                    if (StopUtils.isStopPosition(rm.getMember())) {
+                    if (StopUtils.isStopPosition(rm.getMember()) && (stop.getPlatform() == null
+                            || !StopUtils.isOfAnotherPlatform(rm.getNode(), stop.getPlatform(), parentRelation))) {
                         Way rmWay = this.findWayForNode(rm.getNode(), stop);
                         if (rmWay != null) {
                             this.serveWay = rmWay;
