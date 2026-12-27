@@ -20,6 +20,7 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.RoutePasses.Turn;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.TrafficSide;
 
@@ -27,7 +28,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.TrafficSide;
  * Finds, for a stop, the way(s) next to it that a vehicle stopping there runs on, and its stop_position.
  *
  * <ul>
- * <li>The stop_position is the one in the stop's stop_area, else the nearest within
+ * <li>The stop_position is the one in the stop's stop_area, unless that is the one of another bay, else the nearest within
  * {@value #STOP_POSITION_RADIUS_METRES} m that suits the stop's mode.</li>
  * <li>Where the vehicle stops is the stop_position, else the node where the nearest suitable way (within
  * {@value #WAY_RADIUS_METRES} m) meets another, if the stop is within {@value #JOINT_METRES} m of it. Away from
@@ -438,7 +439,8 @@ public final class StopAdjacency {
             }
             for (RelationMember m : r.getMembers()) {
                 if (m.isNode() && isStopPosition(m.getNode()) && m.getNode().isLatLonKnown()
-                    && !m.getNode().isDeleted() && modeFits(m.getNode(), mode)) {
+                    && !m.getNode().isDeleted() && modeFits(m.getNode(), mode)
+                    && !StopUtils.isOfAnotherPlatform(m.getNode(), stop, r)) {
                     double d = distance(points, m.getNode().getCoor());
                     if (d < bestMetres) {
                         bestMetres = d;

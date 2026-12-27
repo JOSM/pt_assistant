@@ -214,16 +214,16 @@ public final class StopWayFinder {
             return null;
         }
         DataSet dataSet = route.getDataSet();
-        String routeMode = route.get("route");
         OsmPrimitive stopPrimitive = stopMember.getMember();
         if (stopPrimitive == null || !stopPrimitive.isUsable()) {
             return null;
         }
         Set<Node> stopNodes = stopNodes(stopMember);
 
-        Set<OsmPrimitive> matchPrimitives = new LinkedHashSet<>();
-        matchPrimitives.add(stopPrimitive);
-        matchPrimitives.addAll(stopNodes);
+        Set<OsmPrimitive> own = new LinkedHashSet<>();
+        own.add(stopPrimitive);
+        own.addAll(stopNodes);
+        Set<OsmPrimitive> matchPrimitives = new LinkedHashSet<>(own);
         for (OsmPrimitive ref : stopPrimitive.getReferrers(true)) {
             if (ref instanceof Relation r && StopUtils.isStopArea(r)) {
                 for (RelationMember areaMember : r.getMembers()) {
@@ -236,25 +236,14 @@ public final class StopWayFinder {
 
         LatLon stopCenter = center(stopPrimitive);
 
-        // Prefer ways already used by other route relations of the same mode serving this stop.
-        for (Relation other : dataSet.getRelations()) {
-            if (other.equals(route) || other.isIncomplete() || other.isDeleted()
-                    || !other.hasTag("type", "route")
-                    || (routeMode != null && !other.hasTag("route", routeMode))) {
-                continue;
-            }
-            boolean sharesStop = other.getMembers().stream()
-                    .anyMatch(m -> PTStop.isPTStop(m) && matchPrimitives.contains(m.getMember()));
-            if (!sharesStop) {
-                continue;
-            }
-            Way fromOther = pickNearestSuitableWay(route, other.getMembers().stream()
-                    .filter(m -> m.isWay() && !PTStop.isPTStop(m))
-                    .map(RelationMember::getWay)
-                    .toList(), stopNodes, stopCenter);
-            if (fromOther != null) {
-                return fromOther;
-            }
+        // Prefer ways already used by other route relations of the same mode serving this stop, and only then those of
+        // the ones serving another stop of its stop_area, which can be another bay.
+        Way fromOther = wayOfOtherRoute(route, own, stopNodes, stopCenter);
+        if (fromOther == null && matchPrimitives.size() > own.size()) {
+            fromOther = wayOfOtherRoute(route, matchPrimitives, stopNodes, stopCenter);
+        }
+        if (fromOther != null) {
+            return fromOther;
         }
 
         // Fallback: suitable ways through the stop_position node, or the nearest suitable way to the platform.
@@ -269,6 +258,31 @@ public final class StopWayFinder {
             return null;
         }
         return pickNearestSuitableWay(route, dataSet.getWays(), stopNodes, stopCenter);
+    }
+
+    /** Returns the nearest way to the stop among those of the other routes of the same mode that serve one of the stops. */
+    private static Way wayOfOtherRoute(Relation route, Set<OsmPrimitive> stops, Set<Node> stopNodes, LatLon stopCenter) {
+        String mode = route.get("route");
+        for (Relation other : route.getDataSet().getRelations()) {
+            if (other.equals(route) || other.isIncomplete() || other.isDeleted()
+                    || !other.hasTag("type", "route")
+                    || (mode != null && !other.hasTag("route", mode))) {
+                continue;
+            }
+            boolean sharesStop = other.getMembers().stream()
+                    .anyMatch(m -> PTStop.isPTStop(m) && stops.contains(m.getMember()));
+            if (!sharesStop) {
+                continue;
+            }
+            Way fromOther = pickNearestSuitableWay(route, other.getMembers().stream()
+                    .filter(m -> m.isWay() && !PTStop.isPTStop(m))
+                    .map(RelationMember::getWay)
+                    .toList(), stopNodes, stopCenter);
+            if (fromOther != null) {
+                return fromOther;
+            }
+        }
+        return null;
     }
 
     /**
@@ -316,7 +330,8 @@ public final class StopWayFinder {
                 if (ref instanceof Relation r && StopUtils.isStopArea(r)) {
                     for (RelationMember areaMember : r.getMembers()) {
                         if (PTStop.isPTStopPosition(areaMember) && areaMember.isNode()
-                                && areaMember.getNode().isUsable()) {
+                                && areaMember.getNode().isUsable()
+                                && !StopUtils.isOfAnotherPlatform(areaMember.getNode(), stopPrimitive, r)) {
                             stopNodes.add(areaMember.getNode());
                         }
                     }

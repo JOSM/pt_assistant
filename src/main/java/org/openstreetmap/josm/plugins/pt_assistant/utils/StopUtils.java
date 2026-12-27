@@ -1,15 +1,21 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.utils;
 
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.tools.Utils;
 
 /**
  * Utils class for stop areas
  */
 public final class StopUtils {
+    /** Up to this far from a platform, a stop_position in its stop_area can be shared with other platforms, in metres. */
+    private static final double SHARED_POSITION_METRES = 30;
+
     private StopUtils() {
         // private constructor for util classes
     }
@@ -32,6 +38,35 @@ public final class StopUtils {
      */
     public static boolean isStopPosition(final OsmPrimitive p) {
         return p != null && p.hasTag("public_transport", "stop_position");
+    }
+
+    /**
+     * Checks if a stop_position in the stop_area of a stop is the one of another platform. The stop_area of a bus
+     * station can have many bays, and a stop_position for only some of them: that says nothing about the other bays.
+     *
+     * @param position a stop_position in the stop_area
+     * @param stop a stop in the same stop_area
+     * @param area the stop_area
+     * @return true if the stop_position is not near the stop, and nearer to another platform of the stop_area
+     */
+    public static boolean isOfAnotherPlatform(final Node position, final OsmPrimitive stop, final Relation area) {
+        if (position == stop || !position.isLatLonKnown()) {
+            return false;
+        }
+        double own = metres(position.getCoor(), stop);
+        // NaN, for a stop without a known place, is not greater
+        return own > SHARED_POSITION_METRES && area.getMembers().stream().map(RelationMember::getMember)
+            .filter(p -> p != stop && !isStopPosition(p) && verifyStopAreaPlatform(p))
+            .anyMatch(p -> metres(position.getCoor(), p) < own);
+    }
+
+    /** Returns how far a node or a way is from the point, NaN if that is not known. */
+    private static double metres(LatLon point, OsmPrimitive p) {
+        if (p instanceof Node n) {
+            return n.isLatLonKnown() ? point.greatCircleDistance(n.getCoor()) : Double.NaN;
+        }
+        return p instanceof Way w && !w.isIncomplete() && w.getNodesCount() > 1
+            ? StopWayFinder.distanceMetres(point, w) : Double.NaN;
     }
 
     /**

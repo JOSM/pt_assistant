@@ -192,7 +192,8 @@ public final class StopToWaySideLookup implements DataSetListener {
         for (OsmPrimitive ref : stop.getReferrers()) {
             if (ref instanceof Relation rel && StopUtils.isStopArea(rel)) {
                 for (RelationMember rm : rel.getMembers()) {
-                    if (rm.isNode() && StopUtils.isStopPosition(rm.getMember()) && rm.getNode() != null) {
+                    if (rm.isNode() && StopUtils.isStopPosition(rm.getMember()) && rm.getNode() != null
+                            && !StopUtils.isOfAnotherPlatform(rm.getNode(), stop, rel)) {
                         for (OsmPrimitive wayRef : rm.getNode().getReferrers()) {
                             if (wayRef instanceof Way w && isCandidateRouteWay(w)) {
                                 Optional<StopWayAssociation> assoc = evaluateStopOnDirectedWay(stop, w, true);

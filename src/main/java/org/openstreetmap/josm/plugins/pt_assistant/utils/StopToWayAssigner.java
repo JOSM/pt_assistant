@@ -175,7 +175,8 @@ public final class StopToWayAssigner {
         for (Relation parentRelation : Node.getParentRelations(stopElements)) {
             if (StopUtils.isStopArea(parentRelation)) {
                 for (RelationMember rm : parentRelation.getMembers()) {
-                    if (StopUtils.isStopPosition(rm.getMember())) {
+                    if (StopUtils.isStopPosition(rm.getMember()) && (stop.getPlatform() == null
+                            || !StopUtils.isOfAnotherPlatform(rm.getNode(), stop.getPlatform(), parentRelation))) {
                         found.add(rm.getNode());
                     }
                 }
