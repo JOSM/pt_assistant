@@ -174,8 +174,9 @@ class StopSplitTest {
 
     @Test
     void theFirstStopKeepsItsPieceWhenTheSplitIsAtTheSecondStop() {
-        saved(platformAt(0), platformAt(3), longWay, next);
-        split(3, editor(route.getMember(0).getMember(), route.getMember(1).getMember(), longWay, next));
+        saved(platformAt(0), platformAt(3), platformAt(5), longWay, next);
+        split(3, editor(route.getMember(0).getMember(), route.getMember(1).getMember(),
+            route.getMember(2).getMember(), longWay, next));
         assertEquals("0-3 3-4 4-5", shown());
         assertEquals("0-3 3-4 4-5", ways(route.getMembers()));
     }
@@ -201,5 +202,53 @@ class StopSplitTest {
         model.populate(shown);
         edit.command().undoCommand();
         assertEquals("0-4 4-5 5--1", shown());
+    }
+
+    /** At 41:01 of the recording of 2026-12-27 20:40 a short way followed the one that was split at the last stop. */
+    @Test
+    void theWaysAfterTheLastStopGoWithTheDepartingPiece() {
+        Way before = way(List.of(node(50.001, 4.0), node(50.0005, 4.0), n.get(0)));
+        OsmPrimitive first = platformAt(0);
+        OsmPrimitive last = platformAt(3);
+        saved(first, last, before, longWay, next);
+        AddStopPositionAction.StopPositionEdit edit = split(3, editor(first, last, before, longWay, next));
+        assertEquals("-1-0 0-3", ways(route.getMembers()));
+        assertEquals("-1-0 0-3", shown());
+
+        edit.command().undoCommand();
+        assertEquals("-1-0 0-4 4-5", ways(route.getMembers()));
+        assertEquals("-1-0 0-4 4-5", shown());
+    }
+
+    @Test
+    void theWaysBeforeTheFirstStopGoWithTheArrivingPiece() {
+        Way after = way(List.of(n.get(0), node(50.001, 4.0)));
+        // driven from n5 to n0
+        saved(platformAt(3), platformAt(0), next, longWay, after);
+        split(3);
+        assertEquals("0-3 0--1", ways(route.getMembers()));
+    }
+
+    /** A long way on after the last stop: more likely the other stops were not added to the route yet. */
+    @Test
+    void aLongStretchAfterTheLastStopStays() {
+        Way before = way(List.of(node(50.001, 4.0), n.get(0)));
+        Way longer = way(List.of(n.get(5), node(50.0, 4.03)));
+        saved(platformAt(0), platformAt(3), before, longWay, next, longer);
+        split(3);
+        assertEquals("-1-0 0-3 3-4 4-5 5--1", ways(route.getMembers()));
+    }
+
+    @Test
+    void theWaysAfterAnotherStopStay() {
+        Way before = way(List.of(node(50.001, 4.0), n.get(0)));
+        saved(platformAt(0), platformAt(3), platformAt(5), before, longWay, next);
+        split(3);
+        assertEquals("-1-0 0-3 3-4 4-5", ways(route.getMembers()));
+
+        // the only stop that was added says nothing about where the route ends
+        saved(platformAt(1), before, route.getMember(4).getWay(), route.getMember(5).getWay());
+        split(1);
+        assertEquals("-1-0 0-1 1-3 3-4", ways(route.getMembers()));
     }
 }
