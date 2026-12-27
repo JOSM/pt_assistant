@@ -905,17 +905,21 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      */
     List<Way> seedWays() {
         List<Way> seeded = new ArrayList<>();
-        for (RelationMember member : relation.getMembers()) {
+        List<RelationMember> all = relation.getMembers();
+        GpxGuide guide = gpxGuide != null ? gpxGuide : findGuide();
+        for (int i = 0; i < all.size(); i++) {
+            RelationMember member = all.get(i);
             if (!PTStop.isPTStop(member)) {
                 continue;
             }
             Way chosen = stopWays().containsKey(member.getMember()) ? stopWays().get(member.getMember())
                 : StopWayFinder.certain(relation, member);
             if (chosen == null && !stopWays().containsKey(member.getMember())) {
-                chosen = TrackRoads.pick(relation, gpxGuide != null ? gpxGuide : findGuide(),
+                chosen = TrackRoads.pick(relation, guide,
                     StopLegConnector.position(member.getMember()), StopWayFinder.candidates(relation, member,
                     StopWayFinder.MAX_DISTANCE_METRES)).way();
             }
+            chosen = StopLegConnector.endWay(relation, all, i, chosen, guide);
             if (chosen != null && (seeded.isEmpty() || !seeded.get(seeded.size() - 1).equals(chosen))) {
                 seeded.add(chosen);
             }

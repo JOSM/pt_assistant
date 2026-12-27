@@ -24,6 +24,7 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopAdjacency;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
@@ -277,7 +278,12 @@ final class StopLegConnector {
                 if (found == null || !found.isUsable()) {
                     continue;
                 }
-                a = new Anchor(i, m.getMember(), found, -1);
+                a = new Anchor(i, m.getMember(), endWay(route, ms, i, found, guide), -1);
+            }
+            Anchor before = out.isEmpty() ? null : out.get(out.size() - 1);
+            if (before != null && before.routeIndex() < 0 && a.routeIndex() < 0 && isSameStop(ms, before.member(), i)
+                    && StopWayFinder.goesOnAs(route, before.way(), a.way())) {
+                continue; // the stop_position and the platform, each next to another piece of the road
             }
             if (!out.isEmpty() && out.get(out.size() - 1).way() == a.way()) {
                 continue; // the stop_position and the platform of one stop, or two stops on one way
@@ -288,6 +294,54 @@ final class StopLegConnector {
             }
         }
         return out;
+    }
+
+    /** Returns whether the two members are the stop_position and the platform of one stop. */
+    private static boolean isSameStop(List<RelationMember> ms, int one, int other) {
+        LatLon a = position(ms.get(one).getMember());
+        LatLon b = position(ms.get(other).getMember());
+        return PTStop.isPTStopPosition(ms.get(one)) != PTStop.isPTStopPosition(ms.get(other)) && a != null && b != null
+            && a.greatCircleDistance(b) <= STOP_WAY_METRES;
+    }
+
+    /**
+     * Returns the way of a stop where the road is split next to it: a route starts on the way it departs on from its
+     * first stop, and ends on the way it arrives on at its last one. Elsewhere either will do, as the route goes over
+     * both.
+     *
+     * @param member the index of the stop among the members
+     * @param way the way found for the stop
+     * @return the other way next to the stop if the route is to start or end on that one, else {@code way}
+     */
+    public static Way endWay(Relation route, List<RelationMember> ms, int member, Way way, GpxGuide guide) {
+        List<Integer> stops = new ArrayList<>();
+        for (int i = 0; i < ms.size(); i++) {
+            if (isStopMember(ms.get(i)) && ms.get(i).getMember().isUsable()) {
+                stops.add(i);
+            }
+        }
+        int at = stops.indexOf(member);
+        if (at < 0 || way == null) {
+            return way;
+        }
+        int from = at > 0 && isSameStop(ms, stops.get(at - 1), member) ? at - 1 : at;
+        int to = from == at && at + 1 < stops.size() && isSameStop(ms, member, stops.get(at + 1)) ? at + 1 : at;
+        boolean first = from == 0;
+        boolean last = to == stops.size() - 1;
+        if (first == last) {
+            return way;
+        }
+        for (int k = from; k <= to; k++) {
+            StopAdjacency.Result next = StopAdjacency.of(ms.get(stops.get(k)).getMember());
+            Way wanted = next == null || !next.chosen().contains(way) ? null : first ? next.depart() : next.arrive();
+            if (wanted == way) {
+                return way;
+            }
+            if (wanted != null && StopWayFinder.goesOnAs(route, way, wanted) && follows(guide, wanted)) {
+                return wanted;
+            }
+        }
+        return way;
     }
 
     private static Anchor anchorInRoute(List<RelationMember> ms, List<Integer> routeWays,

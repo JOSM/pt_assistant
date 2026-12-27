@@ -117,17 +117,59 @@ public final class StopWayFinder {
     }
 
     /**
+     * Returns whether one way is where the other goes on: they meet end to end, and no other way that suits the route
+     * joins there. A stop next to that place has both: a vehicle arrives on one and departs on the other.
+     */
+    public static boolean goesOnAs(Relation route, Way way, Way other) {
+        if (way == other || way.isClosed() || other.isClosed() || way.getNodesCount() < 2 || other.getNodesCount() < 2) {
+            return false;
+        }
+        for (Node end : List.of(way.firstNode(), way.lastNode())) {
+            if (other.isFirstLastNode(end) && end.getParentWays().stream()
+                    .allMatch(w -> w == way || w == other || !w.isUsable() || !isWaySuitableForMode(route, w))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns the ways to compare to find out whether there is a doubt: of ways that go on as each other only the one
+     * that comes first in the list. They all belong to the stop, so there is nothing to choose between them.
+     */
+    private static List<Candidate> withoutContinuations(Relation route, List<Candidate> near) {
+        List<Candidate> out = new ArrayList<>();
+        Set<Way> pieces = new LinkedHashSet<>();
+        for (Candidate candidate : near) {
+            if (pieces.contains(candidate.way())) {
+                continue;
+            }
+            out.add(candidate);
+            List<Way> road = new ArrayList<>(List.of(candidate.way()));
+            for (int i = 0; i < road.size(); i++) {
+                Way piece = road.get(i);
+                near.stream().map(Candidate::way).filter(w -> !road.contains(w) && goesOnAs(route, piece, w)).toList()
+                    .forEach(road::add);
+            }
+            pieces.addAll(road);
+        }
+        return out;
+    }
+
+    /**
      * Chooses the road for a stop among those near it, and says whether that is a guess.
      *
      * <p>Often it is plain which road it is: the stop_position is on it, it is the only road near that suits the
      * mode, it is closed to all traffic but buses (the nearest such road wins), or other routes of the same mode
      * run over it already (that road wins over a nearer one). It is a guess
      * when none of that holds and the nearest road is a dead end or a service road, or when two roads are about as
-     * near, among those other routes use if there are any.
+     * near, among those other routes use if there are any. Two ways that go on as each other near the stop
+     * both belong to it: that is no doubt.
      *
-     * @param nearestFirst the roads near a stop, as {@link #candidates} gives them
+     * @param near the roads near a stop, nearest first, as {@link #candidates} gives them
      */
-    public static Pick pick(Relation route, List<Candidate> nearestFirst) {
+    public static Pick pick(Relation route, List<Candidate> near) {
+        List<Candidate> nearestFirst = withoutContinuations(route, near);
         if (nearestFirst.isEmpty()) {
             return new Pick(null, null);
         }
@@ -136,11 +178,12 @@ public final class StopWayFinder {
                 || (best.distanceMetres() == 0 && nearestFirst.get(1).distanceMetres() > 0)) {
             return new Pick(best.way(), null);
         }
-        Candidate reserved = nearestFirst.stream().filter(c -> isReservedForMode(route, c.way())).findFirst().orElse(null);
+        Candidate reserved = near.stream().filter(c -> isReservedForMode(route, c.way())).findFirst().orElse(null);
         if (reserved != null) {
             return new Pick(reserved.way(), null);
         }
-        List<Candidate> used = nearestFirst.stream().filter(c -> isUsedByOtherRoute(route, c.way())).toList();
+        // another route can use only one of two ways that belong to the stop
+        List<Candidate> used = withoutContinuations(route, near.stream().filter(c -> isUsedByOtherRoute(route, c.way())).toList());
         if (!used.isEmpty()) {
             boolean close = used.size() > 1
                 && used.get(1).distanceMetres() - used.get(0).distanceMetres() < CLOSE_CALL_METRES;
