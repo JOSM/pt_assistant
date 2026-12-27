@@ -502,8 +502,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             panel.add(button1, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button2, GBC.eol().fill(GBC.HORIZONTAL));
             panel.add(button3, GBC.eol().fill(GBC.HORIZONTAL));
-            // one offer for the track: the whole of it; ticked when the loaded roads do not connect the stops yet
-            final JCheckBox alongTrack = new JCheckBox(tr("Download the roads along the GPX track"), betweenStops > 0);
+            // one offer for the track: the whole of it. That can be a lot, so it is only done when the mapper ticks it
+            final JCheckBox alongTrack = new JCheckBox(tr("Download the roads along the GPX track"));
             if (startGuide != null) {
                 panel.add(alongTrack, GBC.eol().fill(GBC.HORIZONTAL));
                 panel.add(new JLabel(tr("Follows the track {0}", startGuide.track().name())),
