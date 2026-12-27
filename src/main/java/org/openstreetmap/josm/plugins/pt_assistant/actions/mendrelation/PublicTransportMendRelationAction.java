@@ -1182,8 +1182,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * @param join whether pieces close to each other are downloaded as one area; false keeps each piece small
      */
     void downloadBounds(List<Bounds> pieces, String label, Runnable next, boolean join) {
+        journal().downloading(true);
         MendRelationDownloader.downloadBounds(pieces, label, join, JOIN_GAP_METRES, MAX_AREA_METRES,
-            DEFAULT_DOWNLOAD_PARAMS, () -> abort, this::activateRouteLayer, next);
+            DEFAULT_DOWNLOAD_PARAMS, () -> abort, this::activateRouteLayer, () -> {
+                journal().downloading(false);
+                next.run();
+            });
     }
 
     private static void reportDownload(String label, List<String> errors) {
@@ -1282,8 +1286,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * {@code done} on the event dispatch thread, unless the helper was stopped.
      */
     void overpassDownload(Bounds area, String query, String label, java.util.function.Consumer<List<String>> done) {
+        journal().downloading(true);
         MendRelationDownloader.overpassDownload(area, query, label, DEFAULT_DOWNLOAD_PARAMS,
-            () -> abort, this::activateRouteLayer, done);
+            () -> abort, this::activateRouteLayer, errors -> {
+                journal().downloading(false);
+                done.accept(errors);
+            });
     }
 
     /**

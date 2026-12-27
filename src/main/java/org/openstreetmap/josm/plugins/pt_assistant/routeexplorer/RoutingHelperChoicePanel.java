@@ -9,13 +9,16 @@ import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Graphics;
 import java.awt.Insets;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.Stream;
 
 import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JButton;
 import javax.swing.JComboBox;
+import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -39,6 +42,9 @@ import org.openstreetmap.josm.tools.I18n;
 public class RoutingHelperChoicePanel extends JPanel {
     public record ChoiceOption(char key, String label, Color badgeColor, Runnable onSelect) {}
 
+    /** The key that is shown for Escape. */
+    private static final char ESCAPE = '\u238B';
+
     public RoutingHelperChoicePanel(List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions) {
         this(null, variantOptions, actionOptions);
     }
@@ -51,6 +57,7 @@ public class RoutingHelperChoicePanel extends JPanel {
     private JScrollPane logScroll;
     private final Runnable journalListener;
     private JLabel progress;
+    private JLabel downloading;
 
     private void journalChanged() {
         GuiHelper.runInEDT(this::refreshLog);
@@ -99,6 +106,12 @@ public class RoutingHelperChoicePanel extends JPanel {
         RoutingHelperChoicePanel choices = new RoutingHelperChoicePanel(infoText, variantOptions, actionOptions);
         choices.setOpaque(false);
         choices.setAlignmentX(Component.LEFT_ALIGNMENT);
+        if (variantOptions.isEmpty()) {
+            // where the choices will be, so that it is clear that there is nothing to choose yet
+            downloading = GuiUtils.createJLabel(false);
+            downloading.setText(I18n.tr("Downloading..."));
+            choices.add(downloading, infoText == null || infoText.isBlank() ? 1 : -1);
+        }
         add(choices);
         add(createLogRow());
         refreshLog();
@@ -155,6 +168,9 @@ public class RoutingHelperChoicePanel extends JPanel {
         }
         String far = journal.progress();
         progress.setText(far == null ? "" : far + "   ");
+        if (downloading != null) {
+            downloading.setVisible(journal.isDownloading());
+        }
         boolean show = journal.verbosity() != HelperJournal.Verbosity.OFF && !journal.entries().isEmpty();
         log.setText(journal.text());
         log.setCaretPosition(log.getDocument().getLength());
@@ -184,6 +200,11 @@ public class RoutingHelperChoicePanel extends JPanel {
     /** Returns the text of the journal as the panel shows it, or null when the panel has none. */
     public String logText() {
         return log == null ? null : log.getText();
+    }
+
+    /** Returns whether the panel says that the helper is downloading. */
+    public boolean saysDownloading() {
+        return downloading != null && downloading.isVisible();
     }
 
     /** Returns whether the lines of the journal are visible. */
@@ -217,28 +238,36 @@ public class RoutingHelperChoicePanel extends JPanel {
             JPanel buttonRow = new JPanel(new WrapFlowLayout(FlowLayout.LEFT, 6, 4));
             buttonRow.setOpaque(false);
             buttonRow.setAlignmentX(Component.LEFT_ALIGNMENT);
-            for (ChoiceOption option : variantOptions) {
-                buttonRow.add(createChoiceButton(option));
-            }
-            for (ChoiceOption option : actionOptions) {
-                buttonRow.add(createChoiceButton(option));
-            }
+            addButtons(buttonRow, variantOptions, actionOptions);
             add(buttonRow);
         } else {
             setLayout(new WrapFlowLayout(FlowLayout.LEFT, 6, 4));
             JLabel title = GuiUtils.createJLabel(true);
             title.setText(I18n.tr("Routing helper:"));
             add(title);
-            for (ChoiceOption option : variantOptions) {
-                add(createChoiceButton(option));
-            }
-            for (ChoiceOption option : actionOptions) {
-                add(createChoiceButton(option));
+            addButtons(this, variantOptions, actionOptions);
+        }
+    }
+
+    /**
+     * Adds the buttons to a row. The one for Escape goes all the way to the right: it stays there whatever the
+     * others are, so that nobody closes the panel when a choice appears or goes just before the click.
+     */
+    private static void addButtons(JPanel row, List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions) {
+        for (List<ChoiceOption> options : List.of(variantOptions, actionOptions)) {
+            for (ChoiceOption option : options) {
+                JButton button = createChoiceButton(option);
+                button.putClientProperty(WrapFlowLayout.AT_RIGHT, option.key() == ESCAPE);
+                row.add(button);
             }
         }
     }
 
+    /** Rows from left to right, with some components at the right end of the first row. */
     private static final class WrapFlowLayout extends FlowLayout {
+        /** The client property of a component that goes to the right end. */
+        private static final String AT_RIGHT = "pt_assistant.at-right";
+
         private WrapFlowLayout(int align, int hgap, int vgap) {
             super(align, hgap, vgap);
         }
@@ -252,37 +281,77 @@ public class RoutingHelperChoicePanel extends JPanel {
                     targetWidth = parent.getWidth();
                     parent = parent.getParent();
                 }
-                if (targetWidth <= 0) {
-                    targetWidth = Integer.MAX_VALUE;
-                }
-
-                Insets insets = target.getInsets();
-                int maxWidth = targetWidth - (insets.left + insets.right + getHgap() * 2);
-                int rowWidth = 0;
-                int rowHeight = 0;
-                int totalWidth = 0;
-                int totalHeight = insets.top + insets.bottom + getVgap() * 2;
-
-                for (int i = 0; i < target.getComponentCount(); i++) {
-                    Component m = target.getComponent(i);
-                    if (!m.isVisible()) {
-                        continue;
-                    }
-                    Dimension d = m.getPreferredSize();
-                    if (rowWidth > 0 && rowWidth + getHgap() + d.width > maxWidth) {
-                        totalWidth = Math.max(totalWidth, rowWidth);
-                        totalHeight += rowHeight + getVgap();
-                        rowWidth = d.width;
-                        rowHeight = d.height;
-                    } else {
-                        rowWidth += (rowWidth > 0 ? getHgap() : 0) + d.width;
-                        rowHeight = Math.max(rowHeight, d.height);
-                    }
-                }
-                totalWidth = Math.max(totalWidth, rowWidth) + insets.left + insets.right + getHgap() * 2;
-                totalHeight += rowHeight;
-                return new Dimension(totalWidth, totalHeight);
+                return arrange(target, targetWidth <= 0 ? Integer.MAX_VALUE : targetWidth, false);
             }
+        }
+
+        @Override
+        public void layoutContainer(Container target) {
+            synchronized (target.getTreeLock()) {
+                arrange(target, target.getWidth(), true);
+            }
+        }
+
+        private static boolean isAtRight(Component c) {
+            return c instanceof JComponent j && Boolean.TRUE.equals(j.getClientProperty(AT_RIGHT));
+        }
+
+        /** Puts the components in rows of the width, if {@code move}; returns the size that this takes. */
+        private Dimension arrange(Container target, int width, boolean move) {
+            Insets insets = target.getInsets();
+            List<Component> left = new ArrayList<>();
+            List<Component> right = new ArrayList<>();
+            for (Component c : target.getComponents()) {
+                if (c.isVisible()) {
+                    (isAtRight(c) ? right : left).add(c);
+                }
+            }
+            int rightWidth = right.stream().mapToInt(c -> c.getPreferredSize().width + getHgap()).sum();
+            int start = insets.left + getHgap();
+            // nothing goes below the components at the right: that is where the mapper expects only them
+            int end = width - insets.right - getHgap() - rightWidth;
+            int y = insets.top + getVgap();
+            int widest = 0;
+            List<Component> row = new ArrayList<>();
+            int x = start;
+            boolean first = true;
+            for (Component c : left) {
+                int w = c.getPreferredSize().width;
+                if (!row.isEmpty() && x + w > end) {
+                    y += place(row, first ? right : List.of(), start, y, width - insets.right, move) + getVgap();
+                    first = false;
+                    row.clear();
+                    x = start;
+                }
+                row.add(c);
+                x += w + getHgap();
+                widest = Math.max(widest, x);
+            }
+            y += place(row, first ? right : List.of(), start, y, width - insets.right, move) + getVgap();
+            return new Dimension(Math.max(widest, start) + rightWidth + insets.right, y + insets.bottom);
+        }
+
+        /** Puts one row in its place, if {@code move}; returns its height. */
+        private int place(List<Component> row, List<Component> right, int start, int y, int end, boolean move) {
+            int height = Stream.concat(row.stream(), right.stream()).mapToInt(c -> c.getPreferredSize().height).max()
+                .orElse(0);
+            if (move) {
+                int x = start;
+                for (Component c : row) {
+                    x = put(c, x, y, height);
+                }
+                x = end - right.stream().mapToInt(c -> c.getPreferredSize().width + getHgap()).sum();
+                for (Component c : right) {
+                    x = put(c, x, y, height);
+                }
+            }
+            return height;
+        }
+
+        private int put(Component c, int x, int y, int height) {
+            Dimension d = c.getPreferredSize();
+            c.setBounds(x, y + (height - d.height) / 2, d.width, d.height);
+            return x + d.width + getHgap();
         }
     }
 
@@ -338,7 +407,7 @@ public class RoutingHelperChoicePanel extends JPanel {
         if (map == null) {
             return;
         }
-        ChoiceOption close = new ChoiceOption('⎋', I18n.tr("Close"), null, RoutingHelperChoicePanel::hideFromMap);
+        ChoiceOption close = new ChoiceOption(ESCAPE, I18n.tr("Close"), null, RoutingHelperChoicePanel::hideFromMap);
         map.removeTopPanel(RoutingHelperChoicePanel.class);
         map.addTopPanel(new RoutingHelperChoicePanel(null, Collections.emptyList(), Collections.singletonList(close),
             journal));

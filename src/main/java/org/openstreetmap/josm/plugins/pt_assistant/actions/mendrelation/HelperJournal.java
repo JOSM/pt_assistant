@@ -323,6 +323,7 @@ public final class HelperJournal {
         if (finished) {
             return;
         }
+        downloading(false);
         finished = true;
         batchDepth = 0;
         if (verbosity() == Verbosity.OFF) {
@@ -401,6 +402,25 @@ public final class HelperJournal {
     /** Returns how far the route is, as last told; null when unknown. */
     public String progress() {
         return progress;
+    }
+
+    private boolean downloading;
+
+    /**
+     * Sets whether the helper waits for a download, for the panel to show.
+     *
+     * @param now whether a download runs now; not used any more once the run ended
+     */
+    public void downloading(boolean now) {
+        if (downloading != now && !finished) {
+            downloading = now;
+            listeners.forEach(Runnable::run);
+        }
+    }
+
+    /** Returns whether the helper waits for a download. */
+    public boolean isDownloading() {
+        return downloading;
     }
 
     private void add(Entry entry) {
