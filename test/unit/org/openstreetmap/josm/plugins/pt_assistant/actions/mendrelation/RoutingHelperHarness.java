@@ -454,12 +454,29 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     List<Long> memberIds() {
         return members.stream().map(m -> m.getMember().getUniqueId()).toList();
     }
-    /** How the leg proposals are answered; null: as if "Add all" was chosen at the first. */
-    java.util.function.Function<StopLegConnector.LegPlan, LegAnswer> legAnswers;
-    /** The legs proposed, in order. */
-    List<StopLegConnector.LegPlan> askedLegs;
-    /** The ways proposed for removal; those that leave the track are removed, as their boxes are ticked. */
-    List<Way> offeredRemovals;
+    /** How many units of a proposed stretch of legs to take; null: all of them. */
+    java.util.function.ToIntFunction<LegStretch> legAnswers;
+    /** The stretches of legs proposed on the map, in order. */
+    List<LegStretch> askedLegs;
+    /** The stretches proposed for removal, in order. */
+    List<SpareStretch> offeredRemovals;
+    /** What to do with a stretch proposed for removal; null: those that leave the track are removed. */
+    java.util.function.Function<SpareStretch, RemovalAnswer> removalAnswers;
+
+    /** The ways of all stretches proposed for removal. */
+    List<Way> offeredWays() {
+        return offeredRemovals.stream().flatMap(stretch -> stretch.ways().stream()).toList();
+    }
+
+    /** Answers what the walk asks with the first proposal, until it is done. */
+    void walkWithFirstProposals(int most) {
+        for (int i = 0; i < most && ended == 0; i++) {
+            List<Way> choice = !multiWayProposals.isEmpty() ? multiWayProposals.get(0) : proposals.get(0);
+            multiWayProposals.clear();
+            proposals.clear();
+            getNextWayAfterSelection(choice);
+        }
+    }
 
     /** The stops the mapper was asked about, as their road would have been a guess. */
     final List<RelationMember> askedStops = new ArrayList<>();
@@ -515,14 +532,15 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     }
 
     @Override
-    LegAnswer askLeg(StopLegConnector.LegPlan leg, int number, int count) {
-        askedLegs.add(leg);
-        return legAnswers == null ? LegAnswer.ADD_ALL : legAnswers.apply(leg);
+    void askStretch(LegStretch stretch, int number, int count, java.util.function.IntConsumer answer) {
+        askedLegs.add(stretch);
+        answer.accept(legAnswers == null ? stretch.units().size() : legAnswers.applyAsInt(stretch));
     }
 
     @Override
-    Collection<Way> askRemovals(List<Way> candidates, java.util.Set<Way> offTrack) {
-        offeredRemovals.addAll(candidates);
-        return candidates.stream().filter(offTrack::contains).toList();
+    void askRemoval(SpareStretch stretch, int number, int count, java.util.function.Consumer<RemovalAnswer> answer) {
+        offeredRemovals.add(stretch);
+        answer.accept(removalAnswers != null ? removalAnswers.apply(stretch)
+            : stretch.leavesTrack() ? RemovalAnswer.REMOVE : RemovalAnswer.KEEP);
     }
 }

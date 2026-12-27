@@ -110,7 +110,7 @@ class LegSolutionsTest {
     }
 
     private static List<Way> run(RoutingHelperHarness h) {
-        h.chooseLegs(h::proposeLegs);
+        h.chooseLegs(() -> h.proposeLegs(() -> { }));
         return StopLegConnector.routeWays(h.members);
     }
 
@@ -147,7 +147,7 @@ class LegSolutionsTest {
         assertEquals(List.of(first, detour1, detour2, last), run(other));
         RoutingHelperHarness none = helper(route(1004, "3", first, last), -1);
         run(none);
-        assertEquals(1, none.askedLegs.size(), "without comparing it asks as before");
+        assertEquals(List.of(), none.askedLegs, "the walk finds that gap itself");
     }
 
     @Test

@@ -163,46 +163,16 @@ class StopLegConnectorTest {
 
         assertTrue(walked[0], "the walk goes on afterwards");
         assertFalse(h.apiDownloads.isEmpty(), "the roads between the stops were downloaded");
-        assertEquals(1, h.askedLegs.size(), "\"Add all\" at the first leg takes the others without asking");
-        String log = h.journal().text();
-        long legLines = h.journal().entries().stream().filter(entry -> entry.what().startsWith("Leg ")).count();
-        assertTrue(legLines > 1, "each leg that was added has its own line, also those not asked about: " + log);
-        assertTrue(log.contains("\"Add all\" at leg 1 of"), log);
-        // the legs the mapper did not see come with the reason they were added; the one they accepted has no line
-        assertTrue(log.contains("is served after"), log);
-        assertFalse(log.contains("Leg 1 of"), log);
-        assertFalse(log.contains("you "), log);
-        assertTrue(h.bubbles.stream().anyMatch(bubble -> bubble.contains("without asking")), h.bubbles.toString());
+        for (PublicTransportMendRelationAction.LegStretch stretch : h.askedLegs) {
+            assertTrue(StopLegConnector.routeWays(h.members).containsAll(stretch.shown(stretch.units().size()).ways()));
+        }
+        h.callNextWay(0);
+        h.walkWithFirstProposals(60);
+        assertEquals(1, h.ended, h.journal().text());
         assertFollowsTheTrack(StopLegConnector.routeWays(h.members));
         assertEquals(h.members, rows(h), "the editor's member list shows the same");
         assertEquals(route.getMembers().stream().filter(m -> !m.isWay()).toList(),
             h.members.stream().filter(m -> !m.isWay()).toList());
-    }
-
-    /** Phase 4, a leg skipped: the route keeps what it had between those two stops, the others are added. */
-    @Test
-    void phase4ASkippedLegKeepsTheRoutesOwnWays() throws Exception {
-        Relation route = onlyStopWays();
-        RoutingHelperHarness h = helperOn(route);
-        h.legAnswers = leg -> leg.from().name().contains("Sint-Ursula")
-            ? PublicTransportMendRelationAction.LegAnswer.SKIP : PublicTransportMendRelationAction.LegAnswer.ADD;
-        h.connectStops(() -> { });
-
-        assertTrue(h.askedLegs.size() > 1, "every leg is asked about");
-        StopLegConnector.LegPlan skipped = h.askedLegs.stream()
-            .filter(l -> l.from().name().contains("Sint-Ursula")).findFirst().orElseThrow();
-        List<Way> ways = StopLegConnector.routeWays(h.members);
-        for (Way w : skipped.ways()) {
-            assertFalse(ways.contains(w) && !skipped.replaced().contains(w), "not added: " + w.getUniqueId());
-        }
-        for (StopLegConnector.LegPlan leg : h.askedLegs) {
-            if (leg != skipped) {
-                assertTrue(ways.containsAll(leg.ways()), "added: " + leg.from().name() + " -> " + leg.to().name());
-            }
-        }
-        int from = ways.indexOf(skipped.from().way());
-        assertEquals(skipped.to().way(), ways.get(from + 1 + skipped.replaced().size()),
-            "the gap stays where it was, for the walk to deal with");
     }
 
     /** Phase 4 on the route as it was: the ways leaving the track are offered, and those go. */
@@ -212,10 +182,10 @@ class StopLegConnectorTest {
         RoutingHelperHarness h = helperOn(route);
         h.connectStops(() -> { });
 
-        assertTrue(h.offeredRemovals.stream().anyMatch(w -> w.getUniqueId() == 520502066L));
+        assertTrue(h.offeredWays().stream().anyMatch(w -> w.getUniqueId() == 520502066L));
         List<Way> ways = StopLegConnector.routeWays(h.members);
         // a short bit on the track within the other itinerary goes with it
-        assertTrue(h.offeredRemovals.stream().anyMatch(w -> w.getUniqueId() == 147373387L));
+        assertTrue(h.offeredWays().stream().anyMatch(w -> w.getUniqueId() == 147373387L));
         assertFalse(ways.stream().anyMatch(w -> w.getUniqueId() == 147373387L));
         assertFollowsTheTrack(ways);
         assertEquals(h.members, rows(h));
@@ -362,12 +332,14 @@ class StopLegConnectorTest {
 
         assertTrue(walked[0], "the walk goes on afterwards");
         assertFalse(h.apiDownloads.isEmpty(), "the roads between the stops were downloaded");
+        assertTrue(h.apiDownloads.size() <= 20, "downloads: " + h.apiDownloads.size());
+        h.callNextWay(0);
+        h.walkWithFirstProposals(80);
         int[] after = StopLegConnector.connectedLegs(route, h.members, Map.of());
         assertTrue(after[0] > before[0], before[0] + " -> " + after[0]);
         // one of them only by a road that is not near the straight line between the stops
         assertEquals(after[1], after[0], "every stop is connected to the next one");
         assertTrue(h.journal().text().contains("further around"), h.journal().text());
-        assertTrue(h.apiDownloads.size() <= 20, "downloads: " + h.apiDownloads.size());
         assertEquals(h.members, rows(h), "the editor's member list shows the same");
     }
 

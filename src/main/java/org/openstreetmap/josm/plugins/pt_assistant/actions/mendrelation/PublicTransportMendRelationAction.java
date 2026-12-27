@@ -20,11 +20,13 @@ import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.awt.geom.Area;
 import java.sql.SQLException;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Deque;
 import java.util.LinkedList;
 import java.util.PriorityQueue;
 import java.util.HashMap;
@@ -42,6 +44,7 @@ import java.util.TreeSet;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -65,6 +68,7 @@ import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SplitWayCommand;
 import org.openstreetmap.josm.data.Bounds;
+import org.openstreetmap.josm.data.SystemOfMeasurement;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.BBox;
@@ -239,23 +243,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         OsmPrimitive other = relation.getDataSet() == null ? null
             : relation.getDataSet().getPrimitiveById(leg.learnedFrom(), OsmPrimitiveType.RELATION);
         return other == null ? tr("Another route") : other.getDisplayName(DefaultNameFormatter.getInstance());
-    }
-
-    /**
-     * Returns why a leg between two stops was added without the mapper having seen it: where the ways come from.
-     */
-    private String legReason(StopLegConnector.LegPlan leg) {
-        String from = leg.from().name();
-        String to = leg.to().name();
-        if (leg.learnedFrom() != 0) {
-            String name = learnedRouteName(leg);
-            return leg.followsGpx()
-                ? tr("{0} connects {1} and {2} with these ways, and they follow the GPX track", name, from, to)
-                : tr("{0} connects {1} and {2} with these ways", name, from, to);
-        }
-        return leg.followsGpx()
-            ? tr("so that {0} is served after {1}: these ways connect the two and follow the GPX track", to, from)
-            : tr("so that {0} is served after {1}: these ways connect the two", to, from);
     }
 
     /** Sets why the ways that {@link #addNewWays} adds from now on are added to the route; null to forget it. */
@@ -1581,10 +1568,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             if (selectionFirst) {
                 walkMembers();
             } else {
-                chooseLegs(() -> {
-                    proposeLegs();
-                    walkMembers();
-                });
+                chooseLegs(() -> proposeLegs(this::walkMembers));
             }
             return;
         }
@@ -1620,8 +1604,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     /**
      * Connects the route stop by stop: the way each stop lies on is a fixed point, and between two neighbouring
-     * ones the roads are downloaded (on the fly) and a path is proposed, along the GPX track if there is one. Route
-     * ways on no leg are proposed for removal. Then runs {@code then}.
+     * ones the roads are downloaded (on the fly). The walk asks for the ways where there is a gap; a path that it would
+     * not come to is proposed here. Route ways on no leg are proposed for removal. Then runs {@code then}.
      */
     void connectStops(Runnable then) {
         if (abort || relation == null || members == null) {
@@ -1638,10 +1622,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             then.run();
             return;
         }
-        downloadBetweenStops(false, () -> chooseLegs(() -> {
-            proposeLegs();
-            then.run();
-        }));
+        downloadBetweenStops(false, () -> chooseLegs(() -> proposeLegs(then)));
     }
 
     /**
@@ -1830,26 +1811,92 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             plan.before(), plan.after(), plan.cuts().stream().filter(cut -> !changed.contains(cut.from().stop())).toList());
     }
 
-    /** An answer to the proposal of one leg. */
-    enum LegAnswer {
-        ADD, SKIP, ADD_ALL, STOP
+    /**
+     * Neighbouring legs that change the route where the walk finds no gap.
+     *
+     * @param units the legs, in order; those that another route takes over stops in a row are taken or left together
+     */
+    record LegStretch(List<List<StopLegConnector.LegPlan>> units) {
+        /** Returns the first {@code count} units as one leg, for showing. */
+        StopLegConnector.LegPlan shown(int count) {
+            return StopLegConnector.merged(legs(count));
+        }
+
+        List<StopLegConnector.LegPlan> legs(int count) {
+            return units.stream().limit(count).flatMap(List::stream).toList();
+        }
     }
 
-    /** Proposes the legs between the stops that change the route, one by one, then what they leave out. */
-    void proposeLegs() {
+    /**
+     * A stretch of the route that no leg between the stops uses.
+     *
+     * @param ways the ways, next to each other in the route
+     * @param leavesTrack whether it leaves the GPX track
+     */
+    record SpareStretch(List<Way> ways, boolean leavesTrack) {
+    }
+
+    /**
+     * Returns whether the walk gets to this leg by itself: it only has to fill a gap between the ways of the two
+     * stops, and nothing that the route has there needs to go.
+     */
+    private static boolean isGapForTheWalk(StopLegConnector.LegPlan leg) {
+        return leg.from().routeIndex() >= 0 && leg.to().routeIndex() > leg.from().routeIndex()
+            && new HashSet<>(leg.ways()).containsAll(leg.replaced())
+            && !StopLegConnector.continuous(withStopWays(leg, leg.replaced()));
+    }
+
+    /** Returns the ways between the stops with those of the two stops themselves, none twice in a row. */
+    private static List<Way> withStopWays(StopLegConnector.LegPlan leg, List<Way> between) {
+        List<Way> out = new ArrayList<>(List.of(leg.from().way()));
+        Stream.concat(between.stream(), Stream.of(leg.to().way())).filter(way -> way != out.get(out.size() - 1))
+            .forEachOrdered(out::add);
+        return out;
+    }
+
+    /** Returns the new legs that the walk would not come to, neighbouring ones together. */
+    private static List<LegStretch> stretches(List<StopLegConnector.LegPlan> legs) {
+        List<LegStretch> out = new ArrayList<>();
+        StopLegConnector.LegPlan previous = null;
+        for (int k = 0; k < legs.size(); k++) {
+            StopLegConnector.LegPlan leg = legs.get(k);
+            List<StopLegConnector.LegPlan> unit = new ArrayList<>(List.of(leg));
+            while (leg.inRun() && k + 1 < legs.size() && legs.get(k + 1).inRun()
+                    && legs.get(k + 1).runStart() == leg.runStart()) {
+                unit.add(legs.get(++k));
+            }
+            if (unit.stream().allMatch(PublicTransportMendRelationAction::isGapForTheWalk)) {
+                previous = null;
+                continue;
+            }
+            if (previous == null || previous.to().stop() != leg.from().stop()) {
+                out.add(new LegStretch(new ArrayList<>()));
+            }
+            out.get(out.size() - 1).units().add(unit);
+            previous = unit.get(unit.size() - 1);
+        }
+        return out;
+    }
+
+    /**
+     * Proposes on the map what the walk does not come to by itself, as there is no gap: the legs between the stops
+     * that go another way than the route does now, then the ways that no leg uses. Then runs {@code then}.
+     */
+    void proposeLegs(Runnable then) {
         if (abort) {
             return;
         }
         StopLegConnector.Plan plan = withChosenLegs(StopLegConnector.plan(relation, members, gpxGuide, stopWays()));
-        // only the roundabouts of the part that is being fixed, if it is a part
-        StopLegConnector.Plan whole = plan;
-        List<StopLegConnector.Cut> cuts = plan.cuts().stream().filter(c -> partTo == null
-            || legsOfPart(whole.legs()).stream().anyMatch(l -> l.from().stop() == c.from().stop())).toList();
+        // the walk splits the roundabouts that it comes to itself
+        Set<OsmPrimitive> asked = legsOfPart(plan.newLegs()).stream().filter(leg -> isChosen(leg) || !isGapForTheWalk(leg))
+            .map(leg -> leg.from().stop()).collect(Collectors.toSet());
+        List<StopLegConnector.Cut> cuts = plan.cuts().stream().filter(c -> asked.contains(c.from().stop())).toList();
         if (!cuts.isEmpty() && splitRoundabouts(cuts)) {
             // the parts of the roundabout now end where the route leaves them: the legs are found again
             plan = withChosenLegs(StopLegConnector.plan(relation, members, gpxGuide, stopWays()));
         }
         if (!plan.changes() || (legsOfPart(plan.newLegs()).isEmpty() && partTo != null)) {
+            then.run();
             return;
         }
         for (StopLegConnector.LegPlan leg : plan.legs()) {
@@ -1862,107 +1909,139 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         // a leg whose path still leaves or joins a roundabout part in the middle (the split was declined, or did not
         // happen) would put the whole part in the route, which does not join up: it is not offered
         Set<OsmPrimitive> blockedFrom = plan.cuts().stream().map(c -> c.from().stop()).collect(Collectors.toSet());
-        List<StopLegConnector.LegPlan> legs = legsOfPart(plan.newLegs()).stream()
-            .filter(l -> !blockedFrom.contains(l.from().stop())).collect(Collectors.toList());
-        if (legs.size() < legsOfPart(plan.newLegs()).size()) {
+        List<StopLegConnector.LegPlan> offered = legsOfPart(plan.newLegs());
+        List<StopLegConnector.LegPlan> legs = offered.stream().filter(l -> !blockedFrom.contains(l.from().stop())).toList();
+        if (offered.stream().anyMatch(l -> blockedFrom.contains(l.from().stop()) && !isGapForTheWalk(l))) {
             journal().reasonedOnce(HelperJournal.Kind.DECISION, () -> tr("Legs that leave or join a roundabout "
                 + "in the middle of one of its ways are not offered: the roundabout was not split there"));
         }
-        List<StopLegConnector.LegPlan> accepted = new ArrayList<>();
-        // the number of each accepted leg, and of the leg at which "Add all" was chosen (0: never)
-        List<Integer> numbers = new ArrayList<>();
-        int allFrom = 0;
-        boolean all = false;
-        for (int k = 0; k < legs.size() && !abort; k++) {
-            StopLegConnector.LegPlan leg = legs.get(k);
-            int number = k + 1;
-            // legs that another route takes over stops in a row are taken or left together
-            List<StopLegConnector.LegPlan> group = new ArrayList<>(List.of(leg));
-            while (leg.inRun() && k + group.size() < legs.size()
-                    && legs.get(k + group.size()).runStart() == leg.runStart() && legs.get(k + group.size()).inRun()) {
-                group.add(legs.get(k + group.size()));
-            }
-            LegAnswer answer = all || group.stream().allMatch(l -> chosenLegs().containsKey(stopsOf(l))) ? LegAnswer.ADD
-                : askLeg(group.size() > 1 ? StopLegConnector.merged(group) : new StopLegConnector.LegPlan(leg.from(),
-                    leg.to(), leg.ways(), leg.existing(), leg.found(), leg.followsGpx(), leg.replaced(),
-                    leg.learnedFrom()), number, legs.size());
-            if (answer == LegAnswer.STOP) {
-                break;
-            }
-            if (answer == LegAnswer.ADD_ALL) {
-                all = true;
-                allFrom = number;
-            }
-            if (answer != LegAnswer.SKIP) {
-                for (int g = 0; g < group.size(); g++) {
-                    accepted.add(group.get(g));
-                    numbers.add(number + g);
-                }
-            }
-            k += group.size() - 1;
-        }
+        List<StopLegConnector.LegPlan> accepted = new ArrayList<>(legs.stream().filter(this::isChosen).toList());
+        StopLegConnector.Plan proposed = plan;
+        proposeStretch(new ArrayDeque<>(stretches(legs.stream().filter(leg -> !isChosen(leg)).toList())), 1, accepted,
+            () -> {
+                List<SpareStretch> spare = takeLegs(proposed, accepted);
+                proposeRemoval(spare, 0, then);
+            });
+    }
+
+    /** Returns whether the mapper compared this leg with other routes, and chose. */
+    private boolean isChosen(StopLegConnector.LegPlan leg) {
+        return chosenLegs().containsKey(stopsOf(leg));
+    }
+
+    /** Asks about one stretch of legs, and then about the next; what the mapper takes is added to {@code accepted}. */
+    private void proposeStretch(Deque<LegStretch> open, int number, List<StopLegConnector.LegPlan> accepted, Runnable then) {
         if (abort) {
             return;
         }
-        List<Way> candidates = StopLegConnector.removals(members, StopLegConnector.chain(plan, accepted)).stream()
-            .filter(way -> partTo == null || accepted.stream().anyMatch(leg -> leg.replaced().contains(way))).toList();
-        // what the mapper chose another route's ways for goes without asking again
-        Set<Way> replaced = accepted.stream().filter(leg -> chosenLegs().getOrDefault(stopsOf(leg), new ChosenLeg(null, 0))
-            .ways() != null).flatMap(leg -> leg.replaced().stream()).collect(Collectors.toSet());
-        List<Way> open = candidates.stream().filter(way -> !replaced.contains(way)).toList();
-        List<Way> removals = new ArrayList<>(candidates);
-        removals.removeAll(open);
-        if (!open.isEmpty()) {
-            removals.addAll(askRemovals(open, plan.offTrack()));
-        }
-        if (relation.getDataSet() != null) {
-            relation.getDataSet().clearSelection();
-        }
-        if (accepted.isEmpty() && removals.isEmpty()) {
+        LegStretch stretch = open.poll();
+        if (stretch == null) {
+            then.run();
             return;
         }
-        List<RelationMember> updated = StopLegConnector.apply(members, plan, accepted, removals);
-        noteLegs(updated, accepted, numbers, legs.size(), allFrom);
-        applyMembers(updated);
+        askStretch(stretch, number, number + open.size(), taken -> {
+            if (taken < 0) {
+                then.run();
+                return;
+            }
+            accepted.addAll(stretch.legs(taken));
+            if (taken > 0 && taken < stretch.units().size()) {
+                open.addFirst(new LegStretch(stretch.units().subList(taken, stretch.units().size())));
+            }
+            proposeStretch(open, number + 1, accepted, then);
+        });
     }
 
     /**
-     * Writes in the journal what connecting the stops changes in the member list: a line for each leg that was
-     * added, also for those that "Add all" took without asking, then what was removed.
+     * Puts the accepted legs in the route, in place of the ways it had there.
      *
-     * @param numbers the number of each accepted leg, as it was or would have been shown to the mapper
-     * @param allFrom the number of the leg at which the mapper chose "Add all"; 0 if they never did
+     * @return the ways that no leg uses, in the order of the route
      */
-    private void noteLegs(List<RelationMember> updated, List<StopLegConnector.LegPlan> accepted, List<Integer> numbers,
-            int count, int allFrom) {
+    private List<SpareStretch> takeLegs(StopLegConnector.Plan plan, List<StopLegConnector.LegPlan> accepted) {
+        // in the order of the route, with those that the mapper chose while comparing
+        List<StopLegConnector.LegPlan> taken = plan.legs().stream().filter(accepted::contains).toList();
+        List<Way> unused = StopLegConnector.removals(members, StopLegConnector.chain(plan, taken)).stream()
+            .filter(way -> partTo == null || taken.stream().anyMatch(leg -> leg.replaced().contains(way))).toList();
+        // the mapper saw what these legs take the place of
+        Set<Way> replaced = taken.stream().filter(leg -> !isChosen(leg) || chosenLegs().get(stopsOf(leg)).ways() != null)
+            .flatMap(leg -> leg.replaced().stream()).collect(Collectors.toSet());
+        List<SpareStretch> spare = spareStretches(StopLegConnector.routeWays(members),
+            unused.stream().filter(way -> !replaced.contains(way)).collect(Collectors.toSet()), plan.offTrack());
+        if (!taken.isEmpty()) {
+            List<RelationMember> updated = StopLegConnector.apply(members, plan, taken,
+                unused.stream().filter(replaced::contains).toList());
+            noteLegs(updated, taken);
+            applyMembers(updated);
+        }
+        return spare;
+    }
+
+    /** Returns the unused ways, those that follow each other in the route and join up together. */
+    static List<SpareStretch> spareStretches(List<Way> route, Set<Way> unused, Set<Way> offTrack) {
+        List<SpareStretch> out = new ArrayList<>();
+        Set<Way> seen = new HashSet<>();
+        Way previous = null;
+        for (Way way : route) {
+            if (!unused.contains(way) || !seen.add(way)) {
+                previous = unused.contains(way) ? previous : null;
+                continue;
+            }
+            boolean leaves = offTrack.contains(way);
+            if (previous == null || !StopLegConnector.continuous(List.of(previous, way))
+                    || out.get(out.size() - 1).leavesTrack() != leaves) {
+                out.add(new SpareStretch(new ArrayList<>(), leaves));
+            }
+            out.get(out.size() - 1).ways().add(way);
+            previous = way;
+        }
+        return out;
+    }
+
+    /** Asks about one stretch that no leg uses, takes it out of the route if the mapper wants, and goes on to the next. */
+    private void proposeRemoval(List<SpareStretch> spare, int number, Runnable then) {
+        if (abort) {
+            return;
+        }
+        if (number >= spare.size()) {
+            then.run();
+            return;
+        }
+        syncMembersWithEditor(); // it can be edited while a question is open
+        Set<Way> present = new HashSet<>(StopLegConnector.routeWays(members));
+        SpareStretch stretch = new SpareStretch(spare.get(number).ways().stream().filter(present::contains).toList(),
+            spare.get(number).leavesTrack());
+        if (stretch.ways().isEmpty()) {
+            proposeRemoval(spare, number + 1, then);
+            return;
+        }
+        askRemoval(stretch, number + 1, spare.size(), answer -> {
+            if (answer == RemovalAnswer.KEEP_REST) {
+                then.run();
+                return;
+            }
+            if (answer == RemovalAnswer.REMOVE) {
+                syncMembersWithEditor();
+                Set<Way> gone = new HashSet<>(stretch.ways());
+                noteRemoved(stretch.ways(), HelperJournal.BY_MAPPER);
+                applyMembers(members.stream().filter(m -> !isRouteWayMember(m) || !gone.contains(m.getWay())).toList());
+            }
+            proposeRemoval(spare, number + 1, then);
+        });
+    }
+
+    /** Writes in the journal what the accepted legs change in the member list. */
+    private void noteLegs(List<RelationMember> updated, List<StopLegConnector.LegPlan> accepted) {
         List<Way> before = StopLegConnector.routeWays(members);
         List<Way> after = StopLegConnector.routeWays(updated);
         HelperJournal j = journal();
-        int unasked = allFrom == 0 ? 0 : (int) numbers.stream().filter(number -> number > allFrom).count();
-        if (unasked > 0) {
-            j.summary(trn("\"Add all\" at leg {1} of {2}: the {0} leg after it was added without asking. It is "
-                + "listed below.", "\"Add all\" at leg {1} of {2}: the {0} legs after it were added without asking. "
-                + "They are listed below.", unasked, unasked, allFrom, count));
-        }
         Set<Way> known = new HashSet<>(before);
-        for (int k = 0; k < accepted.size(); k++) {
-            StopLegConnector.LegPlan leg = accepted.get(k);
-            int number = numbers.get(k);
-            List<Way> fresh = leg.ways().stream().filter(after::contains).filter(known::add)
-                .collect(Collectors.toList());
-            String what = tr("Leg {0} of {1}, {2} to {3}: added {4}", number, count, leg.from().name(),
-                leg.to().name(), fresh.isEmpty() ? tr("no new ways, only another order") : names(fresh));
-            int replaced = leg.replaced().size();
-            if (replaced > 0) {
-                what = trn("{0}, in place of {1} way of the route", "{0}, in place of {1} ways of the route", replaced,
-                    what, replaced);
-            }
-            // a leg the mapper saw and accepted is no news to them; one that "Add all" took unseen is
-            j.changed(HelperJournal.Kind.ADDED, fresh.size(), what,
-                allFrom > 0 && number > allFrom ? () -> legReason(leg) : HelperJournal.BY_MAPPER);
+        for (StopLegConnector.LegPlan leg : accepted) {
+            List<Way> fresh = leg.ways().stream().filter(after::contains).filter(known::add).toList();
+            j.changed(HelperJournal.Kind.ADDED, fresh.size(), tr("{0} to {1}: added {2}", leg.from().name(),
+                leg.to().name(), fresh.isEmpty() ? tr("no new ways, only another order") : names(fresh)),
+                HelperJournal.BY_MAPPER);
         }
-        noteRemoved(before.stream().filter(way -> !after.contains(way)).distinct().collect(Collectors.toList()),
-            () -> tr("they are on no leg between the stops, or a leg that was added takes their place"));
+        noteRemoved(before.stream().filter(way -> !after.contains(way)).distinct().toList(), HelperJournal.BY_MAPPER);
         if (!before.equals(after)) {
             j.reasoned(HelperJournal.Kind.DECISION, () -> tr("The member list was rebuilt: the stops and other "
                 + "members first, in the order they had, then the ways in the order they are driven"));
@@ -1986,7 +2065,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         currentIndex = 0;
     }
 
-    /** Shows the leg on the map, its ways selected, and asks whether to add it. */
     /**
      * Asks to split the parts of a roundabout where the route would leave or join them in the middle, and splits them.
      * Every route that has such a part gets the new parts next to it (what splitting a way does for its relations).
@@ -2052,106 +2130,101 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         currentIndex = at >= 0 ? at : Math.min(currentIndex, Math.max(0, now.size() - 1));
     }
 
-    LegAnswer askLeg(StopLegConnector.LegPlan leg, int number, int count) {
-        showInEditor(leg.from().member());
-        if (relation.getDataSet() != null) {
-            relation.getDataSet().setSelected(leg.ways());
+    /**
+     * Shows on the map the ways that connect the stops of a stretch, next to those the route has there now, and asks
+     * which it takes.
+     *
+     * @param answer gets how many units of the stretch to take, from its start; 0 to leave the route as it is there,
+     *        -1 to ask about no more stretches
+     */
+    void askStretch(LegStretch stretch, int number, int count, IntConsumer answer) {
+        removeTemporarylayers();
+        int all = stretch.units().size();
+        List<Integer> sizes = all > 1 ? List.of(all, 1, 0) : List.of(1, 0);
+        StopLegConnector.LegPlan whole = stretch.shown(all);
+        showInEditor(memberIndex(whole.from().stop()));
+        List<List<Way>> paths = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        for (int size : sizes) {
+            StopLegConnector.LegPlan leg = size == 0 ? whole : stretch.shown(size);
+            List<Way> ways = size == 0 ? whole.replaced() : leg.ways();
+            boolean gap = size == 0 && ways.isEmpty();
+            paths.add(gap ? List.of(leg.from().way()) : withStopWays(leg, ways));
+            String length = trn("{0} way, {1}", "{0} ways, {1}", ways.size(), ways.size(),
+                SystemOfMeasurement.getSystemOfMeasurement().getDistText(ways.stream().mapToDouble(Way::getLength).sum()));
+            labels.add(size == 0 ? gap ? tr("Leave it as it is") : tr("This route now: {0}", length)
+                : tr("Up to {0}: {1}", leg.to().name(), length) + (leg.followsGpx() ? " " + tr("\u2713 GPX") : "")
+                    + (leg.learnedFrom() == 0 ? "" : " \u00b7 " + tr("as {0}", learnedRouteName(leg))));
         }
-        List<OsmPrimitive> shown = new ArrayList<>(leg.ways());
-        shown.add(leg.from().way());
-        shown.add(leg.to().way());
-        AutoScaleAction.zoomTo(shown);
-        String message = (leg.inRun()
-            ? tr("Legs {0} to {1} of {2}: from {3} to {4}", number, number + leg.runLegs() - 1, count,
-                leg.from().name(), leg.to().name())
-            : tr("Leg {0} of {1}: from {2} to {3}", number, count, leg.from().name(), leg.to().name()))
-            + "\n" + trn("Add the selected way between these stops?", "Add the {0} selected ways between these stops?",
-                leg.ways().size(), leg.ways().size())
-            + (leg.followsGpx() ? "\n" + tr("They follow the GPX track.") : "")
-            + (leg.learnedFrom() == 0 ? "" : "\n" + tr("{0} takes these ways between the same two stops.",
-                learnedRouteName(leg)))
-            + (leg.replaced().isEmpty() ? "" : "\n" + trn("It replaces {0} way of the route.",
-                "It replaces {0} ways of the route.", leg.replaced().size(), leg.replaced().size()))
-            + (number == count ? "" : "\n\n" + trn(
-                "\"Add all\" adds this leg and the {0} after it without showing it first.",
-                "\"Add all\" adds this leg and the {0} after it without showing them first.",
-                count - number, count - number)
-                + "\n" + tr("The routing helper''s log then lists each leg it added.")
-                + "\n" + tr("\"Interactive\" adds neither this leg nor the ones after it: you then choose their ways one by one."));
-        Object[] options = {tr("Add"), trc("verb: leave this one out", "Skip"), tr("Add all"), tr("Interactive")};
-        int choice = JOptionPane.showOptionDialog(MainApplication.getMainFrame(), message, tr("Connect the stops"),
-            JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
-        return switch (choice) {
-            case 0 -> LegAnswer.ADD;
-            case 1 -> LegAnswer.SKIP;
-            case 2 -> LegAnswer.ADD_ALL;
-            default -> LegAnswer.STOP;
-        };
+        boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
+        KeyListener[] holder = new KeyListener[1];
+        List<ChoiceOption> rest = number == count ? List.of() : List.of(new ChoiceOption(numeric ? '9' : 'X',
+            tr("Leave the rest as it is"), null, () -> answer.accept(-1)));
+        SolutionComparison shown = SolutionComparison.show(relation,
+            tr("From {0} to {1}: which way does this route go? ({2} of {3})",
+                whole.from().name(), whole.to().name(), number, count),
+            paths, labels, rest, new ChoiceOption('\u238B', tr("Cancel"), null, () -> onEscapeKeyPressed(holder[0])),
+            journal(), chosen -> answer.accept(sizes.get(chosen)));
+        holder[0] = shown.keys();
+        choiceKeys = shown.keys();
+        temporaryLayer = shown.layer();
     }
 
-    /**
-     * Shows the route ways that no leg uses, selected, and asks which to remove: those that leave the GPX track are
-     * ticked.
-     *
-     * @return the ways to remove
-     */
-    Collection<Way> askRemovals(List<Way> candidates, Set<Way> offTrack) {
-        showInEditor(memberIndex(candidates.get(0)));
+    /** An answer to the proposal to remove a stretch of ways. */
+    enum RemovalAnswer {
+        REMOVE, KEEP, KEEP_REST
+    }
+
+    /** Shows a stretch of the route that no leg uses in brown on the map, and asks whether to remove it. */
+    void askRemoval(SpareStretch stretch, int number, int count, Consumer<RemovalAnswer> then) {
+        Consumer<RemovalAnswer> answer = chosen -> {
+            GuidedZoom.cancel();
+            then.accept(chosen);
+        };
+        removeTemporarylayers();
+        List<Way> ways = stretch.ways();
+        showInEditor(memberIndex(ways.get(0)));
         if (relation.getDataSet() != null) {
-            relation.getDataSet().setSelected(candidates);
+            relation.getDataSet().clearSelection(); // its colour would hide the brown
         }
         if (GuidedZoom.enabled()) {
-            GuidedZoom.start(new ArrayList<>(candidates), 1); // the ways, and one step out to see where they lie
+            GuidedZoom.start(new ArrayList<>(ways), 1); // the ways, and one step out to see where they lie
         } else {
-            AutoScaleAction.zoomTo(new ArrayList<>(candidates));
+            AutoScaleAction.zoomTo(new ArrayList<>(ways));
         }
-        JPanel list = new JPanel(new GridBagLayout());
-        GridBagConstraints c = new GridBagConstraints();
-        c.gridx = 0;
-        c.anchor = GridBagConstraints.WEST;
-        Map<JCheckBox, Way> boxes = new LinkedHashMap<>();
-        for (Way way : candidates) {
-            String label = way.getDisplayName(DefaultNameFormatter.getInstance());
-            if (gpxGuide != null) {
-                label = tr("{0} ({1}% on the GPX track)", label,
-                    Math.round(100 * gpxGuide.followShare(List.of(way))));
-            }
-            JCheckBox box = new JCheckBox(label, offTrack.contains(way));
-            boxes.put(box, way);
-            list.add(box, c);
+        boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
+        char remove = numeric ? '1' : 'A';
+        String length = SystemOfMeasurement.getSystemOfMeasurement()
+            .getDistText(ways.stream().mapToDouble(Way::getLength).sum());
+        List<ChoiceOption> choices = List.of(
+            new ChoiceOption(remove, trn("Remove {0} way, {1}", "Remove {0} ways, {1}", ways.size(), ways.size(), length),
+                ColorPalette.BROWN, () -> answer.accept(RemovalAnswer.REMOVE)),
+            new ChoiceOption(numeric ? '2' : 'B', trn("Keep it", "Keep them", ways.size()), null,
+                () -> answer.accept(RemovalAnswer.KEEP)));
+        KeyListener[] holder = new KeyListener[1];
+        List<ChoiceOption> others = new ArrayList<>();
+        if (number < count) {
+            others.add(new ChoiceOption(numeric ? '9' : 'X', tr("Keep the rest too"), null,
+                () -> answer.accept(RemovalAnswer.KEEP_REST)));
         }
-        JPanel panel = new JPanel(new BorderLayout());
-        JPanel why = new JPanel(new GridLayout(0, 1));
-        why.add(new JLabel(trn("This way of the route is on no leg between the stops. Remove it?",
-            "These {0} ways of the route are on no leg between the stops. Remove the ticked ones?",
-            candidates.size(), candidates.size())));
-        why.add(new JLabel(gpxGuide == null ? tr("None is ticked: there is no GPX track to compare them with.")
-            : tr("Ticked: the ways that leave the GPX track, and short ways between those.")));
-        panel.add(why, BorderLayout.NORTH);
-        javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(list);
-        scroll.setPreferredSize(new java.awt.Dimension(480, Math.min(400, 30 + 26 * candidates.size())));
-        panel.add(scroll, BorderLayout.CENTER);
-        JPanel ticks = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT));
-        javax.swing.JButton all = new javax.swing.JButton(tr("Select all"));
-        all.addActionListener(e -> boxes.keySet().forEach(box -> box.setSelected(true)));
-        javax.swing.JButton none = new javax.swing.JButton(tr("Select none"));
-        none.addActionListener(e -> boxes.keySet().forEach(box -> box.setSelected(false)));
-        ticks.add(all);
-        ticks.add(none);
-        panel.add(ticks, BorderLayout.SOUTH);
-        int answer = JOptionPane.showConfirmDialog(MainApplication.getMainFrame(), panel,
-            tr("Ways the stops do not need"), JOptionPane.OK_CANCEL_OPTION, JOptionPane.QUESTION_MESSAGE);
-        GuidedZoom.cancel();
-        if (answer != JOptionPane.OK_OPTION) {
-            return List.of();
+        others.add(new ChoiceOption('\u238B', tr("Cancel"), null, () -> {
+            GuidedZoom.cancel();
+            onEscapeKeyPressed(holder[0]);
+        }));
+        String question = trn("This way of the route is on no leg between the stops. Remove it?",
+            "These {0} ways of the route are on no leg between the stops. Remove them?", ways.size(), ways.size());
+        if (gpxGuide != null) {
+            question = tr("{0} {1}% is on the GPX track.", question, Math.round(100 * gpxGuide.followShare(ways)));
         }
-        List<Way> chosen = new ArrayList<>();
-        boxes.forEach((box, way) -> {
-            if (box.isSelected()) {
-                chosen.add(way);
-            }
-        });
-        return chosen;
+        if (count > 1) {
+            question = tr("{0} ({1} of {2})", question, number, count);
+        }
+        SolutionComparison shown = SolutionComparison.open(MendRelationOverlay.removeLayer(new ProposalLines.OnRoad(remove,
+            ColorPalette.BROWN, ways.stream().map(Way::getNodes).toList()), () -> null, CURRENT_WAY_COLOR));
+        shown.ask(question, choices, others, journal());
+        holder[0] = shown.keys();
+        choiceKeys = shown.keys();
+        temporaryLayer = shown.layer();
     }
 
     /** A way of which less than this share lies on the track is certainly not travelled. */
