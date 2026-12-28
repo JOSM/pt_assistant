@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.ConnectException;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -90,6 +91,12 @@ class StopWayFetcherTest {
             throw new OsmCacheUpdater.HttpStatusException(400, "bad");
         }, 1));
         assertEquals(1, asked[0]);
+        asked[0] = 0;
+        assertThrows(ConnectException.class, () -> StopWayFetcher.askPatiently("q", q -> {
+            asked[0]++;
+            throw new ConnectException("refused");
+        }, 1));
+        assertEquals(3, asked[0]);
     }
 
     @Test

@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import java.io.IOException;
+import java.net.ConnectException;
 import java.util.List;
 import java.util.Locale;
 
@@ -31,6 +32,7 @@ public final class StopWayFetcher {
         "office", "shop", "craft", "man_made", "building");
 
     private static final int BUSY_ATTEMPTS = 5;
+    private static final int CONNECT_ATTEMPTS = 3;
     private static final long BUSY_PAUSE_MS = 10_000;
 
     private StopWayFetcher() {
@@ -65,9 +67,22 @@ public final class StopWayFetcher {
      * @throws IOException if they cannot be downloaded
      */
     public static DataSet fetchNamed(List<LatLon> points, double metres) throws IOException {
-        return fetch(points, metres, buildNamedQuery(points, metres),
-            q -> askPatiently(q, OverpassStatus.usable() ? OsmCacheUpdater::runOverpassNow : OsmCacheUpdater::runOverpass,
-                BUSY_PAUSE_MS));
+        return fetch(points, metres, buildNamedQuery(points, metres), StopWayFetcher::askPatiently);
+    }
+
+    private static OsmCacheUpdater.OverpassResult askPatiently(String query) throws IOException, IllegalDataException {
+        if (!OverpassStatus.usable()) {
+            // says why
+            return OsmCacheUpdater.runOverpass(query);
+        }
+        try {
+            return askPatiently(query, OsmCacheUpdater::runOverpassNow, BUSY_PAUSE_MS);
+        } catch (BusyException e) {
+            throw e;
+        } catch (IOException e) {
+            OverpassStatus.failed(e.getMessage());
+            throw e;
+        }
     }
 
     /** Sends a query to Overpass. */
@@ -98,6 +113,12 @@ public final class StopWayFetcher {
                     throw new BusyException(e);
                 }
                 Logging.info("Overpass is busy, asking again: " + e.getMessage());
+            } catch (ConnectException e) {
+                // it refuses connections for a moment too, but it can also be down
+                if (attempt >= CONNECT_ATTEMPTS) {
+                    throw e;
+                }
+                Logging.info("No connection to Overpass, trying again: " + e.getMessage());
             }
             try {
                 Thread.sleep(pauseMs * attempt);

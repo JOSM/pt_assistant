@@ -231,6 +231,16 @@ class GtfsNameScanTest {
     }
 
     @Test
+    void whatLooksAbbreviatedComesFirst() {
+        place("Szpital", "Szpitalna");
+        place("Szpital Nowy", "Szpitalna");
+        place("Szkoła św. Jana", "Rolna");
+        place("Pętla", "Świętego Jana");
+        assertEquals(List.of("św. Jana", "Szpital"), scan().scan(GtfsNameConverter.IDENTITY).proposals().stream()
+            .map(p -> p.rule().from()).toList());
+    }
+
+    @Test
     void namesThatDoNotAgreeExplainNothing() {
         place("Dom J. Kowalskiego", "Rolna");
         place("Pętla", "Jana Kowalskiego");

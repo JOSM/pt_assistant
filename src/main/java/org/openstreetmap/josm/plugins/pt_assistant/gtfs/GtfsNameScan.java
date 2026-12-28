@@ -367,7 +367,10 @@ final class GtfsNameScan {
         withoutStreet.sort(Comparator.comparing((GtfsStop s) -> !DOT.matcher(s.getStopName()).find())
             .thenComparing(GtfsStop::getStopName));
         out.removeIf(p -> p.changes() == 0);
+        // a word that merely starts like another one is the least likely
         out.sort(Comparator.comparing(Proposal::sure).reversed()
+            .thenComparing(p -> p.source() == null
+                && !GtfsNameRuleSuggester.looksAbbreviated(p.rule().from(), p.rule().to()))
             .thenComparing(Comparator.comparingInt(Proposal::changes).reversed())
             .thenComparing(p -> p.example().getStopName()));
         return new Result(out, byName.size(), List.copyOf(withoutStreet), unexplained);
