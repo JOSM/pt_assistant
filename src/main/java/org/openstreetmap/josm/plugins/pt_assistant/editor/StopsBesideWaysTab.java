@@ -90,6 +90,7 @@ import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.tagging.ac.AutoCompletionManager;
 import org.openstreetmap.josm.gui.util.TableHelper;
 import org.openstreetmap.josm.gui.widgets.PopupMenuLauncher;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.ConvertToV2Action;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.TrackRoads;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton.Bar;
@@ -431,7 +432,9 @@ public final class StopsBesideWaysTab extends JPanel {
             found.put(bar, new ArrayList<>());
         }
         for (Component c : from.getComponents()) {
-            if (c instanceof AbstractButton button && button.getAction() != null) {
+            // this tab is only for routes that are PTv2 already
+            if (c instanceof AbstractButton button && button.getAction() != null
+                    && !(button.getAction() instanceof ConvertToV2Action)) {
                 found.get(EditorButton.of(button.getAction()).bar()).add(button);
             }
         }
