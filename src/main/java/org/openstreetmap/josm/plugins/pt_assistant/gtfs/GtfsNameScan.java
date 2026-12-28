@@ -6,28 +6,34 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameRuleSuggester.Evidence;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameRuleSuggester.Scope;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameRuleSuggester.Suggestion;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopWayFetcher;
 
 /**
  * Looks for abbreviations in all stop names of a feed, by comparing each with the names of the streets and of the OSM
- * stops at that stop, and for OSM stops whose own name has abbreviations that the feed or a street writes out.
+ * stops at that stop, and for OSM stops whose own name has abbreviations that the feed or a street writes out. What
+ * these do not explain is compared with the other things that have a name at the stop, as a church or a school, and
+ * then with all names in the data.
  *
  * <p>It works on copies of the OSM data ({@link Named}), so that it can run on any thread.
  */
@@ -42,10 +48,21 @@ final class GtfsNameScan {
     /** One meaning of an abbreviation goes for all names if the others together have at most this part of it. */
     private static final double MAX_OTHER_MEANINGS = 0.25;
 
+    /** A word with a dot after it, that is not the end of a number. */
+    private static final Pattern DOT = Pattern.compile("\\p{L}\\.");
     private static final Pattern SLASH = Pattern.compile("(?<=/)|(?=/)");
 
-    /** The name of an object, with the places where it is. */
-    record Named(String name, List<LatLon> at) {
+    /**
+     * The name of an object, with the places where it is.
+     *
+     * @param name the name
+     * @param kind what it is: a tag, or empty
+     * @param at points of it
+     */
+    record Named(String name, String kind, List<LatLon> at) {
+        double metresFrom(LatLon p) {
+            return at.stream().mapToDouble(p::greatCircleDistance).min().orElse(Double.MAX_VALUE);
+        }
     }
 
     /** An OSM stop, as it was when it was read. */
@@ -57,13 +74,18 @@ final class GtfsNameScan {
      *
      * @param streets the streets with a name
      * @param stops the platforms and stop positions with a name
+     * @param places other objects that a stop can be called after
      */
-    record OsmNames(List<Named> streets, List<OsmStop> stops) {
-        /** Returns these names, with more streets. */
-        OsmNames withStreets(List<Named> more) {
-            List<Named> all = new ArrayList<>(streets);
-            all.addAll(more);
-            return new OsmNames(all, stops);
+    record OsmNames(List<Named> streets, List<OsmStop> stops, List<Named> places) {
+        /** Returns these names, with more streets and places. */
+        OsmNames with(List<Named> moreStreets, List<Named> morePlaces) {
+            return new OsmNames(join(streets, moreStreets), stops, join(places, morePlaces));
+        }
+
+        private static List<Named> join(List<Named> a, List<Named> b) {
+            List<Named> all = new ArrayList<>(a);
+            all.addAll(b);
+            return all;
         }
     }
 
@@ -77,9 +99,19 @@ final class GtfsNameScan {
      * @param confirmed how many of those a street confirms
      * @param contradicted for how many the street has another word
      * @param sure whether nothing speaks against it
+     * @param source the object with the full name, if that is no street or stop at the example; otherwise null
      */
     record Proposal(Suggestion rule, GtfsStop example, String fullName, int changes, int confirmed, int contradicted,
-        boolean sure) {
+        boolean sure, Source source) {
+    }
+
+    /**
+     * An object that shows what an abbreviation stands for.
+     *
+     * @param kind what it is, as a tag
+     * @param metres how far it is from the stop
+     */
+    record Source(String kind, double metres) {
     }
 
     /**
@@ -99,8 +131,9 @@ final class GtfsNameScan {
      * @param proposals the rules, the surest first
      * @param names how many different names the feed has
      * @param withoutStreet stops, one for each name that has no stop with a street of the OSM data nearby
+     * @param unexplained other stops, one for each name with an abbreviation that nothing in the data explains
      */
-    record Result(List<Proposal> proposals, int names, List<GtfsStop> withoutStreet) {
+    record Result(List<Proposal> proposals, int names, List<GtfsStop> withoutStreet, List<GtfsStop> unexplained) {
     }
 
     /** A meaning of an abbreviation, with the stops where a street has it. */
@@ -118,6 +151,10 @@ final class GtfsNameScan {
         Suggestion narrow() {
             return rules.stream().filter(r -> r.scope() == Scope.PHRASE).findFirst().orElse(rules.get(0));
         }
+    }
+
+    /** A rule for a name that no street or stop explains, and what does. */
+    private record Expansion(Suggestion rule, GtfsStop stop, Named by) {
     }
 
     /** Finds names near a point. */
@@ -171,6 +208,11 @@ final class GtfsNameScan {
     private final OsmNames osm;
     private final Index streets;
     private final Index osmStops;
+    private final Index places;
+    /** All objects with a name. */
+    private final Map<String, List<Named>> objects = new LinkedHashMap<>();
+    /** The names that have a word. */
+    private final Map<String, Set<String>> byWord = new HashMap<>();
 
     /**
      * Prepares a scan.
@@ -183,7 +225,17 @@ final class GtfsNameScan {
         this.osm = osm;
         double lat = this.stops.stream().mapToDouble(GtfsStop::getLat).average().orElse(0);
         streets = new Index(osm.streets(), lat);
-        osmStops = new Index(osm.stops().stream().map(s -> new Named(s.name(), List.of(s.at()))).toList(), lat);
+        List<Named> stopNames = osm.stops().stream().map(s -> new Named(s.name(), "public_transport="
+            + s.tags().getOrDefault("public_transport", "platform"), List.of(s.at()))).toList();
+        osmStops = new Index(stopNames, lat);
+        places = new Index(osm.places(), lat);
+        for (List<Named> list : List.of(osm.streets(), osm.places(), stopNames)) {
+            list.forEach(n -> objects.computeIfAbsent(n.name(), k -> new ArrayList<>()).add(n));
+        }
+        for (String name : objects.keySet()) {
+            GtfsNameRuleSuggester.tellingWords(name)
+                .forEach(w -> byWord.computeIfAbsent(w, k -> new LinkedHashSet<>()).add(name));
+        }
     }
 
     /** Reads the names of the streets and stops. Call on the event dispatch thread, if the data is in a layer. */
@@ -194,7 +246,32 @@ final class GtfsNameScan {
                 stops.add(new OsmStop(p, p.get("name"), Map.copyOf(p.getKeys()), p.getBBox().getCenter()));
             }
         }
-        return new OsmNames(readStreets(data), stops);
+        return new OsmNames(readStreets(data), stops, readPlaces(data));
+    }
+
+    /** Reads the buildings and other objects that a stop can be called after. */
+    static List<Named> readPlaces(DataSet data) {
+        List<Named> out = new ArrayList<>();
+        for (OsmPrimitive p : data.allNonDeletedPrimitives()) {
+            if (!p.hasKey("name") || p.isIncomplete() || p.hasKey("highway") || OsmCacheDb.isStop(p)) {
+                continue;
+            }
+            String kind = StopWayFetcher.placeTag(p);
+            if (kind != null && p.getBBox().isValid()) {
+                List<LatLon> points = new ArrayList<>(List.of(p.getBBox().getCenter()));
+                if (p instanceof Way w) {
+                    addPoints(w, points);
+                } else if (p instanceof Relation r) {
+                    r.getMemberPrimitives(Way.class).forEach(w -> addPoints(w, points));
+                }
+                out.add(new Named(p.get("name"), kind, points));
+            }
+        }
+        return out;
+    }
+
+    private static void addPoints(Way w, List<LatLon> points) {
+        w.getNodes().stream().filter(Node::isLatLonKnown).map(Node::getCoor).forEach(points::add);
     }
 
     /** Reads the streets with a name. */
@@ -220,7 +297,7 @@ final class GtfsNameScan {
                 points.add(p);
                 last = p;
             }
-            out.add(new Named(w.get("name"), points));
+            out.add(new Named(w.get("name"), "highway=" + w.get("highway"), points));
         }
         return out;
     }
@@ -274,11 +351,106 @@ final class GtfsNameScan {
         out.addAll(general.parallelStream().map(m -> general(m, byName, converter, evidence)).toList());
         out.addAll(narrow.entrySet().parallelStream()
             .map(e -> narrow(e.getKey(), e.getValue(), byName, converter)).toList());
+        Set<String> explained = new HashSet<>();
+        candidates.forEach(c -> explained.add(c.stop().getStopName()));
+        GtfsNameConverter withSure = converter;
+        for (Proposal p : out) {
+            if (p.sure() && p.rule().scope().isGeneral()) {
+                withSure = GtfsNameRuleSuggester.add(withSure, List.of(p.rule()), p.example().getStopName(),
+                    p.example().getZoneId());
+            }
+        }
+        List<GtfsStop> unexplained = new ArrayList<>();
+        out.addAll(expansions(byName, explained, converter, withSure, unexplained));
+        unexplained.removeAll(withoutStreet);
+        // those with an abbreviation first, in case not all are looked up
+        withoutStreet.sort(Comparator.comparing((GtfsStop s) -> !DOT.matcher(s.getStopName()).find())
+            .thenComparing(GtfsStop::getStopName));
         out.removeIf(p -> p.changes() == 0);
         out.sort(Comparator.comparing(Proposal::sure).reversed()
             .thenComparing(Comparator.comparingInt(Proposal::changes).reversed())
             .thenComparing(p -> p.example().getStopName()));
-        return new Result(out, byName.size(), List.copyOf(withoutStreet));
+        return new Result(out, byName.size(), List.copyOf(withoutStreet), unexplained);
+    }
+
+    /**
+     * Looks in the names of buildings and other objects at the stop, and then in all names, for the abbreviations that
+     * the streets and stops do not explain.
+     *
+     * @param byName the stops for each name
+     * @param explained the names that have a rule already
+     * @param converter the rules of the profile
+     * @param withSure those, and the new ones that nothing speaks against
+     * @param unexplained gets a stop for each name that keeps an abbreviation
+     */
+    private List<Proposal> expansions(Map<String, List<GtfsStop>> byName, Set<String> explained,
+        GtfsNameConverter converter, GtfsNameConverter withSure, List<GtfsStop> unexplained) {
+        Map<List<GtfsStop>, Expansion> found = new ConcurrentHashMap<>();
+        List<List<GtfsStop>> open = byName.values().stream()
+            .filter(same -> !explained.contains(same.get(0).getStopName())).toList();
+        open.parallelStream().forEach(same -> {
+            Expansion e = expansion(same);
+            if (e != null) {
+                found.put(same, e);
+            }
+        });
+        Map<Suggestion, Expansion> rules = new LinkedHashMap<>();
+        for (List<GtfsStop> same : open) {
+            Expansion e = found.get(same);
+            GtfsStop s = same.get(0);
+            String now = withSure.convert(s.getStopName(), s.getZoneId());
+            if (e == null) {
+                if (DOT.matcher(now).find()) {
+                    unexplained.add(s);
+                }
+            } else if (!GtfsNameRuleSuggester.add(withSure, List.of(e.rule()), s.getStopName(), s.getZoneId())
+                    .convert(s.getStopName(), s.getZoneId()).equals(now)) {
+                rules.merge(e.rule(), e, (a, b) -> a.by().metresFrom(at(a.stop())) <= b.by().metresFrom(at(b.stop())) ? a : b);
+            }
+        }
+        return rules.values().parallelStream().map(e -> new Proposal(e.rule(), e.stop(), e.by().name(),
+            changed(e.rule(), e.stop(), byName, converter).size(), 0, 0, false,
+            new Source(e.by().kind(), e.by().metresFrom(at(e.stop()))))).toList();
+    }
+
+    private Expansion expansion(List<GtfsStop> same) {
+        String name = same.get(0).getStopName();
+        for (GtfsStop s : same) {
+            // the stop is called just as the street
+            if (streets.near(at(s), STREET_METRES).contains(name)) {
+                return null;
+            }
+        }
+        for (GtfsStop s : same) {
+            Expansion e = expansion(s, places.near(at(s), STREET_METRES), true);
+            if (e != null) {
+                return e;
+            }
+        }
+        Set<String> anywhere = new LinkedHashSet<>();
+        GtfsNameRuleSuggester.tellingWords(name).forEach(w -> anywhere.addAll(byWord.getOrDefault(w, Set.of())));
+        return expansion(same.get(0), anywhere, false);
+    }
+
+    /** Returns the rule that the names agree on; null if there is none, or if they have different words. */
+    private Expansion expansion(GtfsStop stop, Collection<String> names, boolean atStop) {
+        Map<String, Suggestion> rules = new LinkedHashMap<>();
+        for (String n : names) {
+            Suggestion r = GtfsNameRuleSuggester.expansion(stop.getStopName(), n, atStop);
+            if (r != null) {
+                rules.put(n, r);
+            }
+        }
+        // the one that says most about the name
+        Suggestion best = rules.values().stream().max(Comparator.comparingInt(r -> r.from().length())).orElse(null);
+        if (best == null || rules.values().stream().anyMatch(r -> r.from().equals(best.from())
+                && !GtfsNameRuleSuggester.sameWords(r.to(), best.to()))) {
+            return null;
+        }
+        Named by = rules.entrySet().stream().filter(e -> e.getValue().equals(best))
+            .flatMap(e -> objects.get(e.getKey()).stream())
+            .min(Comparator.comparingDouble(n -> n.metresFrom(at(stop)))).orElseThrow();
+        return new Expansion(best, stop, by);
     }
 
     private Candidate candidate(List<GtfsStop> same, Set<String> streetNames, GtfsNameConverter converter) {
@@ -322,16 +494,17 @@ final class GtfsNameScan {
         }
         boolean sure = GtfsNameRuleSuggester.looksAbbreviated(m.rule.from(), m.rule.to())
             && confirmed > 0 && 10 * contradicted <= confirmed;
-        return new Proposal(m.rule, first.stop(), first.fullName(), changes, confirmed, contradicted, sure);
+        return new Proposal(m.rule, first.stop(), first.fullName(), changes, confirmed, contradicted, sure, null);
     }
 
     private static Proposal narrow(Suggestion rule, Candidate c, Map<String, List<GtfsStop>> byName,
         GtfsNameConverter converter) {
         int changes = changed(rule, c.stop(), byName, converter).size();
         // a street with more words in its name than the stop has is not what the stop is called
-        boolean sure = GtfsNameRuleSuggester.isAbbreviationOf(rule.scope() == Scope.PHRASE ? rule.from()
+        // and an initial alone can be that of any street
+        boolean sure = !isInitial(rule.from()) && GtfsNameRuleSuggester.isAbbreviationOf(rule.scope() == Scope.PHRASE ? rule.from()
             : c.stop().getStopName(), c.fullName());
-        return new Proposal(rule, c.stop(), c.fullName(), changes, 1, 0, sure);
+        return new Proposal(rule, c.stop(), c.fullName(), changes, 1, 0, sure, null);
     }
 
     /** Returns the names of the feed that a rule changes. */
@@ -358,7 +531,7 @@ final class GtfsNameScan {
         List<Named> full = new ArrayList<>();
         Map<String, List<GtfsStop>> byRef = new HashMap<>();
         for (GtfsStop s : stops) {
-            full.add(new Named(profile.normalizeStopName(s), List.of(at(s))));
+            full.add(new Named(profile.normalizeStopName(s), "", List.of(at(s))));
             byRef.computeIfAbsent(s.getStopId(), k -> new ArrayList<>()).add(s);
         }
         Index feed = new Index(full, stops.stream().mapToDouble(GtfsStop::getLat).average().orElse(0));

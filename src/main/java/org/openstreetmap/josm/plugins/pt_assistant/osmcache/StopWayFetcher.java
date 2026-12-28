@@ -7,6 +7,7 @@ import java.util.Locale;
 
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Tagged;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 import org.openstreetmap.josm.tools.Logging;
 
@@ -22,6 +23,10 @@ public final class StopWayFetcher {
     public static final double RADIUS_METRES = 10;
     /** Half the side of the box asked from the OSM API when Overpass fails. */
     static final double API_BOX_METRES = 40;
+
+    /** Keys of objects that a stop can be called after. A building comes last: the others say more. */
+    private static final List<String> PLACE_KEYS = List.of("amenity", "healthcare", "tourism", "historic", "leisure",
+        "office", "shop", "craft", "man_made", "building");
 
     private StopWayFetcher() {
     }
@@ -41,12 +46,28 @@ public final class StopWayFetcher {
      * @throws IOException if they cannot be downloaded
      */
     public static DataSet fetch(List<LatLon> points, String routeMode, double metres) throws IOException {
+        return fetch(points, metres, buildQuery(points, routeMode, metres));
+    }
+
+    /**
+     * Downloads what has a name near the points: streets, and what a stop can be called after.
+     *
+     * @param points the points
+     * @param metres how far from the points it may be
+     * @return the objects; never null
+     * @throws IOException if they cannot be downloaded
+     */
+    public static DataSet fetchNamed(List<LatLon> points, double metres) throws IOException {
+        return fetch(points, metres, buildNamedQuery(points, metres));
+    }
+
+    private static DataSet fetch(List<LatLon> points, double metres, String query) throws IOException {
         DataSet ds = new DataSet();
         if (points.isEmpty()) {
             return ds;
         }
         try {
-            OsmCacheUpdater.OverpassResult result = OsmCacheUpdater.runOverpass(buildQuery(points, routeMode, metres));
+            OsmCacheUpdater.OverpassResult result = OsmCacheUpdater.runOverpass(query);
             if (result.error() == null) {
                 return result.dataSet();
             }
@@ -82,6 +103,43 @@ public final class StopWayFetcher {
         }
         q.append(");\n(._;>;);\nout meta;\n");
         return q.toString();
+    }
+
+    static String buildNamedQuery(List<LatLon> points, double metres) {
+        StringBuilder q = new StringBuilder("[out:xml][timeout:90];\n(\n");
+        String keys = String.join("|", PLACE_KEYS);
+        for (LatLon p : points) {
+            String around = String.format(Locale.ROOT, "(around:%.0f,%.7f,%.7f)", metres, p.lat(), p.lon());
+            q.append("  way").append(around).append("[highway][name];\n");
+            q.append("  nwr").append(around).append("[name][~\"^(").append(keys).append(")$\"~\".\"];\n");
+            q.append("  nwr").append(around).append("[name][railway~\"^(station|halt)$\"];\n");
+            q.append("  nwr").append(around).append("[name][landuse=cemetery];\n");
+            // the area of a whole town is not needed
+            q.append("  node").append(around).append("[name][place];\n");
+        }
+        q.append(");\n(._;>;);\nout meta;\n");
+        return q.toString();
+    }
+
+    /**
+     * Returns the tag that makes something with a name an object that a stop can be called after.
+     *
+     * @param p the object
+     * @return the tag, as {@code amenity=place_of_worship}; null if it is something else
+     */
+    public static String placeTag(Tagged p) {
+        for (String key : PLACE_KEYS) {
+            if (p.hasKey(key) && !p.hasTag(key, "no")) {
+                return key + "=" + p.get(key);
+            }
+        }
+        if (p.hasTag("railway", "station", "halt")) {
+            return "railway=" + p.get("railway");
+        }
+        if (p.hasTag("landuse", "cemetery")) {
+            return "landuse=cemetery";
+        }
+        return p.hasKey("place") ? "place=" + p.get("place") : null;
     }
 
     static OsmCacheDb.BBox box(LatLon p, double halfMetres) {
