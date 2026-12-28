@@ -46,6 +46,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.RoutingAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersMenuBar;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SplitRoundaboutAction;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.TransferToPlatformWayAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SuggestStopsAction;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GpxLayerContextActions;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsBrowserAction;
@@ -182,6 +183,7 @@ public class PTAssistantPlugin extends Plugin {
     private void addToMenu(JMenu menu) {
         MainMenu.add(menu, new SplitRoundaboutAction());
         MainMenu.add(menu, new CreatePlatformNodeAction());
+        MainMenu.add(menu, new TransferToPlatformWayAction());
         MainMenu.add(menu, new ExtractPlatformNodeAction());
         MainMenu.add(menu, new SortPTRouteMembersMenuBar());
         menu.addSeparator();

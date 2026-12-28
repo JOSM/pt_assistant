@@ -10,9 +10,9 @@ import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.WeakHashMap;
+import java.util.function.BiFunction;
 import java.util.stream.IntStream;
 
 import org.openstreetmap.josm.command.Command;
@@ -129,19 +129,38 @@ public final class OpenRelationEditors {
         return IntStream.range(0, model.getRowCount()).mapToObj(model::getValue).toList();
     }
 
-    private static final class SplitCommand extends Command {
+    /**
+     * Returns the command that puts another object in the place of a member in the editors.
+     *
+     * @param editors the editors
+     * @param ds the data set the object is in
+     * @param member the object that is replaced
+     * @param replace returns the members with the replacement, for a relation, which is null for a new one
+     */
+    static Command replaceCommand(List<Editor> editors, DataSet ds, OsmPrimitive member,
+        BiFunction<Relation, List<RelationMember>, List<RelationMember>> replace) {
+        return new ReplaceCommand(editors, ds, member, replace);
+    }
+
+    /** Changes the members in the editors that have changes of their own. */
+    private abstract static class MembersCommand extends Command {
         private final List<Editor> editors;
-        private final StopSplit split;
-        private final boolean dropStubs;
-        /** The members of each editor before and after the split, for an undo that brings back exactly the first. */
+        /** The members of each editor before and after, for an undo that brings back exactly the first. */
         private final Map<Editor, List<List<RelationMember>>> changed = new IdentityHashMap<>();
 
-        SplitCommand(List<Editor> editors, DataSet ds, StopSplit split, boolean dropStubs) {
+        MembersCommand(List<Editor> editors, DataSet ds) {
             super(ds);
             this.editors = List.copyOf(editors);
-            this.split = split;
-            this.dropStubs = dropStubs;
         }
+
+        /** Returns whether the change is about one of these members. */
+        abstract boolean concerns(List<RelationMember> members);
+
+        /** Returns the members after the change; the relation is null for a new one. */
+        abstract List<RelationMember> change(Relation relation, List<RelationMember> members);
+
+        /** Returns the members without the change, for an editor that was changed again after it. */
+        abstract List<RelationMember> changeBack(List<RelationMember> members);
 
         @Override
         public boolean executeCommand() {
@@ -151,11 +170,7 @@ public final class OpenRelationEditors {
                     continue;
                 }
                 List<RelationMember> before = members(editor);
-                List<RelationMember> after = split.withBothPieces(before);
-                Relation relation = editor.relation();
-                if (dropStubs && relation != null && RouteUtils.isPTRoute(relation)) {
-                    after = split.withoutStubs(after);
-                }
+                List<RelationMember> after = change(editor.relation(), before);
                 if (!after.equals(before)) {
                     set(editor, after);
                     changed.put(editor, List.of(before, after));
@@ -167,12 +182,12 @@ public final class OpenRelationEditors {
         @Override
         public void undoCommand() {
             for (Editor editor : editors) {
+                List<List<RelationMember>> known = changed.get(editor);
                 if (!isToChange(editor)) {
                     continue;
                 }
                 List<RelationMember> now = members(editor);
-                List<List<RelationMember>> known = changed.get(editor);
-                List<RelationMember> before = known != null && now.equals(known.get(1)) ? known.get(0) : split.joined(now);
+                List<RelationMember> before = known != null && now.equals(known.get(1)) ? known.get(0) : changeBack(now);
                 if (!before.equals(now)) {
                     set(editor, before);
                 }
@@ -181,9 +196,7 @@ public final class OpenRelationEditors {
         }
 
         private boolean isToChange(Editor editor) {
-            return editor.dataSet() == getAffectedDataSet() && editor.isDirty()
-                && members(editor).stream().anyMatch(m -> m.getMember().equals(split.original())
-                    || m.getMember().equals(split.added()));
+            return editor.dataSet() == getAffectedDataSet() && editor.isDirty() && concerns(members(editor));
         }
 
         private static void set(Editor editor, List<RelationMember> members) {
@@ -214,12 +227,78 @@ public final class OpenRelationEditors {
 
         @Override
         public int hashCode() {
-            return Objects.hash(super.hashCode(), split, dropStubs);
+            return System.identityHashCode(this);
         }
 
         @Override
         public boolean equals(Object obj) {
             return this == obj;
+        }
+    }
+
+    private static final class SplitCommand extends MembersCommand {
+        private final StopSplit split;
+        private final boolean dropStubs;
+
+        SplitCommand(List<Editor> editors, DataSet ds, StopSplit split, boolean dropStubs) {
+            super(editors, ds);
+            this.split = split;
+            this.dropStubs = dropStubs;
+        }
+
+        @Override
+        boolean concerns(List<RelationMember> members) {
+            return members.stream().anyMatch(m -> m.getMember().equals(split.original())
+                || m.getMember().equals(split.added()));
+        }
+
+        @Override
+        List<RelationMember> change(Relation relation, List<RelationMember> members) {
+            List<RelationMember> after = split.withBothPieces(members);
+            return dropStubs && relation != null && RouteUtils.isPTRoute(relation) ? split.withoutStubs(after) : after;
+        }
+
+        @Override
+        List<RelationMember> changeBack(List<RelationMember> members) {
+            return split.joined(members);
+        }
+    }
+
+    private static final class ReplaceCommand extends MembersCommand {
+        private final OsmPrimitive member;
+        private final BiFunction<Relation, List<RelationMember>, List<RelationMember>> replace;
+        private boolean done;
+
+        ReplaceCommand(List<Editor> editors, DataSet ds, OsmPrimitive member,
+            BiFunction<Relation, List<RelationMember>, List<RelationMember>> replace) {
+            super(editors, ds);
+            this.member = member;
+            this.replace = replace;
+        }
+
+        @Override
+        public boolean executeCommand() {
+            done = false;
+            super.executeCommand();
+            done = true;
+            return true;
+        }
+
+        @Override
+        boolean concerns(List<RelationMember> members) {
+            // once it is replaced, the member is no longer there
+            return done || members.stream().anyMatch(m -> m.getMember().equals(member));
+        }
+
+        @Override
+        List<RelationMember> change(Relation relation, List<RelationMember> members) {
+            return replace.apply(relation, members);
+        }
+
+        @Override
+        List<RelationMember> changeBack(List<RelationMember> members) {
+            // which of the members were replaced is not known any more; the replacement is still a valid one
+            return members;
         }
     }
 }
