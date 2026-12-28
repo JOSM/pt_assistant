@@ -4,6 +4,8 @@ package org.openstreetmap.josm.plugins.pt_assistant.network;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -321,5 +323,69 @@ class PtNetworkTest {
                 }
             }
         }
+    }
+
+    /** The network around a route has the routes that share a stop with it, and gives the route the same stops and legs. */
+    @Test
+    void theNetworkAroundARouteHasTheRoutesAtItsStops() {
+        Node n0 = node(0);
+        Node n1 = node(0.002);
+        Node n2 = node(0.004);
+        Node n3 = node(0.006);
+        Way w01 = way(n0, n1);
+        Way w12 = way(n1, n2);
+        Way w23 = way(n2, n3);
+        Node a = platform(0.001, "A");
+        Node b = platform(0.003, "B");
+        Node c = platform(0.005, "C");
+        Relation one = route("1", List.of(a, b), w01, w12);
+        Relation two = route("2", List.of(b, c), w12, w23);
+        Relation three = route("3", List.of(c), w23);
+
+        PtNetwork around = PtNetwork.forRoute(one);
+        assertNotNull(around.trip(two), "shares stop B");
+        assertNull(around.trip(three), "shares no stop with line 1, so it is not looked at");
+        PtNetwork all = PtNetwork.build(ds.getRelations());
+        assertEquals(all.trip(one).visits().stream().map(StopVisit::node).toList(),
+            around.trip(one).visits().stream().map(StopVisit::node).toList());
+        assertEquals(all.stop(b).ways(), around.stop(b).ways());
+        assertEquals(1, around.trip(one).legs().size());
+
+        assertSame(around, PtNetwork.forRoute(one), "not built again while nothing changed");
+        two.put("ref", "2A");
+        assertNotSame(around, PtNetwork.forRoute(one), "the data changed");
+    }
+
+    /** A route that shares only the stop_area of a stop, with the stop_position on the other side, counts as well. */
+    @Test
+    void theNetworkAroundARouteKnowsTheStopArea() {
+        Node n0 = node(0);
+        Node n1 = stopPosition(node(0.002), "A");
+        Way w = way(n0, n1);
+        Node platform = platform(0.002, "A");
+        Relation area = new Relation(nextId++, 1);
+        area.put("type", "public_transport");
+        area.put("public_transport", "stop_area");
+        area.setMembers(List.of(new RelationMember("stop", n1), new RelationMember("platform", platform)));
+        ds.addPrimitive(area);
+        Relation one = route("1", List.of(platform), w);
+        Relation two = route("2", List.of(n1), w);
+        assertNotNull(PtNetwork.forRoute(one).trip(two));
+    }
+
+    /** Once the network of all routes is there, it is used, and many routes one after the other do not each get their own. */
+    @Test
+    void manyRoutesShareOneNetwork() {
+        Way w = way(node(0), node(0.002));
+        List<Relation> routes = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            routes.add(route("" + i, List.of(platform(0.0001 * i, "S" + i)), w));
+        }
+        PtNetwork first = PtNetwork.forRoute(routes.get(0));
+        routes.forEach(PtNetwork::forRoute);
+        PtNetwork last = PtNetwork.forRoute(routes.get(11));
+        assertSame(PtNetwork.forDataSet(ds), last);
+        assertNull(first.trip(routes.get(1)));
+        assertNotNull(last.trip(routes.get(1)));
     }
 }
