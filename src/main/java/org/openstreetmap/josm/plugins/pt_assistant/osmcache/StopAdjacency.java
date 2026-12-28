@@ -537,7 +537,7 @@ public final class StopAdjacency {
     }
 
     /** Returns whether the way is close enough to the stop for a vehicle on it to stop there. */
-    static boolean isNextTo(OsmPrimitive stop, Way way) {
+    public static boolean isNextTo(OsmPrimitive stop, Way way) {
         List<LatLon> points = points(stop);
         return !points.isEmpty() && box(points, WAY_RADIUS_METRES).intersects(way.getBBox())
             && distance(points, way) <= WAY_RADIUS_METRES;

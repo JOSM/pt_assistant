@@ -91,6 +91,24 @@ record StopSplit(Way original, Way added, Node stopPosition) {
     }
 
     /**
+     * Returns whether a route with these members, both pieces among them, starts or ends at the stop position: there is
+     * something to take out past it, or its first or last stop is there, on the first or last way.
+     */
+    boolean isEndOf(List<RelationMember> members) {
+        if (withoutStubs(members).size() < members.size()) {
+            return true;
+        }
+        List<RelationMember> stops = members.stream().filter(RouteMembers::isStopOrPlatform).toList();
+        if (stops.stream().allMatch(m -> isAtStopPosition(m.getMember()))) {
+            return false; // the only stop says nothing about where the route ends
+        }
+        int first = indexOfWay(members, 0, 1);
+        int last = indexOfWay(members, members.size() - 1, -1);
+        return first >= 0 && (isPiece(members.get(first)) && isAtStopPosition(stops.get(0).getMember())
+            || isPiece(members.get(last)) && isAtStopPosition(stops.get(stops.size() - 1).getMember()));
+    }
+
+    /**
      * Returns the indexes of the piece that lies outside the route at that end and of the ways past it, or nothing if
      * no way follows the piece, or if it is not clear that the route starts or ends at the stop position.
      */

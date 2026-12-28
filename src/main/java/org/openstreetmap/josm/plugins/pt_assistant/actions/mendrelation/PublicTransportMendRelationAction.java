@@ -113,6 +113,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedHops;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopAdjacency;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
@@ -2652,6 +2653,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
             this.wayToReachAfterGap = members.get(j).getWay();
 
+            RelationMember lastStop = lastStopReached(i, j);
+            if (lastStop != null) {
+                List<Way> left = StopLegConnector.routeWays(members.subList(j, members.size()));
+                finish(tr("it reached the last stop, {0}. Further down the list, not connected to it: {1}",
+                    stopName(lastStop), names(left)));
+                return;
+            }
+
             // the white and the grey way meet at a node inside one of them: split there instead of searching
             if (joinAtSharedNode(i, j)) {
                 way = members.get(i).getWay();
@@ -2970,12 +2979,48 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return node;
     }
 
+    /**
+     * Returns the last stop of the route if the white way is the one beside it and the ways that follow in the list
+     * are only left over: they are not connected to the white way, and do not pass the last two stops. A route that
+     * passes its last stop earlier on has not been at the stop before that one yet.
+     *
+     * @param i the index of the white way
+     * @param j the index of the next way
+     * @return the last stop, or null if the route goes on
+     */
+    private RelationMember lastStopReached(int i, int j) {
+        Way white = members.get(i).getWay();
+        List<Way> later = StopLegConnector.routeWays(members.subList(j, members.size()));
+        if (partTo != null || relation.getDataSet() == null || white.isIncomplete()
+                || later.stream().anyMatch(Way::isIncomplete)
+                || members.get(j).getWay().getNodes().stream().anyMatch(white::containsNode)) {
+            return null;
+        }
+        List<RelationMember> stops = members.stream().filter(RouteMembers::isStopOrPlatform).toList();
+        RelationMember last = stops.isEmpty() ? null : stops.get(stops.size() - 1);
+        RelationMember before = stops.stream().filter(m -> !m.getMember().equals(last.getMember()))
+            .reduce((a, b) -> b).orElse(null);
+        if (before == null || later.stream().anyMatch(way -> StopAdjacency.isNextTo(last.getMember(), way)
+                || StopAdjacency.isNextTo(before.getMember(), way))
+                || StopLegConnector.routeWays(members.subList(0, i + 1)).stream()
+                    .noneMatch(way -> !way.isIncomplete() && StopAdjacency.isNextTo(before.getMember(), way))) {
+            return null;
+        }
+        StopAdjacency.Result beside = StopAdjacency.of(last.getMember());
+        return beside != null && beside.chosen().contains(white) ? last : null;
+    }
+
     void deleteExtraWays() {
+        finish(partTo == null ? tr("it reached the end of the route")
+            : tr("it reached {0}, the end of the part that was to be fixed", names(Collections.singletonList(partTo))));
+    }
+
+    /** Ends the run, and compares the route with the others that use its ways. */
+    private void finish(String reason) {
         int[] ints = extraWaysToBeDeleted.stream().mapToInt(Integer::intValue).toArray();
         memberTableModel.remove(ints);
         if (!abort) {
-            finishJournal(partTo == null ? tr("it reached the end of the route")
-                : tr("it reached {0}, the end of the part that was to be fixed", names(Collections.singletonList(partTo))));
+            finishJournal(reason);
         }
         setEnable = true;
         setEnabled(true);
@@ -5506,6 +5551,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * Where a way was meant to be in the route twice, the gap this leaves is found again in the next run.
      */
     void removeDuplicateWays() {
+        if (followStopChanges() == null) {
+            stopOutOfStepWithEditor();
+            return;
+        }
         List<Integer> doubles = duplicateWayMembers(members);
         if (doubles.isEmpty()) {
             callNextWay(currentIndex);
@@ -5827,7 +5876,13 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             || "tram".equals(key);
     }
 
-    void RemoveWayAfterSelection(List<Integer> wayIndices, Character chr) {
+    void RemoveWayAfterSelection(List<Integer> offered, Character chr) {
+        Map<Integer, Integer> moved = followStopChanges();
+        if (moved == null || !moved.keySet().containsAll(offered)) {
+            stopOutOfStepWithEditor();
+            return;
+        }
+        List<Integer> wayIndices = offered.stream().map(moved::get).toList();
         if (chr == 'A' || chr == '1') {
             // remove all the ways
             int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
@@ -6221,6 +6276,57 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return true;
     }
 
+    /**
+     * Takes over what the mapper changed in the editor while a choice was shown, if the ways are still the same ones in
+     * the same order: a stop that was removed or moved does not change what the choice is about. The places in the
+     * list that go with the choice are moved along.
+     *
+     * @return for the index that each way had, the index it has now; null if the ways are not the same any more
+     */
+    private Map<Integer, Integer> followStopChanges() {
+        List<RelationMember> now = IntStream.range(0, memberTableModel.getRowCount())
+            .mapToObj(memberTableModel::getValue).collect(Collectors.toCollection(ArrayList::new));
+        int[] from = wayIndexes(members);
+        int[] to = wayIndexes(now);
+        if (from.length != to.length || IntStream.range(0, from.length)
+                .anyMatch(k -> members.get(from[k]).getMember() != now.get(to[k]).getMember())) {
+            return null;
+        }
+        Map<Integer, Integer> moved = new HashMap<>();
+        for (int k = 0; k < from.length; k++) {
+            moved.put(from[k], to[k]);
+        }
+        if (inStepWithEditor()) {
+            return moved;
+        }
+        if (!moved.containsKey(currentIndex) || !extraWaysToBeDeleted.isEmpty()
+                || !moved.keySet().containsAll(lookBackAnchors.values())
+                || !moved.keySet().containsAll(bypassedMembers.values())
+                || pullUpOffer != null && !(moved.containsKey(pullUpOffer.first()) && moved.containsKey(pullUpOffer.last()))
+                || stretchOffer != null && !moved.containsKey(stretchOffer.target())) {
+            return null;
+        }
+        currentIndex = moved.get(currentIndex);
+        lookBackAnchors.replaceAll((ways, index) -> moved.get(index));
+        bypassedMembers.replaceAll((ways, index) -> moved.get(index));
+        if (pullUpOffer != null) {
+            pullUpOffer = new PullUp(moved.get(pullUpOffer.first()), moved.get(pullUpOffer.last()), pullUpOffer.ways(),
+                pullUpOffer.evidence());
+        }
+        if (stretchOffer != null) {
+            stretchOffer = new LongStretch(stretchOffer.ways(), stretchOffer.toNext(), moved.get(stretchOffer.target()),
+                stretchOffer.lines(), stretchOffer.missing());
+        }
+        members = now;
+        waysAlreadyPresent.clear();
+        getListOfAllWays();
+        return moved;
+    }
+
+    private static int[] wayIndexes(List<RelationMember> list) {
+        return IntStream.range(0, list.size()).filter(i -> isRouteWayMember(list.get(i))).toArray();
+    }
+
     /** Stops the helper because the editor's member table no longer matches its own list. */
     private void stopOutOfStepWithEditor() {
         Logging.warn("Routing helper: the editor lists " + memberTableModel.getRowCount() + " members, the helper "
@@ -6232,7 +6338,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void getNextWayAfterSelection(List<Way> ways) {
-        if (ways != null && !inStepWithEditor()) {
+        if (followStopChanges() == null && ways != null) {
             stopOutOfStepWithEditor();
             return;
         }
@@ -6543,6 +6649,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void removeCurrentEdge() {
+        if (followStopChanges() == null) {
+            stopOutOfStepWithEditor();
+            return;
+        }
         int start = currentWayIndex();
         if (start < 0) {
             new Notification(tr("The current way is no longer a member of the route: nothing was removed."))

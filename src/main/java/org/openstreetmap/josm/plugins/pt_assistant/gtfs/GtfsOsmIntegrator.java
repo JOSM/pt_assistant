@@ -5,6 +5,7 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -12,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 import org.openstreetmap.josm.command.AddCommand;
@@ -222,21 +224,42 @@ public final class GtfsOsmIntegrator {
         DataSet dataSet,
         GtfsOperatorProfile profile
     ) {
+        return findMatchingPlatform(stop, platformsByRef, dataSet, profile, Map.of());
+    }
+
+    /**
+     * Returns the OSM platform of a GTFS stop: the one with its reference, else the nearest one.
+     *
+     * @param stop the GTFS stop
+     * @param platformsByRef the platforms by their references, from {@link #indexPlatformsByRef}
+     * @param dataSet the data to look in for the nearest platform
+     * @param profile the operator profile; null for the generic one
+     * @param stops the stops of the feed by stop_id: a platform that is clearly the one of another stop with the same
+     *        name, the one across the street for instance, is not taken for being near
+     * @return the platform, or null if there is none
+     */
+    public static OsmPrimitive findMatchingPlatform(
+        GtfsStop stop,
+        Map<String, List<OsmPrimitive>> platformsByRef,
+        DataSet dataSet,
+        GtfsOperatorProfile profile,
+        Map<String, GtfsStop> stops
+    ) {
         if (stop == null) {
             return null;
         }
+        double maxDistance = (profile != null ? profile : GtfsOperatorProfile.GENERIC).getStopMatchDistanceMeters();
         List<OsmPrimitive> candidates = new ArrayList<>();
         if (!stop.getStopId().isEmpty()) {
-            List<OsmPrimitive> byId = platformsByRef.get(stop.getStopId());
-            if (byId != null) {
-                candidates.addAll(byId);
-            }
+            candidates.addAll(platformsByRef.getOrDefault(stop.getStopId(), List.of()));
         }
         String ref = profile != null ? profile.stopRef(stop) : stop.getEffectiveRef();
         if (!ref.isEmpty()) {
-            List<OsmPrimitive> byRef = platformsByRef.get(ref);
-            if (byRef != null) {
-                candidates.addAll(byRef);
+            for (OsmPrimitive p : platformsByRef.getOrDefault(ref, List.of())) {
+                // a platform number is only unique within its station: other stops nearby have the same ones
+                if (!isOnlyPlatformNumber(p, ref, profile) || distanceMetres(stop, p) <= maxDistance) {
+                    candidates.add(p);
+                }
             }
         }
         if (!candidates.isEmpty()) {
@@ -247,15 +270,26 @@ public final class GtfsOsmIntegrator {
                 byRef = closestPrimitive(stop, candidates, MAX_REF_MATCH_METERS);
             }
             if (byRef != null) {
-                return byRef;
+                double metres = distanceMetres(stop, byRef);
+                if (metres <= OTHER_NUMBERING_METRES || !platformsByRef.getOrDefault(ref, List.of()).contains(byRef)
+                        || !isOnlyPlatformNumber(byRef, ref, profile)
+                        || platformsByRef.getOrDefault(stop.getStopId(), List.of()).contains(byRef)) {
+                    return byRef;
+                }
+                // OSM may number the two sides of a street the other way round: a platform at the stop itself goes first
+                OsmPrimitive near = nearestPlatform(stop, dataSet, profile, maxDistance, stops);
+                return near != null && distanceMetres(stop, near) < metres / 2 ? near : byRef;
             }
         }
+        return nearestPlatform(stop, dataSet, profile, maxDistance, stops);
+    }
 
+    /** Returns the platform nearest to the stop, within the distance that the profile allows. */
+    private static OsmPrimitive nearestPlatform(GtfsStop stop, DataSet dataSet, GtfsOperatorProfile profile,
+        double maxDistance, Map<String, GtfsStop> stops) {
         // Spatial fallback uses the operator's configured matching radius.
         if (dataSet != null && stop.hasValidCoords()) {
             LatLon target = new LatLon(stop.getLat(), stop.getLon());
-            double maxDistance = profile != null
-                ? profile.getStopMatchDistanceMeters() : GtfsOperatorProfile.GENERIC.getStopMatchDistanceMeters();
             OsmPrimitive best = null;
             double bestDist = maxDistance;
             OsmPrimitive bestNode = null;
@@ -274,6 +308,9 @@ public final class GtfsOsmIntegrator {
                     continue;
                 }
                 double dist = target.greatCircleDistance(center);
+                if (dist >= maxDistance || isOfSameNamedStop(center, dist, stop, stops)) {
+                    continue;
+                }
                 if (dist < bestDist) {
                     bestDist = dist;
                     best = p;
@@ -289,6 +326,34 @@ public final class GtfsOsmIntegrator {
         return null;
     }
 
+    /** Returns whether {@code local_ref}, the number of a platform in its station, is the only tag with this reference. */
+    private static boolean isOnlyPlatformNumber(OsmPrimitive platform, String ref, GtfsOperatorProfile profile) {
+        List<String> keys = profile != null ? profile.getStopRefKeys() : List.of(STOP_REF_KEYS);
+        return keys.stream().filter(key -> !"local_ref".equals(key)).map(platform::get).filter(Objects::nonNull)
+            .flatMap(value -> Arrays.stream(value.split(";"))).noneMatch(part -> ref.equals(part.trim()));
+    }
+
+    /** Returns how far the platform is from the stop; 0 if the feed does not say where the stop is. */
+    private static double distanceMetres(GtfsStop stop, OsmPrimitive platform) {
+        LatLon center = primitiveCenter(platform);
+        return !stop.hasValidCoords() ? 0 : center == null ? Double.POSITIVE_INFINITY
+            : new LatLon(stop.getLat(), stop.getLon()).greatCircleDistance(center);
+    }
+
+    /** Within this distance of a stop, the platform with its number is the one, however near another one is. */
+    private static final double OTHER_NUMBERING_METRES = 10;
+
+    /** How far a platform must be from a stop to be left to another stop of that name, which is much nearer to it. */
+    private static final double OWN_PLATFORM_METRES = 15;
+
+    /** Returns whether the feed has another stop with the same name, less than half as far from the platform. */
+    private static boolean isOfSameNamedStop(LatLon platform, double metres, GtfsStop stop, Map<String, GtfsStop> stops) {
+        return metres > OWN_PLATFORM_METRES && !stop.getStopName().isEmpty() && stops.values().stream()
+            .anyMatch(other -> other.getStopName().equals(stop.getStopName()) && other.hasValidCoords()
+                && !other.getStopId().equals(stop.getStopId())
+                && platform.greatCircleDistance(new LatLon(other.getLat(), other.getLon())) < metres / 2);
+    }
+
     /** Returns whether the platform has a stop reference, and none of them is the one of {@code stop}. */
     private static boolean refersToOtherStop(OsmPrimitive platform, GtfsStop stop, GtfsOperatorProfile profile) {
         List<String> keys = profile != null ? profile.getStopRefKeys() : List.of(STOP_REF_KEYS);
@@ -296,7 +361,8 @@ public final class GtfsOsmIntegrator {
         boolean any = false;
         for (String key : keys) {
             String raw = platform.get(key);
-            if (raw == null || raw.isBlank()) {
+            // the number of a platform does not tell which stop it is: OSM and the feed may number them differently
+            if (raw == null || raw.isBlank() || "local_ref".equals(key)) {
                 continue;
             }
             for (String part : raw.split(";")) {
@@ -454,7 +520,7 @@ public final class GtfsOsmIntegrator {
         List<String> stopIds = variant.getStopIds();
         for (int end = 0; end < 2 && !stopIds.isEmpty(); end++) {
             GtfsStop stop = stops.get(stopIds.get(end == 0 ? 0 : stopIds.size() - 1));
-            OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, profile);
+            OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, profile, stops);
             if (platform != null && !platform.isNew()) {
                 ids[end] = platform.getType().getAPIName().charAt(0) + Long.toString(platform.getUniqueId());
             }
@@ -512,7 +578,7 @@ public final class GtfsOsmIntegrator {
                 continue;
             }
             prevStopId = stopId;
-            OsmPrimitive matched = findMatchingPlatform(stops.get(stopId), platformsByRef, dataSet, profile);
+            OsmPrimitive matched = findMatchingPlatform(stops.get(stopId), platformsByRef, dataSet, profile, stops);
             if (matched != null && matched.getUniqueId() != 0) {
                 keys.add(new PlatformKey(matched.getType(), matched.getUniqueId()));
             }
@@ -612,7 +678,7 @@ public final class GtfsOsmIntegrator {
             }
             prevStopId = stopId;
             GtfsStop stop = stops.get(stopId);
-            OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, activeProfile);
+            OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, activeProfile, stops);
             if (platform == null && createMissingStopNodes && stop != null && stop.hasValidCoords()) {
                 Node placeholder = placeholders.computeIfAbsent(stopId, k -> {
                     Node n = newStopNode(stop, mode, activeProfile, placeholderRouteRef.apply(stopId),
