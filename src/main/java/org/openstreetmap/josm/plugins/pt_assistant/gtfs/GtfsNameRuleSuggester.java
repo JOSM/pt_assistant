@@ -62,8 +62,9 @@ final class GtfsNameRuleSuggester {
      * @param end where it ends there
      * @param changes the abbreviated words
      * @param score how well they fit, 1 if every word of the full name was found
+     * @param allUsed whether every word of the stop name stands for something in the full name
      */
-    private record Alignment(int start, int end, List<Change> changes, double score) {
+    private record Alignment(int start, int end, List<Change> changes, double score, boolean allUsed) {
     }
 
     /** An abbreviated word, and the word or words it stands for. */
@@ -88,6 +89,10 @@ final class GtfsNameRuleSuggester {
     /** Ends of compounds in street names, for when too few streets are loaded to tell. */
     private static final List<String> KNOWN_ENDS = List.of("steenweg", "straat", "strasse", "straße", "gasse", "platz",
         "plein", "laan", "gracht", "gatan", "vägen", "gade", "vej", "utca");
+
+    /** Words in the scripts that write their vowels. */
+    private static final Pattern CAN_BE_READ = Pattern.compile("[\\p{IsLatin}\\p{IsCyrillic}\\p{IsGreek}'-]+");
+    private static final Pattern VOWEL = Pattern.compile("[aeiouyæøœıаеиоуыэюяєіαεηιουω]");
 
     private GtfsNameRuleSuggester() {
     }
@@ -248,6 +253,7 @@ final class GtfsNameRuleSuggester {
         Token first = null;
         Token last = null;
         int found = 0;
+        int used = 0;
         boolean telling = false;
         int i = 0;
         int j = 0;
@@ -262,6 +268,7 @@ final class GtfsNameRuleSuggester {
                 first = first == null ? t : first;
                 last = t;
                 found += n;
+                used++;
                 String to = fullName.substring(b.get(j).start(), b.get(j + n - 1).end());
                 if (n > 1 || !t.normalized().equals(normalize(to))) {
                     changes.add(new Change(t, to));
@@ -275,7 +282,52 @@ final class GtfsNameRuleSuggester {
         if (first == null || !telling || 2 * found < b.size()) {
             return null;
         }
-        return new Alignment(first.start(), last.end(), changes, (double) found / b.size());
+        return new Alignment(first.start(), last.end(), changes, (double) found / b.size(), used == a.size());
+    }
+
+    /**
+     * Returns whether a name is the other one with only some of its words abbreviated: nothing is left out or added.
+     *
+     * @param shortName the name that may have abbreviations
+     * @param fullName the name that may be the full one
+     * @return whether it is
+     */
+    static boolean isAbbreviationOf(String shortName, String fullName) {
+        Alignment a = align(shortName, fullName);
+        return a != null && a.allUsed() && a.score() == 1 && !a.changes().isEmpty()
+            && a.changes().stream().allMatch(c -> looksAbbreviated(c.from().text(), c.to()));
+    }
+
+    /**
+     * Returns whether the text itself shows that it is an abbreviation: it has a dot, it is made of initials, or it
+     * has no vowel and leaves out letters in the middle. Any other word can be a full word that merely starts like the
+     * other one, as a hospital in a street that is named after it.
+     *
+     * @param from the text in the name
+     * @param to what it would stand for
+     * @return false if it can be a word of its own
+     */
+    static boolean looksAbbreviated(String from, String to) {
+        if (from.endsWith(".")) {
+            return true;
+        }
+        if (from.length() > 1 && from.equals(from.toUpperCase(Locale.ROOT)) && tokens(to).size() > 1) {
+            return true;
+        }
+        String word = normalize(from);
+        return CAN_BE_READ.matcher(word).matches() && !VOWEL.matcher(word).find() && !normalize(to).startsWith(word);
+    }
+
+    /**
+     * Returns whether two names have the same words, apart from capitals, accents and dots.
+     *
+     * @param a a name
+     * @param b another name
+     * @return whether they are the same
+     */
+    static boolean sameWords(String a, String b) {
+        return tokens(a).stream().map(Token::normalized).toList()
+            .equals(tokens(b).stream().map(Token::normalized).toList());
     }
 
     private static double pairCost(Token shortWord, List<Token> full) {

@@ -289,9 +289,11 @@ final class GtfsFeedWizard {
         radio(panel, sides, tr("Vehicles drive on the right"), !setup.leftHand, () -> setup.leftHand = false);
         radio(panel, sides, tr("Vehicles drive on the left"), setup.leftHand, () -> setup.leftHand = true);
         heading(panel, tr("Names"));
-        paragraph(panel, tr("If the feed abbreviates the names of the stops, select an imported stop and the street or "
-            + "the object with the full name on the map, and choose ''{0}'' in the menu Public Transport. All the rules "
-            + "are under ''Edit Profile...'' in the GTFS Browser.", tr("Make a stop name rule from stop and street...")));
+        paragraph(panel, tr("If the feed abbreviates the names of the stops, use the button ''{0}'' in the GTFS Browser "
+            + "after this: it compares all names with the streets at the stops. For a single name, select an imported stop "
+            + "and the street or the object with the full name on the map, and choose ''{1}'' in the menu Public Transport. "
+            + "All the rules are under ''Edit Profile...'' in the GTFS Browser.", GtfsNameScanDialog.TITLE,
+            tr("Make a stop name rule from stop and street...")));
         end(panel);
         return panel;
     }

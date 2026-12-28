@@ -5,6 +5,7 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.BorderLayout;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
 import java.awt.Font;
@@ -178,14 +179,7 @@ class GtfsNameRuleDialog extends JDialog {
         JScrollPane scroll = new JScrollPane(table);
         scroll.setPreferredSize(new Dimension(900, 260));
 
-        boolean generic = GtfsOperatorProfile.GENERIC.getId().equals(example.profile().getId());
-        if (generic) {
-            target.addItem(tr("a new profile for the feed ''{0}''", example.feedName()));
-            target.addItem(tr("''{0}'', which is used for every feed without a profile of its own",
-                example.profile().getName()));
-        } else {
-            target.addItem(tr("''{0}''", example.profile().getName()));
-        }
+        fillTargets(target, example.profile(), example.feedName());
         JPanel bottom = new JPanel(new GridBagLayout());
         bottom.add(renameStop, GBC.eol());
         renameOthers.setVisible(false);
@@ -206,6 +200,16 @@ class GtfsNameRuleDialog extends JDialog {
         root.add(scroll, BorderLayout.CENTER);
         root.add(bottom, BorderLayout.SOUTH);
         return root;
+    }
+
+    /** Fills the list of the profiles that rules can be saved in: the first makes a new one if the profile is generic. */
+    static void fillTargets(JComboBox<String> target, GtfsOperatorProfile profile, String feedName) {
+        if (GtfsOperatorProfile.GENERIC.getId().equals(profile.getId())) {
+            target.addItem(tr("a new profile for the feed ''{0}''", feedName));
+            target.addItem(tr("''{0}'', which is used for every feed without a profile of its own", profile.getName()));
+        } else {
+            target.addItem(tr("''{0}''", profile.getName()));
+        }
     }
 
     /** Works out what the ticked rules do to the names in the feed, and shows it. */
@@ -319,21 +323,13 @@ class GtfsNameRuleDialog extends JDialog {
     }
 
     private void save() {
-        GtfsOperatorProfile old = example.profile();
-        GtfsOperatorProfile profile = updated;
-        if (GtfsOperatorProfile.GENERIC.getId().equals(old.getId()) && target.getSelectedIndex() == 0) {
-            profile = profile.asProfileFor(newId(example.feedName()), example.feedName(),
-                GtfsOperatorProfile.commonRouteIdPrefix(example.routeIds()));
-        }
-        try {
-            GtfsOperatorProfile.saveToUserDirectory(profile);
-        } catch (IOException e) {
-            Logging.warn(e);
-            JOptionPane.showMessageDialog(this, tr("Could not save the profile:\n{0}", e.getMessage()),
-                tr("Profile Save Error"), JOptionPane.ERROR_MESSAGE);
+        boolean ownProfile = GtfsOperatorProfile.GENERIC.getId().equals(example.profile().getId())
+            && target.getSelectedIndex() == 0;
+        GtfsOperatorProfile profile = saveProfile(this, updated, ownProfile, example.feedName(), example.agencies(),
+            example.routeIds());
+        if (profile == null) {
             return;
         }
-        GtfsFeedProfiles.remember(example.agencies(), profile.getId());
         Map<OsmPrimitive, String> names = new LinkedHashMap<>();
         if (renameStop.isSelected()) {
             names.put(example.stop(), profile.getNameConverter().convert(example.rawName(), example.zone()));
@@ -343,7 +339,34 @@ class GtfsNameRuleDialog extends JDialog {
         }
         dispose();
         GtfsNameRuleAction.rename(names);
-        GtfsNameRuleAction.profileSaved(old.getId(), profile.getId(), example.agencies());
+        GtfsNameRuleAction.profileSaved(example.profile().getId(), profile.getId(), example.agencies());
+    }
+
+    /**
+     * Saves a profile with new rules. If that fails, the mapper is told.
+     *
+     * @param parent the window that asks for it
+     * @param updated the profile with the rules
+     * @param ownProfile whether to make it a new profile, for this feed only
+     * @param feedName what the feed is called
+     * @param agencies the agencies in the feed, for which the profile is remembered
+     * @param routeIds the routes of the feed
+     * @return the profile as it was saved, or null if it could not be saved
+     */
+    static GtfsOperatorProfile saveProfile(Component parent, GtfsOperatorProfile updated, boolean ownProfile,
+        String feedName, List<String> agencies, List<String> routeIds) {
+        GtfsOperatorProfile profile = ownProfile ? updated.asProfileFor(newId(feedName), feedName,
+            GtfsOperatorProfile.commonRouteIdPrefix(routeIds)) : updated;
+        try {
+            GtfsOperatorProfile.saveToUserDirectory(profile);
+        } catch (IOException e) {
+            Logging.warn(e);
+            JOptionPane.showMessageDialog(parent, tr("Could not save the profile:\n{0}", e.getMessage()),
+                tr("Profile Save Error"), JOptionPane.ERROR_MESSAGE);
+            return null;
+        }
+        GtfsFeedProfiles.remember(agencies, profile.getId());
+        return profile;
     }
 
     /** Returns an id for a profile that no profile has yet: saving under one that exists would overwrite it. */
