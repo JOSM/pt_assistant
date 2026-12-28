@@ -7,22 +7,21 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
-import java.util.Collection;
 
 import javax.swing.JOptionPane;
 
 import org.openstreetmap.josm.actions.JosmAction;
+import org.openstreetmap.josm.command.Command;
+import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
-import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.Notification;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.tools.Shortcut;
 
 /**
- * Creates a separate platform from an existing stop.
+ * Creates a separate platform from a node on the road: where the mouse is, or beside the road if chosen in the menu.
  */
 public class ExtractPlatformNodeAction extends JosmAction {
 
@@ -34,15 +33,11 @@ public class ExtractPlatformNodeAction extends JosmAction {
         super(
             tr("Extract platform node"),
             null,
-            tr("Extracts platform node from a node"),
+            tr("Makes a separate platform from a stop or platform that is part of a way"),
             Shortcut.registerShortcut("tools:extplatformnode", tr("Extract platform node"), KeyEvent.VK_G, Shortcut.ALT_CTRL),
             false
         );
         putValue("help", ht("/Action/ExtractPlatformNode"));
-        MainApplication.registerActionShortcut(
-            this,
-            Shortcut.registerShortcut("tools:extplatformnode", tr("Extract platform node"), KeyEvent.VK_G, Shortcut.ALT_CTRL)
-        );
         // CHECKSTYLE.ON: LineLength
     }
 
@@ -52,27 +47,33 @@ public class ExtractPlatformNodeAction extends JosmAction {
         if (ds == null || !MainApplication.isDisplayingMapView()) {
             return;
         }
-        Collection<OsmPrimitive> selection = ds.getSelected();
-        if (selection.size() != 1 || !(selection.iterator().next() instanceof Node)) {
-            new Notification(tr("This action requires single node to be selected."))
+        Node stop = CreatePlatformNodeThroughReplaceAction.getSelectedStopPosition(ds).orElse(null);
+        if (stop == null) {
+            CreatePlatformNodeThroughReplaceAction.tellWhatToSelect();
+            return;
+        }
+        // from the menu, the mouse was at the menu item: that says nothing about the platform
+        boolean fromMenu = getValue(NAME).equals(e.getActionCommand());
+        Point mouse = fromMenu ? null : MainApplication.getMap().mapView.getMousePosition();
+        if (mouse != null) {
+            LatLon location = MainApplication.getMap().mapView.getLatLon(mouse.x, mouse.y);
+            CreatePlatformNodeThroughReplaceAction.createAndSelectPlatform(stop, new Node(location));
+            return;
+        }
+        Command command = CreatePlatformNodeThroughReplaceAction.createPlatformBesideRoad(stop);
+        if (command == null) {
+            new Notification(tr("The selected stop is not part of a way. Put the mouse where the platform goes, and use the shortcut {0}.",
+                getShortcut().getKeyText()))
                 .setIcon(JOptionPane.WARNING_MESSAGE)
                 .show();
             return;
         }
-        final Node nd = (Node) selection.iterator().next();
+        UndoRedoHandler.getInstance().add(command);
+    }
 
-        if (!StopUtils.isHighwayOrRailwayStopPosition(nd)) {
-            new Notification(tr("The selected node is not a stop position for public transport!"))
-                .setIcon(JOptionPane.WARNING_MESSAGE)
-                .show();
-            return;
-        }
-
-        Point p = MainApplication.getMap().mapView.getMousePosition();
-        if (p != null) {
-            LatLon location = MainApplication.getMap().mapView.getLatLon(p.x, p.y);
-            CreatePlatformNodeThroughReplaceAction.createAndSelectPlatform(nd, new Node(location));
-        }
+    @Override
+    protected void updateEnabledState() {
+        setEnabled(getLayerManager().getEditDataSet() != null);
     }
 
 }

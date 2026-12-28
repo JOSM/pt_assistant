@@ -2,13 +2,20 @@
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.time.Duration;
 import java.util.List;
+
+import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
@@ -98,5 +105,46 @@ class SolitaryStopPositionTest {
         monorailRoute.put("public_transport:version", "2");
         assertTrue(RouteUtils.isPTRoute(monorailRoute));
         assertTrue(RouteUtils.isVersionTwoPTRoute(monorailRoute));
+    }
+
+    /** The fix of a platform in a way makes a separate platform, or only changes the tag, as the mapper chooses. */
+    @Test
+    void testFixPlatformPartOfWay() throws Exception {
+        Node platform = new Node(new LatLon(50.0, 4.0));
+        platform.put("public_transport", "platform");
+        platform.put("bus", "yes");
+        Way road = new Way();
+        road.setNodes(List.of(new Node(new LatLon(50.0, 3.99)), platform, new Node(new LatLon(50.0, 4.01))));
+        road.put("highway", "residential");
+        DataSet ds = new DataSet();
+        ds.addPrimitiveRecursive(road);
+        int code = PTAssistantValidatorTest.ERROR_CODE_PLATFORM_PART_OF_HIGHWAY;
+
+        assertNull(NodeChecker.fix(platform, code, 2));
+        assertNull(NodeChecker.fix(platform, code, JOptionPane.CLOSED_OPTION));
+
+        Command onlyTag = NodeChecker.fix(platform, code, NodeChecker.ONLY_TAG);
+        assertTrue(onlyTag.executeCommand());
+        assertEquals("stop_position", platform.get("public_transport"));
+        assertEquals(3, ds.getNodes().size());
+        onlyTag.undoCommand();
+        assertEquals("platform", platform.get("public_transport"));
+
+        // as JOSM does it: the window thread holds the lock while another thread asks for the fix
+        SwingUtilities.invokeAndWait(ds::beginUpdate);
+        try {
+            Command extract = assertTimeoutPreemptively(Duration.ofSeconds(20),
+                () -> NodeChecker.fix(platform, code, NodeChecker.EXTRACT));
+            SwingUtilities.invokeAndWait(extract::executeCommand);
+        } finally {
+            SwingUtilities.invokeAndWait(ds::endUpdate);
+        }
+        assertEquals("stop_position", platform.get("public_transport"));
+        assertEquals(4, ds.getNodes().size());
+        Node extracted = (Node) ds.getSelected().iterator().next();
+        assertEquals("platform", extracted.get("public_transport"));
+        NodeChecker again = new NodeChecker(extracted, new PTAssistantValidatorTest());
+        again.performPlatformPartOfWayTest();
+        assertTrue(again.getErrors().isEmpty());
     }
 }

@@ -6,14 +6,17 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 import org.openstreetmap.josm.actions.AutoScaleAction;
-import org.openstreetmap.josm.command.ChangeCommand;
+import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.command.Command;
+import org.openstreetmap.josm.command.SelectCommand;
+import org.openstreetmap.josm.command.SequenceCommand;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
@@ -22,6 +25,9 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
+import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.util.GuiHelper;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformNodeThroughReplaceAction;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
@@ -33,6 +39,10 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
  *
  */
 public class NodeChecker extends Checker {
+
+    /** The buttons for a platform that is part of a way, in their order in the dialog. */
+    static final int EXTRACT = 0;
+    static final int ONLY_TAG = 1;
 
     protected NodeChecker(Node node, Test test) {
         super(node, test);
@@ -146,20 +156,31 @@ public class NodeChecker extends Checker {
             }
         }
 
-        if (userSelection[0] == JOptionPane.YES_OPTION) {
+        return fix(problematicNode, testError.getCode(), userSelection[0]);
+    }
 
-            Node modifiedNode = new Node(problematicNode);
-            if (testError.getCode() == PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION) {
-                modifiedNode.put("public_transport", "platform");
-                return new ChangeCommand(problematicNode, modifiedNode);
-            } else {
-                modifiedNode.put("public_transport", "stop_position");
-                return new ChangeCommand(problematicNode, modifiedNode);
-            }
+    /**
+     * Returns what the choice in the dialog does.
+     *
+     * @param node the node with the error
+     * @param code the code of the error
+     * @param choice the index of the button
+     * @return the command, or null to change nothing
+     */
+    static Command fix(Node node, int code, int choice) {
+        String tag;
+        if (code == PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION) {
+            tag = choice == JOptionPane.YES_OPTION ? "platform" : null;
+        } else if (choice == EXTRACT) {
+            // while JOSM fixes errors, the window thread holds the lock of the data: another thread would wait for ever
+            return GuiHelper.runInEDTAndWaitAndReturn(
+                () -> CreatePlatformNodeThroughReplaceAction.createPlatformBesideRoad(node));
+        } else {
+            tag = choice == ONLY_TAG ? "stop_position" : null;
         }
-
-        return null;
-
+        return tag == null ? null : new SequenceCommand(tr("Change the tag to public_transport={0}", tag),
+            new ChangePropertyCommand(node, "public_transport", tag),
+            new SelectCommand(node.getDataSet(), Collections.singleton(node)));
     }
 
     protected void performRouteRefMatchingTest(Node primitive) {
@@ -229,16 +250,21 @@ public class NodeChecker extends Checker {
         primitives.add(problematicNode);
         AutoScaleAction.zoomTo(primitives);
 
-        String[] options = {
-                tr("Yes"), tr("No") };
+        String[] options;
         String message;
         if (e.getCode() == PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION) {
+            options = new String[] {tr("Yes"), tr("No")};
             message = tr("Do you want to change the tag public_transport=stop_position to public_transport=platform?");
         } else {
-            message = tr("Do you want to change the tag public_transport=platform to public_transport=stop_position?");
+            options = new String[] {tr("Extract the platform"), tr("Only change the tag"), tr("Cancel")};
+            message = "<html><body width='400'>" + tr("This platform is part of a way.") + "<br><br>"
+                + tr("<b>Extract the platform</b>: a new platform node is put beside the road, and takes its place in the "
+                    + "routes. You can drag it to the right spot. This node becomes the stop_position.") + "<br><br>"
+                + tr("<b>Only change the tag</b>: this node becomes the stop_position. For when the platform is already "
+                    + "mapped separately.");
         }
-        return JOptionPane.showOptionDialog(null, message, tr("PT_Assistant Message"), JOptionPane.YES_NO_OPTION,
-                JOptionPane.QUESTION_MESSAGE, null, options, 0);
+        return JOptionPane.showOptionDialog(MainApplication.getMainFrame(), message, tr("PT_Assistant Message"), JOptionPane.DEFAULT_OPTION,
+                JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
     }
 
 }

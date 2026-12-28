@@ -10,6 +10,7 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SequenceCommand;
@@ -24,7 +25,7 @@ class ExtractPlatformNodeActionTest {
     private static final LatLon PLATFORM_LOCATION = new LatLon(50.001, 4);
 
     @Test
-    void replacesOnlyPlatformMembershipsAndPreservesRoleSuffixes() {
+    void replacesTheStopInRoutesAndPreservesRoleSuffixes() {
         Fixture fixture = new Fixture(false);
         Node platform = new Node(PLATFORM_LOCATION);
         fixture.dataSet.addPrimitive(platform);
@@ -70,7 +71,7 @@ class ExtractPlatformNodeActionTest {
 
         List<Command> commands = CreatePlatformNodeThroughReplaceAction.getReplaceGeometryCommand(fixture.stop, platform);
         assertTrue(new SequenceCommand("Extract platform memberships", commands).executeCommand());
-        assertEquals(List.of(selectedStop, newPlatform, otherVisit, selectedStop, newPlatform, routeWay),
+        assertEquals(List.of(newPlatform, otherVisit, newPlatform, routeWay),
                 fixture.busRoute.getMembers());
     }
 
@@ -120,7 +121,7 @@ class ExtractPlatformNodeActionTest {
         assertEquals(originalNodeCount, fixture.dataSet.getNodes().size());
         fixture.assertOriginalMemberships();
         assertTrue(command.executeCommand());
-        Node platform = fixture.busRoute.getMember(1).getNode();
+        Node platform = fixture.busRoute.getMember(0).getNode();
 
         assertNotSame(fixture.stop, platform);
         assertEquals(PLATFORM_LOCATION, platform.getCoor());
@@ -210,6 +211,114 @@ class ExtractPlatformNodeActionTest {
         assertTrue(stop.hasTag("railway", "stop"));
     }
 
+    @Test
+    void usesThePlatformListedApartFromTheStops() {
+        Fixture fixture = new Fixture(true);
+        Node other = fixture.road.lastNode();
+        Node platform = new Node(PLATFORM_LOCATION);
+        fixture.dataSet.addPrimitive(platform);
+        RelationMember otherStop = new RelationMember("stop", other);
+        fixture.busRoute.setMembers(List.of(new RelationMember("stop", fixture.stop), otherStop,
+                new RelationMember("platform", fixture.stop)));
+
+        List<Command> commands = CreatePlatformNodeThroughReplaceAction.getReplaceGeometryCommand(fixture.stop, platform);
+        assertTrue(new SequenceCommand("Extract platform memberships", commands).executeCommand());
+        assertEquals(List.of(otherStop, new RelationMember("platform", platform)), fixture.busRoute.getMembers());
+    }
+
+    @Test
+    void replacesTheStopWithoutARoleInARoute() {
+        Fixture fixture = new Fixture(true);
+        Node platform = new Node(PLATFORM_LOCATION);
+        fixture.dataSet.addPrimitive(platform);
+        fixture.busRoute.setMembers(List.of(new RelationMember("", fixture.stop)));
+
+        List<Command> commands = CreatePlatformNodeThroughReplaceAction.getReplaceGeometryCommand(fixture.stop, platform);
+        assertTrue(new SequenceCommand("Extract platform memberships", commands).executeCommand());
+        assertEquals(List.of(new RelationMember("platform", platform)), fixture.busRoute.getMembers());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"stop, stop", "platform, stop", "'', ''"})
+    void theStopAreaGetsThePlatformAndKeepsTheStop(String role, String roleOfStop) {
+        Fixture fixture = new Fixture(true);
+        Node platform = new Node(PLATFORM_LOCATION);
+        fixture.dataSet.addPrimitive(platform);
+        fixture.stopArea.setMembers(List.of(new RelationMember(role, fixture.stop)));
+
+        List<Command> commands = CreatePlatformNodeThroughReplaceAction.getReplaceGeometryCommand(fixture.stop, platform);
+        assertTrue(new SequenceCommand("Extract platform memberships", commands).executeCommand());
+        assertEquals(List.of(new RelationMember(roleOfStop, fixture.stop), new RelationMember("platform", platform)),
+                fixture.stopArea.getMembers());
+    }
+
+    @Test
+    void acceptsAPlatformOnlyIfItIsPartOfARoadOrTrack() {
+        DataSet dataSet = new DataSet();
+        Node platform = new Node(new LatLon(50, 4));
+        platform.put("public_transport", "platform");
+        platform.put("bus", "yes");
+        Way way = new Way();
+        way.setNodes(List.of(new Node(new LatLon(50, 3.999)), platform));
+        dataSet.addPrimitiveRecursive(way);
+        dataSet.setSelected(platform);
+
+        assertTrue(CreatePlatformNodeThroughReplaceAction.getSelectedStopPosition(dataSet).isEmpty());
+        way.put("highway", "platform");
+        assertTrue(CreatePlatformNodeThroughReplaceAction.getSelectedStopPosition(dataSet).isEmpty());
+        way.put("highway", "residential");
+        assertEquals(platform, CreatePlatformNodeThroughReplaceAction.getSelectedStopPosition(dataSet).orElseThrow());
+        way.remove("highway");
+        way.put("railway", "tram");
+        assertEquals(platform, CreatePlatformNodeThroughReplaceAction.getSelectedStopPosition(dataSet).orElseThrow());
+        dataSet.setSelected(platform, way);
+        assertTrue(CreatePlatformNodeThroughReplaceAction.getSelectedStopPosition(dataSet).isEmpty());
+    }
+
+    @Test
+    void extractsAPlatformBesideTheRoadAndTakesItsPlaceInTheRoute() {
+        Fixture fixture = new Fixture(false);
+        fixture.stop.removeAll();
+        fixture.stop.put("public_transport", "platform");
+        fixture.stop.put("bus", "yes");
+        fixture.stop.put("name", "Central");
+        fixture.road.put("highway", "residential");
+        fixture.busRoute.setMembers(List.of(new RelationMember("platform", fixture.stop), new RelationMember("", fixture.road)));
+
+        Command command = CreatePlatformNodeThroughReplaceAction.createPlatformBesideRoad(fixture.stop);
+        assertTrue(command.executeCommand());
+
+        Node platform = fixture.busRoute.getMember(0).getNode();
+        assertNotSame(fixture.stop, platform);
+        assertEquals(List.of(new RelationMember("platform", platform), new RelationMember("", fixture.road)),
+                fixture.busRoute.getMembers());
+        assertTrue(platform.hasTag("public_transport", "platform"));
+        assertTrue(platform.hasTag("name", "Central"));
+        assertTrue(platform.getParentWays().isEmpty());
+        assertTrue(platform.lat() < 50, "south of a road that is driven to the east");
+        assertEquals(RoadsidePlace.METRES, platform.getCoor().greatCircleDistance(fixture.stop.getCoor()), 0.05);
+        assertTrue(fixture.stop.hasTag("public_transport", "stop_position"));
+
+        command.undoCommand();
+        assertTrue(fixture.stop.hasTag("public_transport", "platform"));
+        assertEquals(fixture.stop, fixture.busRoute.getMember(0).getNode());
+    }
+
+    @Test
+    void movesThePlatformTagOffTheTrack() {
+        DataSet dataSet = new DataSet();
+        Node stop = new Node(new LatLon(50, 4));
+        stop.put("railway", "platform");
+        stop.put("train", "yes");
+        dataSet.addPrimitive(stop);
+        Node platform = new Node(PLATFORM_LOCATION);
+
+        assertTrue(CreatePlatformNodeThroughReplaceAction.createPlatformCommand(stop, platform).executeCommand());
+        assertTrue(platform.hasTag("railway", "platform"));
+        assertFalse(stop.hasKey("railway"));
+        assertTrue(stop.hasTag("public_transport", "stop_position"));
+    }
+
     private static final class Fixture {
         final DataSet dataSet = new DataSet();
         final Node stop = new Node(new LatLon(50, 4));
@@ -263,8 +372,7 @@ class ExtractPlatformNodeActionTest {
         void assertExtractedMemberships(Node platform) {
             assertEquals(restrictionMembers, restriction.getMembers());
             assertEquals(unrelatedMembers, unrelatedRoute.getMembers());
-            assertEquals(List.of(new RelationMember("stop_entry_only", stop),
-                    new RelationMember("platform_entry_only", platform),
+            assertEquals(List.of(new RelationMember("platform_entry_only", platform),
                     new RelationMember("platform_exit_only", platform), new RelationMember("", road)), busRoute.getMembers());
             assertEquals(List.of(new RelationMember("stop", stop), new RelationMember("platform", platform)), stopArea.getMembers());
         }
