@@ -2,8 +2,12 @@
 package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.net.ConnectException;
 import java.nio.file.Path;
 import java.util.List;
 
@@ -44,6 +48,55 @@ class StopWayFetcherTest {
         assertTrue(q.contains("(._;>;);"), q);
         String tram = StopWayFetcher.buildQuery(List.of(new LatLon(51.0, 4.0)), "tram");
         assertTrue(tram.contains("[railway=tram]"), tram);
+    }
+
+    @Test
+    void namedObjectsAreWhatAStopCanBeCalledAfter() {
+        String q = StopWayFetcher.buildNamedQuery(List.of(new LatLon(51.0, 4.0)), 150);
+        assertTrue(q.contains("way(around:150,51.0000000,4.0000000)[highway][name];"), q);
+        assertTrue(q.contains("nwr(around:150,51.0000000,4.0000000)[name][~\"^(amenity|"), q);
+        Way w = new Way();
+        assertNull(StopWayFetcher.placeTag(w));
+        w.put("building", "church");
+        assertEquals("building=church", StopWayFetcher.placeTag(w));
+        w.put("amenity", "place_of_worship");
+        assertEquals("amenity=place_of_worship", StopWayFetcher.placeTag(w));
+        Node station = new Node(new LatLon(51.0, 4.0));
+        station.put("railway", "level_crossing");
+        assertNull(StopWayFetcher.placeTag(station));
+        station.put("railway", "station");
+        assertEquals("railway=station", StopWayFetcher.placeTag(station));
+    }
+
+    @Test
+    void aBusyServerIsAskedAgainAndABrokenOneIsNot() throws Exception {
+        int[] asked = {0};
+        OsmCacheUpdater.OverpassResult answer = new OsmCacheUpdater.OverpassResult(new DataSet(), null);
+        assertSame(answer, StopWayFetcher.askPatiently("q", q -> {
+            if (++asked[0] < 3) {
+                throw new OsmCacheUpdater.HttpStatusException(429, "busy");
+            }
+            return answer;
+        }, 1));
+        assertEquals(3, asked[0]);
+        asked[0] = 0;
+        assertThrows(StopWayFetcher.BusyException.class, () -> StopWayFetcher.askPatiently("q", q -> {
+            asked[0]++;
+            throw new OsmCacheUpdater.HttpStatusException(429, "busy");
+        }, 1));
+        assertEquals(5, asked[0]);
+        asked[0] = 0;
+        assertThrows(OsmCacheUpdater.HttpStatusException.class, () -> StopWayFetcher.askPatiently("q", q -> {
+            asked[0]++;
+            throw new OsmCacheUpdater.HttpStatusException(400, "bad");
+        }, 1));
+        assertEquals(1, asked[0]);
+        asked[0] = 0;
+        assertThrows(ConnectException.class, () -> StopWayFetcher.askPatiently("q", q -> {
+            asked[0]++;
+            throw new ConnectException("refused");
+        }, 1));
+        assertEquals(3, asked[0]);
     }
 
     @Test

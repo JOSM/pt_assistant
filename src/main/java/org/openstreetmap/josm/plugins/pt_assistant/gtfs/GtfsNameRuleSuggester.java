@@ -71,6 +71,32 @@ final class GtfsNameRuleSuggester {
     private record Change(Token from, String to) {
     }
 
+    /**
+     * A word of the stop name that was found in the full name.
+     *
+     * @param at which word of the stop name
+     * @param from that word
+     * @param fullAt which word of the full name it stands for
+     * @param words for how many words it stands
+     * @param to those words
+     */
+    private record Match(int at, Token from, int fullAt, int words, String to) {
+        boolean isChange() {
+            return words > 1 || !from.normalized().equals(normalize(to));
+        }
+
+        /** Whether this follows the other one in both names, with at most one word between them in the full name. */
+        boolean follows(Match other) {
+            return at == other.at + 1 && fullAt - other.fullAt - other.words <= 1;
+        }
+
+        /** Whether the word is a name or a number that says which street or object is meant. */
+        boolean isTelling() {
+            return !isChange() && !from.hasDot() && from.normalized().length() >= MIN_TELLING
+                && !Character.isLowerCase(from.text().codePointAt(0)) && !Character.isLowerCase(to.codePointAt(0));
+        }
+    }
+
     private record Token(String text, int start, int end) {
         String normalized() {
             return normalize(text);
@@ -86,6 +112,8 @@ final class GtfsNameRuleSuggester {
     private static final String NO_LETTER_AFTER = "(?![\\p{L}\\p{N}])";
     /** Street names that must share the end of a compound before it is taken for a word of its own. */
     private static final int MIN_COMPOUNDS = 3;
+    /** Letters in a word that says what a name is about; shorter ones are often articles. */
+    private static final int MIN_TELLING = 4;
     /** Ends of compounds in street names, for when too few streets are loaded to tell. */
     private static final List<String> KNOWN_ENDS = List.of("steenweg", "straat", "strasse", "straße", "gasse", "platz",
         "plein", "laan", "gracht", "gatan", "vägen", "gade", "vej", "utca");
@@ -221,9 +249,18 @@ final class GtfsNameRuleSuggester {
     private static Alignment align(String stopName, String fullName) {
         List<Token> a = tokens(stopName);
         List<Token> b = tokens(fullName);
-        if (a.isEmpty() || b.isEmpty()) {
+        List<Match> matches = matches(a, b, fullName);
+        int found = matches.stream().mapToInt(Match::words).sum();
+        // "De" or "van" in both names says nothing
+        if (matches.stream().noneMatch(m -> m.to().length() >= 4) || 2 * found < b.size()) {
             return null;
         }
+        List<Change> changes = matches.stream().filter(Match::isChange).map(m -> new Change(m.from(), m.to())).toList();
+        return new Alignment(matches.get(0).from().start(), matches.get(matches.size() - 1).from().end(), changes,
+            (double) found / b.size(), matches.size() == a.size());
+    }
+
+    private static List<Match> matches(List<Token> a, List<Token> b, String fullName) {
         double[][] cost = new double[a.size() + 1][b.size() + 1];
         // how many words of the full name the word of the stop name stands for; -1: skip that one, 0: skip this one
         int[][] step = new int[a.size() + 1][b.size() + 1];
@@ -249,12 +286,7 @@ final class GtfsNameRuleSuggester {
                 }
             }
         }
-        List<Change> changes = new ArrayList<>();
-        Token first = null;
-        Token last = null;
-        int found = 0;
-        int used = 0;
-        boolean telling = false;
+        List<Match> out = new ArrayList<>();
         int i = 0;
         int j = 0;
         while (i < a.size() && j < b.size()) {
@@ -264,25 +296,75 @@ final class GtfsNameRuleSuggester {
                 continue;
             }
             if (n > 0) {
-                Token t = a.get(i);
-                first = first == null ? t : first;
-                last = t;
-                found += n;
-                used++;
-                String to = fullName.substring(b.get(j).start(), b.get(j + n - 1).end());
-                if (n > 1 || !t.normalized().equals(normalize(to))) {
-                    changes.add(new Change(t, to));
-                }
-                telling |= to.length() >= 4;
+                out.add(new Match(i, a.get(i), j, n, fullName.substring(b.get(j).start(), b.get(j + n - 1).end())));
                 j += n;
             }
             i++;
         }
-        // "De" or "van" in both names says nothing
-        if (first == null || !telling || 2 * found < b.size()) {
+        return out;
+    }
+
+    /**
+     * Returns the rule that writes out only the abbreviated words of a stop name, as another name has them: "św. Jana"
+     * becomes "Świętego Jana" because of "Kościół Świętego Jana Chrzciciela". The words next to the abbreviation are
+     * part of the rule, because they can decide its ending: "św. Anny" is "Świętej Anny".
+     *
+     * @param stopName the name of the stop
+     * @param fullName the name of a street, a building or another object
+     * @param atStop whether that is at the stop; otherwise both names must share a word that says what they are about
+     * @return the rule; null if the other name does not show what an abbreviation in this one stands for
+     */
+    static Suggestion expansion(String stopName, String fullName, boolean atStop) {
+        List<Token> name = tokens(stopName);
+        List<Match> best = List.of();
+        List<Match> run = new ArrayList<>();
+        for (Match m : matches(name, tokens(fullName), fullName)) {
+            if (!run.isEmpty() && !m.follows(run.get(run.size() - 1))) {
+                run = new ArrayList<>();
+            }
+            run.add(m);
+            if (run.size() > best.size() && explains(run, stopName, name, atStop)) {
+                best = List.copyOf(run);
+            }
+        }
+        if (best.isEmpty()) {
             return null;
         }
-        return new Alignment(first.start(), last.end(), changes, (double) found / b.size(), used == a.size());
+        int start = best.get(0).from().start();
+        int end = best.get(best.size() - 1).from().end();
+        StringBuilder to = new StringBuilder();
+        int at = start;
+        for (Match m : best) {
+            Token t = m.from();
+            to.append(stopName, at, t.start()).append(m.isChange() ? m.to() : t.text());
+            at = t.end();
+            if (m.isChange() && t.hasDot() && at < end && Character.isLetterOrDigit(stopName.codePointAt(at))) {
+                to.append(' ');
+            }
+        }
+        String from = stopName.substring(start, end);
+        return best.stream().anyMatch(Match::isTelling)
+            ? new Suggestion(Scope.PHRASE, from, to.toString(), NO_LETTER_BEFORE + escape(from) + NO_LETTER_AFTER)
+            : new Suggestion(Scope.THIS_NAME, stopName, stopName.substring(0, start) + to + stopName.substring(end),
+                "^" + escape(stopName) + "$");
+    }
+
+    private static boolean explains(List<Match> run, String stopName, List<Token> name, boolean atStop) {
+        List<Match> changes = run.stream().filter(Match::isChange).toList();
+        int last = run.get(run.size() - 1).at();
+        // "Szkoła Świętego Jana" does not tell what "Szkoła św. Anny" is
+        boolean cutOff = run.get(run.size() - 1).isChange() && last + 1 < name.size()
+            && stopName.substring(name.get(last).end(), name.get(last + 1).start()).isBlank();
+        return !changes.isEmpty() && !cutOff
+            && changes.stream().allMatch(m -> looksAbbreviated(m.from().text(), m.to()) && !m.to().endsWith("."))
+            && (run.stream().anyMatch(Match::isTelling) || atStop && (run.size() == name.size() || changes.size() > 1));
+    }
+
+    /** Returns the words of a name that can say which street or object it is about, to look up other names with. */
+    static Set<String> tellingWords(String name) {
+        Set<String> out = new LinkedHashSet<>();
+        tokens(name).stream().map(Token::normalized).filter(w -> w.length() >= MIN_TELLING).forEach(out::add);
+        return out;
     }
 
     /**

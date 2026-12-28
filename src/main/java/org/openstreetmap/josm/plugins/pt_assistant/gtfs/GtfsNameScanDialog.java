@@ -23,6 +23,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
+import java.util.stream.Stream;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -61,8 +62,8 @@ class GtfsNameScanDialog extends JDialog {
     /** What the button that opens this dialog is called. */
     static final String TITLE = tr("Abbreviations...");
 
-    /** Stops of which the streets are downloaded at a time. */
-    private static final int DOWNLOAD_CHUNK = 100;
+    /** Stops of which the streets and places are downloaded at a time. */
+    private static final int DOWNLOAD_CHUNK = 50;
     private static final int MAX_DOWNLOAD = 1000;
     private static final int TICK = 0;
     private static final int FULL = 2;
@@ -76,11 +77,13 @@ class GtfsNameScanDialog extends JDialog {
     private transient OsmNames names;
     private transient Collection<GtfsStop> stops = List.of();
     private transient GtfsNameScan scan;
-    private transient List<GtfsStop> withoutStreet = List.of();
+    private transient List<GtfsStop> toDownload = List.of();
+    /** The stops where everything with a name was downloaded. */
+    private final transient Set<GtfsStop> downloaded = new HashSet<>();
     private int generation;
 
     private final Rows<Proposal> rules = new Rows<>(new String[] {"", tr("Abbreviation"), tr("Stands for"),
-        tr("Where"), tr("For example"), tr("Name there"), tr("Changes"), tr("Streets in OSM")}, this::rulesChanged) {
+        tr("Where"), tr("For example"), tr("Name in OSM"), tr("Changes"), tr("Found in OSM")}, this::rulesChanged) {
         @Override
         Object value(Proposal p, int column) {
             Suggestion r = p.rule();
@@ -200,7 +203,7 @@ class GtfsNameScanDialog extends JDialog {
         this.agencies = agencies;
         this.routeIds = routeIds;
         data = MainApplication.getLayerManager().getEditDataSet();
-        names = data == null ? new OsmNames(List.of(), List.of()) : GtfsNameScan.read(data);
+        names = data == null ? new OsmNames(List.of(), List.of(), List.of()) : GtfsNameScan.read(data);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         setContentPane(build());
         pack();
@@ -217,8 +220,9 @@ class GtfsNameScanDialog extends JDialog {
 
         JPanel south = new JPanel(new FlowLayout(FlowLayout.RIGHT));
         download.setVisible(false);
-        download.setToolTipText(tr("Downloads the ways at the stops only to compare the names. They do not go in a layer."));
-        download.addActionListener(e -> downloadStreets());
+        download.setToolTipText(tr("Downloads the streets, buildings and other objects with a name at the stops, "
+            + "only to compare the names. They do not go in a layer."));
+        download.addActionListener(e -> downloadNames());
         south.add(download);
         south.add(new JLabel(tr("Save in the profile:")));
         GtfsNameRuleDialog.fillTargets(target, profile, feedName);
@@ -272,13 +276,18 @@ class GtfsNameScanDialog extends JDialog {
     private static String where(Scope scope) {
         switch (scope) {
         case THIS_NAME: return tr("this name only");
-        case PHRASE: return tr("this street");
+        case PHRASE: return tr("these words in any name");
         case WORD: return tr("a word in any name");
         default: return tr("the end of any word");
         }
     }
 
     private static String evidence(Proposal p) {
+        if (p.source() != null) {
+            double metres = p.source().metres();
+            return metres < 1000 ? tr("{0}, {1} m from the stop", p.source().kind(), Math.round(metres))
+                : tr("{0}, {1} km from the stop", p.source().kind(), Math.round(metres / 1000));
+        }
         String confirmed = trn("{0} name confirmed", "{0} names confirmed", p.confirmed(), p.confirmed());
         return p.contradicted() == 0 ? confirmed : tr("{0}, {1}", confirmed,
             trn("{0} has another word", "{0} have another word", p.contradicted(), p.contradicted()));
@@ -331,8 +340,13 @@ class GtfsNameScanDialog extends JDialog {
     private record Looked(Collection<GtfsStop> stops, GtfsNameScan scan, GtfsNameScan.Result result) {
     }
 
+    /** The names that were downloaded, for the first stops that needed them, and what went wrong after that. */
+    private record Downloaded(List<GtfsNameScan.Named> streets, List<GtfsNameScan.Named> places, int done,
+        String problem) {
+    }
+
     private void look() {
-        status.setText(tr("Comparing the names of the feed with the streets..."));
+        status.setText(tr("Comparing the names of the feed with those in OSM..."));
         OsmNames osm = names;
         Collection<GtfsStop> known = stops;
         inBackground(() -> {
@@ -346,7 +360,6 @@ class GtfsNameScanDialog extends JDialog {
         stops = looked.stops();
         scan = looked.scan();
         List<Proposal> found = looked.result().proposals();
-        withoutStreet = looked.result().withoutStreet();
         boolean[] ticked = new boolean[found.size()];
         String[] full = new String[found.size()];
         for (int i = 0; i < ticked.length; i++) {
@@ -359,33 +372,48 @@ class GtfsNameScanDialog extends JDialog {
         if (found.stream().anyMatch(p -> !p.sure())) {
             text += " " + tr("Rows that are not ticked can be wrong: the word may be a full word, or is not the same everywhere.");
         }
-        int missing = withoutStreet.size();
+        List<GtfsStop> noStreet = looked.result().withoutStreet();
+        List<GtfsStop> unexplained = looked.result().unexplained();
+        int missing = noStreet.size();
         if (missing > 0) {
             text += " " + trn("For {0} name no street is loaded at the stop.",
                 "For {0} names no street is loaded at the stop.", missing, missing);
         }
+        int left = unexplained.size();
+        if (left > 0) {
+            text += " " + trn("{0} other name has an abbreviation that nothing in the loaded data explains.",
+                "{0} other names have an abbreviation that nothing in the loaded data explains.", left, left);
+        }
         status.setText("<html>" + text + "</html>");
-        download.setVisible(missing > 0);
-        int asked = Math.min(missing, MAX_DOWNLOAD);
-        download.setText(trn("Download the streets at {0} stop", "Download the streets at {0} stops", asked, asked));
+        // the names with an abbreviation first, in case there are too many
+        toDownload = Stream.concat(unexplained.stream(), noStreet.stream()).filter(s -> !downloaded.contains(s))
+            .limit(MAX_DOWNLOAD).toList();
+        int asked = toDownload.size();
+        download.setVisible(asked > 0);
+        download.setText(trn("Download the names at {0} stop", "Download the names at {0} stops", asked, asked));
         rulesChanged();
     }
 
-    /** Gets the streets where none is loaded, to compare the names with. */
-    private void downloadStreets() {
-        List<LatLon> at = withoutStreet.stream().limit(MAX_DOWNLOAD).map(s -> new LatLon(s.getLat(), s.getLon())).toList();
+    /** Gets the streets and other objects with a name at the stops that need them, to compare the names with. */
+    private void downloadNames() {
+        List<GtfsStop> wanted = toDownload;
+        List<LatLon> at = wanted.stream().map(s -> new LatLon(s.getLat(), s.getLon())).toList();
         int asked = at.size();
         IntConsumer progress = done -> SwingUtilities.invokeLater(() ->
-            status.setText(tr("Downloading the streets: {0} of {1} stops", done, asked)));
+            status.setText(tr("Downloading the names: {0} of {1} stops", done, asked)));
         progress.accept(0);
         inBackground(() -> {
             List<GtfsNameScan.Named> streets = new ArrayList<>();
-            String problem = null;
-            for (int i = 0; i < asked && problem == null && isDisplayable(); i += DOWNLOAD_CHUNK) {
-                int end = Math.min(asked, i + DOWNLOAD_CHUNK);
+            List<GtfsNameScan.Named> places = new ArrayList<>();
+            String problem = "";
+            int done = 0;
+            while (done < asked && problem.isEmpty() && isDisplayable()) {
+                int end = Math.min(asked, done + DOWNLOAD_CHUNK);
                 try {
-                    streets.addAll(GtfsNameScan.readStreets(
-                        StopWayFetcher.fetch(at.subList(i, end), "bus", GtfsNameScan.STREET_METRES)));
+                    DataSet found = StopWayFetcher.fetchNamed(at.subList(done, end), GtfsNameScan.STREET_METRES);
+                    streets.addAll(GtfsNameScan.readStreets(found));
+                    places.addAll(GtfsNameScan.readPlaces(found));
+                    done = end;
                     progress.accept(end);
                 } catch (IOException e) {
                     // what came before it is still of use
@@ -393,12 +421,13 @@ class GtfsNameScanDialog extends JDialog {
                     problem = String.valueOf(e.getMessage());
                 }
             }
-            return Map.entry(streets, problem == null ? "" : problem);
+            return new Downloaded(streets, places, done, problem);
         }, result -> {
-            if (!result.getValue().isEmpty()) {
-                new Notification(tr("The streets could not be downloaded: {0}", result.getValue())).show();
+            if (!result.problem().isEmpty()) {
+                new Notification(tr("The names could not be downloaded: {0}", result.problem())).show();
             }
-            names = names.withStreets(result.getKey());
+            downloaded.addAll(wanted.subList(0, result.done()));
+            names = names.with(result.streets(), result.places());
             look();
         });
     }

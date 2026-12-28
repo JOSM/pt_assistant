@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -117,6 +118,8 @@ class GtfsNameScanTest {
         place("R. Goiás", "Rua Goiás");
         place("R. Bahia, 12", "Rua Bahia");
         place("R. Sergipe", null);
+        place("ZŠ Dr. J. Dérera", "Jánošíkova");
+        assertFalse(proposals().get("J.>Jánošíkova").sure());
         Proposal rua = proposals().get("R.>Rua");
         assertEquals(4, rua.changes());
         assertEquals(3, rua.confirmed());
@@ -177,6 +180,104 @@ class GtfsNameScanTest {
         stops.add(new GtfsStop("y", "", "Julii Kowalskiego", 52.0002, 20));
         assertEquals(Map.of(), names(scan().renames(GtfsOperatorProfile.GENERIC).stream()
             .filter(Rename::fromFeed).toList()));
+    }
+
+    /** Adds a building 100 m from a stop. */
+    private void building(int place, String key, String value, String name) {
+        double lat = 52 + 0.01 * place - 0.0009;
+        Way w = new Way();
+        Node first = new Node(new LatLon(lat, 20));
+        w.setNodes(List.of(first, new Node(new LatLon(lat, 20.0002)), new Node(new LatLon(lat - 0.0002, 20)), first));
+        w.put("building", "yes");
+        w.put(key, value);
+        w.put("name", name);
+        data.addPrimitiveRecursive(w);
+    }
+
+    @Test
+    void aChurchAtTheStopExplainsTheAbbreviationsAndNoMore() {
+        place("Kośc. św. Jana", "Rolna");
+        building(0, "amenity", "place_of_worship", "Kościół Świętego Jana Chrzciciela");
+        Map<String, Proposal> found = proposals();
+        Proposal p = found.get("Kośc. św. Jana>Kościół Świętego Jana");
+        assertEquals(1, found.size(), found.toString());
+        assertFalse(p.sure());
+        assertEquals("amenity=place_of_worship", p.source().kind());
+        assertEquals(100, p.source().metres(), 5);
+        assertEquals("Kościół Świętego Jana Chrzciciela", p.fullName());
+    }
+
+    @Test
+    void theSaintDecidesTheEnding() {
+        place("Szkoła św. Jana", "Rolna");
+        place("Szkoła św. Anny", "Leśna");
+        place("Pętla", "Świętego Jana");
+        place("Zajezdnia", "Świętej Anny");
+        place("Most św. Jana", "Polna");
+        // another school at the stop says nothing about this one
+        building(1, "amenity", "school", "Szkoła Świętego Marka");
+        Map<String, Proposal> found = proposals();
+        assertEquals(Set.of("św. Jana>Świętego Jana", "św. Anny>Świętej Anny"), found.keySet());
+        Proposal jan = found.get("św. Jana>Świętego Jana");
+        assertEquals(Scope.PHRASE, jan.rule().scope());
+        assertEquals(2, jan.changes());
+        assertFalse(jan.sure());
+        assertEquals("highway=residential", jan.source().kind());
+        assertTrue(jan.source().metres() > 1000);
+        GtfsNameConverter with = GtfsNameRuleSuggester.add(GtfsNameConverter.IDENTITY, List.of(jan.rule()),
+            "Szkoła św. Jana", "");
+        assertEquals("Most Świętego Jana", with.convert("Most św. Jana", ""));
+        assertEquals("Szkoła św. Anny", with.convert("Szkoła św. Anny", ""));
+    }
+
+    @Test
+    void whatLooksAbbreviatedComesFirst() {
+        place("Szpital", "Szpitalna");
+        place("Szpital Nowy", "Szpitalna");
+        place("Szkoła św. Jana", "Rolna");
+        place("Pętla", "Świętego Jana");
+        assertEquals(List.of("św. Jana", "Szpital"), scan().scan(GtfsNameConverter.IDENTITY).proposals().stream()
+            .map(p -> p.rule().from()).toList());
+    }
+
+    @Test
+    void namesThatDoNotAgreeExplainNothing() {
+        place("Dom J. Kowalskiego", "Rolna");
+        place("Pętla", "Jana Kowalskiego");
+        assertEquals(Set.of("J. Kowalskiego>Jana Kowalskiego"), proposals().keySet());
+        place("Zajezdnia", "Józefa Kowalskiego");
+        GtfsNameScan.Result r = scan().scan(GtfsNameConverter.IDENTITY);
+        assertEquals(List.of(), r.proposals());
+        assertEquals(List.of(stops.get(0)), r.unexplained());
+    }
+
+    @Test
+    void aFullWordIsNotTakenForAnAbbreviationOfABuilding() {
+        place("Szpital", "Rolna");
+        building(0, "amenity", "hospital", "Szpitalna Apteka");
+        place("Kośc.", "Leśna");
+        building(1, "amenity", "place_of_worship", "Kościół Świętej Anny");
+        place("Kośc. Nowy", "Polna");
+        Map<String, Proposal> found = proposals();
+        // without a word in common it is for the stop at the church only
+        assertEquals(Set.of("Kośc.>Kościół"), found.keySet());
+        assertEquals(Scope.THIS_NAME, found.get("Kośc.>Kościół").rule().scope());
+        assertEquals(1, found.get("Kośc.>Kościół").changes());
+    }
+
+    @Test
+    void whatARuleForAllNamesWritesOutGetsNoRuleOfItsOwn() {
+        place("Kpt. Pałaca", "Kapitana Pałaca");
+        place("Szkoła kpt. Pałaca", "Rolna");
+        place("Szkoła Kpt. Nowaka", "Leśna");
+        building(2, "amenity", "school", "Szkoła Kapitana Nowaka");
+        // the school shows less than all abbreviations of this name
+        place("Kpt. Lisa kpt. Wrony", "Polna");
+        place("Al. LAS LOMAS", "Krótka");
+        place("Pętla", "Alberta Las Casas");
+        Map<String, Proposal> found = proposals();
+        assertEquals(Set.of("Kpt.>Kapitana", "kpt. Pałaca>Kapitana Pałaca"), found.keySet());
+        assertEquals(3, found.get("Kpt.>Kapitana").changes());
     }
 
     @Test
