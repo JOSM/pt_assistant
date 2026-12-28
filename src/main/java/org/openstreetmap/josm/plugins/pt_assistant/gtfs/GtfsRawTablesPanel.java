@@ -13,10 +13,12 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 
 import javax.swing.BorderFactory;
 import javax.swing.BoxLayout;
@@ -367,6 +369,28 @@ public class GtfsRawTablesPanel extends JPanel {
             selectedTableName(), shown, ROW_LIMIT));
     }
 
+    /**
+     * Returns the stops in the rows of the stops table by stop_id, to find their platforms together. Stations and
+     * entrances are left out, as they have no platform of their own.
+     */
+    static Map<String, GtfsStop> stopsOf(RawTableResult res) {
+        List<String> cols = res.getColumns();
+        Map<String, GtfsStop> stops = new LinkedHashMap<>();
+        for (List<String> row : res.getRows()) {
+            UnaryOperator<String> value = column -> {
+                int i = cols.indexOf(column);
+                return i >= 0 && i < row.size() && row.get(i) != null ? row.get(i) : "";
+            };
+            String type = value.apply("location_type").trim();
+            if (type.isEmpty() || "0".equals(type)) {
+                stops.put(value.apply("stop_id"), new GtfsStop(value.apply("stop_id"), value.apply("stop_code"),
+                    value.apply("stop_name"), parseDoubleOrNaN(value.apply("stop_lat")),
+                    parseDoubleOrNaN(value.apply("stop_lon")), value.apply("zone_id")));
+            }
+        }
+        return stops;
+    }
+
     private RawTableResult enrichStopsWithOsm(RawTableResult res, GtfsOperatorProfile profile) {
         OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
         DataSet ds = activeLayer != null ? activeLayer.getDataSet() : null;
@@ -396,6 +420,7 @@ public class GtfsRawTablesPanel extends JPanel {
         ds.getReadLock().lock();
         try {
             platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(ds, profile);
+            Map<String, GtfsStop> stops = stopsOf(res);
             for (List<String> row : res.getRows()) {
                 List<String> newRow = new ArrayList<>(row);
                 String sid = idIdx >= 0 && idIdx < row.size() ? row.get(idIdx) : "";
@@ -406,7 +431,7 @@ public class GtfsRawTablesPanel extends JPanel {
                 double lon = lonIdx >= 0 && lonIdx < row.size() ? parseDoubleOrNaN(row.get(lonIdx)) : Double.NaN;
 
                 OsmPrimitive matched = GtfsOsmIntegrator.findMatchingPlatform(
-                    new GtfsStop(sid, scode, sname, lat, lon, szone), platformsByRef, ds, profile);
+                    new GtfsStop(sid, scode, sname, lat, lon, szone), platformsByRef, ds, profile, stops);
                 String osmName = "";
                 String osmRouteRef = "";
                 if (matched != null) {
@@ -587,7 +612,8 @@ public class GtfsRawTablesPanel extends JPanel {
         LatLon gtfsCoor = gtfsStop.hasValidCoords() ? new LatLon(lat, lon) : null;
 
         Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(ds, profile);
-        OsmPrimitive matched = GtfsOsmIntegrator.findMatchingPlatform(gtfsStop, platformsByRef, ds, profile);
+        OsmPrimitive matched = GtfsOsmIntegrator.findMatchingPlatform(gtfsStop, platformsByRef, ds, profile,
+            stopsOf(tableModel.contents()));
 
         if (matched == null) {
             if (gtfsCoor != null && MainApplication.isDisplayingMapView()) {
@@ -669,6 +695,10 @@ public class GtfsRawTablesPanel extends JPanel {
             this.columns = res != null ? res.getColumns() : List.of();
             this.rows = res != null ? res.getRows() : List.of();
             fireTableStructureChanged();
+        }
+
+        RawTableResult contents() {
+            return new RawTableResult(columns, rows);
         }
 
         @Override

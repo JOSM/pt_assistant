@@ -1923,8 +1923,13 @@ public class GtfsBrowserDialog extends JFrame {
         Set<Integer> numbers = selected.stream().map(r -> r.number).collect(Collectors.toSet());
 
         Continuation afterData = new Continuation(() -> {
-            List<VariantRow> rows = currentRows.stream().filter(r -> numbers.contains(r.number))
+            List<VariantRow> found = currentRows.stream().filter(r -> numbers.contains(r.number))
                 .collect(Collectors.toList());
+            List<VariantRow> rows = choices.applyOsm() ? withRoutesOfOtherOperators(found) : found;
+            if (rows == null) {
+                finished.run();
+                return;
+            }
             Continuation applyAndSelect = new Continuation(() -> {
                 try {
                     List<VariantRow> done = choices.applyOsm() ? applyVariantsToOsm(rows) : rows;
@@ -1979,6 +1984,48 @@ public class GtfsBrowserDialog extends JFrame {
         } else {
             proceed(afterData);
         }
+    }
+
+    /**
+     * Asks whether the routes that OSM has under another operator are the ones of the variants without a route.
+     *
+     * @return the rows, with those routes where the mapper said so; null if nothing is to be done
+     */
+    private List<VariantRow> withRoutesOfOtherOperators(List<VariantRow> rows) {
+        OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
+        if (layer == null || (inspectedDataSet != null && inspectedDataSet != layer.getDataSet())) {
+            return rows;
+        }
+        List<VariantRow> without = rows.stream().filter(r -> r.matchedRelation == null && r.route != null)
+            .collect(Collectors.toList());
+        Map<String, GtfsRoute> routes = new HashMap<>();
+        Map<GtfsVariant, String> labels = new IdentityHashMap<>();
+        for (VariantRow r : without) {
+            routes.put(r.variant.getRouteId(), r.route);
+            labels.put(r.variant, r.number + ": " + (r.route.getShortName() + " " + fromTo(r.variant)).trim());
+        }
+        GtfsOperatorProfile profile = selectedProfile();
+        List<OtherOperatorRoutes.Candidate> candidates = OtherOperatorRoutes.find(
+            without.stream().map(r -> r.variant).collect(Collectors.toList()),
+            currentRows.stream().map(r -> r.matchedRelation).filter(java.util.Objects::nonNull).collect(Collectors.toSet()),
+            currentStops, routes, layer.getDataSet(), profile);
+        if (candidates.isEmpty()) {
+            return rows;
+        }
+        Map<GtfsVariant, Relation> taken = OtherOperatorRoutes.ask(this, candidates, labels,
+            profile.forRoute(without.get(0).route).getOperatorTag());
+        return taken == null ? null : rows.stream().map(r -> !taken.containsKey(r.variant) ? r
+            : new VariantRow(r.number, r.route, r.variant, r.schedule, taken.get(r.variant))).collect(Collectors.toList());
+    }
+
+    /** Returns the names of the first and the last stop of a variant. */
+    private String fromTo(GtfsVariant variant) {
+        List<String> ids = variant.getStopIds();
+        GtfsStop first = ids.isEmpty() ? null : currentStops.get(ids.get(0));
+        GtfsStop last = ids.isEmpty() ? null : currentStops.get(ids.get(ids.size() - 1));
+        GtfsOperatorProfile profile = selectedProfile();
+        return first == null || last == null ? variant.getHeadsign()
+            : profile.normalizeStopName(first) + " → " + profile.normalizeStopName(last);
     }
 
     /**

@@ -546,23 +546,29 @@ public final class OsmCacheUpdater {
      * masters and ways, and the roads next to the stops. Only inside the box around the stops of the line. The
      * answer goes to the layer ({@link #keepDownloaded}) and into the cache. Call on the cache thread.
      *
+     * <p>Also the platforms around the stops that have no reference of the feed, and the routes with the number of the
+     * line that call there, of any operator: they are what the feed's stops and routes are matched with.
+     *
+     * @param stopMetres how far a platform may be from a stop of the feed to be its own
      * @param operator the value of the operator tag of the routes; if empty, the routes of any operator with the
      *     number of the line are asked for; null to look only by ids and stops
      * @return the answer, or null if Overpass is not available or gave no usable answer: then nothing changed
      */
     public static DataSet refreshLine(String feedId, List<String> stopKeys, Collection<String> gtfsStopIds,
-        Collection<String> gtfsRouteIds, Collection<String> lineRefs, String operator) throws SQLException {
+        Collection<String> gtfsRouteIds, Collection<String> lineRefs, double stopMetres, String operator)
+        throws SQLException {
         if (!OverpassStatus.usable()) {
             return null;
         }
-        OsmCacheDb.BBox box = boxAround(OsmCacheDb.gtfsStopCoords(feedId, gtfsStopIds));
+        List<double[]> stopCoords = OsmCacheDb.gtfsStopCoords(feedId, gtfsStopIds);
+        OsmCacheDb.BBox box = boxAround(stopCoords);
         if (box == null) {
             return null;
         }
         Map<String, Set<String>> keyValues = OsmCacheDb.stopKeyValues(feedId, stopKeys,
             new LinkedHashSet<>(gtfsStopIds));
         String query = buildQuery(box.grow(OsmCacheDb.BBOX_MARGIN_DEG), keyValues, gtfsRouteIds, lineRefs, false,
-            operator);
+            operator, stopCoords, stopMetres);
         Logging.debug(query);
         OsmCacheStatus.set(tr("OSM cache: getting what OSM has now for line {0} from Overpass ({1})…",
             String.join(", ", lineRefs), OverpassServer.name()));
@@ -970,11 +976,26 @@ public final class OsmCacheUpdater {
      */
     static String buildQuery(OsmCacheDb.BBox bbox, Map<String, Set<String>> stopKeyValues,
         Collection<String> routeIds, Collection<String> lineRefs, boolean allStops, String operator) {
+        return buildQuery(bbox, stopKeyValues, routeIds, lineRefs, allStops, operator, List.of(), 0);
+    }
+
+    /**
+     * As the other ones, also for the platforms around some places, whatever references they have.
+     *
+     * @param places {lat, lon} of the places
+     * @param metres how far from them
+     */
+    static String buildQuery(OsmCacheDb.BBox bbox, Map<String, Set<String>> stopKeyValues, Collection<String> routeIds,
+        Collection<String> lineRefs, boolean allStops, String operator, List<double[]> places, double metres) {
         StringBuilder q = new StringBuilder(String.format(Locale.ROOT,
             "[out:xml][timeout:180][bbox:%.6f,%.6f,%.6f,%.6f];%n",
             bbox.minLat(), bbox.minLon(), bbox.maxLat(), bbox.maxLon()));
         List<String> sets = new ArrayList<>();
-        boolean anyStop = stopKeyValues.values().stream().anyMatch(v -> !v.isEmpty());
+        boolean anyStop = !places.isEmpty() || stopKeyValues.values().stream().anyMatch(v -> !v.isEmpty());
+        if (!places.isEmpty()) {
+            q.append("(nwr[\"public_transport\"=\"platform\"]; nwr[\"highway\"=\"bus_stop\"]; "
+                + "nwr[\"railway\"~\"^(tram_stop|platform)$\"];)->.platforms;\n");
+        }
         if (anyStop) {
             q.append("(\n");
             for (Map.Entry<String, Set<String>> e : stopKeyValues.entrySet()) {
@@ -986,6 +1007,9 @@ public final class OsmCacheUpdater {
                         q.append("  nwr[\"").append(k).append("\"~\"^(").append(re).append(")$\"];\n");
                     }
                 }
+            }
+            for (double[] place : places) {
+                q.append(String.format(Locale.ROOT, "  nwr.platforms(around:%.0f,%.6f,%.6f);%n", metres, place[0], place[1]));
             }
             q.append(")->.stops;\n");
             q.append("(rel(bn.stops)[\"public_transport\"=\"stop_area\"];"

@@ -150,6 +150,20 @@ class OsmCacheUpdaterTest {
     }
 
     @Test
+    void platformsWithoutAReferenceAreAskedForByPlace() {
+        String q = OsmCacheUpdater.buildQuery(BOX, java.util.Map.of("gtfs:stop_id", Set.of("101")), Set.of("R1"),
+            List.of("12"), false, "De Lijn", List.of(new double[] {51.0, 4.2}, new double[] {51.1, 4.25}), 50);
+        assertTrue(q.contains("nwr[\"highway\"=\"bus_stop\"]; "), q);
+        assertTrue(q.contains("  nwr.platforms(around:50,51.000000,4.200000);\n"
+            + "  nwr.platforms(around:50,51.100000,4.250000);\n)->.stops;"), q);
+        // so that the routes of any operator with that number are found through them
+        assertTrue(q.contains("rel(bn.stops)[\"type\"=\"route\"][\"ref\"~"), q);
+        // also if no stop has a reference to look for
+        assertTrue(OsmCacheUpdater.buildQuery(BOX, java.util.Map.of(), Set.of("R1"), List.of("12"), false, "De Lijn",
+            List.of(new double[] {51.0, 4.2}), 50).contains(")->.stops;"));
+    }
+
+    @Test
     void looseStopPositionsOfADownloadDoNotGoToTheLayer() {
         org.openstreetmap.josm.data.osm.DataSet answer = new org.openstreetmap.josm.data.osm.DataSet();
         org.openstreetmap.josm.data.osm.Node onWay = stopPosition(answer, 1);

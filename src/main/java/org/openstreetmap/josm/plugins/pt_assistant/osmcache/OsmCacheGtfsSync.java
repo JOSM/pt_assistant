@@ -79,7 +79,8 @@ public final class OsmCacheGtfsSync {
         OsmCacheUpdater.rescanLayers();
         // for editing: first what OSM has for the line now, found by its tags in the box around its stops
         org.openstreetmap.josm.data.osm.DataSet line = fresh ? OsmCacheUpdater.refreshLine(feedId, stopKeys, stopIds,
-            routeIds, lineRefs, operatorOf(feed, profile, routeIds)) : null;
+            routeIds, lineRefs, (profile == null ? GtfsOperatorProfile.GENERIC : profile).getStopMatchDistanceMeters(),
+            operatorOf(feed, profile, routeIds)) : null;
         OsmCacheUpdater.fetchMissing(feedId, stopKeys, stopIds, routeIds, lineRefs);
         if (fresh) {
             // and what the cache knows for it that did not come with that

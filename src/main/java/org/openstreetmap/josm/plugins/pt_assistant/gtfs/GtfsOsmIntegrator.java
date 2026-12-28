@@ -21,6 +21,7 @@ import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SequenceCommand;
 import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.BBox;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
@@ -36,6 +37,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariantSc
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopAdjacency;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 
 /**
@@ -185,7 +187,7 @@ public final class GtfsOsmIntegrator {
     }
 
     public static Map<String, List<OsmPrimitive>> indexPlatformsByRef(DataSet dataSet, GtfsOperatorProfile profile) {
-        Map<String, List<OsmPrimitive>> index = new HashMap<>();
+        Map<String, List<OsmPrimitive>> index = new PlatformIndex();
         if (dataSet == null) {
             return index;
         }
@@ -248,82 +250,85 @@ public final class GtfsOsmIntegrator {
         if (stop == null) {
             return null;
         }
-        double maxDistance = (profile != null ? profile : GtfsOperatorProfile.GENERIC).getStopMatchDistanceMeters();
+        if (platformsByRef instanceof PlatformIndex index) {
+            return index.assigned(withStop(stops, stop), dataSet, profile).get(stop.getStopId());
+        }
+        return PlatformAssignment.of(withStop(stops, stop).values(), platformsByRef, dataSet, profile)
+            .get(stop.getStopId());
+    }
+
+    private static Map<String, GtfsStop> withStop(Map<String, GtfsStop> stops, GtfsStop stop) {
+        return stops.containsKey(stop.getStopId()) ? stops : Map.of(stop.getStopId(), stop);
+    }
+
+    /** The platforms by reference, which also remembers which of them it gave to the stops that were asked about. */
+    private static final class PlatformIndex extends HashMap<String, List<OsmPrimitive>> {
+        private static final long serialVersionUID = 1L;
+        private transient Map<String, GtfsStop> stops;
+        private transient Map<String, OsmPrimitive> assigned;
+
+        synchronized Map<String, OsmPrimitive> assigned(Map<String, GtfsStop> ofStops, DataSet dataSet,
+            GtfsOperatorProfile profile) {
+            if (ofStops.size() == 1) {
+                // a stop on its own, between others maybe: what is known of those stays
+                return PlatformAssignment.of(ofStops.values(), this, dataSet, profile);
+            }
+            if (stops != ofStops) {
+                assigned = PlatformAssignment.of(ofStops.values(), this, dataSet, profile);
+                stops = ofStops;
+            }
+            return assigned;
+        }
+    }
+
+    /**
+     * Returns the platform that has a reference of the stop, or null. A platform number does not count, as that is only
+     * unique within a station.
+     *
+     * @param uniqueRef whether no other stop of the feed has the same reference; otherwise only the stop_id counts
+     */
+    static OsmPrimitive platformWithReference(GtfsStop stop, Map<String, List<OsmPrimitive>> platformsByRef,
+        GtfsOperatorProfile profile, boolean uniqueRef) {
         List<OsmPrimitive> candidates = new ArrayList<>();
         if (!stop.getStopId().isEmpty()) {
             candidates.addAll(platformsByRef.getOrDefault(stop.getStopId(), List.of()));
         }
         String ref = profile != null ? profile.stopRef(stop) : stop.getEffectiveRef();
-        if (!ref.isEmpty()) {
-            for (OsmPrimitive p : platformsByRef.getOrDefault(ref, List.of())) {
-                // a platform number is only unique within its station: other stops nearby have the same ones
-                if (!isOnlyPlatformNumber(p, ref, profile) || distanceMetres(stop, p) <= maxDistance) {
-                    candidates.add(p);
-                }
-            }
+        if (uniqueRef && !ref.isEmpty()) {
+            platformsByRef.getOrDefault(ref, List.of()).stream().filter(p -> !isOnlyPlatformNumber(p, ref, profile))
+                .forEach(candidates::add);
         }
-        if (!candidates.isEmpty()) {
-            // a platform mapped as a node goes before one mapped as a way, as the node is what a route's stop is
-            List<OsmPrimitive> nodes = candidates.stream().filter(Node.class::isInstance).toList();
-            OsmPrimitive byRef = nodes.isEmpty() ? null : closestPrimitive(stop, nodes, MAX_REF_MATCH_METERS);
-            if (byRef == null) {
-                byRef = closestPrimitive(stop, candidates, MAX_REF_MATCH_METERS);
-            }
-            if (byRef != null) {
-                double metres = distanceMetres(stop, byRef);
-                if (metres <= OTHER_NUMBERING_METRES || !platformsByRef.getOrDefault(ref, List.of()).contains(byRef)
-                        || !isOnlyPlatformNumber(byRef, ref, profile)
-                        || platformsByRef.getOrDefault(stop.getStopId(), List.of()).contains(byRef)) {
-                    return byRef;
-                }
-                // OSM may number the two sides of a street the other way round: a platform at the stop itself goes first
-                OsmPrimitive near = nearestPlatform(stop, dataSet, profile, maxDistance, stops);
-                return near != null && distanceMetres(stop, near) < metres / 2 ? near : byRef;
-            }
+        if (candidates.isEmpty()) {
+            return null;
         }
-        return nearestPlatform(stop, dataSet, profile, maxDistance, stops);
+        // a platform mapped as a node goes before one mapped as a way, as the node is what a route's stop is
+        List<OsmPrimitive> nodes = candidates.stream().filter(Node.class::isInstance).toList();
+        OsmPrimitive node = nodes.isEmpty() ? null : closestPrimitive(stop, nodes, MAX_REF_MATCH_METERS);
+        return node != null ? node : closestPrimitive(stop, candidates, MAX_REF_MATCH_METERS);
     }
 
-    /** Returns the platform nearest to the stop, within the distance that the profile allows. */
-    private static OsmPrimitive nearestPlatform(GtfsStop stop, DataSet dataSet, GtfsOperatorProfile profile,
-        double maxDistance, Map<String, GtfsStop> stops) {
-        // Spatial fallback uses the operator's configured matching radius.
-        if (dataSet != null && stop.hasValidCoords()) {
-            LatLon target = new LatLon(stop.getLat(), stop.getLon());
-            OsmPrimitive best = null;
-            double bestDist = maxDistance;
-            OsmPrimitive bestNode = null;
-            double bestNodeDist = maxDistance;
-            org.openstreetmap.josm.data.osm.BBox searchBox =
-                org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils.bboxAround(target, maxDistance + 20.0);
-            List<OsmPrimitive> nearby = new ArrayList<>();
-            nearby.addAll(dataSet.searchNodes(searchBox));
-            nearby.addAll(dataSet.searchWays(searchBox));
-            for (OsmPrimitive p : nearby) {
-                if (!isOsmPlatform(p)) {
-                    continue;
-                }
-                LatLon center = primitiveCenter(p);
-                if (center == null) {
-                    continue;
-                }
-                double dist = target.greatCircleDistance(center);
-                if (dist >= maxDistance || isOfSameNamedStop(center, dist, stop, stops)) {
-                    continue;
-                }
-                if (dist < bestDist) {
-                    bestDist = dist;
-                    best = p;
-                }
-                if (p instanceof Node && dist < bestNodeDist && !refersToOtherStop(p, stop, profile)) {
-                    bestNodeDist = dist;
-                    bestNode = p;
-                }
+    /**
+     * Returns the platforms around the stop with their distance in metres, without those that are much nearer to
+     * another one of the stops.
+     *
+     * @param sameName the stops of the feed with the same name
+     */
+    static Map<OsmPrimitive, Double> platformsAround(GtfsStop stop, DataSet dataSet, double maxDistance,
+        Map<String, GtfsStop> sameName) {
+        LatLon target = new LatLon(stop.getLat(), stop.getLon());
+        BBox searchBox = GeometryUtils.bboxAround(target, maxDistance + 20.0);
+        List<OsmPrimitive> nearby = new ArrayList<>();
+        nearby.addAll(dataSet.searchNodes(searchBox));
+        nearby.addAll(dataSet.searchWays(searchBox));
+        Map<OsmPrimitive, Double> out = new LinkedHashMap<>();
+        for (OsmPrimitive p : nearby) {
+            LatLon center = isOsmPlatform(p) ? primitiveCenter(p) : null;
+            double metres = center == null ? Double.POSITIVE_INFINITY : target.greatCircleDistance(center);
+            if (metres < maxDistance && !isOfSameNamedStop(center, metres, stop, sameName)) {
+                out.put(p, metres);
             }
-            // a platform node within the radius goes before a nearer platform way
-            return bestNode != null ? bestNode : best;
         }
-        return null;
+        return out;
     }
 
     /** Returns whether {@code local_ref}, the number of a platform in its station, is the only tag with this reference. */
@@ -334,14 +339,14 @@ public final class GtfsOsmIntegrator {
     }
 
     /** Returns how far the platform is from the stop; 0 if the feed does not say where the stop is. */
-    private static double distanceMetres(GtfsStop stop, OsmPrimitive platform) {
+    static double distanceMetres(GtfsStop stop, OsmPrimitive platform) {
         LatLon center = primitiveCenter(platform);
         return !stop.hasValidCoords() ? 0 : center == null ? Double.POSITIVE_INFINITY
             : new LatLon(stop.getLat(), stop.getLon()).greatCircleDistance(center);
     }
 
     /** Within this distance of a stop, the platform with its number is the one, however near another one is. */
-    private static final double OTHER_NUMBERING_METRES = 10;
+    static final double OTHER_NUMBERING_METRES = 10;
 
     /** How far a platform must be from a stop to be left to another stop of that name, which is much nearer to it. */
     private static final double OWN_PLATFORM_METRES = 15;
@@ -354,8 +359,13 @@ public final class GtfsOsmIntegrator {
                 && platform.greatCircleDistance(new LatLon(other.getLat(), other.getLon())) < metres / 2);
     }
 
-    /** Returns whether the platform has a stop reference, and none of them is the one of {@code stop}. */
-    private static boolean refersToOtherStop(OsmPrimitive platform, GtfsStop stop, GtfsOperatorProfile profile) {
+    /**
+     * Returns whether the platform has a stop reference, and none of them is the one of {@code stop}.
+     *
+     * @param uniqueRef whether no other stop of the feed has the same reference; otherwise that says nothing
+     */
+    static boolean refersToOtherStop(OsmPrimitive platform, GtfsStop stop, GtfsOperatorProfile profile,
+        boolean uniqueRef) {
         List<String> keys = profile != null ? profile.getStopRefKeys() : List.of(STOP_REF_KEYS);
         String own = profile != null ? profile.stopRef(stop) : stop.getEffectiveRef();
         boolean any = false;
@@ -367,7 +377,7 @@ public final class GtfsOsmIntegrator {
             }
             for (String part : raw.split(";")) {
                 String ref = part.trim();
-                if (ref.isEmpty()) {
+                if (ref.isEmpty() || !uniqueRef && ref.equals(own) && !ref.equals(stop.getStopId())) {
                     continue;
                 }
                 any = true;
@@ -712,7 +722,9 @@ public final class GtfsOsmIntegrator {
             toName = activeProfile.normalizeStopName(variant.getHeadsign());
         }
 
+        GtfsOperatorProfile routeProfile = activeProfile.forRoute(route);
         Relation target = existingMatch != null ? new Relation(existingMatch) : new Relation();
+        removeTagsOfOtherOperator(target, routeProfile.getOperatorTag());
         for (Map.Entry<String, String> entry : inheritedTags.entrySet()) {
             if (target.get(entry.getKey()) == null || target.get(entry.getKey()).isBlank()) {
                 target.put(entry.getKey(), entry.getValue());
@@ -724,7 +736,6 @@ public final class GtfsOsmIntegrator {
         target.put("type", "route");
         target.put("route", mode);
         target.put("public_transport:version", "2");
-        GtfsOperatorProfile routeProfile = activeProfile.forRoute(route);
         if (!routeProfile.getOperatorTag().isEmpty()) {
             target.put("operator", routeProfile.getOperatorTag());
         }
@@ -961,12 +972,13 @@ public final class GtfsOsmIntegrator {
         Relation existingMaster = selectRouteMaster(dataSet, line, existingMatchedRoutes, activeProfile);
 
         // Collect inherited shared tags from existing route_master or matched route relations.
+        String lineOperator = activeProfile.forLine(line).getOperatorTag();
         Map<String, String> inheritedTags = new LinkedHashMap<>();
         if (existingMaster != null) {
-            copySharedTags(existingMaster, inheritedTags);
+            copySharedTags(existingMaster, inheritedTags, lineOperator);
         }
         for (Relation matched : existingMatchedRoutes) {
-            copySharedTags(matched, inheritedTags);
+            copySharedTags(matched, inheritedTags, lineOperator);
         }
 
         List<Relation> appliedRouteRelations = new ArrayList<>(specs.size());
@@ -986,13 +998,14 @@ public final class GtfsOsmIntegrator {
                 commands, colorChangeNotes
             );
             // Capture any newly populated shared tags for the route_master.
-            copySharedTags(target, inheritedTags);
+            copySharedTags(target, inheritedTags, lineOperator);
             appliedRouteRelations.add(existingMatch != null ? existingMatch : target);
         }
 
         // Create or update the parent type=route_master relation.
         if (!appliedRouteRelations.isEmpty()) {
             Relation masterTarget = existingMaster != null ? new Relation(existingMaster) : new Relation();
+            removeTagsOfOtherOperator(masterTarget, lineOperator);
             for (Map.Entry<String, String> entry : inheritedTags.entrySet()) {
                 if (masterTarget.get(entry.getKey()) == null || masterTarget.get(entry.getKey()).isBlank()) {
                     masterTarget.put(entry.getKey(), entry.getValue());
@@ -1088,12 +1101,27 @@ public final class GtfsOsmIntegrator {
         return new LineApplyResult(new SequenceCommand(desc, commands), colorChangeNotes);
     }
 
-    private static void copySharedTags(Relation source, Map<String, String> dest) {
+    private static void copySharedTags(Relation source, Map<String, String> dest, String operator) {
+        boolean ofOther = isOfOtherOperator(source, operator);
         for (String key : SHARED_MASTER_TAG_KEYS) {
             String val = source.get(key);
-            if (val != null && !val.isBlank()) {
+            if (val != null && !val.isBlank() && !(ofOther && key.startsWith("operator"))) {
                 dest.putIfAbsent(key, val);
             }
+        }
+    }
+
+    /** Returns whether the relation has an operator tag that does not name the operator. */
+    private static boolean isOfOtherOperator(Relation relation, String operator) {
+        String own = relation.get("operator");
+        return own != null && !own.isBlank() && !operator.isEmpty()
+            && Arrays.stream(own.split(";")).noneMatch(o -> operator.equalsIgnoreCase(o.trim()));
+    }
+
+    /** Takes off the tags about the operator that a route or route_master no longer has, operator:wikidata for instance. */
+    private static void removeTagsOfOtherOperator(Relation relation, String operator) {
+        if (isOfOtherOperator(relation, operator)) {
+            relation.keySet().stream().filter(k -> k.startsWith("operator:")).toList().forEach(relation::remove);
         }
     }
 
