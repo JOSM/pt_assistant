@@ -5,7 +5,9 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,12 +31,17 @@ public final class PtV2Conversion {
     private static final Pattern OLD_ROLE = Pattern.compile("(?:(forward|backward)[_:])?(stop|platform)(?::\\d+)?((?:_entry|_exit)_only)?");
     private static final List<String> TAGS_OF_LINE = List.of("name", "ref", "operator", "network", "colour");
 
+    /** What is between the places in a name such as "Bus 5: A - B - C". */
+    private static final Pattern SEPARATOR = Pattern.compile("\\s+[-\u2013\u2014]\\s+");
+
     private final Relation original;
     private final Relation route;
     private final BothDirections bySide;
     private Relation opposite;
     private Relation routeMaster;
     private boolean newRouteMaster;
+    private boolean flipRoute;
+    private boolean flipOpposite = true;
 
     /**
      * Prepares the conversion; nothing changes in the data yet.
@@ -71,6 +78,18 @@ public final class PtV2Conversion {
     }
 
     /**
+     * Sets in which routes from and to change places, also in the name and the note.
+     *
+     * @param inRoute whether they do in the converted route; by default not
+     * @param inOpposite whether the route for the opposite direction gets them the other way around than the converted
+     *     route; by default it does
+     */
+    public void flip(boolean inRoute, boolean inOpposite) {
+        flipRoute = inRoute;
+        flipOpposite = inOpposite;
+    }
+
+    /**
      * Splits the directions.
      *
      * @param withOpposite whether to make a route for the opposite direction
@@ -79,6 +98,9 @@ public final class PtV2Conversion {
      */
     public void split(boolean withOpposite, boolean withRouteMaster, Consumer<Relation> finish) {
         List<RelationMember> all = route.getMembers();
+        if (flipRoute) {
+            flipped(route).forEach(route::put);
+        }
         route.setMembers(bySide != null ? bySide.members(1) : direction(all, "backward"));
         finish.accept(route);
         if (!withOpposite) {
@@ -86,9 +108,9 @@ public final class PtV2Conversion {
         }
         opposite = new Relation(route);
         opposite.clearOsmMetadata();
-        opposite.put("from", route.get("to"));
-        opposite.put("to", route.get("from"));
-        opposite.put("name", swapped(route.get("name"), route.get("from"), route.get("to")));
+        if (flipOpposite) {
+            flipped(route).forEach(opposite::put);
+        }
         opposite.setMembers(bySide != null ? bySide.members(-1) : reversed(direction(all, "forward")));
         finish.accept(opposite);
         if (withRouteMaster) {
@@ -105,18 +127,56 @@ public final class PtV2Conversion {
         }
     }
 
-    /** Returns the name with from and to in each other's place, or as it is if it does not have each of them once. */
-    static String swapped(String name, String from, String to) {
-        if (name == null || from == null || to == null || from.isEmpty() || to.isEmpty()) {
-            return name;
+    /**
+     * Returns the tags that change if a route goes the other way: from and to, the order in via, and the names, the
+     * description and the note if they have both ends in them.
+     *
+     * @param route a route
+     * @return the new values; empty if the route does not have both from and to
+     */
+    public static Map<String, String> flipped(Relation route) {
+        String from = route.get("from");
+        String to = route.get("to");
+        Map<String, String> tags = new LinkedHashMap<>();
+        if (from == null || to == null) {
+            return tags;
         }
-        int start = name.indexOf(from);
-        int end = name.lastIndexOf(to);
-        if (start < 0 || end < start + from.length() || name.lastIndexOf(from) != start || name.indexOf(to) != end) {
-            return name;
+        tags.put("from", to);
+        tags.put("to", from);
+        route.getKeys().forEach((key, value) -> {
+            if ("via".equals(key)) {
+                tags.put(key, reversed(value, ";"));
+            } else if ("name".equals(key) || key.startsWith("name:") || "note".equals(key) || "description".equals(key)) {
+                tags.put(key, swapped(value, from, to));
+            }
+        });
+        tags.entrySet().removeIf(tag -> tag.getValue().equals(route.get(tag.getKey())));
+        return tags;
+    }
+
+    /**
+     * Returns a text with from and to in each other's place, and what is between them in the opposite order. It stays
+     * as it is if it does not have each of them once. In "Place (Stop)" the place alone is enough.
+     */
+    static String swapped(String text, String from, String to) {
+        String start = text.contains(from) ? from : from.replaceFirst("\\s*\\(.*", "");
+        String end = text.contains(to) ? to : to.replaceFirst("\\s*\\(.*", "");
+        int first = text.indexOf(start);
+        int last = text.lastIndexOf(end);
+        if (start.isEmpty() || end.isEmpty() || first < 0 || last < first + start.length()
+                || text.lastIndexOf(start) != first || text.indexOf(end) != last) {
+            return text;
         }
-        return name.substring(0, start) + to + name.substring(start + from.length(), end) + from
-            + name.substring(end + to.length());
+        String between = text.substring(first + start.length(), last);
+        Matcher separator = SEPARATOR.matcher(between);
+        return text.substring(0, first) + end + (separator.find() ? reversed(between, separator.group()) : between) + start
+            + text.substring(last + end.length());
+    }
+
+    private static String reversed(String list, String separator) {
+        List<String> parts = new ArrayList<>(List.of(list.split(Pattern.quote(separator), -1)));
+        Collections.reverse(parts);
+        return String.join(separator, parts);
     }
 
     /**

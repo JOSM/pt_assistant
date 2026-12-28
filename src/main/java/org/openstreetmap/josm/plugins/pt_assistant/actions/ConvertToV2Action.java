@@ -9,6 +9,7 @@ import java.awt.event.ActionEvent;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import javax.swing.JCheckBox;
 import javax.swing.JOptionPane;
@@ -108,7 +109,7 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
 
     private static void convert(GenericRelationEditor editor, Relation route) {
         BothDirections both = BothDirections.of(route).orElse(null);
-        Questions questions = new Questions(PtV2Conversion.routeMasterOf(route), both);
+        Questions questions = new Questions(route, PtV2Conversion.routeMasterOf(route), both);
         Object[] buttons = {tr("Convert"), tr("Cancel")};
         if (JOptionPane.showOptionDialog(editor, questions, tr("Convert to PTv2"), JOptionPane.DEFAULT_OPTION,
                 JOptionPane.PLAIN_MESSAGE, null, buttons, buttons[0]) != 0) {
@@ -120,6 +121,7 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
                 RouteUtils.addWayMembersAdjacentToPlatforms(r);
             }
         });
+        conversion.flip(questions.flipRoute.isSelected(), questions.flipOpposite.isSelected());
         conversion.split(questions.opposite.isSelected(), questions.routeMaster.isSelected(), r -> {
             if (conversion.getBySide() == null) {
                 SortPTRouteMembersAction.sortOnTheRightSide(r);
@@ -155,33 +157,52 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
         private static final long serialVersionUID = 1L;
         final JCheckBox opposite = new JCheckBox(tr("Make a route for the opposite direction"));
         final JCheckBox routeMaster = new JCheckBox();
+        final JCheckBox flipRoute = new JCheckBox(tr("Swap from and to of this route, also in its name and note"));
+        final JCheckBox flipOpposite = new JCheckBox(tr("Swap from and to of the new route, also in its name and note"));
+        private final transient Relation route;
+        private JTextArea routeTags;
+        private JTextArea oppositeTags;
         /** Not asked if the directions are told apart by the side of the road: that finds these ways itself. */
         final JCheckBox removeOneways = new JCheckBox(tr("Remove oneway streets and parts of roundabouts"));
 
         /**
          * Creates the questions.
          *
+         * @param route the route
          * @param present the route_master the route is in; null if there is none
          * @param both the directions, if only the side of the road tells them apart; else null
          */
-        Questions(Relation present, BothDirections both) {
+        Questions(Relation route, Relation present, BothDirections both) {
             super(new GridBagLayout());
+            this.route = route;
+            boolean canFlip = !PtV2Conversion.flipped(route).isEmpty();
             // with another route in the route_master, the opposite direction is probably there already
             opposite.setSelected(present == null || present.getMembersCount() < 2);
             routeMaster.setText(present == null ? tr("Put both routes in a new route_master")
                 : tr("Add the new route to the route_master"));
             routeMaster.setSelected(true);
-            opposite.addActionListener(e -> update());
-            update();
+            flipOpposite.setSelected(canFlip);
             if (both == null) {
                 text(tr("The route gets the tag public_transport:version=2, and its ways and stops are sorted. "
                     + "Stops with a role for the opposite direction, such as backward_stop, are taken out."), 0);
             } else {
                 describe(both);
+                if (canFlip) {
+                    add(flipRoute, GBC.eol().insets(0, 6, 0, 0));
+                    routeTags = text(tagsOf(route), 22);
+                }
             }
             add(opposite, GBC.eol().insets(0, 6, 0, 0));
-            text(tr("It gets the stops that are taken out, and from and to change places."), 22);
+            text(tr("It gets the stops that are taken out."), 22);
+            if (canFlip) {
+                add(flipOpposite, GBC.eol().insets(22, 2, 0, 0));
+                oppositeTags = text(tagsOf(route), 44);
+            }
             add(routeMaster, GBC.eol().insets(22, 2, 0, 0));
+            for (JCheckBox box : List.of(opposite, flipRoute, flipOpposite)) {
+                box.addActionListener(e -> update());
+            }
+            update();
             if (both != null) {
                 return;
             }
@@ -208,15 +229,38 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
 
         private void update() {
             routeMaster.setEnabled(opposite.isSelected());
+            flipOpposite.setEnabled(opposite.isSelected());
+            Relation shown = new Relation(route);
+            if (flipRoute.isSelected()) {
+                PtV2Conversion.flipped(route).forEach(shown::put);
+            }
+            show(routeTags, shown);
+            if (flipOpposite.isSelected()) {
+                PtV2Conversion.flipped(shown).forEach(shown::put);
+            }
+            show(oppositeTags, shown);
         }
 
-        private void text(String text, int indent) {
+        private static void show(JTextArea area, Relation route) {
+            if (area != null) {
+                area.setText(tagsOf(route));
+            }
+        }
+
+        /** Returns the tags of a route that can change, one on each line. */
+        private static String tagsOf(Relation route) {
+            return Stream.of("from", "to", "via", "name", "note").filter(route::hasKey).map(key -> key + "=" + route.get(key))
+                .collect(Collectors.joining("\n"));
+        }
+
+        private JTextArea text(String text, int indent) {
             JTextArea area = WizardDialog.text(text);
             area.setColumns(40);
             // a text area only knows its height at the width it has
             area.setSize(480 - indent, Short.MAX_VALUE);
             area.setPreferredSize(area.getPreferredSize());
             add(area, GBC.eol().fill(GBC.HORIZONTAL).insets(indent, 0, 0, 0));
+            return area;
         }
     }
 }

@@ -191,6 +191,35 @@ class BothDirectionsTest {
     void aNameWithoutBothEndsStaysAsItIs() {
         assertEquals("Bus 5", PtV2Conversion.swapped("Bus 5", "A", "D"));
         assertEquals("A - D - A", PtV2Conversion.swapped("A - D - A", "A", "D"));
-        assertEquals("A", PtV2Conversion.swapped("A", null, "D"));
+        assertEquals("Bus 5: D - C - B - A", PtV2Conversion.swapped("Bus 5: A - B - C - D", "A", "D"));
+        assertEquals("Bus 5: D => A", PtV2Conversion.swapped("Bus 5: A => D", "A (Station)", "D (School)"));
+        route.remove("to");
+        assertTrue(PtV2Conversion.flipped(route).isEmpty());
+    }
+
+    @Test
+    void fromAndToOnlyChangePlacesWhereThatIsWanted() {
+        route.put("note", "A - D, only on schooldays");
+        route.put("via", "B;C");
+        PtV2Conversion conversion = new PtV2Conversion(route, r -> { });
+        conversion.flip(true, true);
+        conversion.split(true, false, r -> { });
+        assertTrue(conversion.command().executeCommand());
+        assertEquals("D", route.get("from"));
+        assertEquals("Bus 5: D - A", route.get("name"));
+        assertEquals("D - A, only on schooldays", route.get("note"));
+        assertEquals("C;B", route.get("via"));
+        assertEquals(south, stops(route.getMembers()));
+        assertEquals("A", conversion.getOpposite().get("from"));
+        assertEquals("Bus 5: A - D", conversion.getOpposite().get("name"));
+    }
+
+    @Test
+    void theNewRouteCanKeepTheTags() {
+        PtV2Conversion conversion = new PtV2Conversion(route, r -> { });
+        conversion.flip(false, false);
+        conversion.split(true, false, r -> { });
+        assertEquals("A", conversion.getOpposite().get("from"));
+        assertEquals("Bus 5: A - D", conversion.getOpposite().get("name"));
     }
 }
