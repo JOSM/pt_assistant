@@ -239,7 +239,7 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
     }
 
     /** Returns the members of a stop_area with both: the stop, not as a platform any more, and once the platform. */
-    private static List<RelationMember> inStopArea(List<RelationMember> members, OsmPrimitive stop, OsmPrimitive platform) {
+    static List<RelationMember> inStopArea(List<RelationMember> members, OsmPrimitive stop, OsmPrimitive platform) {
         boolean hasStop = members.stream().anyMatch(m -> m.refersTo(stop) && !isPlatformRole(m));
         boolean hasPlatform = members.stream().anyMatch(m -> m.refersTo(platform));
         List<RelationMember> updated = new ArrayList<>();
@@ -313,12 +313,12 @@ public class CreatePlatformNodeThroughReplaceAction extends JosmAction {
         return counts;
     }
 
-    private static boolean isPlatformRole(RelationMember member) {
+    static boolean isPlatformRole(RelationMember member) {
         return member.getRole().contains("platform");
     }
 
     /** Returns the role of the platform that takes the place of a member: stop_exit_only gives platform_exit_only. */
-    private static String platformRole(RelationMember member) {
+    static String platformRole(RelationMember member) {
         return member.hasRole() ? member.getRole().replace("stop", "platform") : "platform";
     }
 
