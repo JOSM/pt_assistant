@@ -1,7 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.data;
 
-import java.lang.ref.WeakReference;
+import java.lang.ref.SoftReference;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -68,7 +68,8 @@ public final class ComposedBusRoutes {
     private static final class DatasetSnapshot {
         private final AtomicLong version = new AtomicLong();
         private long builtVersion = -1;
-        private WeakReference<ComposedBusRoutes> cached = new WeakReference<>(null);
+        /** Soft, not weak: each garbage collection would have it built again. */
+        private SoftReference<ComposedBusRoutes> cached = new SoftReference<>(null);
 
         private DatasetSnapshot(DataSet data) {
             data.addDataSetListener(new DataSetListenerAdapter(event -> version.incrementAndGet()));
@@ -79,7 +80,7 @@ public final class ComposedBusRoutes {
             ComposedBusRoutes model = cached.get();
             if (model == null || current != builtVersion) {
                 model = build(data.getRelations());
-                cached = new WeakReference<>(model);
+                cached = new SoftReference<>(model);
                 builtVersion = current;
             }
             return model;

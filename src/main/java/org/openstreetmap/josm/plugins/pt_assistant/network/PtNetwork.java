@@ -1,12 +1,15 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.network;
 
-import java.lang.ref.WeakReference;
+import java.lang.ref.SoftReference;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -14,8 +17,11 @@ import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.osm.event.DataSetListenerAdapter;
+import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
 /**
  * The public-transport network of a data set in five levels: {@link PtStop stops}, {@link BundleSegment bundle
@@ -28,6 +34,8 @@ public final class PtNetwork {
     private static final PtNetwork EMPTY = new PtNetwork(List.of(), List.of(), List.of(), List.of(), Map.of(),
         Map.of(), Map.of(), Map.of());
     private static final Map<DataSet, Snapshot> CACHE = new WeakHashMap<>();
+    /** For how many routes a network of their own is built before the network of all routes is. */
+    private static final int MOST_AROUND = 8;
 
     private final List<Line> lines;
     private final List<Trip> trips;
@@ -56,11 +64,52 @@ public final class PtNetwork {
         if (data == null) {
             return EMPTY;
         }
-        Snapshot snapshot;
+        return snapshotOf(data).get(data);
+    }
+
+    private static Snapshot snapshotOf(DataSet data) {
         synchronized (CACHE) {
-            snapshot = CACHE.computeIfAbsent(data, Snapshot::new);
+            return CACHE.computeIfAbsent(data, Snapshot::new);
         }
-        return snapshot.get(data);
+    }
+
+    /**
+     * Returns a network with this route and the routes that share a stop with it: enough for the ways, stops and legs
+     * of the route and for the legs of other routes between its stops, and much faster to build than the network of all
+     * routes when many are loaded. Its bundle segments and lines are not complete. It is rebuilt only when the data
+     * set changed.
+     */
+    public static PtNetwork forRoute(Relation route) {
+        DataSet data = route == null ? null : route.getDataSet();
+        if (data == null) {
+            return EMPTY;
+        }
+        return snapshotOf(data).getAround(data, route);
+    }
+
+    /** Returns the route and the routes that share a stop, or the stop_area of a stop, with it. */
+    static Set<Relation> routesAtStopsOf(Relation route) {
+        Set<OsmPrimitive> stops = new LinkedHashSet<>();
+        for (RelationMember member : route.getMembers()) {
+            if (!StopRoles.isStopLike(member) || !stops.add(member.getMember())) {
+                continue;
+            }
+            for (OsmPrimitive referrer : member.getMember().getReferrers()) {
+                if (referrer instanceof Relation area && StopUtils.isStopArea(area)) {
+                    area.getMembers().stream().filter(StopRoles::isStopLike).map(RelationMember::getMember).forEach(stops::add);
+                }
+            }
+        }
+        Set<Relation> routes = new LinkedHashSet<>();
+        routes.add(route);
+        for (OsmPrimitive stop : stops) {
+            for (OsmPrimitive referrer : stop.getReferrers()) {
+                if (referrer instanceof Relation other && other.hasTag("type", "route")) {
+                    routes.add(other);
+                }
+            }
+        }
+        return routes;
     }
 
     /** Returns the network of these route relations (not cached). */
@@ -71,7 +120,11 @@ public final class PtNetwork {
     private static final class Snapshot {
         private final AtomicLong version = new AtomicLong();
         private long builtVersion = -1;
-        private WeakReference<PtNetwork> cached = new WeakReference<>(null);
+        /** Soft, not weak: painting asks for it all the time, and each garbage collection would have it built again. */
+        private SoftReference<PtNetwork> cached = new SoftReference<>(null);
+        /** The networks around one route each, of the version {@link #aroundVersion}. */
+        private final Map<Relation, SoftReference<PtNetwork>> around = new HashMap<>();
+        private long aroundVersion = -1;
 
         Snapshot(DataSet data) {
             data.addDataSetListener(new DataSetListenerAdapter(event -> version.incrementAndGet()));
@@ -90,8 +143,39 @@ public final class PtNetwork {
                     PtNetwork network = cached.get();
                     if (network == null || current != builtVersion) {
                         network = build(new ArrayList<>(data.getRelations()));
-                        cached = new WeakReference<>(network);
+                        cached = new SoftReference<>(network);
                         builtVersion = current;
+                    }
+                    return network;
+                }
+            } finally {
+                data.getReadLock().unlock();
+            }
+        }
+
+        /** Takes the locks in the order of {@link #get}. */
+        PtNetwork getAround(DataSet data, Relation route) {
+            data.getReadLock().lock();
+            try {
+                synchronized (this) {
+                    long current = version.get();
+                    PtNetwork all = cached.get();
+                    if (all != null && current == builtVersion) {
+                        return all;
+                    }
+                    if (current != aroundVersion) {
+                        around.clear();
+                        aroundVersion = current;
+                    }
+                    SoftReference<PtNetwork> known = around.get(route);
+                    PtNetwork network = known == null ? null : known.get();
+                    if (network == null) {
+                        if (around.size() >= MOST_AROUND) {
+                            // many routes are asked for: one network of all of them is less work
+                            return get(data);
+                        }
+                        network = build(routesAtStopsOf(route));
+                        around.put(route, new SoftReference<>(network));
                     }
                     return network;
                 }

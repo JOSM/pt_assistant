@@ -60,7 +60,11 @@ final class LegSolutions {
         if (data == null || from.way() == to.way()) {
             return List.of();
         }
-        PtNetwork network = PtNetwork.forDataSet(data);
+        PtNetwork network = PtNetwork.forRoute(route);
+        if (network.stop(from.stop()) == null || network.stop(to.stop()) == null) {
+            // a stop that the route in the data does not have yet
+            network = PtNetwork.forDataSet(data);
+        }
         PtStop first = network.stop(from.stop());
         PtStop second = network.stop(to.stop());
         if (first == null || second == null) {

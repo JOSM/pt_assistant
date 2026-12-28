@@ -35,6 +35,8 @@ final class PtNetworkBuilder {
 
     /** A platform without a placed stop_position is put on the nearest node of the path within this distance. */
     static final double PLATFORM_SNAP_METRES = 30;
+    /** A bit more than {@link #PLATFORM_SNAP_METRES} in degrees of latitude. */
+    private static final double SNAP_DEGREES = PLATFORM_SNAP_METRES / 100_000;
     /** Leaving a stop out costs more than any place for it. */
     private static final double NOT_PLACED_COST = 1000;
 
@@ -376,9 +378,15 @@ final class PtNetworkBuilder {
         Node position = stop.stopPosition();
         LatLon at = stop.platform() == null ? null : center(stop.platform());
         boolean road = !trip.relation().hasTag("route", "tram", "train", "subway", "light_rail", "monorail");
+        // looked up once for the stop, and only if a way is near: it takes longer than the rest
+        Boolean rightHand = null;
         Map<Integer, Spot> found = new HashMap<>();
         for (int w = lo; w <= hi; w++) {
             TripWay tw = ways.get(w);
+            BBox box = tw.way().way().getBBox();
+            if (!isNear(at, box) && (position == null || !position.isLatLonKnown() || !box.bounds(position.getCoor()))) {
+                continue;
+            }
             List<Node> nodes = pathNodes(tw);
             Spot best = null;
             for (int i = 0; i < nodes.size(); i++) {
@@ -391,7 +399,9 @@ final class PtNetworkBuilder {
                 int node = i;
                 if (n == position) {
                     metres = 0;
-                } else if (at != null && m != null && m.isLatLonKnown()) {
+                } else if (at != null && m != null && m.isLatLonKnown()
+                        && isNear(at, Math.min(n.lat(), m.lat()), Math.max(n.lat(), m.lat()),
+                            Math.min(n.lon(), m.lon()), Math.max(n.lon(), m.lon()))) {
                     metres = GeometryUtils.segmentMetres(at, n.getCoor(), m.getCoor());
                     node = at.greatCircleDistance(n.getCoor()) <= at.greatCircleDistance(m.getCoor()) ? i : i + 1;
                 }
@@ -400,10 +410,14 @@ final class PtNetworkBuilder {
                 }
                 double cost = metres;
                 int segment = m != null ? i : i - 1;
-                if (road && at != null && segment >= 0 && nodes.get(segment).isLatLonKnown() && nodes.get(segment + 1).isLatLonKnown()
-                    && TrafficSide.of(nodes.get(segment).getCoor(), nodes.get(segment + 1).getCoor(), at,
-                        TrafficSide.isRightHand(at)) < 0 && isDrivenBothWays(ways, tw, lo, hi)) {
-                    cost += PLATFORM_SNAP_METRES;
+                if (road && at != null && segment >= 0 && nodes.get(segment).isLatLonKnown() && nodes.get(segment + 1).isLatLonKnown()) {
+                    if (rightHand == null) {
+                        rightHand = TrafficSide.isRightHand(at);
+                    }
+                    if (TrafficSide.of(nodes.get(segment).getCoor(), nodes.get(segment + 1).getCoor(), at, rightHand) < 0
+                            && isDrivenBothWays(ways, tw, lo, hi)) {
+                        cost += PLATFORM_SNAP_METRES;
+                    }
                 }
                 // the place of a stop_position is known: a platform nearer to another node does not change that
                 boolean known = n == position;
@@ -420,6 +434,20 @@ final class PtNetworkBuilder {
             found.values().removeIf(s -> pathNodes(ways.get(s.way())).get(s.node()) != position);
         }
         return found;
+    }
+
+    private static boolean isNear(LatLon at, BBox box) {
+        return at != null && box.isValid() && isNear(at, box.getMinLat(), box.getMaxLat(), box.getMinLon(), box.getMaxLon());
+    }
+
+    /**
+     * Tells quickly, without a distance on the globe, whether something in this box can be within
+     * {@link #PLATFORM_SNAP_METRES}. Of the many ways of a route only a few are near to a stop.
+     */
+    private static boolean isNear(LatLon at, double minLat, double maxLat, double minLon, double maxLon) {
+        double lonMargin = SNAP_DEGREES / Math.max(0.01, Math.cos(Math.toRadians(at.lat())));
+        return at.lat() >= minLat - SNAP_DEGREES && at.lat() <= maxLat + SNAP_DEGREES
+            && at.lon() >= minLon - lonMargin && at.lon() <= maxLon + lonMargin;
     }
 
     private static boolean isDrivenBothWays(List<TripWay> ways, TripWay tw, int lo, int hi) {

@@ -358,7 +358,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
      */
     private void visitLegs(Relation r) {
         Trip trip = r != null && r.getDataSet() != null && RouteUtils.isPTRoute(r)
-            ? PtNetwork.forDataSet(r.getDataSet()).trip(r) : null;
+            ? PtNetwork.forRoute(r).trip(r) : null;
         if (trip == null) {
             visitDefault(r);
             return;
