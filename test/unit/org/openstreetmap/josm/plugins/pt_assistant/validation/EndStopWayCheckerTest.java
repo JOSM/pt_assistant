@@ -187,4 +187,56 @@ class EndStopWayCheckerTest {
         area.setMembers(List.of(new RelationMember("stop", position), new RelationMember("platform", first)));
         assertEquals(1, check(r).size());
     }
+
+    /**
+     * A platform between two tracks, as at Hornusstraße in Freiburg: the trams arrive on one of them and depart on the
+     * other, each with its own stop_position in the stop_area.
+     */
+    @Test
+    void the_stop_position_in_the_route_tells_the_track_at_a_platform_between_two() {
+        Node arrival = node(4.010, 51.0, "public_transport", "stop_position", "tram", "yes", "railway", "tram_stop");
+        Node departure = node(4.010, 51.0001, "public_transport", "stop_position", "tram", "yes", "railway", "tram_stop");
+        Way arriving = track(node(4.009, 51.0), arrival);
+        Way departing = track(departure, node(4.009, 51.0001));
+        Node platform = node(4.010, 51.00008, "public_transport", "platform", "tram", "yes", "railway", "platform");
+        Relation area = new Relation(id++, 1);
+        area.put("type", "public_transport");
+        area.put("public_transport", "stop_area");
+        area.setMembers(List.of(new RelationMember("stop", arrival), new RelationMember("stop", departure),
+            new RelationMember("platform", platform)));
+        ds.addPrimitive(area);
+        Node start = arriving.firstNode();
+        start.put("public_transport", "stop_position");
+        start.put("tram", "yes");
+
+        Relation r = route(new RelationMember("stop", start), new RelationMember("stop", arrival),
+            new RelationMember("platform", platform), new RelationMember("", arriving));
+        r.put("route", "tram");
+        assertEquals(List.of(), check(r));
+        // the same if the route lists the platforms only, on whichever of the tracks it is
+        r.setMembers(List.of(new RelationMember("stop", start), new RelationMember("platform", platform),
+            new RelationMember("", arriving)));
+        assertEquals(List.of(), check(r));
+        Relation other = route(new RelationMember("platform", platform), new RelationMember("stop", departing.lastNode()),
+            new RelationMember("", departing));
+        other.put("route", "tram");
+        assertEquals(List.of(), check(other));
+
+        // the track is missing: the one of the stop_position is proposed, not the one the platform is nearest to
+        Way before = track(node(4.008, 51.0), start);
+        r.setMembers(List.of(new RelationMember("stop", start), new RelationMember("stop", arrival),
+            new RelationMember("platform", platform), new RelationMember("", before)));
+        List<TestError> errors = check(r);
+        assertEquals(1, errors.size());
+        assertTrue(errors.get(0).getHighlighted().contains(arriving), "not " + departing);
+    }
+
+    private Way track(Node from, Node to) {
+        Way w = new Way(id++, 1);
+        w.setNodes(List.of(from, to));
+        w.put("railway", "tram");
+        w.put("oneway", "yes");
+        ds.addPrimitive(w);
+        return w;
+    }
 }

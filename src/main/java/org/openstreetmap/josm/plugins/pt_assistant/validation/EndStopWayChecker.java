@@ -11,6 +11,7 @@ import java.util.WeakHashMap;
 
 import org.openstreetmap.josm.command.ChangeMembersCommand;
 import org.openstreetmap.josm.command.Command;
+import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
@@ -26,10 +27,12 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopAdjacency;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
 /**
  * Checks that the way a route starts on and the way it ends on are members of the route. The ways of a stop are the
- * ones {@link StopAdjacency} finds next to it (the ones the OSM cache stores for it); if none of them is in the
+ * ones its stop_position in the route is on, else the ones {@link StopAdjacency} finds next to it (the ones the OSM
+ * cache stores for it); if none of them is in the
  * route, the way of the stop is missing at that end, and the fix adds it, next to the first or last way. The ways
  * in between are connected afterwards, for instance by the routing helper.
  */
@@ -89,15 +92,26 @@ final class EndStopWayChecker {
         if (stop == null || stopOf(stop) == null || stopOf(stop).getDataSet() != relation.getDataSet()) {
             return null;
         }
-        StopAdjacency.Result found = StopAdjacency.of(stopOf(stop));
-        if (found == null || found.chosen().isEmpty()) {
-            return null;
-        }
         List<Way> inRoute = new ArrayList<>();
         for (RelationMember m : relation.getMembers()) {
             if (m.isWay()) {
                 inRoute.add(m.getWay());
             }
+        }
+        // the validator can have put another node in the model: only one that the route lists tells the way
+        Node listed = stop.getStopPosition();
+        Node position = listed != null && relation.getMembers().stream().anyMatch(m -> m.getMember() == listed)
+            ? listed : null;
+        if (position != null && isOnWayOf(position, inRoute) || stop.getPlatform() != null
+                && hasStopPositionOn(stop.getPlatform(), inRoute)) {
+            return null;
+        }
+        StopAdjacency.Result found = position == null ? null : StopAdjacency.of(position);
+        if (found == null || found.chosen().isEmpty()) {
+            found = StopAdjacency.of(stopOf(stop));
+        }
+        if (found == null || found.chosen().isEmpty()) {
+            return null;
         }
         for (Way w : found.chosen()) {
             if (inRoute.contains(w)) {
@@ -108,6 +122,23 @@ final class EndStopWayChecker {
         Way wanted = atStart ? found.depart() : found.arrive();
         Way way = wanted != null ? wanted : found.chosen().get(0);
         return way.isUsable() && !way.isIncomplete() ? way : null;
+    }
+
+    private static boolean isOnWayOf(Node position, List<Way> ways) {
+        return ways.stream().anyMatch(way -> way.containsNode(position));
+    }
+
+    /**
+     * Returns whether one of the ways goes over a stop_position of the platform. A platform between two tracks has one
+     * on each of them; which one is meant depends on the route.
+     */
+    private static boolean hasStopPositionOn(OsmPrimitive platform, List<Way> ways) {
+        return platform.getReferrers().stream()
+            .filter(area -> area instanceof Relation && !area.isDeleted() && StopUtils.isStopArea((Relation) area))
+            .map(Relation.class::cast)
+            .anyMatch(area -> area.getMembers().stream().filter(m -> m.isNode() && StopUtils.isStopPosition(m.getNode()))
+                .map(RelationMember::getNode)
+                .anyMatch(node -> isOnWayOf(node, ways) && !StopUtils.isOfAnotherPlatform(node, platform, area)));
     }
 
     /** Returns the command that adds the way of the stop to the route, or null if the error is not one of these. */
