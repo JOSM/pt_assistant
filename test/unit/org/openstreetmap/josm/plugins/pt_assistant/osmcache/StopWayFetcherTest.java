@@ -3,6 +3,8 @@ package org.openstreetmap.josm.plugins.pt_assistant.osmcache;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -63,6 +65,31 @@ class StopWayFetcherTest {
         assertNull(StopWayFetcher.placeTag(station));
         station.put("railway", "station");
         assertEquals("railway=station", StopWayFetcher.placeTag(station));
+    }
+
+    @Test
+    void aBusyServerIsAskedAgainAndABrokenOneIsNot() throws Exception {
+        int[] asked = {0};
+        OsmCacheUpdater.OverpassResult answer = new OsmCacheUpdater.OverpassResult(new DataSet(), null);
+        assertSame(answer, StopWayFetcher.askPatiently("q", q -> {
+            if (++asked[0] < 3) {
+                throw new OsmCacheUpdater.HttpStatusException(429, "busy");
+            }
+            return answer;
+        }, 1));
+        assertEquals(3, asked[0]);
+        asked[0] = 0;
+        assertThrows(StopWayFetcher.BusyException.class, () -> StopWayFetcher.askPatiently("q", q -> {
+            asked[0]++;
+            throw new OsmCacheUpdater.HttpStatusException(429, "busy");
+        }, 1));
+        assertEquals(5, asked[0]);
+        asked[0] = 0;
+        assertThrows(OsmCacheUpdater.HttpStatusException.class, () -> StopWayFetcher.askPatiently("q", q -> {
+            asked[0]++;
+            throw new OsmCacheUpdater.HttpStatusException(400, "bad");
+        }, 1));
+        assertEquals(1, asked[0]);
     }
 
     @Test

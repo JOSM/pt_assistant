@@ -8,6 +8,8 @@ import java.util.Locale;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Tagged;
+import org.openstreetmap.josm.io.IllegalDataException;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 import org.openstreetmap.josm.tools.Logging;
 
@@ -28,6 +30,9 @@ public final class StopWayFetcher {
     private static final List<String> PLACE_KEYS = List.of("amenity", "healthcare", "tourism", "historic", "leisure",
         "office", "shop", "craft", "man_made", "building");
 
+    private static final int BUSY_ATTEMPTS = 5;
+    private static final long BUSY_PAUSE_MS = 10_000;
+
     private StopWayFetcher() {
     }
 
@@ -46,11 +51,13 @@ public final class StopWayFetcher {
      * @throws IOException if they cannot be downloaded
      */
     public static DataSet fetch(List<LatLon> points, String routeMode, double metres) throws IOException {
-        return fetch(points, metres, buildQuery(points, routeMode, metres));
+        return fetch(points, metres, buildQuery(points, routeMode, metres), OsmCacheUpdater::runOverpass);
     }
 
     /**
-     * Downloads what has a name near the points: streets, and what a stop can be called after.
+     * Downloads what has a name near the points: streets, and what a stop can be called after. This can be asked for
+     * many points in a row, so if Overpass is only busy it waits and asks again, up to a few minutes. Call it in the
+     * background.
      *
      * @param points the points
      * @param metres how far from the points it may be
@@ -58,21 +65,63 @@ public final class StopWayFetcher {
      * @throws IOException if they cannot be downloaded
      */
     public static DataSet fetchNamed(List<LatLon> points, double metres) throws IOException {
-        return fetch(points, metres, buildNamedQuery(points, metres));
+        return fetch(points, metres, buildNamedQuery(points, metres),
+            q -> askPatiently(q, OverpassStatus.usable() ? OsmCacheUpdater::runOverpassNow : OsmCacheUpdater::runOverpass,
+                BUSY_PAUSE_MS));
     }
 
-    private static DataSet fetch(List<LatLon> points, double metres, String query) throws IOException {
+    /** Sends a query to Overpass. */
+    @FunctionalInterface
+    interface Source {
+        OsmCacheUpdater.OverpassResult get(String query) throws IOException, IllegalDataException;
+    }
+
+    /** Overpass stays busy: neither a reason to ask the OSM API for so much, nor to stop using Overpass. */
+    static final class BusyException extends IOException {
+        private static final long serialVersionUID = 1L;
+
+        BusyException(IOException cause) {
+            super(cause.getMessage(), cause);
+        }
+    }
+
+    static OsmCacheUpdater.OverpassResult askPatiently(String query, Source source, long pauseMs)
+        throws IOException, IllegalDataException {
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return source.get(query);
+            } catch (OsmCacheUpdater.HttpStatusException e) {
+                if (!e.isServerBusy()) {
+                    throw e;
+                }
+                if (attempt >= BUSY_ATTEMPTS) {
+                    throw new BusyException(e);
+                }
+                Logging.info("Overpass is busy, asking again: " + e.getMessage());
+            }
+            try {
+                Thread.sleep(pauseMs * attempt);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException(e);
+            }
+        }
+    }
+
+    private static DataSet fetch(List<LatLon> points, double metres, String query, Source source) throws IOException {
         DataSet ds = new DataSet();
         if (points.isEmpty()) {
             return ds;
         }
         try {
-            OsmCacheUpdater.OverpassResult result = OsmCacheUpdater.runOverpass(query);
+            OsmCacheUpdater.OverpassResult result = source.get(query);
             if (result.error() == null) {
                 return result.dataSet();
             }
             Logging.warn("Overpass: " + result.error());
-        } catch (IOException | org.openstreetmap.josm.io.IllegalDataException e) {
+        } catch (BusyException e) {
+            throw e;
+        } catch (IOException | IllegalDataException e) {
             Logging.warn("Overpass failed, asking the OSM API: " + e.getMessage());
         }
         try {
