@@ -311,6 +311,47 @@ class RelatedBusRouteChecksTest {
         assertEquals(List.of(in, first, middle, last, out), ways(broken));
     }
 
+    /**
+     * As on Nynäsvägen in Stockholm: the lines share the road, but no two stops in a row, and all of them miss the
+     * same way.
+     */
+    @Test
+    void theSameGapIsClosedInRoutesThatShareNoStops() {
+        DataSet data = new DataSet();
+        Node n0 = node(data);
+        Node n1 = node(data);
+        Node n2 = node(data);
+        Node n3 = node(data);
+        Node n4 = node(data);
+        Way in = way(data, n0, n1);
+        Way before = way(data, n1, n2);
+        Way missing = way(data, n2, n3);
+        Way after = way(data, n3, n4);
+        Way out = way(data, n4, node(data));
+        Relation active = route(data, in, before, missing, after, out);
+        Way otherIn = way(data, node(data), n1);
+        Relation one = route(data, otherIn, before, after, out);
+        Node stop = stop(data, "Elsewhere");
+        addStops(one, stop);
+        Relation two = route(data, in, before, after);
+        Relation connected = route(data, in, before, missing, after);
+        Relation back = route(data, out, after, before, in);
+        Relation otherGap = route(data, in, before, out);
+
+        assertEquals(List.of(), RelatedBusRouteChecks.findGaps(active, List.of(missing), List.of()));
+        List<RelatedBusRouteChecks.Issue> gaps = RelatedBusRouteChecks.findSameGaps(active, List.of(missing), List.of());
+        assertEquals(java.util.Set.of(one, two), gaps.stream().map(issue -> issue.route).collect(Collectors.toSet()),
+            "not the one that is connected, nor the one that goes the other way; the last one lacks more than was repaired: "
+                + ways(connected) + ways(back) + ways(otherGap));
+
+        new RelatedBusRouteChecks.AllSameGaps(gaps).command().executeCommand();
+        assertEquals(List.of(otherIn, before, missing, after, out), ways(one));
+        assertEquals(new RelationMember("stop", stop), one.getMember(0));
+        assertEquals(List.of(in, before, missing, after), ways(two));
+        assertEquals(List.of(out, after, before, in), ways(back));
+        assertEquals(List.of(), RelatedBusRouteChecks.findSameGaps(active, List.of(missing), List.of()));
+    }
+
     private static List<Way> ways(Relation route) {
         return route.getMembers().stream().filter(RelationMember::isWay).map(RelationMember::getWay).toList();
     }
