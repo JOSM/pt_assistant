@@ -251,6 +251,7 @@ public class PTAssistantPlugin extends Plugin {
                 }
                 List<AbstractRelationEditorAction> actions = new java.util.ArrayList<>();
                 actions.add(new SortPTRouteMembersAction(editorAccess));
+                actions.add(new org.openstreetmap.josm.plugins.pt_assistant.editor.SuggestTagsAction(editorAccess));
                 if (GpxLayerContextActions.hasGpxForRelation(relation)) {
                     actions.add(GpxLayerContextActions.createRelationEditorAlignGpxAction(editorAccess));
                 }

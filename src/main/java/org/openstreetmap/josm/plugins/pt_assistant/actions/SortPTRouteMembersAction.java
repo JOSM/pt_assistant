@@ -51,15 +51,12 @@ import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.customizepublictransportstop.OSMTags;
 import org.openstreetmap.josm.plugins.pt_assistant.data.EndStopRoles;
-import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorTags;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopOrder;
-import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
-import org.openstreetmap.josm.plugins.pt_assistant.gtfs.RouteNames;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.DialogUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -268,68 +265,11 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         }
         editor.reloadDataFromRelation();
 
-        final PTRouteDataManager route_manager = new PTRouteDataManager(rel);
-
-        final String from = route_manager.get("from");
-        Optional.ofNullable(route_manager.getFirstStop()).map(PTStop::getName).map(GtfsModels::singleSpaced)
-                .filter(name -> !name.isEmpty()).ifPresent(name -> {
-                    if (
-                        (from.isEmpty() && DialogUtils.showYesNoQuestion(
-                            MainApplication.getMainFrame(),
-                            tr("Set from tag?"),
-                            tr("''from'' tag not set. Set it to\n{0} ?", name)
-                        )) ||
-                        (!name.equals(from) && DialogUtils.showYesNoQuestion(
-                            MainApplication.getMainFrame(),
-                            tr("Change from tag?"),
-                            tr("''from''={0}.\nChange it to\n''{1}''\n instead?", from, name)
-                        ))
-                    ) {
-                        route_manager.set("from", name);
-                    }
-                });
-
-        Optional.ofNullable(route_manager.getLastStop()).map(PTStop::getName).map(GtfsModels::singleSpaced)
-                .filter(name -> !name.isEmpty()).ifPresent(name -> {
-                    final String to = route_manager.get("to");
-                    if (
-                        (to.isEmpty() && DialogUtils.showYesNoQuestion(
-                            MainApplication.getMainFrame(),
-                            tr("Set to tag?"),
-                            tr("''to'' tag not set. Set it to\n{0} ?", name)
-                        )) ||
-                        (!name.equals(to) && DialogUtils.showYesNoQuestion(
-                            MainApplication.getMainFrame(),
-                            tr("Change to tag?"),
-                            tr("''to''={0}.\nChange it to\n''{1}''\n instead?", to, name)
-                        ))
-                    ) {
-                        route_manager.set("to", name);
-                    }
-                });
-
-        RouteNames names = TransportNameFormat.ofOperator(rel);
-        String proposedRelationName = names == null ? route_manager.getComposedName() : route_manager.getComposedName(names);
-        boolean hasOtherName = !proposedRelationName.isEmpty()
-            && !Objects.equals(proposedRelationName, route_manager.get("name"));
-        if (
-            hasOtherName && DialogUtils.showYesNoQuestion(
-                MainApplication.getMainFrame(),
-                tr("Change name tag?"),
-                tr("Change name to\n''{0}''\n?", proposedRelationName)
-            )
-        ) {
-            route_manager.set("name", proposedRelationName);
-        }
-        route_manager.writeTagsToRelation();
-        editor.reloadDataFromRelation();
-
-        if (hasOtherName) {
+        if (ask_to_create_return_route_and_routeMaster) {
             OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
             Relation routeMaster;
 
             if (
-                ask_to_create_return_route_and_routeMaster &&
                 DialogUtils.showYesNoQuestion(
                     MainApplication.getMainFrame(),
                     tr("Opposite itinerary?"),

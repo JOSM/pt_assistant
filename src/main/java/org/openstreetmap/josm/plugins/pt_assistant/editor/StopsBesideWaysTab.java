@@ -435,10 +435,11 @@ public final class StopsBesideWaysTab extends JPanel {
                 found.get(EditorButton.of(button.getAction()).bar()).add(button);
             }
         }
-        if (found.values().stream().flatMap(List::stream).noneMatch(b -> b.getAction() instanceof SortPTRouteMembersAction)) {
-            // the editor was opened when this was not a public transport route yet
-            Action sort = new SortPTRouteMembersAction(access);
-            found.get(EditorButton.of(sort).bar()).add(new JButton(sort));
+        // these are missing if the editor was opened when this was not a public transport route yet
+        for (Action own : List.of(new SortPTRouteMembersAction(access), new SuggestTagsAction(access))) {
+            if (found.values().stream().flatMap(List::stream).noneMatch(b -> own.getClass().isInstance(b.getAction()))) {
+                found.get(EditorButton.of(own).bar()).add(new JButton(own));
+            }
         }
         more.forEach(action -> found.get(EditorButton.of(action).bar()).add(new JButton(action)));
         found.values().forEach(list -> list.sort(Comparator.comparing(b -> EditorButton.of(b.getAction()))));
