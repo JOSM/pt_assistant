@@ -121,8 +121,12 @@ class StopSplitTest {
     }
 
     private AddStopPositionAction.StopPositionEdit split(int at, OpenRelationEditors.Editor... editors) {
+        return split(at, false, editors);
+    }
+
+    private AddStopPositionAction.StopPositionEdit split(int at, boolean always, OpenRelationEditors.Editor... editors) {
         AddStopPositionAction.StopPositionEdit edit = AddStopPositionAction.addStopPosition(ds, n.get(at), null,
-            List.of(), true, false, List.of(editors));
+            List.of(), true, always, List.of(editors));
         edit.command().executeCommand();
         return edit;
     }
@@ -164,18 +168,18 @@ class StopSplitTest {
     void aRouteThatPassesTheStopGetsBothPiecesInOrder() {
         Way before = way(List.of(node(50.001, 4.0), n.get(0)));
         saved(before, longWay, next);
-        split(3, editor(before, longWay, next));
+        split(3, true, editor(before, longWay, next));
         assertEquals("-1-0 0-3 3-4 4-5", shown());
         assertEquals("-1-0 0-3 3-4 4-5", ways(route.getMembers()));
 
-        split(1, editor(next, route.getMember(2).getMember(), route.getMember(1).getMember(), before));
+        split(1, true, editor(next, route.getMember(2).getMember(), route.getMember(1).getMember(), before));
         assertEquals("4-5 3-4 1-3 0-1 -1-0", shown(), "and in the other direction");
     }
 
     @Test
     void theFirstStopKeepsItsPieceWhenTheSplitIsAtTheSecondStop() {
         saved(platformAt(0), platformAt(3), platformAt(5), longWay, next);
-        split(3, editor(route.getMember(0).getMember(), route.getMember(1).getMember(),
+        split(3, true, editor(route.getMember(0).getMember(), route.getMember(1).getMember(),
             route.getMember(2).getMember(), longWay, next));
         assertEquals("0-3 3-4 4-5", shown());
         assertEquals("0-3 3-4 4-5", ways(route.getMembers()));
@@ -236,7 +240,7 @@ class StopSplitTest {
         Way longer = way(List.of(n.get(5), node(50.0, 4.03)));
         saved(platformAt(0), platformAt(3), before, longWay, next, longer);
         split(3);
-        assertEquals("-1-0 0-3 3-4 4-5 5--1", ways(route.getMembers()));
+        assertEquals("-1-0 0-4 4-5 5--1", ways(route.getMembers()));
     }
 
     @Test
@@ -244,11 +248,63 @@ class StopSplitTest {
         Way before = way(List.of(node(50.001, 4.0), n.get(0)));
         saved(platformAt(0), platformAt(3), platformAt(5), before, longWay, next);
         split(3);
-        assertEquals("-1-0 0-3 3-4 4-5", ways(route.getMembers()));
+        assertEquals("-1-0 0-4 4-5", ways(route.getMembers()));
 
         // the only stop that was added says nothing about where the route ends
-        saved(platformAt(1), before, route.getMember(4).getWay(), route.getMember(5).getWay());
+        saved(platformAt(1), before, longWay, next);
         split(1);
-        assertEquals("-1-0 0-1 1-3 3-4", ways(route.getMembers()));
+        assertEquals("-1-0 0-4 4-5", ways(route.getMembers()));
+    }
+
+    /** At 31:17 of the recording of 2026-12-28 11:28 the way was split at stop 19 of 22. */
+    @Test
+    void aStopOnTheWayDoesNotSplitTheWay() {
+        Way before = way(List.of(node(50.001, 4.0), n.get(0)));
+        saved(platformAt(0), platformAt(3), platformAt(5), before, longWay, next);
+        List<Node> nodes = longWay.getNodes();
+        AddStopPositionAction.StopPositionEdit edit = split(3);
+        assertEquals(nodes, longWay.getNodes());
+        assertEquals("stop_position", n.get(3).get("public_transport"));
+        assertEquals("yes", n.get(3).get("bus"));
+        edit.command().undoCommand();
+        assertEquals(nodes, longWay.getNodes());
+        assertEquals(0, n.get(3).getNumKeys());
+
+        split(3, true);
+        assertEquals("-1-0 0-3 3-4 4-5", ways(route.getMembers()), "unless that is what the mapper wants");
+    }
+
+    @Test
+    void anotherRouteThatEndsAtTheStopIsEnoughToSplitTheWay() {
+        Way before = way(List.of(node(50.001, 4.0), n.get(0)));
+        saved(platformAt(0), platformAt(3), platformAt(5), before, longWay, next);
+        Relation other = new Relation();
+        other.put("type", "route");
+        other.put("route", "bus");
+        other.setMembers(List.of(route.getMember(0), route.getMember(1), member(before), member(longWay)));
+        ds.addPrimitive(other);
+        split(3);
+        assertEquals("-1-0 0-3 3-4 4-5", ways(route.getMembers()));
+        assertEquals("-1-0 0-3", ways(other.getMembers()));
+    }
+
+    /** The saved route still ends at the way; in the editor it goes on. */
+    @Test
+    void theMembersInTheEditorTellWhereTheRouteEnds() {
+        Way before = way(List.of(node(50.001, 4.0), n.get(0)));
+        OsmPrimitive first = platformAt(0);
+        OsmPrimitive middle = platformAt(3);
+        saved(first, middle, before, longWay);
+        split(3, editor(first, middle, platformAt(5), before, longWay, next));
+        assertEquals("-1-0 0-4 4-5", shown());
+        assertEquals("-1-0 0-4", ways(route.getMembers()));
+    }
+
+    @Test
+    void aWayWithoutARouteIsNotSplit() {
+        split(3);
+        assertEquals(5, longWay.getNodesCount());
+        split(2, true);
+        assertEquals(3, longWay.getNodesCount());
     }
 }

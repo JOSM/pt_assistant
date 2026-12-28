@@ -1180,7 +1180,8 @@ public class GtfsBrowserDialog extends JFrame {
             osmRelations, currentStops, platformsByRef, activeDs, profile)).collect(Collectors.toList());
         List<List<PlatformKey>> variantPlatforms = new ArrayList<>(variants.size());
         for (GtfsVariant v : variants) {
-            variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, currentStops, platformsByRef, activeDs));
+            variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, currentStops, platformsByRef, activeDs,
+                profile));
         }
         Map<String, GtfsRoute> routes = new HashMap<>();
         for (VariantRow r : currentRows) {
@@ -1396,7 +1397,8 @@ public class GtfsBrowserDialog extends JFrame {
                 variants.replaceAll(v -> GtfsOsmIntegrator.atBayOfRoute(v, osmRelations, stops, platformsByRef, activeDs,
                     profileSnapshot));
                 for (GtfsVariant v : variants) {
-                    variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, stops, platformsByRef, activeDs));
+                    variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, stops, platformsByRef, activeDs,
+                        profileSnapshot));
                 }
                 int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations,
                     routeByIdSnapshot, profileSnapshot);
@@ -2087,7 +2089,7 @@ public class GtfsBrowserDialog extends JFrame {
             for (String stopId : row.variant.getStopIds()) {
                 GtfsStop stop = currentStops.get(stopId);
                 if (stop != null && stop.hasValidCoords()
-                    && GtfsOsmIntegrator.findMatchingPlatform(stop, platformsByRef, ds, profile) == null) {
+                    && GtfsOsmIntegrator.findMatchingPlatform(stop, platformsByRef, ds, profile, currentStops) == null) {
                     missing.add(stopId);
                 }
             }

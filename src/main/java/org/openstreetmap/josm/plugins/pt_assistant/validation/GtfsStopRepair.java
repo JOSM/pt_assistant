@@ -152,7 +152,8 @@ final class GtfsStopRepair {
                             continue;
                         }
                         GtfsStop stop = snapshot.stops().get(id);
-                        OsmPrimitive platform = GtfsOsmIntegrator.findMatchingPlatform(stop, platforms, layer.data);
+                        OsmPrimitive platform = GtfsOsmIntegrator.findMatchingPlatform(stop, platforms, layer.data,
+                            snapshot.profile(), snapshot.stops());
                         if (platform != null && !id.equals(identify.apply(new PTStop(new RelationMember("platform", platform))))) {
                             platform = null;
                         }

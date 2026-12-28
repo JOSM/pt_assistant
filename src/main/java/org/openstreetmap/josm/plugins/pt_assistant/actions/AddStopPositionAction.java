@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -210,7 +211,7 @@ public class AddStopPositionAction extends MapMode {
             }
         }
 
-        StopSplit split = splitAtStopPosition(stopPos, alwaysSplit, done);
+        StopSplit split = splitAtStopPosition(stopPos, alwaysSplit, done, editors);
 
         if (done.isEmpty()) {
             return null;
@@ -248,29 +249,38 @@ public class AddStopPositionAction extends MapMode {
 
     /**
      * Splits the route way at the stop position, and takes the piece past the stop out of the routes that begin
-     * or end there.
+     * or end there. If none does, the way is only split if that was asked for.
      *
      * @return the pieces, or null if the way was not split in two
      */
-    private static StopSplit splitAtStopPosition(Node stopPos, boolean alwaysSplit, List<Command> done) {
+    private static StopSplit splitAtStopPosition(Node stopPos, boolean alwaysSplit, List<Command> done,
+            List<OpenRelationEditors.Editor> editors) {
         Way affected = findSplittableParentWay(stopPos);
         if (affected == null) {
             return null;
         }
-        List<Relation> routes = WayUtils.findPTRouteParents(affected);
+        Set<Relation> routes = new LinkedHashSet<>(WayUtils.findPTRouteParents(affected));
+        routes.addAll(OpenRelationEditors.unsavedRoutesWith(editors, affected));
         SplitWayCommand result = SplitWayCommand.split(
                 affected, Collections.singletonList(stopPos), Collections.emptyList());
         if (result == null) {
             return null;
         }
         execute(done, result);
-        if (result.getNewWays().size() != 1) {
+        StopSplit split = result.getNewWays().size() != 1 ? null
+            : new StopSplit(result.getOriginalWay(), result.getNewWays().get(0), stopPos);
+        // which side of the stop a route goes on from only shows once there are two pieces
+        if (!alwaysSplit && (split == null || routes.stream().noneMatch(
+                route -> split.isEndOf(OpenRelationEditors.withBothPieces(editors, route, split))))) {
+            result.undoCommand();
+            done.remove(done.size() - 1);
             return null;
         }
-
-        StopSplit split = new StopSplit(result.getOriginalWay(), result.getNewWays().get(0), stopPos);
+        if (split == null) {
+            return null;
+        }
         List<Command> cmds = new ArrayList<>();
-        for (Relation route : alwaysSplit ? List.<Relation>of() : routes) {
+        for (Relation route : alwaysSplit ? Set.<Relation>of() : routes) {
             List<RelationMember> members = split.withoutStubs(route.getMembers());
             if (members.size() < route.getMembersCount()) {
                 cmds.add(new ChangeMembersCommand(route, members));

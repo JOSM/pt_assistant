@@ -20,6 +20,7 @@ import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -109,6 +110,25 @@ public final class OpenRelationEditors {
         return new SplitCommand(editors, ds, split, dropStubs);
     }
 
+    /** Returns the routes that have the way only in an open editor, where that was not applied yet, or in both. */
+    static List<Relation> unsavedRoutesWith(List<Editor> editors, Way way) {
+        return editors.stream().filter(e -> e.dataSet() == way.getDataSet() && e.isDirty() && e.relation() != null
+            && RouteUtils.isPTRoute(e.relation()) && members(e).stream().anyMatch(m -> m.getMember().equals(way)))
+            .map(Editor::relation).toList();
+    }
+
+    /** Returns the members of the route with both pieces: those in its open editor, if that has changes, else the saved ones. */
+    static List<RelationMember> withBothPieces(List<Editor> editors, Relation route, StopSplit split) {
+        return split.withBothPieces(editors.stream()
+            .filter(e -> e.dataSet() == route.getDataSet() && e.isDirty() && route.equals(e.relation())).findFirst()
+            .map(OpenRelationEditors::members).orElseGet(route::getMembers));
+    }
+
+    private static List<RelationMember> members(Editor editor) {
+        MemberTableModel model = editor.members();
+        return IntStream.range(0, model.getRowCount()).mapToObj(model::getValue).toList();
+    }
+
     private static final class SplitCommand extends Command {
         private final List<Editor> editors;
         private final StopSplit split;
@@ -164,11 +184,6 @@ public final class OpenRelationEditors {
             return editor.dataSet() == getAffectedDataSet() && editor.isDirty()
                 && members(editor).stream().anyMatch(m -> m.getMember().equals(split.original())
                     || m.getMember().equals(split.added()));
-        }
-
-        private static List<RelationMember> members(Editor editor) {
-            MemberTableModel model = editor.members();
-            return IntStream.range(0, model.getRowCount()).mapToObj(model::getValue).toList();
         }
 
         private static void set(Editor editor, List<RelationMember> members) {
