@@ -44,7 +44,8 @@ public class CreatePlatformShortcutAction extends JosmAction {
     @Override
     public void actionPerformed(ActionEvent e) {
         CreatePlatformNodeThroughReplaceAction.getSelectedStopPosition(getLayerManager().getEditDataSet())
-                .ifPresent(stop -> modify(new Node(computePastePosition(e)), stop));
+                .ifPresentOrElse(stop -> modify(new Node(computePastePosition(e)), stop),
+                    CreatePlatformNodeThroughReplaceAction::tellWhatToSelect);
     }
 
     protected EastNorth computePastePosition(ActionEvent e) {

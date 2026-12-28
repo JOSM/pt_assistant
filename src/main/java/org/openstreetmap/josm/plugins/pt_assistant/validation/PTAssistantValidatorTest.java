@@ -449,7 +449,6 @@ public class PTAssistantValidatorTest extends Test {
             Command retag = NodeChecker.fixError(testError);
             if (retag != null) {
                 commands.add(retag);
-                commands.add(new SelectCommand(retag.getAffectedDataSet(), List.of(testError.getPrimitives().iterator().next())));
             }
         }
 

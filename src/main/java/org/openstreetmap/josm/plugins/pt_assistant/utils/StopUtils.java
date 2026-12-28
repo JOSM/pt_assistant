@@ -85,6 +85,20 @@ public final class StopUtils {
     }
 
     /**
+     * Checks if a node is a platform, but part of a road, of a track, or of the line of a ferry or an aerialway.
+     * A platform should be next to it: on the way itself is the place where the vehicle stops.
+     *
+     * @param n the node that is checked
+     * @return true if the node is tagged as a platform and is part of such a way
+     */
+    public static boolean isPlatformOnWay(final Node n) {
+        return n != null && (n.hasTag("public_transport", "platform") || n.hasTag("highway", "platform")
+            || n.hasTag("railway", "platform"))
+            && n.getParentWays().stream().anyMatch(w -> !w.isDeleted() && (RouteUtils.isFerryOrAerialway(w)
+                || w.hasKey("highway", "railway") && !w.hasTag("highway", "platform") && !w.hasTag("railway", "platform")));
+    }
+
+    /**
      * Checks if a given object is a platform.
      *
      * @param p primitive to be checked

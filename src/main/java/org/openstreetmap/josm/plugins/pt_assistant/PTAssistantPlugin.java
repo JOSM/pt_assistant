@@ -181,6 +181,7 @@ public class PTAssistantPlugin extends Plugin {
     private void addToMenu(JMenu menu) {
         MainMenu.add(menu, new SplitRoundaboutAction());
         MainMenu.add(menu, new CreatePlatformNodeAction());
+        MainMenu.add(menu, new ExtractPlatformNodeAction());
         MainMenu.add(menu, new SortPTRouteMembersMenuBar());
         menu.addSeparator();
         MainMenu.add(menu, new PTWizardAction());
@@ -231,7 +232,6 @@ public class PTAssistantPlugin extends Plugin {
     private static void initialiseShortcutsForCreatePlatformNode() {
         new CreatePlatformShortcutAction();
         new CreatePlatformNodeThroughReplaceAction();
-        new ExtractPlatformNodeAction();
     }
 
     private void addButtonsToRelationEditor() {
