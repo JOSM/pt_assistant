@@ -87,13 +87,96 @@ class PlatformNumberMatchTest {
         assertSame(platform, match(two), "without another stop of that name it is the nearest one");
     }
 
-    /** One stop mapped for both directions, about as far from both. */
+    /** One stop mapped for both directions: the nearer stop of the feed gets it, and the other one a platform of its own. */
     @Test
-    void aPlatformBetweenTwoStopsIsThatOfBoth() {
+    void aPlatformIsNotGivenToTwoStops() {
         Node platform = platform(52.0600, 20.4400);
         GtfsStop one = stop("a-01", "01", "A", 52.0600, 20.4397);
         GtfsStop two = stop("a-02", "02", "A", 52.0600, 20.4402);
-        assertSame(platform, match(one, two));
+        assertNull(match(one, two));
         assertSame(platform, match(two, one));
+        platform.put("gtfs:stop_id", "a-01;a-02");
+        assertSame(platform, match(one, two), "unless its tags say that it is the platform of both");
+        assertSame(platform, match(two, one));
+    }
+
+    /** Kpt Pałaca: the platform nearest to both stops is that of the second one, the first one has its own further on. */
+    @Test
+    void theNextPlatformIsTakenWhenTheNearestIsNeededElsewhere() {
+        Node east = platform(52.06785, 20.44099);
+        Node west = platform(52.06810, 20.44120);
+        GtfsStop first = stop("kpt-palaca-01", "01", "Kpt Pałaca", 52.0680114, 20.4406563);
+        GtfsStop second = stop("kpt-palaca-02", "02", "Kpt Pałaca", 52.0678104, 20.4405258);
+        assertSame(west, match(first, second));
+        assertSame(east, match(second, first));
+        assertSame(east, match(first));
+    }
+
+    /** The second stop has no platform in OSM: the first one keeps its own, and does not move on to a third one. */
+    @Test
+    void aStopKeepsThePlatformBesideIt() {
+        Node own = platform(52.0600, 20.4400);
+        platform(52.0600, 20.4394);
+        GtfsStop first = stop("a", "", "A", 52.0600, 20.4399);
+        GtfsStop second = stop("b", "", "B", 52.0600, 20.4406);
+        assertSame(own, match(first, second));
+        assertNull(match(second, first));
+    }
+
+    @Test
+    void stopsAtTheSamePlaceShareThePlatform() {
+        Node platform = platform(52.0600, 20.4400);
+        GtfsStop one = stop("x1", "", "A", 52.0600, 20.4401);
+        GtfsStop same = stop("y7", "", "A", 52.0600, 20.44012);
+        assertSame(platform, match(one, same));
+        assertSame(platform, match(same, one));
+    }
+
+    /** A platform mapped as an area with the pole beside it is one platform, not one for each side of the street. */
+    @Test
+    void theAreaOfANodeIsNotGivenToAnotherStop() {
+        Node pole = platform(52.0600, 20.4400);
+        org.openstreetmap.josm.data.osm.Way area = new org.openstreetmap.josm.data.osm.Way();
+        Node a = new Node(new LatLon(52.06002, 20.43995));
+        Node b = new Node(new LatLon(52.06002, 20.44005));
+        ds.addPrimitive(a);
+        ds.addPrimitive(b);
+        area.setNodes(java.util.List.of(a, b));
+        area.put("public_transport", "platform");
+        ds.addPrimitive(area);
+        GtfsStop one = stop("a-01", "", "A", 52.06005, 20.4400);
+        GtfsStop two = stop("a-02", "", "B", 52.0597, 20.4400);
+        assertSame(pole, match(one, two));
+        assertNull(match(two, one));
+    }
+
+    /** The stop_code of every stop is 01 or 02, and was put in the reference tag of the stops that are mapped already. */
+    @Test
+    void aReferenceThatSeveralStopsHaveIsNone() {
+        Node first = platform(52.0574, 20.4244, "ref", "02", "gtfs:stop_id", "piastowska-02");
+        GtfsStop one = stop("piastowska-02", "02", "Piastowska", 52.0574109, 20.4244406);
+        GtfsStop two = stop("wittenberga-02", "02", "Wittenberga", 52.055378, 20.427531);
+        assertSame(first, match(one, two));
+        assertNull(match(two, one));
+        Node second = platform(52.0554, 20.4275);
+        assertSame(second, match(two, one));
+    }
+
+    /** The stops table finds the platforms of its rows together too; a station there takes none away. */
+    @Test
+    void theRowsOfTheStopsTableAreStopsExceptTheStations() {
+        var stops = GtfsRawTablesPanel.stopsOf(new DuckDbGtfsFeed.RawTableResult(
+            java.util.List.of("stop_id", "stop_name", "osm_name", "stop_lat", "stop_lon", "location_type"),
+            java.util.List.of(java.util.List.of("a", "A", "", "52.06", "20.44", ""),
+                java.util.List.of("b", "B", "", "52.07", "20.45", "0"),
+                java.util.List.of("s", "S", "", "52.06", "20.44", "1"))));
+        org.junit.jupiter.api.Assertions.assertEquals(java.util.List.of("a", "b"), java.util.List.copyOf(stops.keySet()));
+        org.junit.jupiter.api.Assertions.assertEquals(20.45, stops.get("b").getLon());
+    }
+
+    @Test
+    void theCheapestAssignmentIsFound() {
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new int[] {1, 0, 3},
+            PlatformAssignment.cheapest(new double[][] {{24, 37, 99, 99}, {36, 59, 99, 99}, {1e9, 5, 99, 50}}));
     }
 }

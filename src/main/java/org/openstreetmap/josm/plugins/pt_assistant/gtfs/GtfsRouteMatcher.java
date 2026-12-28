@@ -128,6 +128,21 @@ public final class GtfsRouteMatcher {
         Map<String, GtfsRoute> routesById,
         GtfsOperatorProfile profile
     ) {
+        return matchRoutes(variants, variantPlatforms, relations, routesById, profile, false);
+    }
+
+    /**
+     * As {@link #matchRoutes(List, List, List, Map, GtfsOperatorProfile)}, but only finds the routes that have the
+     * number of the line and at least half of the stops, and another operator. Whether such a route is the same line is
+     * for the mapper to say.
+     */
+    static int[] matchRoutesOfOtherOperators(List<GtfsVariant> variants, List<List<PlatformKey>> variantPlatforms,
+        List<Relation> relations, Map<String, GtfsRoute> routesById, GtfsOperatorProfile profile) {
+        return matchRoutes(variants, variantPlatforms, relations, routesById, profile, true);
+    }
+
+    private static int[] matchRoutes(List<GtfsVariant> variants, List<List<PlatformKey>> variantPlatforms,
+        List<Relation> relations, Map<String, GtfsRoute> routesById, GtfsOperatorProfile profile, boolean otherOperators) {
         if (variants.size() != variantPlatforms.size()) {
             throw new IllegalArgumentException("Expected a platform list for each GTFS variant");
         }
@@ -164,8 +179,13 @@ public final class GtfsRouteMatcher {
             String routeId = variants.get(i).getRouteId();
             GtfsRoute route = routesById.get(routeId);
             for (int j = 0; j < m; j++) {
-                lines[i][j] = GtfsLineIdentity.compare(relations.get(j), routeId,
-                    route == null ? null : route.getShortName(), activeProfile);
+                String ref = route == null ? null : route.getShortName();
+                if (otherOperators) {
+                    lines[i][j] = GtfsLineIdentity.differsOnlyInOperator(relations.get(j), routeId, ref, activeProfile)
+                        ? Verdict.SAME : Verdict.DIFFERENT;
+                } else {
+                    lines[i][j] = GtfsLineIdentity.compare(relations.get(j), routeId, ref, activeProfile);
+                }
             }
         }
 

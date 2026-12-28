@@ -43,6 +43,20 @@ final class GtfsLineIdentity {
     }
 
     /**
+     * Returns whether the operator is all that tells the OSM route from the GTFS route: they have the same number. That
+     * can be the same line after another operator took it over, or another line in the same town.
+     */
+    static boolean differsOnlyInOperator(Relation route, String gtfsRouteId, String gtfsRef, GtfsOperatorProfile profile) {
+        if (compare(route, gtfsRouteId, gtfsRef, profile) != Verdict.DIFFERENT) {
+            return false;
+        }
+        Relation master = route.getDataSet() == null ? null : LineColors.routeMaster(route);
+        String opRefKey = profile.getOperatorRefKey();
+        return compare(route.get("gtfs:route_id"), opRefKey.isEmpty() ? "" : tag(route, master, opRefKey),
+            tag(route, master, "ref"), "", gtfsRouteId, gtfsRef, profile) == Verdict.SAME;
+    }
+
+    /**
      * Compares the line of an OSM route with that of a GTFS route. The first of these that both have decides:
      * {@code gtfs:route_id}, the operator's own number of the line, {@code ref} together with the operator.
      */
