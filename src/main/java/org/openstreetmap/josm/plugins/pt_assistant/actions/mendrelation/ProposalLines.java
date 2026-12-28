@@ -97,7 +97,7 @@ final class ProposalLines {
         return out;
     }
 
-    private static double length(List<Node> path) {
+    static double length(List<Node> path) {
         double sum = 0;
         for (int k = 0; k + 1 < path.size(); k++) {
             if (path.get(k).isLatLonKnown() && path.get(k + 1).isLatLonKnown()) {
