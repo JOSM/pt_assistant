@@ -90,6 +90,7 @@ import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.tagging.ac.AutoCompletionManager;
 import org.openstreetmap.josm.gui.util.TableHelper;
 import org.openstreetmap.josm.gui.widgets.PopupMenuLauncher;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.ConvertToV2Action;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.TrackRoads;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton.Bar;
@@ -431,14 +432,17 @@ public final class StopsBesideWaysTab extends JPanel {
             found.put(bar, new ArrayList<>());
         }
         for (Component c : from.getComponents()) {
-            if (c instanceof AbstractButton button && button.getAction() != null) {
+            // this tab is only for routes that are PTv2 already
+            if (c instanceof AbstractButton button && button.getAction() != null
+                    && !(button.getAction() instanceof ConvertToV2Action)) {
                 found.get(EditorButton.of(button.getAction()).bar()).add(button);
             }
         }
-        if (found.values().stream().flatMap(List::stream).noneMatch(b -> b.getAction() instanceof SortPTRouteMembersAction)) {
-            // the editor was opened when this was not a public transport route yet
-            Action sort = new SortPTRouteMembersAction(access);
-            found.get(EditorButton.of(sort).bar()).add(new JButton(sort));
+        // these are missing if the editor was opened when this was not a public transport route yet
+        for (Action own : List.of(new SortPTRouteMembersAction(access), new SuggestTagsAction(access))) {
+            if (found.values().stream().flatMap(List::stream).noneMatch(b -> own.getClass().isInstance(b.getAction()))) {
+                found.get(EditorButton.of(own).bar()).add(new JButton(own));
+            }
         }
         more.forEach(action -> found.get(EditorButton.of(action).bar()).add(new JButton(action)));
         found.values().forEach(list -> list.sort(Comparator.comparing(b -> EditorButton.of(b.getAction()))));

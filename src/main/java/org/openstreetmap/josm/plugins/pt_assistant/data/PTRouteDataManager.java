@@ -9,8 +9,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
-import org.openstreetmap.josm.command.ChangeCommand;
-import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
@@ -122,20 +120,6 @@ public class PTRouteDataManager {
             value = "";
         }
         return value;
-    }
-
-    public void writeTagsToRelation() {
-        Relation tempRel = new Relation(this.relation);
-        String v;
-        for (String k : this.tags.keySet()) {
-            v = this.tags.get(k);
-            if (v != null && !v.isEmpty()) {
-                tempRel.put(k, v);
-            }
-        }
-        if (!tempRel.getKeys().equals(this.relation.getKeys())) {
-            UndoRedoHandler.getInstance().add(new ChangeCommand(this.relation, tempRel));
-        }
     }
 
     public String getComposedName() {

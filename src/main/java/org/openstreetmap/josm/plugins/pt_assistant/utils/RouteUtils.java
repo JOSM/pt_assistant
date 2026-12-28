@@ -85,39 +85,19 @@ public final class RouteUtils {
         }
     }
 
-    public static void removeMembersWithRoles(final Relation r, final String... roles) {
-        if (isPTRoute(r)) {
-            List<RelationMember> members = r.getMembers();
-            for (int i = members.size()-1; i > 0; i--) {
-                RelationMember relationMember = members.get(i);
-                for (String role : roles) {
-                    if (relationMember.getRole().contains(role)) {
-                        r.removeMember(i);
-                    }
-                }
-            }
-        }
-    }
-
+    /**
+     * Adds the ways next to the platforms that are not in the route yet, each once.
+     *
+     * @param r a route
+     */
     public static void addWayMembersAdjacentToPlatforms(final Relation r) {
-        // todo this adds the stops multiple times and the ways too.
         if (isPTRoute(r)) {
-            List<RelationMember> members = r.getMembers();
-            for (RelationMember relationMember : members) {
+            for (RelationMember relationMember : r.getMembers()) {
                 if (isPTPlatform(relationMember)) {
                     PTStop ptStop = new PTStop(relationMember);
-                    Way served_way = ptStop.findServingWays(ptStop);
-                    if (served_way != null) {
-                        boolean found = false;
-                        for (RelationMember rm : r.getMembers()) {
-                            if (rm.getMember().equals(served_way)) {
-                                found = true;
-                                break;
-                            }
-                            if (!found) {
-                                r.addMember(new RelationMember("", served_way));
-                            }
-                        }
+                    Way servedWay = ptStop.findServingWays(ptStop);
+                    if (servedWay != null && r.getMembers().stream().noneMatch(m -> m.refersTo(servedWay))) {
+                        r.addMember(new RelationMember("", servedWay));
                     }
                 }
             }

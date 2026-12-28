@@ -6,7 +6,6 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import java.awt.GridBagLayout;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
@@ -24,8 +23,6 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 
-import org.openstreetmap.josm.actions.relation.DownloadSelectedIncompleteMembersAction;
-import org.openstreetmap.josm.command.AddCommand;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.coor.EastNorth;
@@ -40,26 +37,17 @@ import org.openstreetmap.josm.data.osm.visitor.BoundingXYVisitor;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
-import org.openstreetmap.josm.gui.dialogs.relation.RelationDialogManager;
-import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEditorAction;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorUpdateOn;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.RelationSorter;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
-import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
-import org.openstreetmap.josm.plugins.customizepublictransportstop.OSMTags;
 import org.openstreetmap.josm.plugins.pt_assistant.data.EndStopRoles;
-import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
-import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
-import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorTags;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopOrder;
-import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
-import org.openstreetmap.josm.plugins.pt_assistant.gtfs.RouteNames;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.DialogUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -99,7 +87,6 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
     public SortPTRouteMembersAction(IRelationEditorActionAccess editorAccess) {
         super(editorAccess, IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION, EditorTags.EACH_CHANGE);
         putValue(NAME, tr("Sort PT route members"));
-        putValue(SHORT_DESCRIPTION, tr("Sort PT Route Members Relation Editor"));
         new ImageProvider("icons", "sortptroutemembers").getResource().attachImageIcon(this, true);
         editor = (GenericRelationEditor) editorAccess.getEditor();
         updateEnabledState();
@@ -182,7 +169,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                 if (!collectIncompletePrimitives(rel).isEmpty()) {
                     GuiHelper.runInEDT(() -> JOptionPane.showMessageDialog(
                         MainApplication.getMainFrame(),
-                        tr("Some members (such as platform ways or multipolygon relations) remain incomplete; sorting aborted."),
+                        tr("Some members (such as platform ways or multipolygon relations) remain incomplete. Nothing was changed."),
                         tr("Incomplete Members"),
                         JOptionPane.WARNING_MESSAGE
                     ));
@@ -197,228 +184,26 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
 
     private void continueAfterDownload(Relation rel) {
         Relation newRel = new Relation(rel);
-        boolean ask_to_create_return_route_and_routeMaster = false;
-
-        if (!RouteUtils.isVersionTwoPTRoute(newRel)) {
-            if (
-                DialogUtils.showYesNoQuestion(
-                    MainApplication.getMainFrame(),
-                    tr("This is not a PT v2 relation"),
-                    tr("""
-                        This relation is not PT version 2. Sorting its stops wouldn''t make sense.
-
-                        Would you like to set ''public_transport:version=2''?
-
-                        There will still be some extra work needed,
-
-                        but PT_Assistant can help prepare the
-                        ''route'' and ''route_master'' relations.""")
-                )
-            ) {
-                RouteUtils.setPTRouteVersion(newRel, "2");
-                ask_to_create_return_route_and_routeMaster = true;
-                if (
-                    DialogUtils.showYesNoQuestion(
-                        MainApplication.getMainFrame(),
-                        tr("Remove oneway and split roundabout ways?"),
-                        tr("""
-                            To prepare for conversion to PT v2
-
-                            it may help to remove oneway and split roundabout ways?
-
-                            Would you like to do this automatically?
-
-                            When asked to remove stops that cannot be served,
-                            answer ''no'' and use the button to sort the stops
-                            once more after adding the ways once again
-                            by using the routing helper""")
-                    )
-                ) {
-                    RouteUtils.removeOnewayAndSplitRoundaboutWays(newRel);
-                    RouteUtils.addWayMembersAdjacentToPlatforms(newRel);
-                }
-            } else {
-                return;
-            }
-        }
-        for (RelationMember rm : newRel.getMembers()) {
-            if (rm.getType() == OsmPrimitiveType.WAY) {
-                locat = rm.getWay().firstNode().getCoor();
-                break;
-            }
-        }
-        // Create a route relation for the other direction
-        // so we can already perform some actions on it
-        // The question whether the user actually wants this, will be asked further along
-        Relation otherDirRel = new Relation(newRel);
-        otherDirRel.clearOsmMetadata();
-        otherDirRel.put("from", newRel.get("to"));
-        otherDirRel.put("to", newRel.get("from"));
-
-        RouteUtils.removeMembersWithRoles(newRel, "backward_stop", "backward_platform");
-        RouteUtils.removeMembersWithRoles(otherDirRel, "forward_stop", "forward_platform");
-
-        rightSide = RightAndLefthandTraffic.isRightHandTraffic(locat);
-
-        sortPTRouteMembers(newRel);
+        sortOnTheRightSide(newRel);
         newRel.setMembers(EndStopRoles.afterChange(rel, newRel.getMembers(),
             GtfsOperatorProfile.wantsEndStopRoles()));
         if (!newRel.getMembers().equals(rel.getMembers()) || !newRel.getKeys().equals(rel.getKeys())) {
             UndoRedoHandler.getInstance().add(new ChangeCommand(rel, newRel));
         }
         editor.reloadDataFromRelation();
+    }
 
-        final PTRouteDataManager route_manager = new PTRouteDataManager(rel);
-
-        final String from = route_manager.get("from");
-        Optional.ofNullable(route_manager.getFirstStop()).map(PTStop::getName).map(GtfsModels::singleSpaced)
-                .filter(name -> !name.isEmpty()).ifPresent(name -> {
-                    if (
-                        (from.isEmpty() && DialogUtils.showYesNoQuestion(
-                            MainApplication.getMainFrame(),
-                            tr("Set from tag?"),
-                            tr("''from'' tag not set. Set it to\n{0} ?", name)
-                        )) ||
-                        (!name.equals(from) && DialogUtils.showYesNoQuestion(
-                            MainApplication.getMainFrame(),
-                            tr("Change from tag?"),
-                            tr("''from''={0}.\nChange it to\n''{1}''\n instead?", from, name)
-                        ))
-                    ) {
-                        route_manager.set("from", name);
-                    }
-                });
-
-        Optional.ofNullable(route_manager.getLastStop()).map(PTStop::getName).map(GtfsModels::singleSpaced)
-                .filter(name -> !name.isEmpty()).ifPresent(name -> {
-                    final String to = route_manager.get("to");
-                    if (
-                        (to.isEmpty() && DialogUtils.showYesNoQuestion(
-                            MainApplication.getMainFrame(),
-                            tr("Set to tag?"),
-                            tr("''to'' tag not set. Set it to\n{0} ?", name)
-                        )) ||
-                        (!name.equals(to) && DialogUtils.showYesNoQuestion(
-                            MainApplication.getMainFrame(),
-                            tr("Change to tag?"),
-                            tr("''to''={0}.\nChange it to\n''{1}''\n instead?", to, name)
-                        ))
-                    ) {
-                        route_manager.set("to", name);
-                    }
-                });
-
-        RouteNames names = TransportNameFormat.ofOperator(rel);
-        String proposedRelationName = names == null ? route_manager.getComposedName() : route_manager.getComposedName(names);
-        boolean hasOtherName = !proposedRelationName.isEmpty()
-            && !Objects.equals(proposedRelationName, route_manager.get("name"));
-        if (
-            hasOtherName && DialogUtils.showYesNoQuestion(
-                MainApplication.getMainFrame(),
-                tr("Change name tag?"),
-                tr("Change name to\n''{0}''\n?", proposedRelationName)
-            )
-        ) {
-            route_manager.set("name", proposedRelationName);
-        }
-        route_manager.writeTagsToRelation();
-        editor.reloadDataFromRelation();
-
-        if (hasOtherName) {
-            OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
-            Relation routeMaster;
-
-            if (
-                ask_to_create_return_route_and_routeMaster &&
-                DialogUtils.showYesNoQuestion(
-                    MainApplication.getMainFrame(),
-                    tr("Opposite itinerary?"),
-                    tr("Create ''route'' relation for opposite direction of travel?")
-                )
-            ) {
-
-                // Reverse order of members in new route relation
-                final PTRouteDataManager return_route_manager = new PTRouteDataManager(otherDirRel);
-
-                final List<PTStop> stops_reversed = return_route_manager.getPTStops();
-                Collections.reverse(stops_reversed);
-                stops_reversed.forEach(stopMember -> {
-                    otherDirRel.removeMembersFor(stopMember.getMember());
-                    otherDirRel.addMember(stopMember);
-                });
-
-                final List<PTWay> ways_reversed = return_route_manager.getPTWays();
-                Collections.reverse(ways_reversed);
-                ways_reversed.forEach(wayMember -> {
-                    otherDirRel.removeMembersFor(wayMember.getMember());
-                    otherDirRel.addMember(wayMember);
-                });
-
-                UndoRedoHandler.getInstance()
-                        .add(new AddCommand(MainApplication.getLayerManager().getActiveDataSet(), otherDirRel));
-                sortPTRouteMembers(otherDirRel);
-
-                RelationEditor editor = RelationDialogManager.getRelationDialogManager().getEditorForRelation(layer,
-                        otherDirRel);
-                if (editor == null) {
-                    editor = RelationEditor.getEditor(layer, otherDirRel, null);
-                    editor.setVisible(true);
-                }
-                editor.reloadDataFromRelation();
-
-                final Optional<Relation> rmr = rel.getReferrers().stream()
-                        .map(it -> it instanceof Relation r ? r : null)
-                        .filter(it -> it != null
-                                && OSMTags.VALUE_TYPE_ROUTE_MASTER.equals(it.get(OSMTags.KEY_RELATION_TYPE)))
-                        .findFirst();
-
-                if (rmr.isPresent()) {
-                    routeMaster = rmr.get();
-                } else if (
-                    DialogUtils.showYesNoQuestion(
-                        MainApplication.getMainFrame(),
-                        tr("Create a route_master?"),
-                        tr("Create ''route_master'' relation and add these route relations to it?")
-                    )
-                ) {
-                    routeMaster = new Relation();
-                    routeMaster.put(OSMTags.KEY_RELATION_TYPE, OSMTags.VALUE_TYPE_ROUTE_MASTER);
-                    if (rel.hasKey(OSMTags.KEY_ROUTE)) {
-                        routeMaster.put(OSMTags.KEY_ROUTE_MASTER, rel.get(OSMTags.KEY_ROUTE));
-
-                        List<String> tagslist = Arrays.asList("name", "ref", "operator", "network", "colour");
-                        for (String key : tagslist) {
-                            if (rel.hasKey(key)) {
-                                routeMaster.put(key, rel.get(key));
-                            }
-                        }
-                    }
-
-                    routeMaster.addMember(new RelationMember("", rel));
-                    UndoRedoHandler.getInstance()
-                            .add(new AddCommand(MainApplication.getLayerManager().getActiveDataSet(), routeMaster));
-                } else {
-                    return;
-                }
-
-                Relation newRouteMaster = new Relation(routeMaster);
-                newRouteMaster.addMember(new RelationMember("", otherDirRel));
-
-                UndoRedoHandler.getInstance().add(new ChangeCommand(routeMaster, newRouteMaster));
-                editor.reloadDataFromRelation();
-
-
-                RelationEditor editorRM = RelationDialogManager.getRelationDialogManager().getEditorForRelation(layer,
-                        routeMaster);
-                if (editorRM == null) {
-                    editorRM = RelationEditor.getEditor(layer, routeMaster, null);
-                    editorRM.setVisible(true);
-                    editorRM.toBack();
-                    return;
-                }
-                editor.reloadDataFromRelation();
-            }
-        }
+    /**
+     * Sorts the members, knowing on which side of the road vehicles drive where the route is.
+     *
+     * @param route route to be sorted
+     */
+    static void sortOnTheRightSide(Relation route) {
+        route.getMembers().stream().filter(RelationMember::isWay).findFirst().ifPresent(rm -> {
+            locat = rm.getWay().firstNode().getCoor();
+            rightSide = RightAndLefthandTraffic.isRightHandTraffic(locat);
+        });
+        sortPTRouteMembers(route);
     }
 
     public static Node getOtherNode(Way way, Node currentNode) {
@@ -999,6 +784,9 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
 
     @Override
     protected void updateEnabledState() {
-        setEnabled(editor != null && editor.getRelation() != null && RouteUtils.isPTRoute(EditorTags.of(editorAccess)));
+        boolean isV2 = RouteUtils.isVersionTwoPTRoute(EditorTags.of(editorAccess));
+        setEnabled(editor != null && editor.getRelation() != null && isV2);
+        putValue(SHORT_DESCRIPTION, isV2 ? tr("Sort PT Route Members Relation Editor")
+            : tr("Only for PTv2 routes: convert this one first"));
     }
 }

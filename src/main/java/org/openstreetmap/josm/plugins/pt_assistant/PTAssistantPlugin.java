@@ -32,6 +32,7 @@ import org.openstreetmap.josm.plugins.PluginInformation;
 import org.openstreetmap.josm.plugins.customizepublictransportstop.CustomizeStopAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.AddStopPositionAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CompareRoutesWithGpxAction;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.ConvertToV2Action;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformNodeAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformNodeThroughReplaceAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformShortcutAction;
@@ -251,6 +252,10 @@ public class PTAssistantPlugin extends Plugin {
                 }
                 List<AbstractRelationEditorAction> actions = new java.util.ArrayList<>();
                 actions.add(new SortPTRouteMembersAction(editorAccess));
+                if (ConvertToV2Action.canConvert(relation)) {
+                    actions.add(new ConvertToV2Action(editorAccess));
+                }
+                actions.add(new org.openstreetmap.josm.plugins.pt_assistant.editor.SuggestTagsAction(editorAccess));
                 if (GpxLayerContextActions.hasGpxForRelation(relation)) {
                     actions.add(GpxLayerContextActions.createRelationEditorAlignGpxAction(editorAccess));
                 }

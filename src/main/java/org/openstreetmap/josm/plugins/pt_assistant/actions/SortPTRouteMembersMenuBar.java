@@ -69,7 +69,7 @@ public class SortPTRouteMembersMenuBar extends JosmAction {
         setEnabled(
             selection != null &&
             !selection.isEmpty() &&
-            selection.stream().allMatch(it -> it instanceof Relation r && RouteUtils.isPTRoute(r))
+            selection.stream().allMatch(it -> it instanceof Relation r && RouteUtils.isVersionTwoPTRoute(r))
         );
     }
 }

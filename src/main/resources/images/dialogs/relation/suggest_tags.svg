@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <title>Suggest from, to and name</title>
+  <g stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#F5C542" stroke="#8A6A10" stroke-width="1.2" d="M2.5 5h12l7 7-7 7h-12z"/>
+    <circle cx="17" cy="12" r="1.5" fill="#fff" stroke="#8A6A10"/>
+    <path fill="none" stroke="#305FC9" stroke-width="2" d="M5 9.5h7"/>
+    <path fill="none" stroke="#305FC9" stroke-width="2" d="M5 14.5h7"/>
+  </g>
+</svg>
