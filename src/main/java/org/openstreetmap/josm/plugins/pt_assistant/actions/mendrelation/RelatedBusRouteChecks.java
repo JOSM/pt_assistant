@@ -158,10 +158,16 @@ final class RelatedBusRouteChecks {
                 .filter(comparison -> !answered.contains(comparison)).toList();
         List<Issue> issues = findGaps(activeRoute, comparedWays);
         Set<Relation> repairable = issues.stream().map(issue -> issue.route).collect(Collectors.toSet());
+        List<Issue> sameGaps = findSameGaps(activeRoute, mendedWays);
+        sameGaps.stream().filter(issue -> repairable.add(issue.route)).forEach(issues::add);
         findIssues(activeRoute, mendedWays).stream().filter(issue -> !issue.gap || !repairable.contains(issue.route))
                 .forEach(issues::add);
         issues.sort(Comparator.comparing(Issue::toString));
-        List<Object> rows = new ArrayList<>(comparisons);
+        List<Object> rows = new ArrayList<>();
+        if (sameGaps.size() > 1) {
+            rows.add(new AllSameGaps(sameGaps));
+        }
+        rows.addAll(comparisons);
         rows.addAll(issues);
         if (rows.isEmpty()) {
             return;
@@ -172,6 +178,10 @@ final class RelatedBusRouteChecks {
                 tr("Review related bus routes"), JOptionPane.QUESTION_MESSAGE, null, rows.toArray(), rows.get(0));
         if (choice instanceof Comparison comparison) {
             compare(comparison);
+        } else if (choice instanceof AllSameGaps all) {
+            UndoRedoHandler.getInstance().add(all.command());
+            // what is left to review
+            SwingUtilities.invokeLater(this::showIssuesDialog);
         } else if (choice instanceof Issue issue) {
             Optional<Command> replacement = issue.createReplacementCommand();
             if (replacement.isPresent()) {
@@ -341,6 +351,126 @@ final class RelatedBusRouteChecks {
             }
         });
         return gaps;
+    }
+
+    /** The gaps that were just closed in the active route and that other routes have as well, to be closed at once. */
+    record AllSameGaps(List<Issue> gaps) {
+        /** Returns the command that closes them all, in one step to undo. */
+        Command command() {
+            return new SequenceCommand(toString(), gaps.stream().map(Issue::createReplacementCommand)
+                .flatMap(Optional::stream).toList());
+        }
+
+        @Override
+        public String toString() {
+            return trn("Close the same gap in {0} other route", "Close the same gap in {0} other routes", gaps.size(),
+                gaps.size());
+        }
+    }
+
+    /**
+     * Finds the other routes that go from one way straight to another that it does not touch, where the active route
+     * goes over repaired ways, and only those, in between. The routes need not have a stop in common there: on a motorway they often do
+     * not.
+     *
+     * @param activeRoute the route that was repaired
+     * @param repaired its ways that were added or changed
+     * @return for each such route its gap, with the ways that close it
+     */
+    static List<Issue> findSameGaps(Relation activeRoute, Collection<Way> repaired) {
+        return findSameGaps(activeRoute, repaired, GpxItineraryChecker.collectLoadedGpxTracks());
+    }
+
+    static List<Issue> findSameGaps(Relation activeRoute, Collection<Way> repaired, List<TrackEntry> tracks) {
+        List<Issue> gaps = new ArrayList<>();
+        if (activeRoute.getDataSet() == null || repaired.isEmpty() || !RouteUtils.isBusRoute(activeRoute)) {
+            return gaps;
+        }
+        List<WayOccurrence> path = ComposedBusRoutes.build(List.of(activeRoute)).routes().stream()
+            .flatMap(route -> route.path().stream()).flatMap(entry -> entry.ways().stream()).toList();
+        Set<Way> repairedWays = new HashSet<>(repaired);
+        Set<Way> pathWays = path.stream().map(WayOccurrence::way).collect(Collectors.toCollection(LinkedHashSet::new));
+        for (Relation route : new LinkedHashSet<>(Way.getParentRelations(pathWays))) {
+            if (route.equals(activeRoute) || !route.isUsable() || !route.hasTag("type", "route")
+                    || !RouteUtils.isBusRoute(route)) {
+                continue;
+            }
+            List<RelationMember> members = route.getMembers();
+            for (int index = 0; index + 1 < members.size(); index++) {
+                Issue gap = sameGapAt(route, members, index, path, repairedWays);
+                if (gap == null || gap.createReplacementCommand().isEmpty()) {
+                    continue;
+                }
+                GpxGuide guide = tracks.isEmpty() ? null : GpxGuide.forRelation(route, tracks);
+                if (guide == null || guide.followsPath(gap.replacementWays)) {
+                    gaps.add(gap);
+                    break;
+                }
+            }
+        }
+        gaps.sort(Comparator.comparing(Issue::toString));
+        return gaps;
+    }
+
+    /** Returns the gap after this member if the path goes from its way to the next one over repaired ways only; else null. */
+    private static Issue sameGapAt(Relation route, List<RelationMember> members, int index, List<WayOccurrence> path,
+            Set<Way> repaired) {
+        if (!isRouteWay(members.get(index)) || !isRouteWay(members.get(index + 1))) {
+            return null;
+        }
+        Way before = members.get(index).getWay();
+        Way after = members.get(index + 1).getWay();
+        if (before.equals(after) || touch(before, after)) {
+            return null;
+        }
+        List<Way> closed = null;
+        for (int start = 0; start < path.size(); start++) {
+            if (!path.get(start).way().equals(before)) {
+                continue;
+            }
+            List<Way> ways = new ArrayList<>(List.of(before));
+            for (int k = start + 1; k < path.size() && path.get(k - 1).connectsTo(path.get(k)); k++) {
+                WayOccurrence next = path.get(k);
+                ways.add(next.way());
+                if (next.way().equals(after)) {
+                    if (sameDirection(adjacentWay(members, index, -1), path.get(start), true)
+                            && sameDirection(adjacentWay(members, index + 1, 1), next, false)) {
+                        if (closed != null && !closed.equals(ways)) {
+                            // the repaired route goes there in two ways: which one is meant is not clear
+                            return null;
+                        }
+                        closed = ways;
+                    }
+                    break;
+                }
+                if (!repaired.contains(next.way())) {
+                    // more is missing than was repaired
+                    break;
+                }
+            }
+        }
+        return closed == null ? null : Issue.sameGap(route, List.of(before, after), closed);
+    }
+
+    /**
+     * Returns whether a route that comes from this neighbour, or goes on to it, takes the way in the direction of the
+     * occurrence.
+     *
+     * @param before whether the neighbour is the way before it, rather than the one after it
+     * @return false only if the neighbour shows that the route goes the other way
+     */
+    private static boolean sameDirection(Way neighbor, WayOccurrence occurrence, boolean before) {
+        Node shared = sharedEndpoint(occurrence.way(), neighbor);
+        List<Node> nodes = occurrence.nodes();
+        return shared == null || nodes.isEmpty() || !shared.equals(nodes.get(before ? nodes.size() - 1 : 0));
+    }
+
+    private static boolean isRouteWay(RelationMember member) {
+        return member.isWay() && !PTStop.isPTStop(member) && member.getWay().isUsable() && member.getWay().getNodesCount() > 1;
+    }
+
+    private static boolean touch(Way a, Way b) {
+        return touches(b, a.firstNode()) || touches(b, a.lastNode()) || touches(a, b.firstNode()) || touches(a, b.lastNode());
     }
 
     /**
@@ -803,6 +933,11 @@ final class RelatedBusRouteChecks {
             this.gap = gap;
         }
 
+        /** Returns a gap between two ways, not between two stops, that was closed in the active route. */
+        static Issue sameGap(Relation route, List<Way> ways, List<Way> replacementWays) {
+            return new Issue(route, ways, replacementWays, null, null, true);
+        }
+
         /** Returns the same difference seen from the active route: its ways, to be replaced by those of the other route. */
         Issue reversed(Relation active) {
             return new Issue(active, replacementWays, ways, from, to);
@@ -871,6 +1006,9 @@ final class RelatedBusRouteChecks {
             }
             if (from != null) {
                 return tr("{0} uses different ways between {1} and {2}", name, from, to);
+            }
+            if (gap && !replacementWays.isEmpty()) {
+                return tr("{0} has the same gap", name);
             }
             return gap ? tr("{0} (gap at a shared one-way)", name) : tr("{0} (travels against a shared one-way)", name);
         }
