@@ -3425,13 +3425,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         List<List<Way>> variants = new ArrayList<>();
         variants.add(stretch.ways());
         labels.put(stretch.ways(), stretchLabel(stretch));
-        if (!toNext.isEmpty() && !variants.contains(toNext)) {
-            variants.add(toNext);
+        if (!toNext.isEmpty() && addIfOther(variants, toNext)) {
             labels.put(toNext, tr("to the next way of the route"));
         }
         List<Way> near = LongStretch.toNextIntersection(relation, stretch.ways(), members.get(stretch.target()).getWay());
-        if (!variants.contains(near) && (stretch.toNext() == 0 || near.size() < stretch.toNext())) {
-            variants.add(near);
+        if ((stretch.toNext() == 0 || near.size() < stretch.toNext()) && addIfOther(variants, near)) {
             labels.put(near, tr("to the next intersection"));
         }
         Set<Way> starts = variants.stream().map(variant -> variant.get(0))
@@ -3447,6 +3445,26 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         nextIndex = false;
         displayFixVariantsWithOverlappingWays(variants);
         stretchLabels = Map.of();
+    }
+
+    /**
+     * Adds a choice, unless one of the others goes over the same road already. The same part of a road can be there as
+     * two different ways, as parts that would have to be split off are made anew each time.
+     *
+     * @return whether it was added
+     */
+    private boolean addIfOther(List<List<Way>> variants, List<Way> choice) {
+        List<Node> road = roadOf(choice);
+        if (variants.stream().anyMatch(other -> other.equals(choice) || road.size() >= 2 && road.equals(roadOf(other)))) {
+            return false;
+        }
+        variants.add(choice);
+        return true;
+    }
+
+    /** Returns the nodes that a choice runs through, as it is drawn on the map. */
+    private List<Node> roadOf(List<Way> choice) {
+        return choice.isEmpty() ? List.of() : pathNodes(entryOf(choice.get(0)), choice, endOf(choice));
     }
 
     /** Returns which lines take the stretch, how long it is and which stop it goes up to. */
@@ -3538,14 +3556,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             pullUpOffer = move;
             List<List<Way>> variants = new ArrayList<>();
             variants.add(move.ways());
-            if (gpxPath.size() > 1 && !variants.contains(gpxPath)) {
-                variants.add(gpxPath);
+            if (gpxPath.size() > 1) {
+                addIfOther(variants, gpxPath);
             }
             for (Way parent : parentWays) {
-                List<Way> option = Collections.singletonList(parent);
-                if (!variants.contains(option)) {
-                    variants.add(option);
-                }
+                addIfOther(variants, Collections.singletonList(parent));
             }
             showOption0 = false;
             nextIndex = false;
@@ -3563,10 +3578,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             List<List<Way>> variants = new ArrayList<>();
             variants.add(gpxPath);
             for (Way parent : parentWays) {
-                List<Way> option = Collections.singletonList(parent);
-                if (!variants.contains(option)) {
-                    variants.add(option);
-                }
+                addIfOther(variants, Collections.singletonList(parent));
             }
             // the search also takes roads some way off the track, to get past a place where the track is off
             sortAlongGpxFirst(variants);
@@ -3639,13 +3651,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             List<List<Way>> variants = new ArrayList<>();
             variants.add(bridge);
             if (hasDonor) {
-                variants.addAll(directRoute);
+                directRoute.forEach(path -> addIfOther(variants, path));
             }
             for (Way parent : parentWays) {
-                List<Way> option = Collections.singletonList(parent);
-                if (!variants.contains(option)) {
-                    variants.add(option);
-                }
+                addIfOther(variants, Collections.singletonList(parent));
             }
             sortAlongGpxFirst(variants);
             // in turn by turn mode the way back to the longer proposals stays on offer
@@ -4069,7 +4078,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private void zoomToProposals(List<List<Way>> variants, Collection<? extends OsmPrimitive> fallback) {
         if (GuidedZoom.enabled() && !variants.isEmpty() && !variants.get(0).isEmpty()) {
             // the green proposal (1 or A) close up, then out step by step, as the settings say
-            GuidedZoom.start(variants.get(0));
+            List<List<Node>> alike = ChoiceDifferences.hardestToTellApart(variants.stream().map(this::roadOf).toList());
+            Bounds apart = alike.isEmpty() ? null : differenceView(alike);
+            if (apart == null) {
+                GuidedZoom.start(variants.get(0));
+            } else {
+                // where it parts from the one that is most like it: at the start they look the same
+                GuidedZoom.start(apart, variants.get(0));
+            }
             return;
         }
         Way white = currentWay != null ? currentWay
@@ -4094,24 +4110,37 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 paths.add(p);
             }
         }
+        Bounds difference = differenceView(paths);
+        if (difference != null) {
+            return difference;
+        }
         List<LatLon> points = new ArrayList<>();
+        for (Way w : new Way[] {white, grey}) {
+            if (w != null) {
+                addPoints(points, w.getNodes());
+            }
+        }
+        return around(points);
+    }
+
+    /**
+     * Returns the area where the paths differ, with a margin: each from where they part to where they come together
+     * again. The stretches they share say nothing about which to choose. Null if they share nothing.
+     */
+    static Bounds differenceView(List<List<Node>> paths) {
         int shared = paths.size() >= 2 ? sharedPrefix(paths) : 0;
         int tail = paths.size() >= 2 ? sharedSuffix(paths, shared) : 0;
-        if (shared > 0 || tail > 0) {
-            // where the proposals differ: each from where they part to where they come together again; the
-            // stretches they share say nothing about which to choose
-            for (List<Node> p : paths) {
-                addPoints(points, p.subList(shared, p.size() - tail));
-            }
+        if (shared == 0 && tail == 0) {
+            return null;
         }
-        if (points.size() < 2) {
-            points.clear();
-            for (Way w : new Way[] {white, grey}) {
-                if (w != null) {
-                    addPoints(points, w.getNodes());
-                }
-            }
+        List<LatLon> points = new ArrayList<>();
+        for (List<Node> p : paths) {
+            addPoints(points, p.subList(shared, p.size() - tail));
         }
+        return points.size() < 2 ? null : around(points);
+    }
+
+    private static Bounds around(List<LatLon> points) {
         if (points.isEmpty()) {
             return null;
         }
@@ -5446,14 +5475,16 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
 
         char firstChar = numeric ? '1' : 'A';
+        List<String> texts = candidates.stream().map(ways -> RoutingHelperChoicePanel.describeWays(ways) + gpxBadge(ways)
+            + stretchBadge(ways) + pullUpBadge(ways)).toList();
+        List<String> notes = ChoiceDifferences.notes(texts, candidates, candidates.stream().map(this::roadOf).toList(), firstChar);
         List<ChoiceOption> variantOptions = new ArrayList<>(candidates.size());
         for (int i = 0; i < candidates.size() && i < ColorPalette.FIVE_COLORS.size(); i++) {
             final int choiceIdx = i;
             char key = (char) (firstChar + i);
             variantOptions.add(new ChoiceOption(
                 key,
-                RoutingHelperChoicePanel.describeWays(candidates.get(i)) + gpxBadge(candidates.get(i))
-                    + stretchBadge(candidates.get(i)) + pullUpBadge(candidates.get(i)),
+                texts.get(i) + notes.get(i),
                 ColorPalette.FIVE_COLORS.get(i),
                 () -> {
                     downloadCounter = 0;

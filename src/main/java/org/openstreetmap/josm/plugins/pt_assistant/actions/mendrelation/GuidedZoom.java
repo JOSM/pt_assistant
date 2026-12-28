@@ -6,7 +6,9 @@ import java.util.Collection;
 import javax.swing.Timer;
 
 import org.openstreetmap.josm.actions.AutoScaleAction;
+import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.data.coor.EastNorth;
+import org.openstreetmap.josm.data.osm.BBox;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapView;
@@ -46,6 +48,20 @@ final class GuidedZoom {
     static void start(Collection<? extends OsmPrimitive> green, int maxSteps) {
         cancel();
         AutoScaleAction.zoomTo(green);
+        zoomOut(green, maxSteps);
+    }
+
+    /**
+     * Zooms to the place where the green choice differs from another one, and then out like {@link #start(Collection)}.
+     * The last step shows all of the green choice.
+     */
+    static void start(Bounds difference, Collection<? extends OsmPrimitive> green) {
+        cancel();
+        MainApplication.getMap().mapView.zoomTo(difference);
+        zoomOut(green, PTAssistantPluginPreferences.zoomOutSteps());
+    }
+
+    private static void zoomOut(Collection<? extends OsmPrimitive> green, int maxSteps) {
         int steps = Math.min(maxSteps, PTAssistantPluginPreferences.zoomOutSteps());
         int interval = (int) Math.round(1000 * PTAssistantPluginPreferences.ZOOM_OUT_SECONDS.get());
         var map = MainApplication.getMap();
@@ -65,6 +81,9 @@ final class GuidedZoom {
                 return;
             }
             view.zoomOut();
+            if (left[0] == 0 && !isInView(view.getRealBounds(), green)) {
+                AutoScaleAction.zoomTo(green);
+            }
             scale[0] = view.getScale();
             centre[0] = view.getCenter();
             if (left[0] == 0) {
@@ -72,6 +91,12 @@ final class GuidedZoom {
             }
         });
         timer.start();
+    }
+
+    /** Returns whether all of the ways can be seen. */
+    static boolean isInView(Bounds view, Collection<? extends OsmPrimitive> ways) {
+        return ways.stream().map(OsmPrimitive::getBBox).filter(BBox::isValid)
+            .allMatch(box -> view.contains(box.getTopLeft()) && view.contains(box.getBottomRight()));
     }
 
     /** Stops zooming out; the map stays where it is. */
