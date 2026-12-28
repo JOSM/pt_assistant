@@ -226,6 +226,11 @@ public class GtfsBrowserDialog extends JFrame {
             + "GTFS feed, disappeared routes, and unmapped GTFS variants, for the map view or the whole feed"));
         tripChangesBtn.addActionListener(e -> openTripChangesDialog());
         dirRow.add(tripChangesBtn);
+        JButton abbreviationsBtn = new JButton(GtfsNameScanDialog.TITLE);
+        abbreviationsBtn.setToolTipText(tr("Looks for abbreviations in the names of all stops of the loaded feed, and in "
+            + "those of the stops in OSM, and proposes what they stand for from the names of the streets there"));
+        abbreviationsBtn.addActionListener(e -> openNameScan());
+        dirRow.add(abbreviationsBtn);
 
         JPanel optsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         optsRow.add(new JLabel(tr("Operator profile:")));
@@ -390,6 +395,15 @@ public class GtfsBrowserDialog extends JFrame {
      * Opens the list of stops whose tags differ from the loaded GTFS feed, for the map view or the whole feed. It does
      * not depend on the selected lines. The feed's stops are copied to the OSM cache first if they are not there yet.
      */
+    private void openNameScan() {
+        if (currentFeed == null || currentFeedSource == null) {
+            JOptionPane.showMessageDialog(this, tr("Please load a GTFS feed first."));
+            return;
+        }
+        new GtfsNameScanDialog(this, currentFeed, selectedProfile(), currentFeedSource.getFileName().toString(),
+            currentAgencies, allRoutes.stream().map(GtfsRoute::getRouteId).toList()).setVisible(true);
+    }
+
     private void openStopChangesDialog() {
         if (currentFeed == null || currentFeedId == null) {
             JOptionPane.showMessageDialog(this,
