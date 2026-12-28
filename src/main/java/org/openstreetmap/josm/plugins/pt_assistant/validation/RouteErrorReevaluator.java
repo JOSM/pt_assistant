@@ -81,6 +81,10 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         // stops that are not in the order of the ways: there is one such error for a route, told by its message
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_ORDER), TestError::getMessage,
             RouteErrorReevaluator::stopOrderErrors),
+        // a route that has the stops of both directions
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_BOTH_DIRECTIONS), TestError::getCode,
+            route -> canCheck(route) ? PTAssistantValidatorTest.bothDirectionsErrors(new PTAssistantValidatorTest(), route)
+                : null),
         // a way that is passed against its oneway direction, told by the ways it highlights
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_DIRECTION),
             error -> new HashSet<Object>(error.getHighlighted()), RouteErrorReevaluator::directionErrors),

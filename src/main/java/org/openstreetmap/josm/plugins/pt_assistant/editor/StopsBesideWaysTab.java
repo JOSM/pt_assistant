@@ -432,9 +432,9 @@ public final class StopsBesideWaysTab extends JPanel {
             found.put(bar, new ArrayList<>());
         }
         for (Component c : from.getComponents()) {
-            // this tab is only for routes that are PTv2 already
+            // this tab is only for routes that are PTv2 already: these are only converted if they have both directions
             if (c instanceof AbstractButton button && button.getAction() != null
-                    && !(button.getAction() instanceof ConvertToV2Action)) {
+                    && !(button.getAction() instanceof ConvertToV2Action convert && !convert.isEnabled())) {
                 found.get(EditorButton.of(button.getAction()).bar()).add(button);
             }
         }

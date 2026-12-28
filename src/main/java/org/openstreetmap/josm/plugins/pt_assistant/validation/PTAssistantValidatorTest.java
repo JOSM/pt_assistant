@@ -29,6 +29,7 @@ import org.openstreetmap.josm.gui.progress.ProgressMonitor;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.IncompleteMembersDownloadRunnable;
+import org.openstreetmap.josm.plugins.pt_assistant.data.BothDirections;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
@@ -77,6 +78,7 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_STUB_GAP = 37_076;
     public static final int ERROR_CODE_ROUTE_MASTER_MEMBER = 37_077;
     public static final int ERROR_CODE_STOP_ORDER = 37_078;
+    public static final int ERROR_CODE_BOTH_DIRECTIONS = 37_079;
 
     private List<org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry> loadedGpxTracks =
         List.of();
@@ -186,6 +188,8 @@ public class PTAssistantValidatorTest extends Test {
             this.errors.addAll(GpxItineraryChecker.checkRelation(this, r, loadedGpxTracks));
         }
 
+        this.errors.addAll(bothDirectionsErrors(this, r));
+
         proceedWithSorting(r);
 
         // This allows to modify the route before the sorting and
@@ -196,6 +200,20 @@ public class PTAssistantValidatorTest extends Test {
         // this.proceedAfterWayCheckerErrors(r);
         // }
 
+    }
+
+    /**
+     * Finds whether a route has the stops of both directions.
+     *
+     * @param test the test that reports the error
+     * @param route a route
+     * @return one error, or none
+     */
+    static List<TestError> bothDirectionsErrors(Test test, Relation route) {
+        return BothDirections.of(route).map(both -> TestError.builder(test, Severity.WARNING, ERROR_CODE_BOTH_DIRECTIONS)
+            .message(tr("PT: Route has the stops of both directions"),
+                tr("The button \"Convert to PTv2\" in the relation editor splits it into two routes"))
+            .primitives(route).build()).stream().toList();
     }
 
     /**

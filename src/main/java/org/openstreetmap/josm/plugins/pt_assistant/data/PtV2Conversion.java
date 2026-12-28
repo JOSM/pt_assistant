@@ -31,6 +31,7 @@ public final class PtV2Conversion {
 
     private final Relation original;
     private final Relation route;
+    private final BothDirections bySide;
     private Relation opposite;
     private Relation routeMaster;
     private boolean newRouteMaster;
@@ -46,6 +47,16 @@ public final class PtV2Conversion {
         this.route = new Relation(original);
         RouteUtils.setPTRouteVersion(route, "2");
         prepare.accept(route);
+        this.bySide = BothDirections.of(route).orElse(null);
+    }
+
+    /**
+     * Returns the directions, if no roles tell them apart, but the side of the road does.
+     *
+     * @return the directions, or null
+     */
+    public BothDirections getBySide() {
+        return bySide;
     }
 
     /**
@@ -68,7 +79,7 @@ public final class PtV2Conversion {
      */
     public void split(boolean withOpposite, boolean withRouteMaster, Consumer<Relation> finish) {
         List<RelationMember> all = route.getMembers();
-        route.setMembers(direction(all, "backward"));
+        route.setMembers(bySide != null ? bySide.members(1) : direction(all, "backward"));
         finish.accept(route);
         if (!withOpposite) {
             return;
@@ -77,7 +88,8 @@ public final class PtV2Conversion {
         opposite.clearOsmMetadata();
         opposite.put("from", route.get("to"));
         opposite.put("to", route.get("from"));
-        opposite.setMembers(reversed(direction(all, "forward")));
+        opposite.put("name", swapped(route.get("name"), route.get("from"), route.get("to")));
+        opposite.setMembers(bySide != null ? bySide.members(-1) : reversed(direction(all, "forward")));
         finish.accept(opposite);
         if (withRouteMaster) {
             Relation present = routeMasterOf(original);
@@ -91,6 +103,20 @@ public final class PtV2Conversion {
             }
             routeMaster.addMember(new RelationMember("", opposite));
         }
+    }
+
+    /** Returns the name with from and to in each other's place, or as it is if it does not have each of them once. */
+    static String swapped(String name, String from, String to) {
+        if (name == null || from == null || to == null || from.isEmpty() || to.isEmpty()) {
+            return name;
+        }
+        int start = name.indexOf(from);
+        int end = name.lastIndexOf(to);
+        if (start < 0 || end < start + from.length() || name.lastIndexOf(from) != start || name.indexOf(to) != end) {
+            return name;
+        }
+        return name.substring(0, start) + to + name.substring(start + from.length(), end) + from
+            + name.substring(end + to.length());
     }
 
     /**
@@ -110,6 +136,17 @@ public final class PtV2Conversion {
             }
         }
         return out;
+    }
+
+    /**
+     * Returns whether a role tells for which direction a stop is.
+     *
+     * @param role the role of a member
+     * @return true for roles such as backward_stop
+     */
+    static boolean isForOneDirection(String role) {
+        Matcher matcher = OLD_ROLE.matcher(role);
+        return matcher.matches() && matcher.group(1) != null;
     }
 
     /** Returns the stops in the opposite order, each with its stop_position first, and then the other members. */
