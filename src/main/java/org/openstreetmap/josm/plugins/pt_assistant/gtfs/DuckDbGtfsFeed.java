@@ -29,6 +29,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsShapePoint;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
@@ -43,6 +44,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
 public class DuckDbGtfsFeed {
 
     private static final String UNIT_SEP = "\u001F";
+    /** Stops with the same name this close together belong to the same place. */
+    private static final double NAMESAKE_METRES = VariantCalls.SAME_PLACE_METRES;
     private static final Pattern SAFE_TABLE_NAME = Pattern.compile("[A-Za-z0-9_]+");
     private volatile Map<String, GtfsVia.Use> stationUse;
     private final Path directory;
@@ -342,6 +345,38 @@ public class DuckDbGtfsFeed {
             return result;
         }
         return loadStopsWhere(" WHERE CAST(stop_id AS VARCHAR) IN (" + sqlStringInClause(stopIds) + ")");
+    }
+
+    /**
+     * Reads stops, and the other ones with the same name near them: the feed may have one for each side of the street.
+     *
+     * @param stopIds the stop_ids
+     * @return the stops by stop_id
+     * @throws SQLException if the feed cannot be read
+     */
+    public Map<String, GtfsStop> loadStopsAndNamesakes(Collection<String> stopIds) throws SQLException {
+        Map<String, GtfsStop> stops = loadStops(stopIds);
+        Map<String, List<LatLon>> places = new HashMap<>();
+        for (GtfsStop stop : stops.values()) {
+            if (stop.hasValidCoords() && !stop.getStopName().isEmpty()) {
+                places.computeIfAbsent(stop.getStopName(), k -> new ArrayList<>())
+                    .add(new LatLon(stop.getLat(), stop.getLon()));
+            }
+        }
+        if (places.isEmpty()) {
+            return stops;
+        }
+        // a station or an entrance is not a place where a vehicle stops
+        String onlyStops = hasColumn("stops", "location_type")
+            ? " AND COALESCE(TRY_CAST(location_type AS INTEGER), 0) = 0" : "";
+        loadStopsWhere(" WHERE CAST(stop_name AS VARCHAR) IN (" + sqlStringInClause(places.keySet()) + ")" + onlyStops)
+            .forEach((id, stop) -> {
+                if (stop.hasValidCoords() && places.getOrDefault(stop.getStopName(), List.of()).stream()
+                    .anyMatch(at -> at.greatCircleDistance(new LatLon(stop.getLat(), stop.getLon())) <= NAMESAKE_METRES)) {
+                    stops.putIfAbsent(id, stop);
+                }
+            });
+        return stops;
     }
 
     /**

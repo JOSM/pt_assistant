@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiPredicate;
 
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -74,16 +75,49 @@ public final class GtfsRouteMatcher {
         }
     }
 
+    /**
+     * Returns whether the member is a stop of its route where passengers wait: it has the role platform, or the role
+     * stop (as in a version 1 route) on a pole or platform beside the road. Such a pole is only a double of the
+     * platform when that comes next in the route.
+     *
+     * @param members the members of a route
+     * @param index which of them to look at
+     */
+    static boolean isPlatformMember(List<RelationMember> members, int index) {
+        RelationMember member = members.get(index);
+        String role = member.getRole() == null ? "" : member.getRole();
+        if (PLATFORM_ROLES.contains(role)) {
+            return true;
+        }
+        if (!role.isEmpty() && !role.startsWith("stop") || !GtfsOsmIntegrator.isOsmPlatform(member.getMember())) {
+            return false;
+        }
+        RelationMember next = index + 1 < members.size() ? members.get(index + 1) : null;
+        if (next == null || !PLATFORM_ROLES.contains(next.getRole())) {
+            return true;
+        }
+        String name = member.getMember().get("name");
+        String nextName = next.getMember().get("name");
+        return name != null && nextName != null && !name.equals(nextName);
+    }
+
+    /**
+     * Returns the platforms a route calls at.
+     *
+     * @param relation the OSM route, or null
+     * @return its platforms, in the order of the members
+     */
     public static List<PlatformKey> platformSequence(Relation relation) {
         List<PlatformKey> result = new ArrayList<>();
         if (relation == null) {
             return result;
         }
-        for (RelationMember member : relation.getMembers()) {
-            String role = member.getRole();
-            if (role == null || !PLATFORM_ROLES.contains(role)) {
+        List<RelationMember> members = relation.getMembers();
+        for (int i = 0; i < members.size(); i++) {
+            if (!isPlatformMember(members, i)) {
                 continue;
             }
+            RelationMember member = members.get(i);
             long id = member.getUniqueId();
             if (id == 0) {
                 continue;
@@ -94,12 +128,21 @@ public final class GtfsRouteMatcher {
     }
 
     public static <T> int orderedOverlap(List<T> left, List<T> right) {
+        return orderedOverlap(left, right, Objects::equals);
+    }
+
+    /** Returns how many calls of a variant a route has too, in that order, each at one of the platforms it can be at. */
+    static int sharedCalls(List<Set<PlatformKey>> calls, List<PlatformKey> ofRoute) {
+        return orderedOverlap(calls, ofRoute, Set::contains);
+    }
+
+    private static <L, R> int orderedOverlap(List<L> left, List<R> right, BiPredicate<L, R> same) {
         int[] lengths = new int[right.size() + 1];
-        for (T leftItem : left) {
+        for (L leftItem : left) {
             int diagonal = 0;
             for (int j = 0; j < right.size(); j++) {
                 int previous = lengths[j + 1];
-                lengths[j + 1] = Objects.equals(leftItem, right.get(j))
+                lengths[j + 1] = same.test(leftItem, right.get(j))
                     ? diagonal + 1
                     : Math.max(lengths[j], previous);
                 diagonal = previous;
@@ -128,7 +171,19 @@ public final class GtfsRouteMatcher {
         Map<String, GtfsRoute> routesById,
         GtfsOperatorProfile profile
     ) {
-        return matchRoutes(variants, variantPlatforms, relations, routesById, profile, false);
+        return matchCalls(variants, variantPlatforms.stream().map(l -> l.stream().map(Set::of).toList()).toList(),
+            relations, routesById, profile);
+    }
+
+    /**
+     * As {@link #matchRoutes(List, List, List, Map, GtfsOperatorProfile)}, for stops that can be at one of several
+     * platforms.
+     *
+     * @param variantCalls for each variant the platforms each of its stops can be, see {@link VariantCalls}
+     */
+    static int[] matchCalls(List<GtfsVariant> variants, List<List<Set<PlatformKey>>> variantCalls,
+        List<Relation> relations, Map<String, GtfsRoute> routesById, GtfsOperatorProfile profile) {
+        return matchRoutes(variants, variantCalls, relations, routesById, profile, false);
     }
 
     /**
@@ -136,12 +191,12 @@ public final class GtfsRouteMatcher {
      * number of the line and at least half of the stops, and another operator. Whether such a route is the same line is
      * for the mapper to say.
      */
-    static int[] matchRoutesOfOtherOperators(List<GtfsVariant> variants, List<List<PlatformKey>> variantPlatforms,
+    static int[] matchRoutesOfOtherOperators(List<GtfsVariant> variants, List<List<Set<PlatformKey>>> variantPlatforms,
         List<Relation> relations, Map<String, GtfsRoute> routesById, GtfsOperatorProfile profile) {
         return matchRoutes(variants, variantPlatforms, relations, routesById, profile, true);
     }
 
-    private static int[] matchRoutes(List<GtfsVariant> variants, List<List<PlatformKey>> variantPlatforms,
+    private static int[] matchRoutes(List<GtfsVariant> variants, List<List<Set<PlatformKey>>> variantPlatforms,
         List<Relation> relations, Map<String, GtfsRoute> routesById, GtfsOperatorProfile profile, boolean otherOperators) {
         if (variants.size() != variantPlatforms.size()) {
             throw new IllegalArgumentException("Expected a platform list for each GTFS variant");
@@ -221,7 +276,7 @@ public final class GtfsRouteMatcher {
             if (matches[i] >= 0) {
                 continue;
             }
-            List<PlatformKey> left = variantPlatforms.get(i);
+            List<Set<PlatformKey>> left = variantPlatforms.get(i);
             if (left.isEmpty()) {
                 continue;
             }
@@ -241,7 +296,7 @@ public final class GtfsRouteMatcher {
                 if (right.isEmpty()) {
                     continue;
                 }
-                int shared = orderedOverlap(left, right);
+                int shared = sharedCalls(left, right);
                 if (shared < 2 || 2 * shared < Math.min(left.size(), right.size())) {
                     continue;
                 }

@@ -12,6 +12,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
@@ -68,9 +69,10 @@ final class OtherOperatorRoutes {
             return List.of();
         }
         Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(data, profile);
-        List<List<PlatformKey>> platforms = new ArrayList<>();
+        List<List<Set<PlatformKey>>> platforms = new ArrayList<>();
         for (GtfsVariant variant : variants) {
-            platforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(variant, stops, platformsByRef, data, profile));
+            platforms.add(GtfsOsmIntegrator.resolveVariantCalls(variant, routesById.get(variant.getRouteId()), stops,
+                platformsByRef, data, profile));
         }
         int[] matches = GtfsRouteMatcher.matchRoutesOfOtherOperators(variants, platforms, relations, routesById, profile);
         List<Candidate> out = new ArrayList<>();
@@ -79,7 +81,7 @@ final class OtherOperatorRoutes {
                 Relation relation = relations.get(matches[i]);
                 List<PlatformKey> ofRoute = GtfsRouteMatcher.platformSequence(relation);
                 out.add(new Candidate(variants.get(i), relation,
-                    GtfsRouteMatcher.orderedOverlap(platforms.get(i), ofRoute), variants.get(i).getStopIds().size(),
+                    GtfsRouteMatcher.sharedCalls(platforms.get(i), ofRoute), variants.get(i).getStopIds().size(),
                     ofRoute.size()));
             }
         }
