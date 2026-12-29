@@ -1798,17 +1798,17 @@ public class GtfsBrowserDialog extends JFrame {
                 try {
                     List<GtfsReferenceSnapshot> captured = get();
                     captured.forEach(GtfsReferenceCapture::addLayer);
-                    statusLabel.setText(trn("GTFS references saved for {0} line.",
-                        "GTFS references saved for {0} lines.",
+                    statusLabel.setText(trn("The GTFS layer of {0} line is ready.",
+                        "The GTFS layers of {0} lines are ready.",
                         captured.size(), captured.size()));
                     proceed(k);
                 } catch (Exception e) {
                     giveUp(k);
                     Logging.warn(e);
-                    statusLabel.setText(tr("Could not create GTFS references."));
+                    statusLabel.setText(tr("Could not create the GTFS layers."));
                     JOptionPane.showMessageDialog(GtfsBrowserDialog.this,
-                        tr("Could not create GTFS references:\n{0}", e.getMessage()),
-                        tr("GTFS Reference Error"), JOptionPane.ERROR_MESSAGE);
+                        tr("Could not create the GTFS layers:\n{0}", e.getMessage()),
+                        tr("GTFS layers"), JOptionPane.ERROR_MESSAGE);
                 }
             }
         }.execute();

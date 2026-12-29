@@ -60,7 +60,7 @@ public final class GtfsLoadChoicesDialog extends JDialog {
         super(owner, tr("Load / Apply Selected Variants"), ModalityType.APPLICATION_MODAL);
         this.osmBox = new JCheckBox(tr("Load OSM data (stops, routes, route masters, stop areas)"), initial.loadOsm());
         this.gpxBox = new JCheckBox(tr("Load GPX tracks"), initial.loadGpx());
-        this.referenceBox = new JCheckBox(tr("Create GTFS reference layer"), initial.createReference());
+        this.referenceBox = new JCheckBox(tr("Show GTFS data as a layer"), initial.createReference());
         this.applyBox = new JCheckBox(tr("Create / update OSM routes (route_master + routes)"), initial.applyOsm());
         this.selectBox = new JCheckBox(tr("Select matched OSM relations"), initial.selectOsm());
         this.rememberBox = new JCheckBox(tr("Remember choices"), initial.remember());

@@ -96,6 +96,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.TrackRoa
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton.Bar;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Problem;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Row;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceLookup;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.LegLanePlanner;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopWayFetcher;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -161,13 +162,7 @@ public final class StopsBesideWaysTab extends JPanel {
                 page = page.getParent();
             }
             return tools == null || selectionTools == null ? null : new Original(tabs, page, vertical,
-                vertical.getTopComponent(), horizontal, panel, role, tools, selectionTools, windowTools(tabs));
-        }
-
-        /** Returns the buttons at the top of the window; null if they are not there. */
-        private static JToolBar windowTools(JTabbedPane tabs) {
-            return tabs.getParent() != null && tabs.getParent().getLayout() instanceof BorderLayout layout
-                && layout.getLayoutComponent(BorderLayout.NORTH) instanceof JToolBar bar ? bar : null;
+                vertical.getTopComponent(), horizontal, panel, role, tools, selectionTools, EditorTopRow.of(tabs));
         }
 
         private static <T> T ancestor(Class<T> type, Component c) {
@@ -320,7 +315,7 @@ public final class StopsBesideWaysTab extends JPanel {
             relationTools.setBorder(BorderFactory.createEmptyBorder());
             relationTools.setOpaque(false);
             relationTools.setVisible(false);
-            original.windowTools().add(relationTools);
+            EditorTopRow.add(original.windowTools(), relationTools);
         }
         fill(windowHasTools ? relationTools : memberTools, buttons.get(Bar.RELATION));
         if (!windowHasTools) {
@@ -434,7 +429,9 @@ public final class StopsBesideWaysTab extends JPanel {
         for (Component c : from.getComponents()) {
             // this tab is only for routes that are PTv2 already: these are only converted if they have both directions
             if (c instanceof AbstractButton button && button.getAction() != null
-                    && !(button.getAction() instanceof ConvertToV2Action convert && !convert.isEnabled())) {
+                    && !(button.getAction() instanceof ConvertToV2Action convert && !convert.isEnabled())
+                    // these are in the row at the top already, for all tabs
+                    && !(original.windowTools() != null && GtfsReferenceLookup.isInTopRow(button.getAction()))) {
                 found.get(EditorButton.of(button.getAction()).bar()).add(button);
             }
         }
