@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
 
 import javax.swing.JOptionPane;
@@ -136,6 +137,82 @@ public final class StopAreaCreator {
             }
         }
         apply(ds, plans, excluded, asked);
+    }
+
+    /**
+     * Writes what was changed in the form of a stop, and makes the relation that it is to have, as one command.
+     *
+     * @param layer the layer it is in
+     * @param form the form
+     * @param values what is in the form
+     */
+    static void createWith(OsmDataLayer layer, StopForm form, StopForm.Values values) {
+        List<OsmPrimitive> stops = form.objects();
+        MainApplication.worker.submit(() -> {
+            DataSet around;
+            try {
+                around = StopSurroundingsFetcher.fetch(stops, StopAreas.GROUP_METRES, StopAreas.FURNITURE_METRES);
+            } catch (IOException | RuntimeException e) {
+                Logging.warn(e);
+                around = null;
+            }
+            DataSet found = around;
+            GuiHelper.runInEDT(() -> {
+                if (!MainApplication.getLayerManager().containsLayer(layer)
+                        || stops.stream().anyMatch(p -> !p.isUsable() || p.getDataSet() != layer.getDataSet())) {
+                    return;
+                }
+                if (found != null) {
+                    layer.mergeFrom(found);
+                }
+                StopForm now = form.refreshed();
+                Command command = withArea(layer.getDataSet(), now, values, found == null ? null : now.missingArea(),
+                    doubts -> StopAreaReview.ask(MainApplication.getMainFrame(), doubts));
+                if (command != null) {
+                    UndoRedoHandler.getInstance().add(command);
+                }
+                if (found == null) {
+                    say(tr("The stop was saved, but no stop area was made, as what is around the stop could not be "
+                        + "downloaded. Choose ''{0}'' to try again.", tr("Create stop areas")), JOptionPane.WARNING_MESSAGE);
+                }
+            });
+        });
+    }
+
+    /**
+     * Returns the command for the form of a stop and for the relation that it is to have.
+     *
+     * @param ds the data it is in, with what is around it
+     * @param form the form
+     * @param values what is in the form
+     * @param style which relation it gets, or null for none
+     * @param review asks about the members that are not certain; returns the ones to leave out, or null for no relation
+     * @return the command, not executed; null if there is nothing to do
+     */
+    static Command withArea(DataSet ds, StopForm form, StopForm.Values values, StopAreaStyle style,
+            UnaryOperator<List<StopAreas.Doubt>> review) {
+        Command stop = form.command(values);
+        if (style == null) {
+            return stop;
+        }
+        List<Command> commands = new ArrayList<>();
+        // the relation depends on what the form changes, such as the name and the stop_position
+        if (stop != null) {
+            commands.add(stop);
+            stop.executeCommand();
+        }
+        try {
+            StopAreas plan = StopAreas.of(ds, form.objects(), style);
+            List<StopAreas.Doubt> excluded = plan.doubts().isEmpty() ? List.of() : review.apply(plan.doubts());
+            if (excluded != null) {
+                commands.addAll(plan.outcome(excluded).commands());
+            }
+        } finally {
+            if (stop != null) {
+                stop.undoCommand();
+            }
+        }
+        return commands.isEmpty() ? null : new SequenceCommand(ds, tr("Customize stop"), commands, false);
     }
 
     /** Executes the commands as one that can be undone, and tells what was done. */

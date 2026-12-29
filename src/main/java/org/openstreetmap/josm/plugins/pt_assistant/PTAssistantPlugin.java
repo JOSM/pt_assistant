@@ -29,7 +29,6 @@ import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorAction
 import org.openstreetmap.josm.gui.preferences.PreferenceSetting;
 import org.openstreetmap.josm.plugins.Plugin;
 import org.openstreetmap.josm.plugins.PluginInformation;
-import org.openstreetmap.josm.plugins.customizepublictransportstop.CustomizeStopAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.AddStopPositionAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CompareRoutesWithGpxAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.ConvertToV2Action;
@@ -58,6 +57,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTViewMode;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTVisualizationDialog;
+import org.openstreetmap.josm.plugins.pt_assistant.stoparea.CustomizeStopAction;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.BicycleFootRouteValidatorTest;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.OnewayValidationReevaluator;
@@ -200,7 +200,7 @@ public class PTAssistantPlugin extends Plugin {
         MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.stoparea.AreaSettingsAction());
         menu.add(createViewModeMenu());
         menu.addSeparator();
-        MainMenu.add(menu, CustomizeStopAction.createCustomizeStopAction());
+        MainMenu.add(menu, new CustomizeStopAction());
     }
 
     private static JMenu createViewModeMenu() {
