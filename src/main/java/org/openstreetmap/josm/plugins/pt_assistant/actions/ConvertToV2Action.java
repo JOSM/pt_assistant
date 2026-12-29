@@ -33,6 +33,7 @@ import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.data.BothDirections;
 import org.openstreetmap.josm.plugins.pt_assistant.data.EndStopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PtV2Conversion;
+import org.openstreetmap.josm.plugins.pt_assistant.data.RoundTrip;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorTags;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
@@ -110,10 +111,13 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
 
     private static void convert(GenericRelationEditor editor, Relation route) {
         BothDirections both = BothDirections.of(route).map(BothDirections::withMissingRoads).orElse(null);
+        RoundTrip trip = both == null ? RoundTrip.of(route).orElse(null) : null;
+        if (trip != null) {
+            convert(editor, route, trip);
+            return;
+        }
         Questions questions = new Questions(route, PtV2Conversion.routeMasterOf(route), both);
-        Object[] buttons = {tr("Convert"), tr("Cancel")};
-        if (JOptionPane.showOptionDialog(editor, questions, tr("Convert to PTv2"), JOptionPane.DEFAULT_OPTION,
-                JOptionPane.PLAIN_MESSAGE, null, buttons, buttons[0]) != 0) {
+        if (!isConfirmed(editor, questions)) {
             return;
         }
         PtV2Conversion conversion = new PtV2Conversion(route, r -> {
@@ -127,14 +131,43 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
             if (conversion.getBySide() == null) {
                 SortPTRouteMembersAction.sortOnTheRightSide(r);
             }
-            if (GtfsOperatorProfile.wantsEndStopRoles().test(r)) {
-                r.setMembers(EndStopRoles.assign(r.getMembers()));
-            }
+            assignEndStopRoles(r);
         });
+        carryOut(editor, route, conversion, questions.routeMaster.isSelected());
+    }
+
+    /** Converts a route that is one trip there and back. Its ways and stops are in order, so nothing is sorted. */
+    private static void convert(GenericRelationEditor editor, Relation route, RoundTrip trip) {
+        RoundTripQuestions questions = new RoundTripQuestions(route, trip);
+        if (!isConfirmed(editor, questions)) {
+            return;
+        }
+        PtV2Conversion conversion = new PtV2Conversion(route, r -> { });
+        if (questions.split.isSelected()) {
+            conversion.split(trip, questions.turn(), questions.routeMaster.isSelected(), ConvertToV2Action::assignEndStopRoles);
+        } else {
+            conversion.keep(trip, ConvertToV2Action::assignEndStopRoles);
+        }
+        carryOut(editor, route, conversion, questions.routeMaster.isSelected());
+    }
+
+    private static boolean isConfirmed(GenericRelationEditor editor, JPanel questions) {
+        Object[] buttons = {tr("Convert"), tr("Cancel")};
+        return JOptionPane.showOptionDialog(editor, questions, tr("Convert to PTv2"), JOptionPane.DEFAULT_OPTION,
+            JOptionPane.PLAIN_MESSAGE, null, buttons, buttons[0]) == 0;
+    }
+
+    private static void assignEndStopRoles(Relation route) {
+        if (GtfsOperatorProfile.wantsEndStopRoles().test(route)) {
+            route.setMembers(EndStopRoles.assign(route.getMembers()));
+        }
+    }
+
+    private static void carryOut(GenericRelationEditor editor, Relation route, PtV2Conversion conversion, boolean withMaster) {
         UndoRedoHandler.getInstance().add(conversion.command());
         editor.reloadDataFromRelation();
         if (conversion.getOpposite() != null) {
-            if (questions.routeMaster.isSelected()) {
+            if (withMaster) {
                 open(PtV2Conversion.routeMasterOf(route)).toBack();
             }
             open(conversion.getOpposite());
@@ -179,15 +212,7 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
             boolean canFlip = !PtV2Conversion.flipped(route).isEmpty();
             // with another route in the route_master, the opposite direction is probably there already
             opposite.setSelected(both != null || present == null || present.getMembersCount() < 2);
-            Relation ofLine = present == null ? PtV2Conversion.routeMasterOfLine(route) : null;
-            if (present != null) {
-                routeMaster.setText(tr("Add the new route to the route_master"));
-            } else if (ofLine != null) {
-                routeMaster.setText(tr("Add both routes to the route_master \"{0}\" ({1})", name(ofLine),
-                    trn("{0} route", "{0} routes", ofLine.getMembersCount(), ofLine.getMembersCount())));
-            } else {
-                routeMaster.setText(tr("Put both routes in a new route_master"));
-            }
+            routeMaster.setText(routeMasterText(route, present));
             routeMaster.setSelected(true);
             flipOpposite.setSelected(canFlip);
             if (both == null) {
@@ -219,6 +244,17 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
                 + "A GPX layer keeps what the route was. The routing helper can then add the missing ways again."), 22);
         }
 
+        /** Returns what happens to the route_master if the route becomes two. */
+        static String routeMasterText(Relation route, Relation present) {
+            Relation ofLine = present == null ? PtV2Conversion.routeMasterOfLine(route) : null;
+            if (present != null) {
+                return tr("Add the new route to the route_master");
+            }
+            return ofLine == null ? tr("Put both routes in a new route_master")
+                : tr("Add both routes to the route_master \"{0}\" ({1})", name(ofLine),
+                    trn("{0} route", "{0} routes", ofLine.getMembersCount(), ofLine.getMembersCount()));
+        }
+
         private void describe(BothDirections both) {
             text(tr("This route has the stops of both directions. The side of the road that they are on tells which "
                 + "ones are for the way back."), 0);
@@ -231,7 +267,7 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
             }
         }
 
-        private static String name(OsmPrimitive stop) {
+        static String name(OsmPrimitive stop) {
             return stop.hasKey("name") ? stop.get("name") : stop.getDisplayName(DefaultNameFormatter.getInstance());
         }
 
@@ -256,18 +292,23 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
         }
 
         /** Returns the tags of a route that can change, one on each line. */
-        private static String tagsOf(Relation route) {
+        static String tagsOf(Relation route) {
             return Stream.of("from", "to", "via", "name", "note").filter(route::hasKey).map(key -> key + "=" + route.get(key))
                 .collect(Collectors.joining("\n"));
         }
 
         private JTextArea text(String text, int indent) {
+            return addText(this, text, indent);
+        }
+
+        /** Adds a text that is as high as it has to be. */
+        static JTextArea addText(JPanel panel, String text, int indent) {
             JTextArea area = WizardDialog.text(text);
             area.setColumns(40);
             // a text area only knows its height at the width it has
             area.setSize(480 - indent, Short.MAX_VALUE);
             area.setPreferredSize(area.getPreferredSize());
-            add(area, GBC.eol().fill(GBC.HORIZONTAL).insets(indent, 0, 0, 0));
+            panel.add(area, GBC.eol().fill(GBC.HORIZONTAL).insets(indent, 0, 0, 0));
             return area;
         }
     }

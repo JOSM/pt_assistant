@@ -103,6 +103,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.ConvertToV2Action;
 import org.openstreetmap.josm.plugins.pt_assistant.data.BothDirections;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.data.TurningLoop;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWaysTab;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
@@ -118,6 +119,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopAdjacency;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.DialogUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
@@ -192,6 +194,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     String notice = null;
     List<Node> backNodes = new ArrayList<>();
     private final Set<Node> downloadedFrontiers = new HashSet<>();
+    /** The ways with a turning loop that the mapper was asked about. */
+    private final Set<Way> loopsAsked = new HashSet<>();
     private final Set<Way> mendedWays = new LinkedHashSet<>();
     private final Map<Way, Way> previewSources = new HashMap<>();
     /** The GPX track of this route, if one is loaded; guides the ranking of the choices. */
@@ -420,6 +424,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             selectionFirst = false;
             currentIndex = 0;
             downloadedFrontiers.clear();
+            loopsAsked.clear();
             mendedWays.clear();
             mendedWays.addAll(repairedBefore);
             previewSources.clear();
@@ -2136,6 +2141,55 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
+     * Offers to split the way at an index if it has a turning loop at its end: in one piece, the walk cannot go back
+     * over it. The route, and every other one with that way, gets the parts in the order in which they are driven.
+     */
+    private void splitTurningLoop(int index) {
+        Way way = members.get(index).getWay();
+        TurningLoop loop = TurningLoop.of(way).orElse(null);
+        // further down the list the parts of the first time would change the index
+        if (loop == null || members.subList(0, index).stream().anyMatch(m -> m.refersTo(way)) || !loopsAsked.add(way)
+                || !askSplitLoop(loop)) {
+            return;
+        }
+        save();
+        Command split = loop.split();
+        if (split == null) {
+            return;
+        }
+        Set<OsmPrimitive> before = new HashSet<>(way.getDataSet().getWays());
+        UndoRedoHandler.getInstance().add(split);
+        reloadEditor();
+        syncMembersWithEditor();
+        List<Way> parts = Stream.concat(Stream.of(way), way.getDataSet().getWays().stream().filter(w -> !before.contains(w)))
+            .toList();
+        remapStopWays(Map.of(way, parts));
+        if (mendedWays.contains(way)) {
+            mendedWays.addAll(parts);
+        }
+        currentIndex = index;
+        if (!loop.join().equals(currentNode)) {
+            // the route starts in the loop, or it is not known yet how it goes over the road
+            currentNode = null;
+        }
+    }
+
+    /** Shows a way with a turning loop and asks whether to split it. */
+    boolean askSplitLoop(TurningLoop loop) {
+        loop.way().getDataSet().setSelected(loop.way());
+        AutoScaleAction.zoomTo(List.of(loop.way()));
+        int routes = loop.routes().size();
+        String message = tr("{0} has a turning loop at its end, and both are one way.\n"
+            + "Split it into the road and two halves of the loop? Then the route can go up the road, around the loop\n"
+            + "and back over the road.", names(List.of(loop.way())))
+            + "\n" + trn("{0} route has this way: it gets the parts in the order in which they are driven.",
+                "{0} routes have this way: they get the parts in the order in which they are driven.", routes, routes)
+            + loop.stopWithoutPosition().map(stop -> "\n" + tr("The loop is split at the stop {0}, which gets a stop_position.",
+                stop.getDisplayName(DefaultNameFormatter.getInstance()))).orElse("");
+        return DialogUtils.showYesNoQuestion(MainApplication.getMainFrame(), tr("Split a turning loop"), message);
+    }
+
+    /**
      * After a split the relation editor may have reloaded its member table, as the split changed the relation: the
      * helper's list follows it, so the walk and the plans use the same members as the editor lists.
      */
@@ -2658,6 +2712,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
         }
         if (i < members.size() && isRouteWayMember(members.get(i))) {
+            splitTurningLoop(i);
             Way way = members.get(i).getWay();
             if (currentNode == null) {
                 Node inferred = inferExitNodeFromPrevious(members, i, way);

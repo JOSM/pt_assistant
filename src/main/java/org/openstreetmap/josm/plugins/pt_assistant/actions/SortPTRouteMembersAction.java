@@ -3,10 +3,8 @@ package org.openstreetmap.josm.plugins.pt_assistant.actions;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
 
-import java.awt.GridBagLayout;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -17,11 +15,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.function.Function;
 
-import javax.swing.BorderFactory;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
-import javax.swing.JPanel;
 
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
@@ -33,7 +29,6 @@ import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
-import org.openstreetmap.josm.data.osm.visitor.BoundingXYVisitor;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
@@ -54,7 +49,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
-import org.openstreetmap.josm.tools.GBC;
 import org.openstreetmap.josm.tools.I18n;
 import org.openstreetmap.josm.tools.ImageProvider;
 import org.openstreetmap.josm.tools.Logging;
@@ -75,6 +69,8 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
 
     private final GenericRelationEditor editor;
     public static boolean zooming = true;
+    /** Asks about a stop that the route cannot serve; it gets the number of the stop. */
+    static Function<String, UnservedStops.Answer> stopQuestion = UnservedStops::ask;
     public static HashMap<Long, String> stopOrderMap = new HashMap<>();
     public static LatLon locat = null;
     public static boolean rightSide = true;
@@ -267,9 +263,11 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
             rel.setMembers(oldMembers);
             return;
         }
-        Optional<List<RelationMember>> alongWays = sortedAlongWays(rel, oldMembers, wayMembers, others);
+        UnservedStops unserved = new UnservedStops(stopQuestion);
+        Optional<List<RelationMember>> alongWays = sortedAlongWays(rel, oldMembers, wayMembers, others, unserved);
         if (alongWays.isPresent()) {
             rel.setMembers(alongWays.get());
+            unserved.report();
             return;
         }
         // couple together stop positions and platforms that are part of the same
@@ -464,13 +462,13 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                         List<PTStop> stp;
                         stp = LeftSideStops.get(curr);
                         if (stp != null) {
-                            Collection<Node> pt = new ArrayList<>();
+                            unserved.forgetPlaces();
                             if (stp.size() > 1)
                                 stp = sortSameWayStops(stp, curr, prev, next);
                             stp.forEach(stop -> {
                                 if (stop != null) {
                                     OsmPrimitive shown = stop.getPlatform() != null ? stop.getPlatform() : stop.getNode();
-                                    if (!askToRemove(shown, stop.getUniqueId(), pt)) {
+                                    if (!unserved.remove(shown, stopOrderMap.get(stop.getUniqueId()))) {
                                         addStopToRelation(rel, stop);
                                     }
                                 }
@@ -497,6 +495,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
 
         wayMembers.forEach(rel::addMember);
         others.forEach(rel::addMember);
+        unserved.report();
     }
 
     /** Returns how many times a way of the route is not connected to the way before it. */
@@ -516,10 +515,11 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
      * @param listed the members as they were listed
      * @param ways the sorted ways
      * @param others the members that are neither ways nor stops
+     * @param unserved asks about the stops that the route cannot serve
      * @return the members, or empty if the stops have to be sorted by their ways alone
      */
     private static Optional<List<RelationMember>> sortedAlongWays(Relation route, List<RelationMember> listed,
-            List<RelationMember> ways, List<RelationMember> others) {
+            List<RelationMember> ways, List<RelationMember> others, UnservedStops unserved) {
         List<RelationMember> stops = listed.stream()
             .filter(rm -> PTStop.isPTPlatform(rm) || PTStop.isPTStopPosition(rm)).toList();
         List<RelationMember> members = new ArrayList<>(stops);
@@ -535,12 +535,11 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
         }
         List<RelationMember> sorted = new ArrayList<>(order.sorted());
         if (zooming && order.state() != StopOrder.State.WAYS_DIFFER) {
-            Collection<Node> asked = new ArrayList<>();
             Set<OsmPrimitive> seen = new LinkedHashSet<>();
             for (List<RelationMember> stop : order.stops()) {
                 RelationMember last = stop.get(stop.size() - 1);
                 if (isOnWrongSide(order, last) && seen.add(last.getMember())
-                        && askToRemove(last.getMember(), last.getUniqueId(), asked)) {
+                        && unserved.remove(last.getMember(), stopOrderMap.get(last.getUniqueId()))) {
                     // the stop_position can also belong to the platform across the road, so only where they are together
                     for (int at = Collections.indexOfSubList(sorted, stop); at >= 0; at = Collections.indexOfSubList(sorted, stop)) {
                         sorted.subList(at, at + stop.size()).clear();
@@ -549,33 +548,6 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
             }
         }
         return Optional.of(sorted);
-    }
-
-    /**
-     * Shows a stop that the route cannot serve, and asks whether to remove it from the route.
-     *
-     * @param stop the platform or stop_position
-     * @param id the id by which {@link #stopOrderMap} knows the stop
-     * @param shown the places of the stops asked about before; the place of this one is added
-     * @return whether the mapper wants it removed
-     */
-    private static boolean askToRemove(OsmPrimitive stop, long id, Collection<Node> shown) {
-        shown.add(stop instanceof Node node ? node : new Node(stop.getBBox().getCenter()));
-        BoundingXYVisitor bboxCalculator = new BoundingXYVisitor();
-        bboxCalculator.computeBoundingBox(shown);
-        for (int idx = 0; idx < 7; idx++) {
-            bboxCalculator.enlargeBoundingBox();
-        }
-        var map = MainApplication.getMap();
-        if (map != null && map.mapView != null) {
-            map.mapView.zoomTo(bboxCalculator);
-        }
-        final JPanel panel = new JPanel(new GridBagLayout());
-        panel.setBorder(BorderFactory.createEmptyBorder(0, 10, 10, 10));
-        panel.add(new JLabel(tr("{0} can not be served in this route relation, do you want to remove it?",
-            stopOrderMap.get(id))), GBC.eol().fill(GBC.HORIZONTAL));
-        panel.add(new JLabel("<html><br></html>"), GBC.eol().fill(GBC.HORIZONTAL));
-        return JOptionPane.showConfirmDialog(null, panel) == JOptionPane.YES_OPTION;
     }
 
     /** Whether the route only passes the stop on the side of the road where one cannot get on. */

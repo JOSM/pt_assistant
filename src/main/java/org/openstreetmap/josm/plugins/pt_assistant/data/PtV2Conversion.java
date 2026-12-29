@@ -36,7 +36,7 @@ public final class PtV2Conversion {
     private static final List<String> TAGS_OF_LINE = List.of("name", "ref", "operator", "network", "colour");
 
     /** What is between the places in a name such as "Bus 5: A - B - C". */
-    private static final Pattern SEPARATOR = Pattern.compile("\\s+[-\u2013\u2014]\\s+");
+    static final Pattern SEPARATOR = Pattern.compile("\\s+[-\u2013\u2014]\\s+");
 
     private final Relation original;
     private final Relation route;
@@ -157,22 +157,66 @@ public final class PtV2Conversion {
         opposite.setMembers(bySide != null ? bySide.members(-1) : reversed(direction(all, "forward")));
         finish.accept(opposite);
         if (withRouteMaster) {
-            presentRouteMaster = routeMasterOf(original);
-            boolean isMember = presentRouteMaster != null;
-            if (!isMember) {
-                presentRouteMaster = routeMasterOfLine(original);
-            }
-            routeMaster = presentRouteMaster == null ? new Relation() : new Relation(presentRouteMaster);
-            if (presentRouteMaster == null) {
-                routeMaster.put("type", "route_master");
-                routeMaster.put("route_master", original.get("route"));
-                TAGS_OF_LINE.stream().filter(original::hasKey).forEach(key -> routeMaster.put(key, original.get(key)));
-            }
-            if (!isMember) {
-                routeMaster.addMember(new RelationMember("", original));
-            }
-            routeMaster.addMember(new RelationMember("", opposite));
+            addToRouteMaster();
         }
+    }
+
+    /**
+     * Keeps a round trip as one route: its stops and ways stay in their order, and the stops get the roles of PTv2.
+     *
+     * @param trip the round trip
+     * @param finish gets the converted route
+     */
+    public void keep(RoundTrip trip, Consumer<Relation> finish) {
+        route.setMembers(withRoles(trip.members()));
+        finish.accept(route);
+    }
+
+    /**
+     * Splits a round trip where it turns: the converted route goes there, the new one goes on from there.
+     *
+     * @param trip the round trip
+     * @param turn the number of the stop where it is split, as in {@link RoundTrip#stops()}
+     * @param withRouteMaster whether both go in the route_master of the line, which is made if there is none
+     * @param finish gets the converted route and the new one
+     */
+    public void split(RoundTrip trip, int turn, boolean withRouteMaster, Consumer<Relation> finish) {
+        opposite = new Relation(route);
+        opposite.clearOsmMetadata();
+        trip.tags(turn, true).forEach(route::put);
+        trip.tags(turn, false).forEach(opposite::put);
+        route.setMembers(withRoles(trip.members(turn, true)));
+        opposite.setMembers(withRoles(trip.members(turn, false)));
+        finish.accept(route);
+        finish.accept(opposite);
+        if (withRouteMaster) {
+            addToRouteMaster();
+        }
+    }
+
+    private static List<RelationMember> withRoles(List<RelationMember> members) {
+        return members.stream().map(m -> {
+            String role = PTStop.isPTStopPosition(m) ? "stop" : PTStop.isPTPlatform(m) ? "platform" : "";
+            return m.getRole().startsWith(role) ? m : new RelationMember(role, m.getMember());
+        }).toList();
+    }
+
+    private void addToRouteMaster() {
+        presentRouteMaster = routeMasterOf(original);
+        boolean isMember = presentRouteMaster != null;
+        if (!isMember) {
+            presentRouteMaster = routeMasterOfLine(original);
+        }
+        routeMaster = presentRouteMaster == null ? new Relation() : new Relation(presentRouteMaster);
+        if (presentRouteMaster == null) {
+            routeMaster.put("type", "route_master");
+            routeMaster.put("route_master", original.get("route"));
+            TAGS_OF_LINE.stream().filter(original::hasKey).forEach(key -> routeMaster.put(key, original.get(key)));
+        }
+        if (!isMember) {
+            routeMaster.addMember(new RelationMember("", original));
+        }
+        routeMaster.addMember(new RelationMember("", opposite));
     }
 
     /**
