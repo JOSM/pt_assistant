@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.actions;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.Component;
 import java.awt.GridBagLayout;
@@ -108,7 +109,7 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
     }
 
     private static void convert(GenericRelationEditor editor, Relation route) {
-        BothDirections both = BothDirections.of(route).orElse(null);
+        BothDirections both = BothDirections.of(route).map(BothDirections::withMissingRoads).orElse(null);
         Questions questions = new Questions(route, PtV2Conversion.routeMasterOf(route), both);
         Object[] buttons = {tr("Convert"), tr("Cancel")};
         if (JOptionPane.showOptionDialog(editor, questions, tr("Convert to PTv2"), JOptionPane.DEFAULT_OPTION,
@@ -177,9 +178,16 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
             this.route = route;
             boolean canFlip = !PtV2Conversion.flipped(route).isEmpty();
             // with another route in the route_master, the opposite direction is probably there already
-            opposite.setSelected(present == null || present.getMembersCount() < 2);
-            routeMaster.setText(present == null ? tr("Put both routes in a new route_master")
-                : tr("Add the new route to the route_master"));
+            opposite.setSelected(both != null || present == null || present.getMembersCount() < 2);
+            Relation ofLine = present == null ? PtV2Conversion.routeMasterOfLine(route) : null;
+            if (present != null) {
+                routeMaster.setText(tr("Add the new route to the route_master"));
+            } else if (ofLine != null) {
+                routeMaster.setText(tr("Add both routes to the route_master \"{0}\" ({1})", name(ofLine),
+                    trn("{0} route", "{0} routes", ofLine.getMembersCount(), ofLine.getMembersCount())));
+            } else {
+                routeMaster.setText(tr("Put both routes in a new route_master"));
+            }
             routeMaster.setSelected(true);
             flipOpposite.setSelected(canFlip);
             if (both == null) {

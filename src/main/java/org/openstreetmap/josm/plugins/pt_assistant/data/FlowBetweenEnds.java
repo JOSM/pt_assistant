@@ -41,8 +41,9 @@ final class FlowBetweenEnds {
      * Prepares the network. Where there are gaps, the pieces are connected at the nodes closest to each other.
      *
      * @param ways the ways of a route, with all their nodes
+     * @param missing roads that the route takes too
      */
-    FlowBetweenEnds(Collection<Way> ways) {
+    FlowBetweenEnds(Collection<Way> ways, Collection<MissingRoads.Stretch> missing) {
         Set<Node> ends = new HashSet<>();
         for (Way way : ways) {
             List<Node> nodes = way.getNodes();
@@ -51,6 +52,11 @@ final class FlowBetweenEnds {
             }
             ends.add(way.firstNode());
             ends.add(way.lastNode());
+        }
+        for (MissingRoads.Stretch road : missing) {
+            connect(road.a(), road.b());
+            ends.add(road.a());
+            ends.add(road.b());
         }
         connectPieces(ends);
         closeLoops(ends);

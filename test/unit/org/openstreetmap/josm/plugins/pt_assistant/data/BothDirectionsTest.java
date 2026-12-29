@@ -187,6 +187,49 @@ class BothDirectionsTest {
         assertEquals(1, ds.getRelations().size());
     }
 
+    /** Adds a part of the route in the middle that has a stop on each side, but none of its ways. */
+    private List<Node> stopsWithoutWays(boolean downloaded) {
+        route.removeMembersFor(last);
+        ds.removePrimitive(last);
+        Node bend = node(50.01, 4.02);
+        Node corner = node(50.01, 4.03);
+        if (downloaded) {
+            way(join, bend);
+            way(corner, bend);
+            way(corner, east);
+        }
+        // the last way of the route is east of the gap
+        route.addMember(new RelationMember("", way(east, node(50, 4.05))));
+        for (Node n : List.of(south.get(3), north.get(3))) {
+            n.setCoor(new LatLon(n.lat(), 4.049));
+        }
+        List<Node> stops = List.of(stop("E", 50.005, 4.0202), stop("E", 50.005, 4.0198), stop("F", 50.0099, 4.025),
+            stop("F", 50.0101, 4.025));
+        stops.forEach(n -> route.addMember(new RelationMember("stop", n)));
+        return stops;
+    }
+
+    @Test
+    void roadsThatAreMissingInTheRouteTellTheDirectionToo() {
+        List<Node> more = stopsWithoutWays(true);
+        BothDirections found = BothDirections.of(route).orElseThrow();
+        assertEquals(4, found.inBoth().size());
+        BothDirections both = found.withMissingRoads();
+        assertEquals(List.of(), both.inBoth());
+        assertEquals(List.of(south.get(0), south.get(1), south.get(2), more.get(0), more.get(2), south.get(3)),
+            stops(both.members(1)));
+        assertEquals(List.of(north.get(3), more.get(3), more.get(1), north.get(2), north.get(1), north.get(0)),
+            stops(both.members(-1)));
+        assertEquals(3, ways(both.members(1)).size());
+    }
+
+    @Test
+    void stopsStayInBothIfTheirRoadIsNotDownloaded() {
+        List<Node> more = stopsWithoutWays(false);
+        BothDirections both = BothDirections.of(route).orElseThrow().withMissingRoads();
+        assertEquals(more.size(), both.inBoth().size());
+    }
+
     @Test
     void aNameWithoutBothEndsStaysAsItIs() {
         assertEquals("Bus 5", PtV2Conversion.swapped("Bus 5", "A", "D"));

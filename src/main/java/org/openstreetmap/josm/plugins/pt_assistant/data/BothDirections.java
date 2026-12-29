@@ -51,12 +51,13 @@ public final class BothDirections {
     /** A stop with the name of an end is the end if it is at least this part of the length of the route from the other. */
     private static final double NEAR_END = 0.8;
 
-    /** The place of a stop next to a segment of a way. */
-    private record Place(Way way, Node a, Node b, double metres, double beside) {
+    /** The place of a stop next to a segment of a way; that way can be missing in the route. */
+    private record Place(Way way, Node a, Node b, double metres, double beside, boolean missing) {
     }
 
     private final Relation route;
     private final List<Way> ways;
+    private final List<MissingRoads.Stretch> missing;
     private final FlowBetweenEnds flow;
     private final Map<OsmPrimitive, Place> places = new LinkedHashMap<>();
     /** 1 for the direction from the one end to the other, -1 for the way back, 0 for both or not known. */
@@ -64,11 +65,12 @@ public final class BothDirections {
     private OsmPrimitive start;
     private OsmPrimitive end;
 
-    private BothDirections(Relation route, List<Way> ways) {
+    private BothDirections(Relation route, List<Way> ways, List<MissingRoads.Stretch> missing) {
         // the route itself can be changed with what is found here
         this.route = new Relation(route);
         this.ways = ways;
-        this.flow = new FlowBetweenEnds(ways);
+        this.missing = missing;
+        this.flow = new FlowBetweenEnds(ways, missing);
     }
 
     /**
@@ -91,8 +93,25 @@ public final class BothDirections {
             // it lists the roads that it goes over again: one trip, with a part there and back
             return Optional.empty();
         }
-        BothDirections both = new BothDirections(route, ways);
+        BothDirections both = new BothDirections(route, ways, List.of());
         return both.findEnds() && both.tellApart() ? Optional.of(both) : Optional.empty();
+    }
+
+    /**
+     * Finds the directions of the stops that no way of the route passes too. The roads there are missing in the route,
+     * so the downloaded ones tell on which side these stops are. This takes longer.
+     *
+     * @return the directions with those stops, or these if there are none or their roads are not downloaded
+     */
+    public BothDirections withMissingRoads() {
+        List<OsmPrimitive> passedByNone = route.getMembers().stream().filter(PTStop::isPTStop).map(RelationMember::getMember)
+            .distinct().filter(p -> !places.containsKey(p)).toList();
+        List<MissingRoads.Stretch> roads = MissingRoads.find(ways, passedByNone);
+        if (roads.isEmpty()) {
+            return this;
+        }
+        BothDirections more = new BothDirections(route, ways, roads);
+        return more.findEnds() && more.tellApart() ? more : this;
     }
 
     private static long gaps(List<RelationMember> roads) {
@@ -202,23 +221,28 @@ public final class BothDirections {
         for (Way way : ways) {
             List<Node> nodes = way.getNodes();
             for (int i = 1; i < nodes.size(); i++) {
-                Node a = nodes.get(i - 1);
-                Node b = nodes.get(i);
-                double metres = GeometryUtils.segmentMetres(at, a.getCoor(), b.getCoor());
-                if (metres > FAR || best != null && metres > best.metres + 0.01) {
-                    continue;
-                }
-                double[] h = GeometryUtils.eastNorthMetres(a, b);
-                double[] p = GeometryUtils.eastNorthMetres(a, at);
-                double length = Math.hypot(h[0], h[1]);
-                double beside = length == 0 ? 0 : Math.abs(h[0] * p[1] - h[1] * p[0]) / length;
-                // outside a bend, the segment that is seen from the side tells best on which side the stop is
-                if (best == null || metres < best.metres - 0.01 || beside > best.beside) {
-                    best = new Place(way, a, b, metres, beside);
-                }
+                best = better(best, at, way, nodes.get(i - 1), nodes.get(i), false);
             }
         }
+        for (MissingRoads.Stretch road : missing) {
+            best = better(best, at, road.way(), road.a(), road.b(), true);
+        }
         return best;
+    }
+
+    /** Returns the place next to a segment if that is closer than the best one until now. */
+    private static Place better(Place best, LatLon at, Way way, Node a, Node b, boolean missing) {
+        double metres = GeometryUtils.segmentMetres(at, a.getCoor(), b.getCoor());
+        if (metres > FAR || best != null && metres > best.metres + 0.01) {
+            return best;
+        }
+        double[] h = GeometryUtils.eastNorthMetres(a, b);
+        double[] p = GeometryUtils.eastNorthMetres(a, at);
+        double length = Math.hypot(h[0], h[1]);
+        double beside = length == 0 ? 0 : Math.abs(h[0] * p[1] - h[1] * p[0]) / length;
+        // outside a bend, the segment that is seen from the side tells best on which side the stop is
+        return best == null || metres < best.metres - 0.01 || beside > best.beside
+            ? new Place(way, a, b, metres, beside, missing) : best;
     }
 
     private boolean tellApart() {
@@ -268,7 +292,8 @@ public final class BothDirections {
 
     /** Returns how the vehicles that stop there pass the segment: 1 from a to b, -1 from b to a, 0 if that is not known. */
     private int driven(OsmPrimitive stop, Place place) {
-        int oneway = oneway(place.way);
+        // of a road with two carriageways, only one is found if the road is missing
+        int oneway = place.missing ? 0 : oneway(place.way);
         if (oneway != 0) {
             return oneway;
         }
