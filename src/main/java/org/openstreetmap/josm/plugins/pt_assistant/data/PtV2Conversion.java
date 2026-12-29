@@ -8,15 +8,19 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.openstreetmap.josm.command.AddCommand;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SequenceCommand;
 import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -39,7 +43,7 @@ public final class PtV2Conversion {
     private final BothDirections bySide;
     private Relation opposite;
     private Relation routeMaster;
-    private boolean newRouteMaster;
+    private Relation presentRouteMaster;
     private boolean flipRoute;
     private boolean flipOpposite = true;
 
@@ -54,7 +58,7 @@ public final class PtV2Conversion {
         this.route = new Relation(original);
         RouteUtils.setPTRouteVersion(route, "2");
         prepare.accept(route);
-        this.bySide = BothDirections.of(route).orElse(null);
+        this.bySide = BothDirections.of(route).map(BothDirections::withMissingRoads).orElse(null);
     }
 
     /**
@@ -78,6 +82,45 @@ public final class PtV2Conversion {
     }
 
     /**
+     * Returns the route_master of the line of a route that is not in one: with the same ref, for the same mode, not of
+     * another network or operator, and with a route that has a stop in common.
+     *
+     * @param route a route
+     * @return the one with the most stops in common, or null
+     */
+    public static Relation routeMasterOfLine(Relation route) {
+        DataSet ds = route.getDataSet();
+        if (ds == null || !route.hasKey("ref")) {
+            return null;
+        }
+        Set<OsmPrimitive> stops = stopsOf(route);
+        Relation best = null;
+        long most = 0;
+        for (Relation master : ds.getRelations()) {
+            if (!master.isUsable() || !master.hasTag("type", "route_master") || !master.hasTag("ref", route.get("ref"))
+                    || Stream.of("network", "operator").anyMatch(key -> differs(master.get(key), route.get(key)))
+                    || differs(master.get("route_master"), route.get("route"))) {
+                continue;
+            }
+            long shared = master.getMemberPrimitives(Relation.class).stream().flatMap(r -> stopsOf(r).stream()).distinct()
+                .filter(stops::contains).count();
+            if (shared > most) {
+                most = shared;
+                best = master;
+            }
+        }
+        return best;
+    }
+
+    private static boolean differs(String a, String b) {
+        return a != null && b != null && !a.equals(b);
+    }
+
+    private static Set<OsmPrimitive> stopsOf(Relation route) {
+        return route.getMembers().stream().filter(PTStop::isPTStop).map(RelationMember::getMember).collect(Collectors.toSet());
+    }
+
+    /**
      * Sets in which routes from and to change places, also in the name and the note.
      *
      * @param inRoute whether they do in the converted route; by default not
@@ -93,7 +136,7 @@ public final class PtV2Conversion {
      * Splits the directions.
      *
      * @param withOpposite whether to make a route for the opposite direction
-     * @param withRouteMaster whether that one goes in the route_master, which is made if there is none
+     * @param withRouteMaster whether both go in the route_master of the line, which is made if there is none
      * @param finish sorts the members of a route; it gets the converted route and the new one
      */
     public void split(boolean withOpposite, boolean withRouteMaster, Consumer<Relation> finish) {
@@ -114,13 +157,18 @@ public final class PtV2Conversion {
         opposite.setMembers(bySide != null ? bySide.members(-1) : reversed(direction(all, "forward")));
         finish.accept(opposite);
         if (withRouteMaster) {
-            Relation present = routeMasterOf(original);
-            newRouteMaster = present == null;
-            routeMaster = newRouteMaster ? new Relation() : new Relation(present);
-            if (newRouteMaster) {
+            presentRouteMaster = routeMasterOf(original);
+            boolean isMember = presentRouteMaster != null;
+            if (!isMember) {
+                presentRouteMaster = routeMasterOfLine(original);
+            }
+            routeMaster = presentRouteMaster == null ? new Relation() : new Relation(presentRouteMaster);
+            if (presentRouteMaster == null) {
                 routeMaster.put("type", "route_master");
                 routeMaster.put("route_master", original.get("route"));
                 TAGS_OF_LINE.stream().filter(original::hasKey).forEach(key -> routeMaster.put(key, original.get(key)));
+            }
+            if (!isMember) {
                 routeMaster.addMember(new RelationMember("", original));
             }
             routeMaster.addMember(new RelationMember("", opposite));
@@ -242,10 +290,10 @@ public final class PtV2Conversion {
         if (opposite != null) {
             commands.add(new AddCommand(ds, opposite));
         }
-        if (newRouteMaster) {
-            commands.add(new AddCommand(ds, routeMaster));
+        if (presentRouteMaster != null) {
+            commands.add(new ChangeCommand(presentRouteMaster, routeMaster));
         } else if (routeMaster != null) {
-            commands.add(new ChangeCommand(routeMasterOf(original), routeMaster));
+            commands.add(new AddCommand(ds, routeMaster));
         }
         return new SequenceCommand(tr("Convert to PTv2"), commands);
     }

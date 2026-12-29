@@ -66,6 +66,41 @@ class PtV2ConversionTest {
         return conversion.command();
     }
 
+    private Relation masterWithOtherRoute(Map<String, String> tags, Node stop) {
+        Relation other = new Relation();
+        other.setKeys(Map.of("type", "route", "route", "bus", "ref", "5"));
+        other.addMember(m("platform", stop));
+        ds.addPrimitive(other);
+        Relation master = new Relation();
+        master.setKeys(tags);
+        master.addMember(m("", other));
+        ds.addPrimitive(master);
+        return master;
+    }
+
+    @Test
+    void bothRoutesGoInTheRouteMasterThatTheLineHas() {
+        Relation master = masterWithOtherRoute(Map.of("type", "route_master", "route_master", "bus", "ref", "5"), a1);
+        assertEquals(master, PtV2Conversion.routeMasterOfLine(route));
+        Command command = convert(route, true, true);
+        assertTrue(command.executeCommand());
+        assertEquals(3, master.getMembersCount());
+        assertEquals(route, master.getMember(1).getRelation());
+        assertEquals(master, PtV2Conversion.routeMasterOf(route));
+        command.undoCommand();
+        assertEquals(1, master.getMembersCount());
+    }
+
+    @Test
+    void aRouteMasterOfAnotherLineIsNotUsed() {
+        route.put("network", "SL");
+        masterWithOtherRoute(Map.of("type", "route_master", "route_master", "bus", "ref", "6"), a1);
+        masterWithOtherRoute(Map.of("type", "route_master", "route_master", "tram", "ref", "5"), a1);
+        masterWithOtherRoute(Map.of("type", "route_master", "route_master", "bus", "ref", "5", "network", "UL"), a1);
+        masterWithOtherRoute(Map.of("type", "route_master", "route_master", "bus", "ref", "5"), stop("Elsewhere", 51, 5));
+        assertNull(PtV2Conversion.routeMasterOfLine(route));
+    }
+
     @Test
     void splitsTheDirectionsAndUndoesItInOneStep() {
         List<RelationMember> before = route.getMembers();
