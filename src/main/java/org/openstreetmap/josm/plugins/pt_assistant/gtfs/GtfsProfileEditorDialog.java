@@ -281,7 +281,7 @@ public class GtfsProfileEditorDialog extends JDialog {
         JTabbedPane tabs = new JTabbedPane();
         tabs.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
         tabs.addTab(tr("Name Rules ({0})", ruleTableModel.getRowCount()), buildRulesTab());
-        tabs.addTab(tr("City Omissions"), buildCitiesTab());
+        tabs.addTab(tr("City names"), buildCitiesTab());
         tabs.addTab(tr("Operator Metadata"), buildMetadataTab());
         JPanel routeNamesTab = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 8));
         routeNamesTab.add(routeNamesPanel);
@@ -376,21 +376,8 @@ public class GtfsProfileEditorDialog extends JDialog {
     }
 
     private JPanel buildCitiesTab() {
-        JPanel panel = new JPanel(new BorderLayout(6, 6));
-        panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
-
-        JPanel fields = new JPanel(new GridBagLayout());
-        fields.add(new JLabel(tr("Leave city name regex:")), GBC.std().insets(4, 4, 6, 4));
-        fields.add(leaveCityRegexField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
-        fields.add(new JLabel(tr("Keep city zones (comma-separated):")), GBC.std().insets(4, 4, 6, 4));
-        fields.add(keepZonesField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
-        fields.add(new JLabel(tr("Keep city substrings (comma-separated):")), GBC.std().insets(4, 4, 6, 4));
-        fields.add(keepSubstringsField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
-        panel.add(fields, BorderLayout.NORTH);
-
         cityTable = new JTable(cityTableModel);
         cityTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        panel.add(new JScrollPane(cityTable), BorderLayout.CENTER);
 
         JPanel btnBar = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         JButton addBtn = new JButton(tr("Add City"));
@@ -408,8 +395,30 @@ public class GtfsProfileEditorDialog extends JDialog {
         });
         btnBar.add(addBtn);
         btnBar.add(delBtn);
-        panel.add(btnBar, BorderLayout.SOUTH);
+        JPanel cities = new JPanel(new BorderLayout(6, 6));
+        cities.add(new JScrollPane(cityTable), BorderLayout.CENTER);
+        cities.add(btnBar, BorderLayout.SOUTH);
+
+        JPanel exceptions = new JPanel(new GridBagLayout());
+        exceptions.setBorder(BorderFactory.createTitledBorder(tr("Exceptions: stops that keep the name of the city")));
+        addException(exceptions, tr("If the stop name contains (comma-separated):"), keepSubstringsField);
+        addException(exceptions, tr("In these fare zones (comma-separated):"), keepZonesField);
+        addException(exceptions, tr("If the stop name matches this regex:"), leaveCityRegexField);
+
+        JPanel panel = new JPanel(new BorderLayout(6, 6));
+        panel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+        panel.add(new JLabel("<html>" + tr("Leaves the name of a city out of the stop names. With the city Stockholm, "
+            + "''Stockholm Slussen'' becomes ''Slussen''; ''Stockholmsvägen'' stays as it is.")
+            + "<br>" + tr("Write only the name: no space behind it, and no regex. "
+            + "What you write instead does need a space at the end.") + "</html>"), BorderLayout.NORTH);
+        panel.add(cities, BorderLayout.CENTER);
+        panel.add(exceptions, BorderLayout.SOUTH);
         return panel;
+    }
+
+    private static void addException(JPanel to, String label, JTextField field) {
+        to.add(new JLabel(label), GBC.std().insets(4, 4, 6, 4));
+        to.add(field, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
     }
 
     private JPanel buildAgenciesTab() {
@@ -986,7 +995,6 @@ public class GtfsProfileEditorDialog extends JDialog {
     }
 
     private static final class CityTableModel extends AbstractTableModel {
-        private static final String[] COLS = {"City Prefix", "Replacement"};
         final List<EditableCity> rows = new ArrayList<>();
 
         CityTableModel(List<CityOmission> initial) {
@@ -1014,12 +1022,12 @@ public class GtfsProfileEditorDialog extends JDialog {
 
         @Override
         public int getColumnCount() {
-            return COLS.length;
+            return 2;
         }
 
         @Override
         public String getColumnName(int column) {
-            return COLS[column];
+            return column == 0 ? tr("Leave out this city name") : tr("Write this instead (usually empty)");
         }
 
         @Override

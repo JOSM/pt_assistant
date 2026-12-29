@@ -35,4 +35,17 @@ class GtfsNameConverterTest {
         assertEquals("Centro - Terminal", route.getLongName());
         assertEquals("Centro - Terminal", GtfsLine.groupRoutes(List.of(route), null).get(0).getLongName());
     }
+
+    /** The city is written without a space behind it, but one that is typed does no harm. */
+    @Test
+    void aCityIsLeftOutWithOrWithoutASpaceBehindIt() {
+        for (String city : java.util.List.of("Stockholm", "Stockholm ", " Stockholm")) {
+            GtfsNameConverter names = new GtfsNameConverter(java.util.List.of(), null, java.util.Set.of(),
+                java.util.List.of("City station"), java.util.List.of(new GtfsNameConverter.CityOmission(city, "")));
+            assertEquals("Slussen kajen", names.convert("Stockholm Slussen kajen"));
+            assertEquals("Stockholm City station", names.convert("Stockholm City station"));
+            assertEquals("Stockholmsvägen", names.convert("Stockholmsvägen"));
+            assertEquals("Lilla Stockholm", names.convert("Lilla Stockholm"));
+        }
+    }
 }
