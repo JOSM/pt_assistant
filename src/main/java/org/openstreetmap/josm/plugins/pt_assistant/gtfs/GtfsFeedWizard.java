@@ -89,6 +89,7 @@ final class GtfsFeedWizard {
         pages.add(new Page(tr("Stops"), stopsPage(), List::of));
         stopAreaPage().ifPresent(pages::add);
         pages.add(new Page(tr("Route names"), routeNamesPage(), List::of));
+        pages.add(new Page(tr("GTFS tags"), feedTagsPage(), List::of));
         if (!downloadText.isEmpty()) {
             JCheckBox box = new JCheckBox(tr("Download the public transport in the area of this feed"),
                 setup.survey.lastDownload() == null);
@@ -340,6 +341,15 @@ final class GtfsFeedWizard {
             GBC.eol().insets(4, 6, 0, 6));
         paragraph(panel, tr("Where trips with the same first and last stop go along different stops, the stop on the way "
             + "that the most lines call at tells the routes apart. It goes in the via tag."));
+        end(panel);
+        return panel;
+    }
+
+    private JComponent feedTagsPage() {
+        JPanel panel = panel();
+        paragraph(panel, FeedTagsPanel.introduction());
+        panel.add(new FeedTagsPanel(setup.feedTags, tags -> setup.feedTags = tags), GBC.eol().insets(4, 6, 0, 6));
+        paragraph(panel, tr("If you do not know the code, leave this as it is. It can be changed later."));
         end(panel);
         return panel;
     }

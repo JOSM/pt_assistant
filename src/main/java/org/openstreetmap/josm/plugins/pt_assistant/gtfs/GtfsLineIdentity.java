@@ -37,7 +37,7 @@ final class GtfsLineIdentity {
     static Verdict compare(Relation route, String gtfsRouteId, String gtfsRef, GtfsOperatorProfile profile) {
         Relation master = route.getDataSet() == null ? null : LineColors.routeMaster(route);
         String opRefKey = profile.getOperatorRefKey();
-        return compare(route.get("gtfs:route_id"),
+        return compare(profile.getFeedTags().get(route, GtfsFeedTags.ROUTE_ID),
             opRefKey.isEmpty() ? "" : tag(route, master, opRefKey),
             tag(route, master, "ref"), tag(route, master, "operator"), gtfsRouteId, gtfsRef, profile);
     }
@@ -52,7 +52,7 @@ final class GtfsLineIdentity {
         }
         Relation master = route.getDataSet() == null ? null : LineColors.routeMaster(route);
         String opRefKey = profile.getOperatorRefKey();
-        return compare(route.get("gtfs:route_id"), opRefKey.isEmpty() ? "" : tag(route, master, opRefKey),
+        return compare(profile.getFeedTags().get(route, GtfsFeedTags.ROUTE_ID), opRefKey.isEmpty() ? "" : tag(route, master, opRefKey),
             tag(route, master, "ref"), "", gtfsRouteId, gtfsRef, profile) == Verdict.SAME;
     }
 

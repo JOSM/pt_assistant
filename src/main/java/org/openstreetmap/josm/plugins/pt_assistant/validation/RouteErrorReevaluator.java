@@ -109,13 +109,18 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
                 PTAssistantValidatorTest.ERROR_CODE_FIRST_LAST_STOP_WAY_TAG),
             error -> List.of(error.getCode(), new HashSet<Object>(error.getPrimitives()), error.getMessage()),
             RouteErrorReevaluator::fromToErrors),
+        // the name against the other tags, and via against the stops, told by their code and what they say
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_NAME_TAG, PTAssistantValidatorTest.ERROR_CODE_VIA_TAG),
+            error -> List.of(error.getCode(), String.valueOf(error.getDescription())),
+            route -> canCheck(route) ? RouteTagChecker.check(new PTAssistantValidatorTest(), route) : null),
         // a stop area without a stop position or a platform, told by their code
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_STOPS,
                 PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_PLATFORM),
             TestError::getCode, RouteErrorReevaluator::stopAreaErrors),
-        // a route in the route_master of another line, told by the two; the relation is either of them
-        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_ROUTE_MASTER_MEMBER),
-            error -> new HashSet<Object>(error.getPrimitives()),
+        // a route in the route_master of another line or in several, told by all of them; the relation is any of them
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_ROUTE_MASTER_MEMBER,
+                PTAssistantValidatorTest.ERROR_CODE_SEVERAL_ROUTE_MASTERS),
+            error -> List.of(error.getCode(), new HashSet<Object>(error.getPrimitives())),
             relation -> RouteMasterChecker.check(new PTAssistantValidatorTest(), relation)));
 
     /** The relations that changed, by data set. Only used on the event dispatch thread. */
@@ -594,7 +599,7 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
 
     /** The tags of a route that change which errors it has. */
     private static final Set<String> ROUTE_KEYS = Set.of("type", "route", "public_transport:version",
-        "fixme:relation", "from", "to", "public_transport", "route_master", "ref");
+        "fixme:relation", "from", "to", "public_transport", "route_master", "ref", "name", "via");
 
     /** Returns the ref:* keys of a primitive before and after a change of its tags. */
     private static Set<String> operatorRefKeys(TagsChangedEvent event) {

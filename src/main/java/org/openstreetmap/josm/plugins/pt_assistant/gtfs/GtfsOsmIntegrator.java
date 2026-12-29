@@ -781,12 +781,7 @@ public final class GtfsOsmIntegrator {
                 target.put("note", note);
             }
         }
-        target.put("gtfs:route_id", variant.getRouteId());
-        if (!variant.getShapeId().isEmpty()) {
-            target.put("gtfs:shape_id", variant.getShapeId());
-        } else {
-            target.remove("gtfs:shape_id");
-        }
+        GtfsFeedTags.apply(target, activeProfile.getFeedTags().routeEdits(target.getKeys(), variant, true));
         // null: the caller does not note shorter variants; an empty list removes the tags left from before
         if (subVariants != null) {
             putSubVariantTags(target, subVariants, stops, platformsByRef, dataSet, activeProfile);
@@ -1077,6 +1072,9 @@ public final class GtfsOsmIntegrator {
                 }
                 masterTarget.put("colour:text", masterGtfsTextColour);
             }
+
+            GtfsFeedTags.apply(masterTarget, activeProfile.getFeedTags().masterEdits(masterTarget.getKeys(),
+                specs.stream().map(s -> s.getVariant().getRouteId()).toList(), line.getRouteIds()));
 
             Set<Relation> addedSet = new LinkedHashSet<>(appliedRouteRelations);
             List<RelationMember> masterMembers = new ArrayList<>();

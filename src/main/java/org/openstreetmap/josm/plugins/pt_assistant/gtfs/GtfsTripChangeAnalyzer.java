@@ -402,7 +402,7 @@ public final class GtfsTripChangeAnalyzer {
                 if (ratio < MIN_LCS_RATIO || (minLen >= 2 && lcs < 2)) {
                     continue;
                 }
-                double score = scorePair(r, oStops, v, ratio);
+                double score = scorePair(r, oStops, v, ratio, profile.getFeedTags());
                 candidates.add(new CandidateScore(r, v, lcs, ratio, score));
             }
         }
@@ -495,7 +495,7 @@ public final class GtfsTripChangeAnalyzer {
                     Map.of(), Set.of(),
                     tr("Competes with {0} for variant {1}", ownerDesc, competing.variantKey())
                 ));
-            } else if (belongsToFeedOperator(r, opRefKeys, opTags, gtfsVariants, feedRouteIds)) {
+            } else if (belongsToFeedOperator(r, opRefKeys, opTags, gtfsVariants, feedRouteIds, profile.getFeedTags())) {
                 rows.add(new TripChangeRow(
                     ChangeKind.DISAPPEARED_ROUTE, r, null, List.of(),
                     false, false, false, false,
@@ -640,13 +640,14 @@ public final class GtfsTripChangeAnalyzer {
             }
         }
         String gtfsRouteId = safe(primary.route().getRouteId());
-        if (!gtfsRouteId.isEmpty() && !gtfsRouteId.equals(safe(r.tags().get("gtfs:route_id")))) {
-            toSet.put("gtfs:route_id", gtfsRouteId);
-        }
-        String shapeId = safe(primary.variant().getShapeId());
-        if (!shapeId.isEmpty() && !shapeId.equals(safe(r.tags().get("gtfs:shape_id")))) {
-            toSet.put("gtfs:shape_id", shapeId);
-        }
+        boolean noShape = safe(primary.variant().getShapeId()).isEmpty();
+        profile.getFeedTags().routeEdits(r.tags(), primary.variant(), false).forEach((key, value) -> {
+            if (!value.isEmpty()) {
+                toSet.put(key, value);
+            } else if (!noShape || !key.startsWith(GtfsFeedTags.SHAPE_ID)) {
+                toRemove.add(key);
+            }
+        });
         String opRefKey = profile.getOperatorRefKey();
         if (!opRefKey.isEmpty()) {
             String lineId = profile.resolveLineId(gtfsRouteId);
@@ -786,7 +787,7 @@ public final class GtfsTripChangeAnalyzer {
             return false;
         }
         String opRefKey = profile.getOperatorRefKey();
-        return GtfsLineIdentity.compare(osm.gtfsRouteId(),
+        return GtfsLineIdentity.compare(profile.getFeedTags().get(osm.tags(), GtfsFeedTags.ROUTE_ID),
             opRefKey.isEmpty() ? "" : firstNonEmpty(osm.tags().get(opRefKey), osm.masterTags().get(opRefKey)),
             effectiveLineRef(osm), firstNonEmpty(osm.operator(), osm.masterTags().get("operator")),
             gtfs.route().getRouteId(), gtfs.route().getShortName(), profile) == GtfsLineIdentity.Verdict.SAME;
@@ -813,10 +814,10 @@ public final class GtfsTripChangeAnalyzer {
 
     private static boolean belongsToFeedOperator(
         CachedRouteRow osm, List<String> opRefKeys, List<String> opTags, List<GtfsVariantInput> gtfsVariants,
-        Set<String> feedRouteIds
+        Set<String> feedRouteIds, GtfsFeedTags feedTags
     ) {
         // a gtfs:route_id alone says nothing about the feed it is from: only one of this feed counts
-        String routeId = safe(osm.gtfsRouteId());
+        String routeId = feedTags.get(osm.tags(), GtfsFeedTags.ROUTE_ID);
         if (!routeId.isEmpty() && feedRouteIds.contains(routeId)) {
             return true;
         }
@@ -928,7 +929,7 @@ public final class GtfsTripChangeAnalyzer {
     }
 
     private static double scorePair(
-        CachedRouteRow r, List<OsmStopKeys> oStops, GtfsVariantInput v, double ratio
+        CachedRouteRow r, List<OsmStopKeys> oStops, GtfsVariantInput v, double ratio, GtfsFeedTags feedTags
     ) {
         double score = ratio * 100.0;
         if (!oStops.isEmpty() && !v.stops().isEmpty()) {
@@ -940,7 +941,7 @@ public final class GtfsTripChangeAnalyzer {
             }
         }
         // Shape ID tie-breaker (only applied after MIN_LCS_RATIO passed)
-        String oShape = safe(r.gtfsShapeId());
+        String oShape = feedTags.get(r.tags(), GtfsFeedTags.SHAPE_ID);
         String gShape = safe(v.variant().getShapeId());
         if (!oShape.isEmpty() && oShape.equals(gShape)) {
             score += 8.0;

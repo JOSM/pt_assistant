@@ -21,6 +21,7 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.layer.MainLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsFeedTags;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxBuilder;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
@@ -91,8 +92,10 @@ final class GtfsReferenceChecker {
         String routeId = entry.variant().getRouteId();
         String shapeId = entry.variant().getShapeId();
         String mode = entry.route().getOsmRouteType();
+        GtfsFeedTags feedTags = reference.snapshot().profile().getFeedTags();
         if (entry.relationId() != 0 || routeId.isBlank() || shapeId.isBlank() || mode.isBlank()
-                || !relation.hasTag("gtfs:route_id", routeId) || !relation.hasTag("gtfs:shape_id", shapeId)
+                || !routeId.equals(feedTags.get(relation, "gtfs:route_id"))
+                || !shapeId.equals(feedTags.get(relation, "gtfs:shape_id"))
                 || !relation.hasTag("route", mode)) {
             return false;
         }

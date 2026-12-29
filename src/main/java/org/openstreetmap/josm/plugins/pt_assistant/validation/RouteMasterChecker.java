@@ -5,6 +5,7 @@ import static org.openstreetmap.josm.tools.I18n.marktr;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -21,6 +22,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 /**
  * Finds the routes that are in the route_master of another line: those of another mode, with another line number of
  * the operator ({@code ref:*}), or with another {@code ref}. A tag that one of the two lacks says nothing.
+ * Also finds the routes that are in more than one route_master.
  */
 final class RouteMasterChecker {
 
@@ -49,6 +51,7 @@ final class RouteMasterChecker {
         if (isUsable(relation, "route_master")) {
             for (Relation route : new LinkedHashSet<>(relation.getMemberPrimitives(Relation.class))) {
                 checkPair(test, relation, route, errors);
+                checkSeveral(test, route, errors);
             }
         } else if (isUsable(relation, "route")) {
             for (OsmPrimitive referrer : relation.getReferrers()) {
@@ -56,6 +59,7 @@ final class RouteMasterChecker {
                     checkPair(test, master, relation, errors);
                 }
             }
+            checkSeveral(test, relation, errors);
         }
         return errors;
     }
@@ -71,6 +75,24 @@ final class RouteMasterChecker {
                     marktr("{0} is {1} on the route and {2} on the route_master"),
                     m.key(), m.routeValue(), m.masterValue())
                 .primitives(master, route)
+                .highlight(route)
+                .build());
+        }
+    }
+
+    private static void checkSeveral(Test test, Relation route, List<TestError> errors) {
+        if (!isUsable(route, "route") || !RouteUtils.isPTRoute(route)) {
+            return;
+        }
+        List<Relation> masters = route.getReferrers().stream()
+            .filter(r -> r instanceof Relation master && isUsable(master, "route_master")).map(Relation.class::cast)
+            .sorted(Comparator.comparingLong(Relation::getUniqueId)).toList();
+        if (masters.size() > 1) {
+            List<Relation> all = new ArrayList<>(masters);
+            all.add(route);
+            errors.add(TestError.builder(test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_SEVERAL_ROUTE_MASTERS)
+                .message(tr("PT: Route in more than one route_master"))
+                .primitives(all)
                 .highlight(route)
                 .build());
         }

@@ -25,6 +25,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.StopCa
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.WayOccurrence;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsFeedTags;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.TrafficSide;
@@ -192,13 +193,18 @@ final class PtNetworkBuilder {
             }
             return new Line(k, new LineInfo(master, ref, first(master, route, "name"), operator, network,
                 LineColors.explicitColor(route), LineColors.explicitTextColor(route),
-                first(master, route, "gtfs:route_id"), refKey, refKey == null ? null : first(master, route, refKey)));
+                gtfsRouteId(master, route), refKey, refKey == null ? null : first(master, route, refKey)));
         });
     }
 
     private static String first(Relation master, Relation route, String key) {
         String v = master == null ? null : master.get(key);
         return v != null ? v : route.get(key);
+    }
+
+    private static String gtfsRouteId(Relation master, Relation route) {
+        String ofMaster = master == null ? null : GtfsFeedTags.ofAnyFeed(master, "gtfs:route_id");
+        return ofMaster != null ? ofMaster : GtfsFeedTags.ofAnyFeed(route, "gtfs:route_id");
     }
 
     private static String operatorRefKey(Relation r) {

@@ -216,25 +216,18 @@ public final class GtfsReferenceLookup {
             }
         }
 
-        String routeId = safeTag(relation, "gtfs:route_id");
-        String shapeId = safeTag(relation, "gtfs:shape_id");
-        if (!routeId.isEmpty()) {
-            List<ReferenceVariant> byRoute = all.stream()
-                .filter(reference -> routeId.equals(reference.entry().variant().getRouteId()))
-                .filter(reference -> shapeId.isEmpty()
-                    || shapeId.equals(reference.entry().variant().getShapeId()))
-                .toList();
-            if (!byRoute.isEmpty()) {
-                return byRoute;
-            }
+        List<ReferenceVariant> byRoute = all.stream().filter(reference -> {
+            String shapeId = gtfsId(relation, GtfsFeedTags.SHAPE_ID, reference);
+            return hasId(relation, GtfsFeedTags.ROUTE_ID, reference, reference.entry().variant().getRouteId())
+                && (shapeId.isEmpty() || shapeId.equals(reference.entry().variant().getShapeId()));
+        }).toList();
+        if (!byRoute.isEmpty()) {
+            return byRoute;
         }
-        if (!shapeId.isEmpty()) {
-            List<ReferenceVariant> byShape = all.stream()
-                .filter(reference -> shapeId.equals(reference.entry().variant().getShapeId()))
-                .toList();
-            if (!byShape.isEmpty()) {
-                return byShape;
-            }
+        List<ReferenceVariant> byShape = all.stream().filter(reference ->
+            hasId(relation, GtfsFeedTags.SHAPE_ID, reference, reference.entry().variant().getShapeId())).toList();
+        if (!byShape.isEmpty()) {
+            return byShape;
         }
 
         String ref = safeTag(relation, "ref");
@@ -253,6 +246,15 @@ public final class GtfsReferenceLookup {
                 || network.equalsIgnoreCase(snapshot.line().getNetwork());
             return lineMatch && modeMatch && networkMatch;
         }).toList();
+    }
+
+    private static String gtfsId(Relation relation, String key, ReferenceVariant reference) {
+        return reference.snapshot().profile().getFeedTags().get(relation, key);
+    }
+
+    private static boolean hasId(Relation relation, String key, ReferenceVariant reference, String id) {
+        String own = gtfsId(relation, key, reference);
+        return !own.isEmpty() && own.equals(id);
     }
 
     private static String safeTag(Relation relation, String key) {
