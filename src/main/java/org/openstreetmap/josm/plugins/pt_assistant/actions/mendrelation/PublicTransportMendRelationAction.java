@@ -1484,6 +1484,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return choice == 0;
     }
 
+    /**
+     * Counts the walks through the route: one that ended, or that made way for a new one, can still have calls of
+     * {@link #callNextWay} to return from, and those are not to end the new one.
+     */
+    private int walk;
+
     /** The walk is past the part that was to be fixed: the end, unless the mapper wants the whole route now. */
     private void endOfPart() {
         boolean wholeRoute = selectionFirst && !abort && askWholeRouteNext();
@@ -1495,6 +1501,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         memberTableModel.remove(extraWaysToBeDeleted.stream().mapToInt(Integer::intValue).toArray());
         extraWaysToBeDeleted.clear();
         removeTemporarylayers();
+        walk++;
         wholeRouteNext = true;
         initialise();
     }
@@ -2707,6 +2714,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         showInEditor(i);
         downloadCounter++;
         journal().closeBatches();
+        int thisWalk = walk;
         if (pastPart(i)) {
             endOfPart();
             return;
@@ -2802,7 +2810,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
         }
 
-        if (abort)
+        if (abort || walk != thisWalk)
             return;
 
         // for members which are not way
@@ -3097,6 +3105,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     /** Ends the run, and compares the route with the others that use its ways. */
     private void finish(String reason) {
+        walk++;
         int[] ints = extraWaysToBeDeleted.stream().mapToInt(Integer::intValue).toArray();
         memberTableModel.remove(ints);
         if (!abort) {
@@ -3930,6 +3939,21 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 displayFixVariantsWithOverlappingWays(lst);
                 return;
             }
+            if (leadsAway(wayList, exitNode, wayToReachAfterGap)) {
+                Way grey = wayToReachAfterGap;
+                journal().reasonedOnce(HelperJournal.Kind.DECISION, () -> tr("{0} is not followed any further: from "
+                    + "there it leads away from {1}", names(Collections.singletonList(way)),
+                    names(Collections.singletonList(grey))));
+                lst.add(wayList);
+                displayFixVariantsWithOverlappingWays(lst);
+                return;
+            }
+            if (downloadJunctionsAhead(way, exitNode, () -> {
+                wayList.remove(wayList.size() - 1);
+                goToNextWays(way, prevWay, wayList);
+            })) {
+                return;
+            }
             downloadAreaAroundWay(parents.get(0), way, wayList);
         } else if (parents.size() > 1) {
             Map<Way, Node> entries = new LinkedHashMap<>();
@@ -3948,6 +3972,79 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             lst.add(wayList);
             displayFixVariantsWithOverlappingWays(lst);
         }
+    }
+
+    /** How much further from the way to be reached a road without a fork may lead before it is followed no longer. */
+    static final double MAX_AWAY_METRES = 2000;
+    /** How far ahead the junctions are looked up at once. */
+    static final double MAX_AHEAD_METRES = 5000;
+
+    /** Returns whether the ways lead to a node that is much further from the way to be reached than where they start. */
+    static boolean leadsAway(List<Way> followed, Node exit, Way target) {
+        if (followed.isEmpty() || target == null || !exit.isLatLonKnown() || target.getNodesCount() < 2) {
+            return false;
+        }
+        double start = followed.get(0).getNodes().stream().filter(Node::isLatLonKnown)
+            .mapToDouble(node -> StopWayFinder.distanceMetres(node.getCoor(), target)).min().orElse(Double.NaN);
+        return StopWayFinder.distanceMetres(exit.getCoor(), target) > start + MAX_AWAY_METRES;
+    }
+
+    /**
+     * Returns the junctions ahead where only one of the loaded roads goes on, but where nothing was downloaded yet:
+     * a road that leaves there, like the exit of a motorway, may be missing from the data.
+     *
+     * @param from the way that is followed
+     * @param exit the node where the route leaves it: the first junction
+     * @param askedAlready nodes to leave out
+     */
+    static List<Node> junctionsAhead(Relation route, Way from, Node exit, Way target, Set<Node> askedAlready) {
+        List<Node> out = new ArrayList<>();
+        Set<Way> seen = new HashSet<>();
+        Area area = exit.getDataSet() == null ? null : exit.getDataSet().getDataSourceArea();
+        Way way = from;
+        Node node = exit;
+        double metres = 0;
+        while (seen.add(way) && metres <= MAX_AHEAD_METRES && !node.equals(target.firstNode())
+                && !node.equals(target.lastNode())) {
+            Way current = way;
+            Node at = node;
+            List<Way> onwards = at.getParentWays().stream().filter(next -> next != current && next.isUsable()
+                && next.isFirstLastNode(at) && isWaySuitableForMode(route, next)
+                && checkOneWaySatisfiability(route, next, at)).toList();
+            if (onwards.size() != 1) {
+                break;
+            }
+            if (!at.isNew() && at.isLatLonKnown() && !askedAlready.contains(at)
+                    && (area == null || !area.contains(at.lon(), at.lat()))) {
+                out.add(at);
+            }
+            way = onwards.get(0);
+            node = at.equals(way.firstNode()) ? way.lastNode() : way.firstNode();
+            metres += way.getLength();
+        }
+        return out;
+    }
+
+    /** Gets the roads that join at the junctions ahead, all at once, and then runs {@code next}; false if all are known. */
+    private boolean downloadJunctionsAhead(Way way, Node exit, Runnable next) {
+        if (!onFly || abort) {
+            return false;
+        }
+        if (parentsAsked == null) {
+            parentsAsked = new HashSet<>();
+        }
+        List<Node> junctions = junctionsAhead(relation, way, exit, wayToReachAfterGap, parentsAsked);
+        if (junctions.isEmpty()) {
+            return false;
+        }
+        parentsAsked.addAll(junctions);
+        noteDownload(tr("Roads that leave the way ahead"), junctions.size(), OverpassStatus.usable(), () -> trn(
+            "only one loaded road goes on at {0} junction ahead, where nothing was downloaded yet: an exit there would "
+                + "be missing from the choices",
+            "only one loaded road goes on at {0} junctions ahead, where nothing was downloaded yet: an exit there would "
+                + "be missing from the choices", junctions.size(), junctions.size()));
+        downloadParentWays(junctions, tr("Roads that leave the way ahead"), next);
+        return true;
     }
 
     List<Way> findNextWay(Way way, Node node) {
