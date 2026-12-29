@@ -362,7 +362,7 @@ public final class GtfsReferenceLookup {
             super(access);
             putValue(NAME, tr("Show GTFS data as a layer"));
             putValue(SHORT_DESCRIPTION, tr("Look up this route in the loaded GTFS feeds"));
-            new ImageProvider("dialogs/relation", "gpx_select.svg").getResource().attachImageIcon(this, true);
+            new ImageProvider("gtfs.svg").getResource().attachImageIcon(this, true);
             setEnabled(false);
             debounce.setRepeats(false);
             addTags = new AddTagsAction(access, this);
