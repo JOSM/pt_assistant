@@ -24,10 +24,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
  */
 public final class GtfsStopAligner {
 
-    private static final Set<String> PLATFORM_ROLES = Set.of(
-        "platform", "platform_entry_only", "platform_exit_only"
-    );
-
     private GtfsStopAligner() {
     }
 
@@ -296,20 +292,15 @@ public final class GtfsStopAligner {
                 ? activeProfile.normalizeStopName(stops.get(v.getStopIds().get(v.getStopIds().size() - 1))) : "";
 
             List<StopCell> seq = new ArrayList<>();
-            String prevId = null;
-            for (String stopId : v.getStopIds()) {
-                if (stopId.equals(prevId)) {
-                    continue;
-                }
-                prevId = stopId;
-                GtfsStop stop = stops.get(stopId);
+            for (VariantCalls.Call call : VariantCalls.asInRoute(
+                    VariantCalls.of(v, route, stops, platformsByRef, dataSet, activeProfile), matchedRel)) {
+                GtfsStop stop = call.stop();
                 if (stop == null) {
                     continue;
                 }
                 String sref = activeProfile.stopRef(stop);
                 String displayName = activeProfile.normalizeStopName(stop);
-                OsmPrimitive platform = hasOsm ? GtfsOsmIntegrator.findMatchingPlatform(stop, platformsByRef, dataSet,
-                    activeProfile, stops) : null;
+                OsmPrimitive platform = hasOsm ? call.platform() : null;
                 if (platform != null) {
                     String key = platform.getType().getAPIName() + "/" + platform.getUniqueId();
                     seq.add(new StopCell(key, displayName, sref, platform, false));
@@ -415,11 +406,12 @@ public final class GtfsStopAligner {
                 : "relation/" + rel.getUniqueId());
 
         List<StopCell> seq = new ArrayList<>();
-        for (RelationMember m : rel.getMembers()) {
-            String role = m.getRole();
-            if (role == null || !PLATFORM_ROLES.contains(role)) {
+        List<RelationMember> members = rel.getMembers();
+        for (int i = 0; i < members.size(); i++) {
+            if (!GtfsRouteMatcher.isPlatformMember(members, i)) {
                 continue;
             }
+            RelationMember m = members.get(i);
             OsmPrimitive p = m.getMember();
             String key = m.getType().getAPIName() + "/" + m.getUniqueId();
             String name = p != null && p.get("name") != null && !p.get("name").isBlank()

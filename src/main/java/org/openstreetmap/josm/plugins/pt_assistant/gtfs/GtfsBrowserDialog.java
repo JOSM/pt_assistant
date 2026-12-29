@@ -1250,18 +1250,18 @@ public class GtfsBrowserDialog extends JFrame {
         Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(activeDs, profile);
         List<GtfsVariant> variants = currentRows.stream().map(r -> GtfsOsmIntegrator.atBayOfRoute(r.variant,
             osmRelations, currentStops, platformsByRef, activeDs, profile)).collect(Collectors.toList());
-        List<List<PlatformKey>> variantPlatforms = new ArrayList<>(variants.size());
-        for (GtfsVariant v : variants) {
-            variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, currentStops, platformsByRef, activeDs,
-                profile));
-        }
         Map<String, GtfsRoute> routes = new HashMap<>();
         for (VariantRow r : currentRows) {
             if (r.route != null) {
                 routes.put(r.variant.getRouteId(), r.route);
             }
         }
-        int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations, routes, profile);
+        List<List<Set<PlatformKey>>> variantPlatforms = new ArrayList<>(variants.size());
+        for (GtfsVariant v : variants) {
+            variantPlatforms.add(GtfsOsmIntegrator.resolveVariantCalls(v, routes.get(v.getRouteId()), currentStops,
+                platformsByRef, activeDs, profile));
+        }
+        int[] matches = GtfsRouteMatcher.matchCalls(variants, variantPlatforms, osmRelations, routes, profile);
         List<VariantRow> rematched = new ArrayList<>(currentRows.size());
         for (int i = 0; i < currentRows.size(); i++) {
             VariantRow old = currentRows.get(i);
@@ -1450,7 +1450,7 @@ public class GtfsBrowserDialog extends JFrame {
                 for (GtfsVariant v : variants) {
                     neededStops.addAll(v.getAllStopIds());
                 }
-                Map<String, GtfsStop> stops = feedSnapshot.loadStops(neededStops);
+                Map<String, GtfsStop> stops = feedSnapshot.loadStopsAndNamesakes(neededStops);
                 List<GtfsVariantSchedule> schedules = feedSnapshot.loadSchedules(routeIds, variants);
                 // the shorter variants that were dropped: when they run goes in a tag of the route that stands for them
                 List<GtfsVariant> shorter = variants.stream().flatMap(v -> v.getSubVariants().stream())
@@ -1465,14 +1465,14 @@ public class GtfsBrowserDialog extends JFrame {
                 List<Relation> osmRelations = GtfsOsmIntegrator.findCandidateRouteRelations(activeDs);
                 Map<String, List<OsmPrimitive>> platformsByRef =
                     GtfsOsmIntegrator.indexPlatformsByRef(activeDs, profileSnapshot);
-                List<List<PlatformKey>> variantPlatforms = new ArrayList<>(variants.size());
+                List<List<Set<PlatformKey>>> variantPlatforms = new ArrayList<>(variants.size());
                 variants.replaceAll(v -> GtfsOsmIntegrator.atBayOfRoute(v, osmRelations, stops, platformsByRef, activeDs,
                     profileSnapshot));
                 for (GtfsVariant v : variants) {
-                    variantPlatforms.add(GtfsOsmIntegrator.resolveVariantPlatformKeys(v, stops, platformsByRef, activeDs,
-                        profileSnapshot));
+                    variantPlatforms.add(GtfsOsmIntegrator.resolveVariantCalls(v, routeByIdSnapshot.get(v.getRouteId()),
+                        stops, platformsByRef, activeDs, profileSnapshot));
                 }
-                int[] matches = GtfsRouteMatcher.matchRoutes(variants, variantPlatforms, osmRelations,
+                int[] matches = GtfsRouteMatcher.matchCalls(variants, variantPlatforms, osmRelations,
                     routeByIdSnapshot, profileSnapshot);
 
                 List<VariantRow> rows = new ArrayList<>(variants.size());
@@ -2205,11 +2205,9 @@ public class GtfsBrowserDialog extends JFrame {
         Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(ds, profile);
         Set<String> missing = new LinkedHashSet<>();
         for (VariantRow row : selected) {
-            for (String stopId : row.variant.getStopIds()) {
-                GtfsStop stop = currentStops.get(stopId);
-                if (stop != null && stop.hasValidCoords()
-                    && GtfsOsmIntegrator.findMatchingPlatform(stop, platformsByRef, ds, profile, currentStops) == null) {
-                    missing.add(stopId);
+            for (VariantCalls.Call call : VariantCalls.of(row.variant, row.route, currentStops, platformsByRef, ds, profile)) {
+                if (call.stop() != null && call.stop().hasValidCoords() && call.platform() == null) {
+                    missing.add(call.stop().getStopId());
                 }
             }
         }

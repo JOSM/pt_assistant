@@ -596,6 +596,17 @@ public final class GtfsOsmIntegrator {
         return keys;
     }
 
+    /**
+     * Returns the platforms each stop of a variant can be at, without the stops that have none.
+     *
+     * @param route the GTFS route of the variant, or null if it is not known
+     */
+    static List<Set<PlatformKey>> resolveVariantCalls(GtfsVariant variant, GtfsRoute route, Map<String, GtfsStop> stops,
+        Map<String, List<OsmPrimitive>> platformsByRef, DataSet dataSet, GtfsOperatorProfile profile) {
+        return VariantCalls.of(variant, route, stops, platformsByRef, dataSet, profile).stream()
+            .map(VariantCalls.Call::keys).filter(keys -> !keys.isEmpty()).toList();
+    }
+
     public static List<Relation> findCandidateRouteRelations(DataSet dataSet) {
         List<Relation> relations = new ArrayList<>();
         if (dataSet == null) {
@@ -681,15 +692,12 @@ public final class GtfsOsmIntegrator {
         List<RelationMember> platformMembers = new ArrayList<>();
         boolean hasUnresolvedStops = false;
         String mode = route.getOsmRouteType();
-        String prevStopId = null;
-        for (String stopId : variant.getStopIds()) {
-            if (stopId.equals(prevStopId)) {
-                continue;
-            }
-            prevStopId = stopId;
-            GtfsStop stop = stops.get(stopId);
-            OsmPrimitive platform = findMatchingPlatform(stop, platformsByRef, dataSet, activeProfile, stops);
+        for (VariantCalls.Call call : VariantCalls.asInRoute(
+                VariantCalls.of(variant, route, stops, platformsByRef, dataSet, activeProfile), existingMatch)) {
+            GtfsStop stop = call.stop();
+            OsmPrimitive platform = call.platform();
             if (platform == null && createMissingStopNodes && stop != null && stop.hasValidCoords()) {
+                String stopId = stop.getStopId();
                 Node placeholder = placeholders.computeIfAbsent(stopId, k -> {
                     Node n = newStopNode(stop, mode, activeProfile, placeholderRouteRef.apply(stopId),
                         route.getAgencyId());
@@ -1219,8 +1227,14 @@ public final class GtfsOsmIntegrator {
         List<RelationMember> nonStopMembers = new ArrayList<>();
 
         RelationMember pendingStop = null;
-        for (RelationMember m : existing) {
+        for (int i = 0; i < existing.size(); i++) {
+            RelationMember m = existing.get(i);
             String role = m.getRole() == null ? "" : m.getRole();
+            if (!role.startsWith("platform") && GtfsRouteMatcher.isPlatformMember(existing, i)) {
+                // a pole beside the road with the role of a stop position: stop_exit_only becomes platform_exit_only
+                role = role.isEmpty() ? "platform" : role.replaceFirst("^stop", "platform");
+                m = new RelationMember(role, m.getMember());
+            }
             if (role.startsWith("stop")) {
                 allExistingStops.add(m);
                 pendingStop = m;
@@ -1295,7 +1309,7 @@ public final class GtfsOsmIntegrator {
     }
 
     /** Returns the position of a node, or the middle of a way; null for a relation, which is never a match by place. */
-    private static LatLon primitiveCenter(OsmPrimitive p) {
+    static LatLon primitiveCenter(OsmPrimitive p) {
         if (p instanceof Node n) {
             return n.getCoor();
         }
