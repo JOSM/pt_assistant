@@ -183,6 +183,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         set(h, "proposals", new ArrayList<List<Way>>());
         set(h, "multiWayProposals", new ArrayList<List<Way>>());
         set(h, "backtrackProposals", new HashMap<Node, List<Way>>());
+        set(h, "parentDownloads", new ArrayList<List<Node>>());
         set(h, "bubbles", new ArrayList<String>());
         set(h, "askedStops", new ArrayList<RelationMember>());
         h.explain = HelperJournal.Verbosity.BRIEF;
@@ -404,12 +405,30 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         next.run();
     }
 
+    /** Answers the helper's downloads of parent ways, instead of the server; null: nothing arrives. */
+    java.util.function.Consumer<List<Node>> parentSimulator;
+
+    /** What the start on the whole route does, after the selected part; null for the start of the helper itself. */
+    Runnable wholeRouteStart;
+
+    @Override
+    public void initialise() {
+        if (wholeRouteStart == null) {
+            super.initialise();
+        } else {
+            wholeRouteStart.run();
+        }
+    }
+
     /** The nodes whose parent ways the helper asked the server for, one list per request. */
     final List<List<Node>> parentDownloads = new ArrayList<>();
 
     @Override
     void downloadParentWays(List<Node> nodes, String label, Runnable next) {
         parentDownloads.add(nodes);
+        if (parentSimulator != null) {
+            parentSimulator.accept(nodes);
+        }
         next.run();
     }
 

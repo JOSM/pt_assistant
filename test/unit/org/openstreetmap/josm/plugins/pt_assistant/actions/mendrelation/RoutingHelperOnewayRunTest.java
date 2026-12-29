@@ -151,4 +151,21 @@ class RoutingHelperOnewayRunTest {
         assertEquals(1, h.ended);
         assertEquals(2, h.currentIndex);
     }
+
+    @Test
+    void theWalkOfTheSelectedPartDoesNotEndTheOneThroughTheWholeRoute() throws Exception {
+        Relation route = RoutingHelperHarness.busRoute(ds, road(0, 1), road(1, 2), road(2, 3), road(3, 4), road(4, 5));
+        RoutingHelperHarness h = RoutingHelperHarness.on(route);
+        h.wholeRouteNext = true;
+        int[] starts = {0};
+        // the new walk asks something on the map and waits for the answer
+        h.wholeRouteStart = () -> {
+            starts[0]++;
+            h.nextIndex = true;
+        };
+        h.fixSelectedPartFirst(route.getMember(1).getWay(), route.getMember(4).getWay());
+        h.startMending();
+        assertEquals(1, starts[0]);
+        assertEquals(0, h.ended, "the question of the new walk is still open");
+    }
 }
