@@ -99,6 +99,8 @@ import org.openstreetmap.josm.io.OverpassDownloadReader;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.ConvertToV2Action;
+import org.openstreetmap.josm.plugins.pt_assistant.data.BothDirections;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
@@ -387,10 +389,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     public void initialise() {
         List<Way> selection = halt || wholeRouteNext ? List.of() : selectedWays();
+        boolean started = !halt && !wholeRouteNext;
         // going on with the whole route after the selected part: what was repaired there is still to be reviewed
         Set<Way> repairedBefore = wholeRouteNext ? new LinkedHashSet<>(mendedWays) : Set.of();
         wholeRouteNext = false;
         save();
+        if (started && !goOnWithBothDirections()) {
+            return;
+        }
         sortBelow(relation.getMembers());
         members = editor.getRelation().getMembers();
 
@@ -1507,6 +1513,25 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         int choice = JOptionPane.showOptionDialog(MainApplication.getMainFrame(), message, tr("Routing Helper"),
             JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
         return choice == 0 ? PartAnswer.ONLY_THIS_PART : choice == 1 ? PartAnswer.WHOLE_ROUTE : PartAnswer.CANCEL;
+    }
+
+    /**
+     * Asks what to do if the route has the stops of both directions: no order of the ways is right then.
+     *
+     * @return whether to start the helper
+     */
+    private boolean goOnWithBothDirections() {
+        if (BothDirections.of(editor.getRelation()).isEmpty()) {
+            return true;
+        }
+        Object[] options = {tr("Split it into two routes"), tr("Go on"), tr("Cancel")};
+        int choice = JOptionPane.showOptionDialog(MainApplication.getMainFrame(),
+            tr("This route has the stops of both directions.\nThe routing helper only works well for one direction."),
+            tr("Routing Helper"), JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, options, options[0]);
+        if (choice == 0) {
+            new ConvertToV2Action(editorAccess).actionPerformed(null);
+        }
+        return choice == 1;
     }
 
     /** From now on only the part of the route from {@code from} to {@code to} is fixed. */

@@ -5,7 +5,9 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -29,11 +31,17 @@ public final class PtV2Conversion {
     private static final Pattern OLD_ROLE = Pattern.compile("(?:(forward|backward)[_:])?(stop|platform)(?::\\d+)?((?:_entry|_exit)_only)?");
     private static final List<String> TAGS_OF_LINE = List.of("name", "ref", "operator", "network", "colour");
 
+    /** What is between the places in a name such as "Bus 5: A - B - C". */
+    private static final Pattern SEPARATOR = Pattern.compile("\\s+[-\u2013\u2014]\\s+");
+
     private final Relation original;
     private final Relation route;
+    private final BothDirections bySide;
     private Relation opposite;
     private Relation routeMaster;
     private boolean newRouteMaster;
+    private boolean flipRoute;
+    private boolean flipOpposite = true;
 
     /**
      * Prepares the conversion; nothing changes in the data yet.
@@ -46,6 +54,16 @@ public final class PtV2Conversion {
         this.route = new Relation(original);
         RouteUtils.setPTRouteVersion(route, "2");
         prepare.accept(route);
+        this.bySide = BothDirections.of(route).orElse(null);
+    }
+
+    /**
+     * Returns the directions, if no roles tell them apart, but the side of the road does.
+     *
+     * @return the directions, or null
+     */
+    public BothDirections getBySide() {
+        return bySide;
     }
 
     /**
@@ -60,6 +78,18 @@ public final class PtV2Conversion {
     }
 
     /**
+     * Sets in which routes from and to change places, also in the name and the note.
+     *
+     * @param inRoute whether they do in the converted route; by default not
+     * @param inOpposite whether the route for the opposite direction gets them the other way around than the converted
+     *     route; by default it does
+     */
+    public void flip(boolean inRoute, boolean inOpposite) {
+        flipRoute = inRoute;
+        flipOpposite = inOpposite;
+    }
+
+    /**
      * Splits the directions.
      *
      * @param withOpposite whether to make a route for the opposite direction
@@ -68,16 +98,20 @@ public final class PtV2Conversion {
      */
     public void split(boolean withOpposite, boolean withRouteMaster, Consumer<Relation> finish) {
         List<RelationMember> all = route.getMembers();
-        route.setMembers(direction(all, "backward"));
+        if (flipRoute) {
+            flipped(route).forEach(route::put);
+        }
+        route.setMembers(bySide != null ? bySide.members(1) : direction(all, "backward"));
         finish.accept(route);
         if (!withOpposite) {
             return;
         }
         opposite = new Relation(route);
         opposite.clearOsmMetadata();
-        opposite.put("from", route.get("to"));
-        opposite.put("to", route.get("from"));
-        opposite.setMembers(reversed(direction(all, "forward")));
+        if (flipOpposite) {
+            flipped(route).forEach(opposite::put);
+        }
+        opposite.setMembers(bySide != null ? bySide.members(-1) : reversed(direction(all, "forward")));
         finish.accept(opposite);
         if (withRouteMaster) {
             Relation present = routeMasterOf(original);
@@ -91,6 +125,58 @@ public final class PtV2Conversion {
             }
             routeMaster.addMember(new RelationMember("", opposite));
         }
+    }
+
+    /**
+     * Returns the tags that change if a route goes the other way: from and to, the order in via, and the names, the
+     * description and the note if they have both ends in them.
+     *
+     * @param route a route
+     * @return the new values; empty if the route does not have both from and to
+     */
+    public static Map<String, String> flipped(Relation route) {
+        String from = route.get("from");
+        String to = route.get("to");
+        Map<String, String> tags = new LinkedHashMap<>();
+        if (from == null || to == null) {
+            return tags;
+        }
+        tags.put("from", to);
+        tags.put("to", from);
+        route.getKeys().forEach((key, value) -> {
+            if ("via".equals(key)) {
+                tags.put(key, reversed(value, ";"));
+            } else if ("name".equals(key) || key.startsWith("name:") || "note".equals(key) || "description".equals(key)) {
+                tags.put(key, swapped(value, from, to));
+            }
+        });
+        tags.entrySet().removeIf(tag -> tag.getValue().equals(route.get(tag.getKey())));
+        return tags;
+    }
+
+    /**
+     * Returns a text with from and to in each other's place, and what is between them in the opposite order. It stays
+     * as it is if it does not have each of them once. In "Place (Stop)" the place alone is enough.
+     */
+    static String swapped(String text, String from, String to) {
+        String start = text.contains(from) ? from : from.replaceFirst("\\s*\\(.*", "");
+        String end = text.contains(to) ? to : to.replaceFirst("\\s*\\(.*", "");
+        int first = text.indexOf(start);
+        int last = text.lastIndexOf(end);
+        if (start.isEmpty() || end.isEmpty() || first < 0 || last < first + start.length()
+                || text.lastIndexOf(start) != first || text.indexOf(end) != last) {
+            return text;
+        }
+        String between = text.substring(first + start.length(), last);
+        Matcher separator = SEPARATOR.matcher(between);
+        return text.substring(0, first) + end + (separator.find() ? reversed(between, separator.group()) : between) + start
+            + text.substring(last + end.length());
+    }
+
+    private static String reversed(String list, String separator) {
+        List<String> parts = new ArrayList<>(List.of(list.split(Pattern.quote(separator), -1)));
+        Collections.reverse(parts);
+        return String.join(separator, parts);
     }
 
     /**
@@ -110,6 +196,17 @@ public final class PtV2Conversion {
             }
         }
         return out;
+    }
+
+    /**
+     * Returns whether a role tells for which direction a stop is.
+     *
+     * @param role the role of a member
+     * @return true for roles such as backward_stop
+     */
+    static boolean isForOneDirection(String role) {
+        Matcher matcher = OLD_ROLE.matcher(role);
+        return matcher.matches() && matcher.group(1) != null;
     }
 
     /** Returns the stops in the opposite order, each with its stop_position first, and then the other members. */
