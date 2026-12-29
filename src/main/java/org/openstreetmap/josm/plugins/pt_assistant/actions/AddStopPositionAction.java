@@ -154,7 +154,24 @@ public class AddStopPositionAction extends MapMode {
      * @param stopPosition the node that becomes the stop position, new or existing
      * @param command the command that makes the stop position, to be executed by the caller
      */
-    record StopPositionEdit(Node stopPosition, Command command) { }
+    public record StopPositionEdit(Node stopPosition, Command command) { }
+
+    /**
+     * Makes a stop position as {@link #addStopPosition(DataSet, Node, EastNorth, List, boolean, boolean, List)} does,
+     * with the relation editors that are open.
+     *
+     * @param ds the data set to edit
+     * @param existing the node that becomes the stop position, or null for a new node
+     * @param at where it is
+     * @param segments the way segments there, nearest first
+     * @param addTags whether to tag the node public_transport=stop_position with the mode of transport
+     * @param alwaysSplit whether to split the way even where it is not at an end of the itinerary
+     * @return what to do, or null if there is nothing to do
+     */
+    public static StopPositionEdit addStopPosition(DataSet ds, Node existing, EastNorth at, List<WaySegment> segments,
+            boolean addTags, boolean alwaysSplit) {
+        return addStopPosition(ds, existing, at, segments, addTags, alwaysSplit, OpenRelationEditors.of(ds));
+    }
 
     /**
      * Makes a stop position, as one command: a new node on the nearest way at {@code click} (or {@code existing}),

@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import org.openstreetmap.josm.command.AddCommand;
 import org.openstreetmap.josm.command.ChangeMembersCommand;
@@ -160,6 +161,34 @@ final class StopAreas {
      */
     static StopAreas of(DataSet ds, Collection<? extends OsmPrimitive> stops, StopAreaStyle style) {
         return new StopAreas(ds, stops, style);
+    }
+
+    /**
+     * One stop: what one needs to get on in one direction.
+     *
+     * @param platforms its platforms: an outline, a node or both
+     * @param positions its stop_positions
+     * @param shared the ones of these that another platform has too
+     */
+    record Stop(List<OsmPrimitive> platforms, List<Node> positions, Set<Node> shared) {
+    }
+
+    /**
+     * Returns the stop that a platform or a stop_position belongs to.
+     *
+     * @param ds the data it is in
+     * @param p the platform or stop_position
+     * @return the stop; only the stop_position if it is for more than one platform
+     */
+    static Stop stopOf(DataSet ds, OsmPrimitive p) {
+        List<Unit> all = of(ds, List.of(p), StopAreaStyle.NONE).units;
+        List<Unit> found = all.stream().filter(u -> u.all().contains(p)).toList();
+        if (found.size() != 1) {
+            return isPosition(p) ? new Stop(List.of(), List.of((Node) p), Set.of()) : new Stop(List.of(p), List.of(), Set.of());
+        }
+        Unit unit = found.get(0);
+        return new Stop(List.copyOf(unit.platforms), List.copyOf(unit.positions), unit.positions.stream()
+            .filter(n -> all.stream().anyMatch(u -> u != unit && u.positions.contains(n))).collect(Collectors.toSet()));
     }
 
     /** Returns what the mapper is to be asked about. */
