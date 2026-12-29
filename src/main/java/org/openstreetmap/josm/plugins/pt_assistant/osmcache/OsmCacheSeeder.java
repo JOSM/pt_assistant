@@ -9,6 +9,7 @@ import java.net.SocketTimeoutException;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Deque;
 import java.util.HashSet;
@@ -37,8 +38,9 @@ import org.openstreetmap.josm.tools.Logging;
  * million nodes); they are downloaded with a line when the mapper works on it. When all of it arrived, what is in the
  * cache but not in OSM any more is removed.
  *
- * <p>If the request is too much for the server, the area is divided in two, and so on. A busy server is asked for the
- * same again later. Each request is a job of its own on the cache thread, so that other work with the cache goes on in
+ * <p>If the request is too much for the server, the area is divided in two, and so on. What is still to come is then
+ * divided as well: it would most likely be refused too, which can take minutes. A busy server is asked for the same
+ * again later. Each request is a job of its own on the cache thread, so that other work with the cache goes on in
  * between. What arrived is kept, also if the download is stopped.
  */
 public final class OsmCacheSeeder {
@@ -84,7 +86,7 @@ public final class OsmCacheSeeder {
     }
 
     private final String feedId;
-    private final BBox bbox;
+    private final List<BBox> areas;
     private final Set<String> modes;
     private final Source source;
     private final Scheduler scheduler;
@@ -93,16 +95,17 @@ public final class OsmCacheSeeder {
     private final Set<ObjRef> stops = new HashSet<>();
     private final Set<ObjRef> routes = new HashSet<>();
     private int done;
+    private double doneKm2;
     private boolean ended;
     private volatile boolean cancelled;
 
-    OsmCacheSeeder(String feedId, BBox bbox, Collection<String> modes, Source source, Scheduler scheduler) {
+    OsmCacheSeeder(String feedId, List<BBox> areas, Collection<String> modes, Source source, Scheduler scheduler) {
         this.feedId = feedId;
-        this.bbox = bbox;
+        this.areas = List.copyOf(areas);
         this.modes = Set.copyOf(modes);
         this.source = source;
         this.scheduler = scheduler;
-        todo.add(new Step(bbox, 0, 0));
+        areas.forEach(area -> todo.add(new Step(area, 0, 0)));
     }
 
     // ------------------------------------------------------------------ for the dialogs
@@ -111,15 +114,15 @@ public final class OsmCacheSeeder {
      * Starts the download in the background.
      *
      * @param feedId the feed
-     * @param bbox the area ({@link #area})
+     * @param areas the areas ({@link #area}): one, or those of some operators
      * @param modes the OSM {@code route} values whose routes are downloaded with their ways
      * @return false if a download is running already
      */
-    public static synchronized boolean start(String feedId, BBox bbox, Collection<String> modes) {
+    public static synchronized boolean start(String feedId, List<BBox> areas, Collection<String> modes) {
         if (current != null) {
             return false;
         }
-        current = new OsmCacheSeeder(feedId, bbox, modes, OsmCacheUpdater::runOverpassNow,
+        current = new OsmCacheSeeder(feedId, areas, modes, OsmCacheUpdater::runOverpassNow,
             (seconds, job) -> CompletableFuture.delayedExecutor(seconds, TimeUnit.SECONDS)
                 .execute(() -> OsmCacheUpdater.submit(job)));
         OsmCacheUpdater.submit(current::next);
@@ -194,6 +197,7 @@ public final class OsmCacheSeeder {
             if (error == null) {
                 arrived(result.dataSet());
                 done++;
+                doneKm2 += OsmStopBboxFetcher.estimateAreaKm2(step.box());
                 scheduler.later(PAUSE_SECONDS, this::next);
                 return;
             }
@@ -222,17 +226,34 @@ public final class OsmCacheSeeder {
             end(tr("OSM cache: the download of the area was given up ({0}). What had arrived is kept.", error));
             return;
         }
-        if (parts.isEmpty()) {
-            todo.addFirst(step.again());
-        } else {
-            for (int i = parts.size() - 1; i >= 0; i--) {
-                todo.addFirst(parts.get(i));
-            }
-        }
         int wait = Math.min(LONGEST_WAIT_SECONDS, FIRST_WAIT_SECONDS << step.attempts());
+        if (!parts.isEmpty()) {
+            divide(step, parts);
+            OsmCacheStatus.set(trn("OSM cache: that was too much for Overpass at once ({0}); "
+                    + "going on with smaller parts in {1} second.",
+                "OSM cache: that was too much for Overpass at once ({0}); going on with smaller parts in {1} seconds.",
+                wait, error, wait));
+            scheduler.later(wait, this::next);
+            return;
+        }
+        todo.addFirst(step.again());
         OsmCacheStatus.set(trn("OSM cache: Overpass did not deliver ({0}); trying again in {1} second.",
             "OSM cache: Overpass did not deliver ({0}); trying again in {1} seconds.", wait, error, wait));
         scheduler.later(wait, this::next);
+    }
+
+    /** Goes on with the parts of a request that was too much, and divides those that are as large and still to come. */
+    private void divide(Step step, List<Step> parts) {
+        double km2 = OsmStopBboxFetcher.estimateAreaKm2(step.box());
+        List<Step> next = new ArrayList<>(parts);
+        for (Step later : todo) {
+            // halves are not exactly as large, since a degree of longitude is shorter to the north
+            boolean asLarge = OsmStopBboxFetcher.estimateAreaKm2(later.box()) > 0.75 * km2;
+            List<Step> halves = asLarge ? later.split() : List.of();
+            next.addAll(halves.isEmpty() ? List.of(later) : halves);
+        }
+        todo.clear();
+        todo.addAll(next);
     }
 
     private void arrived(DataSet answer) {
@@ -252,10 +273,13 @@ public final class OsmCacheSeeder {
     private void finish() throws SQLException {
         // what the cache stored since then (an upload, say) may be missing from the answers without being gone
         Instant storedBefore = started.minus(OsmCacheDb.OVERPASS_LAG);
-        int removed = OsmCacheDb.reconcileRoutesInBbox(bbox, routes, storedBefore, modes)
-            + OsmCacheDb.reconcileStopsInBbox(bbox, stops, storedBefore);
-        OsmCacheDb.recordStopBboxFetch(bbox, stops.size());
-        OsmCacheDb.recordAreaFetch(feedId, bbox, modes, routes.size());
+        int removed = 0;
+        for (BBox area : areas) {
+            removed += OsmCacheDb.reconcileRoutesInBbox(area, routes, storedBefore, modes)
+                + OsmCacheDb.reconcileStopsInBbox(area, stops, storedBefore);
+            OsmCacheDb.recordStopBboxFetch(area, stops.size());
+            OsmCacheDb.recordAreaFetch(feedId, area, modes, routes.size());
+        }
         end(tr("OSM cache: the area of the feed is complete.")
             + " " + trn("{0} stop.", "{0} stops.", stops.size(), stops.size())
             + " " + trn("{0} route.", "{0} routes.", routes.size(), routes.size())
@@ -277,8 +301,14 @@ public final class OsmCacheSeeder {
         int all = done + todo.size() + 1;
         OsmCacheStatus.set(all == 1
             ? tr("OSM cache: downloading the stops and routes of the area from Overpass ({0})…", OverpassServer.name())
-            : tr("OSM cache: downloading stops and routes from Overpass ({0}), part {1} of {2}…",
-                OverpassServer.name(), done + 1, all));
+            : tr("OSM cache: downloading stops and routes from Overpass ({0}): part {1} of {2}, {3}% of the area is done",
+                OverpassServer.name(), done + 1, all, percentDone()));
+    }
+
+    /** Returns how much of the area arrived. Unlike the number of parts, it never goes back. */
+    private int percentDone() {
+        double all = areas.stream().mapToDouble(OsmStopBboxFetcher::estimateAreaKm2).sum();
+        return all <= 0 ? 0 : (int) Math.min(99, Math.round(100 * doneKm2 / all));
     }
 
     // ------------------------------------------------------------------ parts and query
