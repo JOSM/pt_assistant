@@ -2183,7 +2183,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             + "Split it into the road and two halves of the loop? Then the route can go up the road, around the loop\n"
             + "and back over the road.", names(List.of(loop.way())))
             + "\n" + trn("{0} route has this way: it gets the parts in the order in which they are driven.",
-                "{0} routes have this way: they get the parts in the order in which they are driven.", routes, routes);
+                "{0} routes have this way: they get the parts in the order in which they are driven.", routes, routes)
+            + loop.stopWithoutPosition().map(stop -> "\n" + tr("The loop is split at the stop {0}, which gets a stop_position.",
+                stop.getDisplayName(DefaultNameFormatter.getInstance()))).orElse("");
         return DialogUtils.showYesNoQuestion(MainApplication.getMainFrame(), tr("Split a turning loop"), message);
     }
 

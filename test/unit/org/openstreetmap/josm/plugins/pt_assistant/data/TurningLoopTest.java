@@ -19,6 +19,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
 /** Tests splitting a road with a turning loop at its end. The loop is east of the road, drawn counterclockwise. */
 class TurningLoopTest {
@@ -135,6 +136,7 @@ class TurningLoopTest {
 
     @Test
     void aStopTellsWhichWayAround() {
+        way(east, node(50, 4.004));
         Relation inside = route(before, whole, whole, after);
         inside.addMember(0, new RelationMember("platform", platform(49.99992, 4.0023)));
         Relation outside = route(before, whole, whole, after);
@@ -146,23 +148,94 @@ class TurningLoopTest {
 
     @Test
     void routesThatStartOrEndAtAStopOnTheLoopGetTheirHalfOfIt() {
-        RelationMember stop = new RelationMember("platform", platform(49.9997, 4.0023));
+        RelationMember stop = new RelationMember("platform", platform(49.9998, 4.0025));
         Relation ends = route(before, whole);
         ends.addMember(0, stop);
         Relation starts = route(whole, after);
         starts.addMember(0, stop);
         Relation passes = route(before, whole, whole, after);
         TurningLoop loop = TurningLoop.of(whole).orElseThrow();
-        assertEquals(south, loop.cut(), "at the stop");
-        assertTrue(loop.split().executeCommand());
-        assertEquals("xf fj js", driven(ends, names()));
+        way(north, node(50.001, 4.0023));
+        assertEquals(stop.getMember(), loop.stopWithoutPosition().orElseThrow());
+        int nodes = ds.getNodes().size();
+        Command split = loop.split();
+        assertEquals(nodes, ds.getNodes().size(), "nothing is done yet");
+        assertTrue(split.executeCommand());
+        split.undoCommand();
+        assertEquals(nodes, ds.allNonDeletedPrimitives().stream().filter(Node.class::isInstance).count());
+        assertEquals(6, whole.getNodesCount());
+        assertTrue(split.executeCommand());
+        Node position = ds.getNodes().stream().filter(StopUtils::isStopPosition).findFirst().orElseThrow();
+        assertTrue(position.hasTag("bus", "yes"));
+        assertTrue(position.getCoor().greatCircleDistance(south.getCoor()) > 1, "a new node, closer to the platform");
+        assertEquals(2, position.getParentWays().size());
+        assertTrue(position.getParentWays().stream().allMatch(w -> w.isFirstLastNode(position)));
+        assertTrue(ends.getMember(3).getWay().isFirstLastNode(position));
+        assertEquals(4, ends.getMembersCount());
         assertEquals(4, starts.getMembersCount());
+        assertEquals(3, starts.getMembers().stream().filter(RelationMember::isWay).count());
         assertTrue(starts.getMember(1).getWay().containsNode(north), "the half after the stop");
         assertEquals(6, passes.getMembersCount());
         for (Relation r : List.of(ends, starts, passes)) {
             List<RelationMember> ways = r.getMembers().stream().filter(RelationMember::isWay).toList();
             assertTrue(new WayConnectionTypeCalculator().updateLinks(null, ways).stream().skip(1).allMatch(link -> link.linkPrev));
         }
+    }
+
+    @Test
+    void anyStopOnTheLoopIsBetterThanTheMiddle() {
+        Relation passes = route(before, whole, whole, after);
+        RelationMember stop = new RelationMember("platform", platform(49.9998, 4.0025));
+        passes.addMember(0, stop);
+        assertEquals(stop.getMember(), TurningLoop.of(whole).orElseThrow().stopWithoutPosition().orElseThrow());
+        Way fork = way(north, node(50.001, 4.0023));
+        assertTrue(TurningLoop.of(whole).orElseThrow().stopWithoutPosition().isEmpty());
+        assertEquals(north, TurningLoop.of(whole).orElseThrow().cut());
+        fork.setDeleted(true);
+        assertTrue(TurningLoop.of(whole).orElseThrow().split().executeCommand());
+        assertEquals("xf fj jsx xenj jf fx", driven(passes, names()));
+    }
+
+    @Test
+    void aStopOnTheRoadTellsWhetherTheRouteGoesAroundTheLoop() {
+        // the road goes east, and vehicles drive on the right
+        RelationMember toLoop = new RelationMember("platform", platform(49.9999, 4.001));
+        RelationMember fromLoop = new RelationMember("platform", platform(50.0001, 4.001));
+        Relation endsBefore = route(before, whole);
+        endsBefore.addMember(0, toLoop);
+        Relation endsAfter = route(before, whole);
+        endsAfter.addMember(0, fromLoop);
+        Relation startsBefore = route(whole, after);
+        startsBefore.addMember(0, toLoop);
+        Relation startsAfter = route(whole, after);
+        startsAfter.addMember(0, fromLoop);
+        TurningLoop loop = TurningLoop.of(whole).orElseThrow();
+        assertTrue(loop.stopWithoutPosition().isEmpty());
+        assertEquals(east, loop.cut());
+        assertTrue(loop.split().executeCommand());
+        assertEquals("xf fj", driven(endsBefore, names()));
+        assertEquals("xf fj jse enj jf", driven(endsAfter, names()));
+        assertEquals(List.of(5, 3), List.of(startsBefore.getMembersCount() - 1, startsAfter.getMembersCount()));
+        for (Relation r : List.of(endsBefore, endsAfter, startsBefore, startsAfter)) {
+            List<RelationMember> ways = r.getMembers().stream().filter(RelationMember::isWay).toList();
+            assertTrue(new WayConnectionTypeCalculator().updateLinks(null, ways).stream().skip(1).allMatch(link -> link.linkPrev));
+        }
+    }
+
+    @Test
+    void aStopPositionThatIsThereIsUsed() {
+        east.put("public_transport", "stop_position");
+        Relation starts = route(whole, after);
+        starts.addMember(0, new RelationMember("platform", platform(49.9998, 4.0025)));
+        way(north, node(50.001, 4.0023));
+        TurningLoop loop = TurningLoop.of(whole).orElseThrow();
+        assertEquals(east, loop.cut(), "not at the fork");
+        assertTrue(loop.stopWithoutPosition().isEmpty());
+        int nodes = ds.getNodes().size();
+        assertTrue(loop.split().executeCommand());
+        assertEquals(nodes, ds.getNodes().size());
+        assertEquals(4, starts.getMembersCount());
+        assertTrue(starts.getMember(1).getWay().containsNode(north));
     }
 
     @Test
