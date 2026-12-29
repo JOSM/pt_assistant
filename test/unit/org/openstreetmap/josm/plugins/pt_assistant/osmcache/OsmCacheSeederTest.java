@@ -68,7 +68,7 @@ class OsmCacheSeederTest {
     }
 
     private void run(OsmCacheSeeder.Source source) throws Exception {
-        new OsmCacheSeeder("feed", AREA, BUS, query -> {
+        new OsmCacheSeeder("feed", List.of(AREA), BUS, query -> {
             queries.add(query);
             return source.get(query);
         }, (seconds, job) -> {
@@ -224,6 +224,39 @@ class OsmCacheSeederTest {
     }
 
     @Test
+    void whatIsStillToComeIsDividedTooAndTheDonePartNeverGoesBack() throws Exception {
+        List<String> messages = new ArrayList<>();
+        // everything larger than a quarter of the area is refused
+        run(query -> {
+            messages.add(OsmCacheStatus.get());
+            return queries.size() <= 2 ? new OverpassResult(new DataSet(), "runtime error: Query timed out")
+                : answer(query);
+        });
+        // the whole, the first half, and then the four quarters: the second half is not tried
+        assertEquals(2 + 4, queries.size());
+        assertEquals(List.of("part 1 of 2, 0%", "part 1 of 4, 0%", "part 2 of 4, 25%", "part 3 of 4, 50%",
+            "part 4 of 4, 75%"), messages.stream().skip(1)
+                .map(m -> m.replaceAll(".*: (part \\d+ of \\d+, )(\\d+)%.*", "$1$2%")).toList());
+        assertNotNull(OsmCacheDb.latestAreaFetch(AREA, BUS));
+    }
+
+    @Test
+    void theAreasOfSomeOperatorsAreDownloadedAndRememberedEach() throws Exception {
+        BBox other = new BBox(55.0, 12.0, 55.1, 12.2);
+        new OsmCacheSeeder("feed", List.of(AREA, other), BUS, query -> {
+            queries.add(query);
+            return answer(query);
+        }, (seconds, job) -> jobs.add(job)).next();
+        for (OsmCacheUpdater.Job job = jobs.poll(); job != null; job = jobs.poll()) {
+            job.run();
+        }
+        assertEquals(2, queries.size());
+        assertNotNull(OsmCacheDb.latestAreaFetch(AREA, BUS));
+        assertNotNull(OsmCacheDb.latestAreaFetch(other, BUS));
+        assertNull(OsmCacheDb.latestAreaFetch(new BBox(50.8, 4.6, 55.1, 12.2), BUS));
+    }
+
+    @Test
     void aRequestThatKeepsTimingOutAtTheGatewayIsSplit() throws Exception {
         run(query -> {
             if (queries.size() <= OsmCacheSeeder.ATTEMPTS_BEFORE_SPLIT) {
@@ -237,7 +270,7 @@ class OsmCacheSeederTest {
 
     @Test
     void stoppingEndsTheWaitForAnotherAttempt() throws Exception {
-        OsmCacheSeeder seeder = new OsmCacheSeeder("feed", AREA, BUS, query -> {
+        OsmCacheSeeder seeder = new OsmCacheSeeder("feed", List.of(AREA), BUS, query -> {
             queries.add(query);
             throw new OsmCacheUpdater.HttpStatusException(502, "busy");
         }, (seconds, job) -> jobs.add(job));
@@ -272,7 +305,7 @@ class OsmCacheSeederTest {
     @Test
     void stopsAfterTheCurrentRequest() throws Exception {
         OsmCacheSeeder[] seeder = new OsmCacheSeeder[1];
-        seeder[0] = new OsmCacheSeeder("feed", AREA, BUS, query -> {
+        seeder[0] = new OsmCacheSeeder("feed", List.of(AREA), BUS, query -> {
             queries.add(query);
             seeder[0].cancel();
             return answer(query);

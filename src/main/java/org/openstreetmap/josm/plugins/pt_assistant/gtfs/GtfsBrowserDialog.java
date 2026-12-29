@@ -689,6 +689,10 @@ public class GtfsBrowserDialog extends JFrame {
             return;
         }
         final Set<String> modes = osmModes(allRoutes);
+        final Map<String, String> agencies = currentAgencyNames;
+        final Map<String, Set<String>> stopAgencies = currentStopAgencies;
+        final Bounds view = MainApplication.isDisplayingMapView()
+            ? MainApplication.getMap().mapView.getRealBounds() : null;
         OsmCacheUpdater.submit(() -> {
             OsmCacheDb.BBox stops = OsmCacheDb.feedBBox(feedId);
             if (stops == null) {
@@ -696,12 +700,14 @@ public class GtfsBrowserDialog extends JFrame {
             }
             final OsmCacheDb.BBox area = stops == null ? null : OsmCacheSeeder.area(stops);
             final java.time.Instant last = area == null ? null : OsmCacheDb.latestAreaFetch(area, modes);
+            final List<GtfsAreaChoice.Operator> operators = area == null || !requested && last != null ? List.of()
+                : areaOperators(feed, stopAgencies, agencies, view);
             SwingUtilities.invokeLater(() -> {
                 if (generation != feedGeneration || !isShowing() || (!requested && last != null)) {
                     return;
                 }
                 if (area != null) {
-                    askAreaDownload(feedId, source, area, modes, last);
+                    askAreaDownload(feedId, source, area, modes, last, operators);
                 } else if (requested) {
                     JOptionPane.showMessageDialog(this, tr("The GTFS feed has no stops with coordinates."));
                 }
@@ -709,15 +715,44 @@ public class GtfsBrowserDialog extends JFrame {
         });
     }
 
-    /** Says what the download of the area of a feed does. */
+    /** Returns the operators to choose from, with when their area was last downloaded; none if there is only one. */
+    private static List<GtfsAreaChoice.Operator> areaOperators(DuckDbGtfsFeed feed, Map<String, Set<String>> stopAgencies,
+            Map<String, String> agencies, Bounds view) throws SQLException {
+        if (stopAgencies.isEmpty()) {
+            return List.of();
+        }
+        List<GtfsAreaChoice.Operator> operators = GtfsAreaChoice.operators(feed.loadAllStops().values(), stopAgencies,
+            agencies, view == null ? null : new OsmCacheDb.BBox(view.getMinLat(), view.getMinLon(), view.getMaxLat(),
+                view.getMaxLon()));
+        if (operators.size() < 2) {
+            return List.of();
+        }
+        List<GtfsRoute> routes = feed.loadRoutes();
+        List<GtfsAreaChoice.Operator> out = new ArrayList<>();
+        for (GtfsAreaChoice.Operator o : operators) {
+            out.add(o.withLast(OsmCacheDb.latestAreaFetch(o.area(), osmModes(routes.stream()
+                .filter(r -> o.agencyIds().contains(r.getAgencyId())).toList()))));
+        }
+        return out;
+    }
+
+    /**
+     * Says what the download of the area of a feed does.
+     *
+     * @param area the area; null if the user chooses it by operator
+     */
     private static List<String> areaDownloadText(OsmCacheDb.BBox area, Set<String> modes, java.time.Instant last) {
         List<String> lines = new ArrayList<>();
         lines.add(tr("The stops, stop areas and routes are then at hand for all lines, and need not be fetched per line."));
-        lines.add(tr("Area: the stops of the feed and {0} m around them, about {1} km²",
-            Math.round(OsmCacheSeeder.MARGIN_METRES), Math.round(OsmStopBboxFetcher.estimateAreaKm2(area))));
-        lines.add(tr("All stops, and the routes of: {0}", String.join(", ", modes)));
+        if (area == null) {
+            lines.add(tr("Area: around the stops of the operators you choose. It has the stops and routes of others too."));
+        } else {
+            lines.add(tr("Area: the stops of the feed and {0} m around them, about {1} km²",
+                Math.round(OsmCacheSeeder.MARGIN_METRES), Math.round(OsmStopBboxFetcher.estimateAreaKm2(area))));
+            lines.add(tr("All stops, and the routes of: {0}", String.join(", ", modes)));
+        }
         lines.add(tr("The ways of a route are downloaded when you work on it."));
-        lines.add(tr("One request to {0}. If that is too much for the server, the area is divided in two.",
+        lines.add(tr("One request to {0} for an area. If that is too much for the server, the area is divided.",
             OverpassServer.name()));
         if (last != null) {
             lines.add(tr("Last complete download: {0}", java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
@@ -835,9 +870,16 @@ public class GtfsBrowserDialog extends JFrame {
         String source = currentFeedSource.toString();
         OsmCacheDb.BBox area = survey.area();
         boolean canDownload = area != null && !OsmCacheSeeder.isRunning();
+        boolean byOperator = !currentStopAgencies.isEmpty();
         GtfsFeedWizard.show(this, setup, overview,
-            canDownload ? areaDownloadText(area, modes, survey.lastDownload()) : List.of(),
-            () -> OsmCacheSeeder.start(feedId, area, modes), updated -> {
+            canDownload ? areaDownloadText(byOperator ? null : area, modes, survey.lastDownload()) : List.of(),
+            () -> {
+                if (byOperator) {
+                    offerAreaDownload(true);
+                } else {
+                    OsmCacheSeeder.start(feedId, List.of(area), modes);
+                }
+            }, updated -> {
                 if (canDownload) {
                     rememberOffered(PREF_AREA_OFFERED, feedId, source);
                 }
@@ -861,19 +903,35 @@ public class GtfsBrowserDialog extends JFrame {
     }
 
     private void askAreaDownload(String feedId, String source, OsmCacheDb.BBox area, Set<String> modes,
-            java.time.Instant last) {
-        List<String> lines = new ArrayList<>();
-        lines.add(last == null
+            java.time.Instant last, List<GtfsAreaChoice.Operator> operators) {
+        GtfsAreaChoice choice = operators.isEmpty() ? null : new GtfsAreaChoice(operators, area);
+        List<Object> lines = new ArrayList<>();
+        lines.add(choice != null
+            ? tr("For which operators do you want to download the public transport into the OSM cache?")
+            : last == null
             ? tr("Download the public transport in the area of this feed into the OSM cache?")
             : tr("Download the public transport in the area of this feed again, to bring the OSM cache up to date?"));
         lines.add(" ");
-        lines.addAll(areaDownloadText(area, modes, last));
-        int answer = JOptionPane.showConfirmDialog(this, lines.toArray(), tr("Fill the OSM cache"),
-            JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
+        if (choice != null) {
+            lines.add(choice.panel());
+        }
+        lines.addAll(areaDownloadText(choice == null ? area : null, modes, last));
+        String download = tr("Download");
+        int answer = JOptionPane.showOptionDialog(this, lines.toArray(), tr("Fill the OSM cache"),
+            JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
+            new Object[] {download, tr("Not now")}, download);
         // whatever the answer, this feed is not proposed again
         rememberOffered(PREF_AREA_OFFERED, feedId, source);
-        if (answer == JOptionPane.YES_OPTION) {
-            OsmCacheSeeder.start(feedId, area, modes);
+        if (answer != 0) {
+            return;
+        }
+        if (choice == null) {
+            OsmCacheSeeder.start(feedId, List.of(area), modes);
+        } else if (!choice.areas().isEmpty()) {
+            Set<String> ids = choice.agencyIds();
+            Set<String> some = choice.chosen().size() == operators.size() ? modes : osmModes(allRoutes.stream()
+                .filter(r -> ids.contains(r.getAgencyId())).toList());
+            OsmCacheSeeder.start(feedId, choice.areas(), some);
         }
     }
 
