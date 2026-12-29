@@ -201,6 +201,7 @@ public class PTAssistantPlugin extends Plugin {
         menu.add(createViewModeMenu());
         menu.addSeparator();
         MainMenu.add(menu, new CustomizeStopAction());
+        MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.stoparea.StopsFromGpxAction());
     }
 
     private static JMenu createViewModeMenu() {
