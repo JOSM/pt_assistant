@@ -55,6 +55,8 @@ public final class StopOrder {
     private static final double SAME_NAME_METRES = 100;
     /** A platform this close to the line of the way lies on neither side of it, in metres. */
     private static final double ON_THE_LINE_METRES = 2;
+    /** A place this close to the end of a way is where the route goes on to the next one, in metres. */
+    private static final double AT_A_NODE_METRES = 1;
 
     /**
      * A place on the route where a stop fits.
@@ -149,6 +151,35 @@ public final class StopOrder {
     /** Returns the stops of the route: each a stop_position, a platform, or a stop_position and its platform. */
     public List<List<RelationMember>> stops() {
         return units.stream().map(u -> u.members().stream().map(members::get).toList()).toList();
+    }
+
+    /** Returns where the route passes each of {@link #stops()}, as in {@link Place#at()}; NaN if that is not known. */
+    public List<Double> positions() {
+        return List.copyOf(positions);
+    }
+
+    /**
+     * Returns the ways on which the route comes to a place and leaves it. These differ if the place is where two ways
+     * of the route meet.
+     *
+     * @param at the place, as in {@link Place#at()}
+     * @return the numbers of the two ways among the ways of the route, from 0; -1 if there are none
+     */
+    public int[] waysAt(double at) {
+        int[] found = {-1, -1};
+        for (int i = 0; i < passes.size(); i++) {
+            List<Double> along = passes.get(i).at();
+            if (along.isEmpty()) {
+                continue;
+            }
+            if (found[0] < 0 && along.get(along.size() - 1) >= at - AT_A_NODE_METRES) {
+                found[0] = i;
+            }
+            if (along.get(0) <= at + AT_A_NODE_METRES) {
+                found[1] = i;
+            }
+        }
+        return found;
     }
 
     /** Returns the places where the route passes an object, whether that is one of its stops or not. */

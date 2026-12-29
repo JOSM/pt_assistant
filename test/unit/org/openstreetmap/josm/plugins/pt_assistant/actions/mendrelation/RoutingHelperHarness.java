@@ -179,6 +179,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         set(h, "pendingSplitParts", new ArrayList<Way>());
         set(h, "mendedWays", new LinkedHashSet<Way>());
         set(h, "downloadedFrontiers", new HashSet<Node>());
+        set(h, "loopsAsked", new HashSet<Way>());
         set(h, "proposals", new ArrayList<List<Way>>());
         set(h, "multiWayProposals", new ArrayList<List<Way>>());
         set(h, "backtrackProposals", new HashMap<Node, List<Way>>());
@@ -251,6 +252,16 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
     boolean askWholeRouteNext() {
         asked++;
         return wholeRouteNext;
+    }
+
+    /** Whether a way with a turning loop is to be split, and how often that was asked. */
+    boolean splitsLoops;
+    int loopsOffered;
+
+    @Override
+    boolean askSplitLoop(org.openstreetmap.josm.plugins.pt_assistant.data.TurningLoop loop) {
+        loopsOffered++;
+        return splitsLoops;
     }
 
     /** How often the walk came to its end: the end of the route, or of the part that was to be fixed. */

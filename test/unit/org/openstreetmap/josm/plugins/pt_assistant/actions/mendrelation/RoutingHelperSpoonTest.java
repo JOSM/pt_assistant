@@ -209,4 +209,57 @@ class RoutingHelperSpoonTest {
         takeFirstChoices(h);
         assertEquals(whole, h.memberIds());
     }
+
+    /** Joins the last way of the handle and both halves of the loop. */
+    private void drawAsOneWay() {
+        Way handle = RoutingHelperHarness.way(ds, NEXT_TO_LOOP);
+        Way half = RoutingHelperHarness.way(ds, SHORT);
+        Way otherHalf = RoutingHelperHarness.way(ds, LONG);
+        List<org.openstreetmap.josm.data.osm.Node> nodes = new ArrayList<>(handle.getNodes());
+        if (!half.isFirstLastNode(nodes.get(nodes.size() - 1))) {
+            Collections.reverse(nodes);
+        }
+        nodes.addAll(half.getNodes().subList(1, half.getNodesCount()));
+        nodes.addAll(otherHalf.getNodes().subList(1, otherHalf.getNodesCount()));
+        half.setDeleted(true);
+        otherHalf.setDeleted(true);
+        handle.setNodes(nodes);
+    }
+
+    @Test
+    void aHandleAndLoopInOnePieceAreSplit() throws Exception {
+        List<Long> handle = HANDLE.subList(0, HANDLE.size() - 1);
+        List<Long> back = new ArrayList<>(handle);
+        Collections.reverse(back);
+        for (List<Long> ids : List.of(path(List.of(FROM), HANDLE, List.of(TO)),
+                path(List.of(FROM), HANDLE, List.of(NEXT_TO_LOOP), back, List.of(TO)))) {
+            load();
+            drawAsOneWay();
+            RoutingHelperHarness h = helper(ids);
+            h.splitsLoops = true;
+            takeFirstChoices(h);
+            assertEquals(1, h.ended, "from " + ids);
+            assertEquals(1, h.loopsOffered);
+            assertEquals(0, h.conflicts);
+            assertEquals(h.memberIds(), h.editorIds());
+            List<Way> ways = h.members.stream().map(RelationMember::getWay).toList();
+            assertEquals(2 * HANDLE.size() + 4, ways.size());
+            int first = HANDLE.size() + 1;
+            assertEquals(ways.get(first - 1), ways.get(first + 2), "back over the last way of the handle");
+            assertTrue(PublicTransportMendRelationAction.isTwinOf(ways.get(first), ways.get(first + 1)));
+            assertEquals(back, h.memberIds().subList(first + 3, first + 3 + back.size()));
+        }
+    }
+
+    @Test
+    void theOfferToSplitIsMadeOnce() throws Exception {
+        drawAsOneWay();
+        RoutingHelperHarness h = helper(path(List.of(FROM), HANDLE, List.of(NEXT_TO_LOOP), List.of(TO)));
+        h.callNextWay(0);
+        h.currentIndex = 0;
+        h.currentNode = null;
+        h.callNextWay(0);
+        assertEquals(1, h.loopsOffered);
+        assertEquals(path(List.of(FROM), HANDLE, List.of(NEXT_TO_LOOP), List.of(TO)), h.memberIds());
+    }
 }
