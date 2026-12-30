@@ -35,7 +35,7 @@ import org.openstreetmap.josm.tools.Utils;
 public class DistanceBetweenStops extends JosmAction {
 
     public DistanceBetweenStops() {
-        super(tr("Distance between stops"), null, null, null, false);
+        super(tr("Distance between stops"), (String) null, null, null, false, "pt_assistant/distancebetweenstops", true);
     }
 
     static String calculateDistanceBetweenStops(final Relation route) {

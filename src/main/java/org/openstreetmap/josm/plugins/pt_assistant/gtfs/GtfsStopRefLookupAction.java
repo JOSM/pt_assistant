@@ -46,7 +46,7 @@ public class GtfsStopRefLookupAction extends JosmAction {
     public GtfsStopRefLookupAction() {
         super(tr("Look up GTFS stop reference..."), (String) null,
             tr("Shows the GTFS stops near the selected bus stop with their operator reference, and which OSM stops "
-                + "have it already"), null, false);
+                + "have it already"), null, false, "pt_assistant/gtfsstopref", true);
     }
 
     @Override

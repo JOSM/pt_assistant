@@ -180,7 +180,7 @@ public class PTAssistantPlugin extends Plugin {
         highlightedRelations.clear();
     }
 
-    private void addToMenu(JMenu menu) {
+    static void addToMenu(JMenu menu) {
         MainMenu.add(menu, new SplitRoundaboutAction());
         MainMenu.add(menu, new CreatePlatformNodeAction());
         MainMenu.add(menu, new TransferToPlatformWayAction());
