@@ -299,7 +299,7 @@ class RouteNamesTest {
     @Test
     void theSetupWizardSavesTheChoice() {
         GtfsFeedSetup setup = new GtfsFeedSetup(profile(RouteNames.DEFAULT), false, Map.of(),
-            new GtfsFeedSurvey(List.of(), 0, List.of(), null, Map.of(), Map.of(), null, null, null));
+            new GtfsFeedSurvey(List.of(), 0, List.of(), null, Map.of(), Map.of(), Map.of(), null, null, null));
         assertFalse(setup.changes().stream().anyMatch(c -> c.contains("via")));
         setup.routeNames = REMOVE;
         assertEquals(REMOVE, setup.result().getRouteNames());

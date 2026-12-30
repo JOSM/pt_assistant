@@ -1318,7 +1318,8 @@ public class DuckDbGtfsFeed {
 
     /**
      * Computes semicolon-separated {@code route_ref} values (from {@code routes.route_short_name})
-     * for each stop ID in {@code stopIds}, excluding any refs matched by {@code profile.isRouteRefExcluded}.
+     * for each stop ID in {@code stopIds}, excluding any refs matched by {@code profile.isRouteRefExcluded}. The lines
+     * of operators with an abbreviation come as {@link RouteRefs} takes them.
      */
     public Map<String, String> loadStopRouteRefs(Collection<String> stopIds, GtfsOperatorProfile profile)
         throws SQLException {
@@ -1345,9 +1346,12 @@ public class DuckDbGtfsFeed {
         }
         boolean hasServiceId = tableColumns(conn, "trips").contains("service_id");
         String serviceExpr = hasServiceId ? "COALESCE(CAST(t.service_id AS VARCHAR), '')" : "''";
+        boolean prefixes = profile != null && !profile.getLineAbbreviations().isEmpty();
+        String agencyExpr = prefixes && tableColumns(conn, "routes").contains("agency_id")
+            ? "COALESCE(CAST(r.agency_id AS VARCHAR), '')" : "''";
         String sql = "SELECT DISTINCT CAST(st.stop_id AS VARCHAR) AS sid, "
             + "COALESCE(CAST(r.route_short_name AS VARCHAR), '') AS rref, "
-            + serviceExpr + " AS svc_id "
+            + serviceExpr + " AS svc_id, " + agencyExpr + " AS agency "
             + "FROM " + tableExpr("stop_times") + " st "
             + "INNER JOIN " + tableExpr("trips") + " t ON CAST(st.trip_id AS VARCHAR) = CAST(t.trip_id AS VARCHAR) "
             + "INNER JOIN " + tableExpr("routes") + " r ON CAST(t.route_id AS VARCHAR) = CAST(r.route_id AS VARCHAR) "
@@ -1365,7 +1369,8 @@ public class DuckDbGtfsFeed {
                 String svc = GtfsModels.safe(rs.getString(3));
                 if (!sid.isEmpty() && !rref.isEmpty()
                     && (profile == null || !profile.isRouteRefExcluded(rref))) {
-                    rawRows.add(new StopRefRow(sid, rref, svc));
+                    rawRows.add(new StopRefRow(sid, prefixes
+                        ? RouteRefs.encode(profile.linePrefixesOf(rs.getString(4)).abbreviation(), rref) : rref, svc));
                     if (hasServiceId && !svc.isEmpty()) {
                         serviceIds.add(svc);
                     }
@@ -1403,7 +1408,8 @@ public class DuckDbGtfsFeed {
         for (Map.Entry<String, Set<String>> e : refsByStop.entrySet()) {
             List<String> sorted = new ArrayList<>(e.getValue());
             sorted.sort(Comparator
-                .comparingInt((String s) -> {
+                .comparingInt((String line) -> {
+                    String s = line.substring(line.indexOf('|') + 1);
                     int end = 0;
                     while (end < s.length() && Character.isDigit(s.charAt(end))) {
                         end++;

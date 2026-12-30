@@ -235,11 +235,13 @@ public final class GtfsRouteMatcher {
             GtfsRoute route = routesById.get(routeId);
             for (int j = 0; j < m; j++) {
                 String ref = route == null ? null : route.getShortName();
+                GtfsOperatorProfile ofLine = route == null ? activeProfile
+                    : activeProfile.withLinePrefixes(activeProfile.linePrefixesOf(route.getAgencyId()));
                 if (otherOperators) {
-                    lines[i][j] = GtfsLineIdentity.differsOnlyInOperator(relations.get(j), routeId, ref, activeProfile)
+                    lines[i][j] = GtfsLineIdentity.differsOnlyInOperator(relations.get(j), routeId, ref, ofLine)
                         ? Verdict.SAME : Verdict.DIFFERENT;
                 } else {
-                    lines[i][j] = GtfsLineIdentity.compare(relations.get(j), routeId, ref, activeProfile);
+                    lines[i][j] = GtfsLineIdentity.compare(relations.get(j), routeId, ref, ofLine);
                 }
             }
         }

@@ -78,7 +78,7 @@ final class GtfsLineIdentity {
         String operator = safe(profile.getOperatorTag());
         boolean sameOperator = operator.isEmpty() || safe(osmOperator).isEmpty()
             || Arrays.stream(osmOperator.split(";")).anyMatch(o -> operator.equalsIgnoreCase(o.trim()));
-        return verdict(sameOperator && safe(osmRef).equalsIgnoreCase(safe(gtfsRef)));
+        return verdict(sameOperator && profile.getLinePrefixes().isLine(osmRef, gtfsRef));
     }
 
     private static Verdict verdict(boolean same) {

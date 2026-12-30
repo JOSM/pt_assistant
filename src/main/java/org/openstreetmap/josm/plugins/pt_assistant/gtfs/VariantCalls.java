@@ -79,6 +79,7 @@ final class VariantCalls {
 
     private final String mode;
     private final String line;
+    private final LinePrefixes prefixes;
     private final Map<String, GtfsStop> stops;
     private final Map<String, List<OsmPrimitive>> platformsByRef;
     private final DataSet dataSet;
@@ -96,6 +97,7 @@ final class VariantCalls {
         this.platformsByRef = platformsByRef;
         this.dataSet = dataSet;
         this.profile = profile != null ? profile : GtfsOperatorProfile.GENERIC;
+        this.prefixes = route == null ? LinePrefixes.NONE : this.profile.linePrefixesOf(route.getAgencyId());
     }
 
     /**
@@ -206,8 +208,7 @@ final class VariantCalls {
     /** Returns whether the lines on the platform's tags include the one of the variant. */
     private boolean namesLine(OsmPrimitive platform) {
         return !line.isEmpty() && Stream.of(profile.getStopRouteRefKey(), "route_ref").map(platform::get)
-            .filter(Objects::nonNull).flatMap(value -> Arrays.stream(value.split(";")))
-            .anyMatch(ref -> line.equalsIgnoreCase(ref.trim()));
+            .anyMatch(value -> RouteRefs.contains(value, prefixes, line));
     }
 
     /** Returns whether a tag of the platform says that it is the one of the stop. */

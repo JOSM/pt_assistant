@@ -7,7 +7,11 @@ import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
@@ -219,7 +223,7 @@ public class NodeChecker extends Checker {
         else if (primitive.hasTag("route_ref:TECX")) route_ref = primitive.get("route_ref:TECX");
 
         if (route_ref != null) {
-            String[] splitted = route_ref.trim().split("\\s*[|;]\\s*");
+            String[] splitted = withoutPrefixes(route_ref.trim().split("\\s*[|;]\\s*"), primitive);
             if (splitted.length != parentsLabelList.size()) {
                 TestError.Builder builder = TestError.builder(this.test, Severity.OTHER, PTAssistantValidatorTest.ERROR_CODE_ROUTE_REF);
             builder.message(tr("PT: Refs of the routes do not match with the route_ref tag of the primitive"));
@@ -240,6 +244,30 @@ public class NodeChecker extends Checker {
                 }
             }
         }
+    }
+
+    /**
+     * Returns the lines of a route_ref with only the number of those that have the network or operator of their route
+     * before it, such as UL806 for a route with ref=806 and network=UL.
+     */
+    private static String[] withoutPrefixes(String[] lines, Node stop) {
+        Set<String> numbers = new LinkedHashSet<>();
+        List<String> out = new ArrayList<>();
+        for (String line : lines) {
+            String number = stop.referrers(Relation.class).filter(RouteUtils::isPTRoute)
+                .filter(r -> r.hasKey("ref") && Stream.of("network", "operator").map(r::get).filter(Objects::nonNull)
+                    .anyMatch(o -> line.equals(o + r.get("ref")) || line.equals(o + " " + r.get("ref"))))
+                .map(r -> r.get("ref")).findFirst().orElse(null);
+            if (number == null) {
+                out.add(line);
+            } else {
+                numbers.add(number);
+            }
+        }
+        // two operators can have a line with the same number
+        numbers.removeAll(out);
+        out.addAll(numbers);
+        return out.toArray(new String[0]);
     }
 
     private static int showFixNodeTagDialog(TestError e) {

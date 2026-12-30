@@ -462,7 +462,7 @@ public final class GtfsOsmIntegrator {
             }
         }
         if (routeRef != null && !routeRef.isBlank()) {
-            n.put(activeProfile.getStopRouteRefKey(), routeRef.trim());
+            n.put(activeProfile.getStopRouteRefKey(), RouteRefs.of("", routeRef, activeProfile).value());
         }
         n.put("gtfs:stop_id", stop.getStopId());
         if (GtfsOperatorProfile.isStopIdRedundant(n.getKeys())) {
@@ -562,8 +562,8 @@ public final class GtfsOsmIntegrator {
     private static String appliedRouteRefs(List<VariantApplySpec> specs, String stopId, GtfsOperatorProfile profile) {
         Set<String> refs = new LinkedHashSet<>();
         for (VariantApplySpec spec : specs) {
-            String ref = spec.getRoute().getShortName();
-            if (!ref.isEmpty() && !profile.isRouteRefExcluded(ref) && spec.getVariant().getStopIds().contains(stopId)) {
+            String ref = profile.lineForRouteRef(spec.getRoute());
+            if (!ref.isEmpty() && spec.getVariant().getStopIds().contains(stopId)) {
                 refs.add(ref);
             }
         }
@@ -657,7 +657,7 @@ public final class GtfsOsmIntegrator {
         Map<String, List<OsmPrimitive>> platformsByRef = indexPlatformsByRef(dataSet, activeProfile);
         Map<String, Node> createdPlaceholders = new LinkedHashMap<>();
         List<Command> commands = new ArrayList<>();
-        String fallbackRouteRef = activeProfile.isRouteRefExcluded(route.getShortName()) ? "" : route.getShortName();
+        String fallbackRouteRef = activeProfile.lineForRouteRef(route);
 
         applyVariantToRelation(
             dataSet, route, variant, schedule, null, List.of(), stops, existingMatch, createMissingStopNodes,
@@ -761,7 +761,7 @@ public final class GtfsOsmIntegrator {
             target.put("network", network);
         }
         if (!route.getShortName().isEmpty()) {
-            target.put("ref", route.getShortName());
+            target.put("ref", routeProfile.getLinePrefixes().refOfRoute(target.get("ref"), route.getShortName()));
         }
         if (!fromName.isEmpty()) {
             target.put("from", fromName);
@@ -890,7 +890,7 @@ public final class GtfsOsmIntegrator {
             boolean exactLine = !opRefKey.isEmpty() && !expectedLineId.isEmpty()
                 && expectedLineId.equals(existingOpRef);
             int shared = countSharedRouteMembers(r, matchedRouteRelations);
-            boolean refMatch = !expectedRef.isEmpty() && expectedRef.equals(r.get("ref"))
+            boolean refMatch = activeProfile.getLinePrefixes().isLine(r.get("ref"), expectedRef)
                 && (expectedMode.isEmpty() || r.get("route_master") == null || expectedMode.equals(r.get("route_master")))
                 && (expectedNet.isEmpty() || r.get("network") == null || expectedNet.equals(r.get("network")))
                 && (expectedOp.isEmpty() || r.get("operator") == null || expectedOp.equals(r.get("operator")));
@@ -905,7 +905,7 @@ public final class GtfsOsmIntegrator {
             .comparing((Relation r) -> !(!opRefKey.isEmpty() && !expectedLineId.isEmpty()
                 && expectedLineId.equals(r.get(opRefKey))))
             .thenComparingInt(r -> -countSharedRouteMembers(r, matchedRouteRelations))
-            .thenComparing(r -> !(!expectedRef.isEmpty() && expectedRef.equals(r.get("ref"))))
+            .thenComparing(r -> !activeProfile.getLinePrefixes().isLine(r.get("ref"), expectedRef))
             .thenComparingLong(Relation::getUniqueId));
         return candidates.get(0);
     }
@@ -1032,7 +1032,8 @@ public final class GtfsOsmIntegrator {
                 masterTarget.put("network", line.getNetwork());
             }
             if (!line.getShortName().isEmpty()) {
-                masterTarget.put("ref", line.getShortName());
+                masterTarget.put("ref", lineProfile.getLinePrefixes().refOfRoute(masterTarget.get("ref"),
+                    line.getShortName()));
             }
             if (!lineProfile.getOperatorRefKey().isEmpty() && !lineProfile.operatorLineId(line).isEmpty()) {
                 masterTarget.put(lineProfile.getOperatorRefKey(), lineProfile.operatorLineId(line));

@@ -38,6 +38,8 @@ class GtfsFeedSetup {
     String name;
     boolean endStopRoles;
     boolean busStopTagOnly;
+    /** When route_ref gets the abbreviations of the operators. */
+    LinePrefixes.Style linePrefixStyle;
     /** Whether the reference goes in the key of the operator, not in {@code ref}. */
     boolean ownKey;
     Source source;
@@ -66,12 +68,14 @@ class GtfsFeedSetup {
         name = base.getName();
         endStopRoles = base.hasEndStopRoles();
         busStopTagOnly = base.hasBusStopTagOnly();
+        linePrefixStyle = base.getLinePrefixes().style();
         Map<String, AgencyTags> known = new LinkedHashMap<>(base.getAgencies());
         if (agencyNames.size() == 1) {
             // the only agency has the values of the profile itself
             known.clear();
             agencyNames.forEach((id, n) -> known.put(id, base.getAgencies().getOrDefault(id,
-                new AgencyTags(n, base.getOperatorTag(), base.getOperatorRefKey()))));
+                new AgencyTags(n, base.getOperatorTag(), base.getOperatorRefKey(),
+                    base.getLinePrefixes().abbreviation()))));
         }
         agencies = new GtfsProfileEditorDialog.AgencyTableModel(known, agencyNames);
         platformToLocalRef = base.getPlatformInName().toLocalRef();
@@ -150,9 +154,11 @@ class GtfsFeedSetup {
             base.getAutoDetectRouteIdPrefix()) : base;
         Map<String, AgencyTags> tags = new LinkedHashMap<>();
         agencies.agencies().forEach((id, t) ->
-            tags.put(id, ownKey ? t : new AgencyTags(t.name(), t.operator(), "")));
+            tags.put(id, ownKey ? t : new AgencyTags(t.name(), t.operator(), "", t.abbreviation())));
+        String abbreviation = base.getLinePrefixes().abbreviation();
         if (tags.size() == 1) {
             AgencyTags only = tags.values().iterator().next();
+            abbreviation = only.abbreviation();
             p = p.withOperator(only.operator(), only.refKey()).withAgencies(Map.of());
         } else {
             p = p.withOperator(base.getOperatorTag(), ownKey ? base.getOperatorRefKey() : "").withAgencies(tags);
@@ -174,7 +180,7 @@ class GtfsFeedSetup {
             keys.add("ref");
         }
         p = p.withStopRefKeys(new ArrayList<>(keys)).withEndStopRoles(endStopRoles)
-            .withBusStopTagOnly(busStopTagOnly);
+            .withBusStopTagOnly(busStopTagOnly).withLinePrefixes(new LinePrefixes(abbreviation, linePrefixStyle));
         if (ruleError() == null) {
             p = p.withStopRefRule(rule());
         }
@@ -195,7 +201,8 @@ class GtfsFeedSetup {
         }
         p.getAgencies().forEach((id, t) -> {
             if (!t.equals(base.getAgencies().get(id))) {
-                out.add(tr("{0}: operator {1}, reference key {2}", t.name(), shown(t.operator()), shown(t.refKey())));
+                out.add(tr("{0}: operator {1}, reference key {2}", t.name(), shown(t.operator()), shown(t.refKey()))
+                    + (t.abbreviation().isEmpty() ? "" : ", " + tr("abbreviation {0}", t.abbreviation())));
             }
         });
         base.getAgencies().forEach((id, t) -> {
@@ -216,6 +223,12 @@ class GtfsFeedSetup {
         if (busStopTagOnly != base.hasBusStopTagOnly()) {
             out.add(busStopTagOnly ? tr("New bus stops get highway=bus_stop only")
                 : tr("New bus stops also get public_transport=platform and bus=yes"));
+        }
+        if (!p.getLinePrefixes().abbreviation().equals(base.getLinePrefixes().abbreviation())) {
+            out.add(tr("Abbreviation before the line numbers: {0}", shown(p.getLinePrefixes().abbreviation())));
+        }
+        if (linePrefixStyle != base.getLinePrefixes().style()) {
+            out.add(tr("Lines in route_ref: {0}", linePrefixStyle.text()));
         }
         if (endStopRoles != base.hasEndStopRoles()) {
             out.add(endStopRoles ? tr("The first and last stop of a route get the roles _entry_only and _exit_only")

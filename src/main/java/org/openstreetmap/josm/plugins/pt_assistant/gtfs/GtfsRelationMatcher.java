@@ -176,19 +176,18 @@ final class GtfsRelationMatcher {
     private static boolean identifiesLine(Route relation, GtfsLine line, GtfsOperatorProfile profile) {
         String operatorRef = operatorRef(relation, profile);
         return (!operatorRef.isEmpty() && operatorRef.equals(profile.operatorLineId(line)))
-            || matchesLinePublicRef(relation.tag("ref"), line)
+            || matchesLinePublicRef(relation.tag("ref"), line, profile)
             || Arrays.stream(relation.gtfsId(GtfsFeedTags.ROUTE_ID, profile).split(";")).map(String::trim)
                 .anyMatch(line.getRouteIds()::contains);
     }
 
-    private static boolean matchesLinePublicRef(String publicRef, GtfsLine line) {
-        return matchesPublicRef(publicRef, line.getShortName())
-            || line.getRoutes().stream().anyMatch(route -> matchesPublicRef(publicRef, route.getShortName()));
+    private static boolean matchesLinePublicRef(String publicRef, GtfsLine line, GtfsOperatorProfile profile) {
+        return matchesPublicRef(publicRef, line.getShortName(), profile)
+            || line.getRoutes().stream().anyMatch(route -> matchesPublicRef(publicRef, route.getShortName(), profile));
     }
 
-    private static boolean matchesPublicRef(String osmRef, String shortName) {
-        return !osmRef.isEmpty() && !shortName.isEmpty()
-            && Arrays.stream(osmRef.split(";")).anyMatch(ref -> shortName.equalsIgnoreCase(ref.trim()));
+    private static boolean matchesPublicRef(String osmRef, String shortName, GtfsOperatorProfile profile) {
+        return RouteRefs.contains(osmRef, profile.getLinePrefixes(), shortName);
     }
 
     private static boolean compatibleLine(Route relation, GtfsLine line, GtfsOperatorProfile profile) {
@@ -231,8 +230,10 @@ final class GtfsRelationMatcher {
         List<PlatformKey> osmSequence = relation.stops().stream().map(Stop::key).toList();
         String routeId = relation.gtfsId(GtfsFeedTags.ROUTE_ID, profile);
         String shapeId = relation.gtfsId(GtfsFeedTags.SHAPE_ID, profile);
-        boolean hasMatchingRef = line.getRoutes().stream().anyMatch(route -> matchesPublicRef(publicRef, route.getShortName()));
-        boolean mayInferFromGeometry = hasMatchingRef || matchesPublicRef(publicRef, line.getShortName());
+        GtfsOperatorProfile ofLine = profile.forLine(line);
+        boolean hasMatchingRef = line.getRoutes().stream()
+            .anyMatch(route -> matchesPublicRef(publicRef, route.getShortName(), ofLine));
+        boolean mayInferFromGeometry = hasMatchingRef || matchesPublicRef(publicRef, line.getShortName(), ofLine);
         GtfsLookupGeometry geometry = new GtfsLookupGeometry(relation.itinerary());
         List<Variant> matches = new ArrayList<>();
         for (GtfsVariant pattern : patterns) {
@@ -243,7 +244,7 @@ final class GtfsRelationMatcher {
             }
             boolean exactShape = !shapeId.isEmpty() && shapeId.equals(pattern.getShapeId())
                 && (routeId.isEmpty() || exactRoute);
-            if (!exactShape && !exactRoute && hasMatchingRef && !matchesPublicRef(publicRef, route.getShortName())) {
+            if (!exactShape && !exactRoute && hasMatchingRef && !matchesPublicRef(publicRef, route.getShortName(), ofLine)) {
                 continue;
             }
             List<PlatformKey> gtfsSequence = new ArrayList<>();

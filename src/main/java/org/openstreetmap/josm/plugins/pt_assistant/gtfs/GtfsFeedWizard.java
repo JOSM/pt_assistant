@@ -141,6 +141,12 @@ final class GtfsFeedWizard {
         if (setup.agencies.getRowCount() > 1) {
             paragraph(panel, tr("A stop where several of them call gets the reference key of each."));
         }
+        heading(panel, tr("Lines in route_ref"));
+        paragraph(panel, LinePrefixes.Style.help());
+        ButtonGroup styles = new ButtonGroup();
+        for (LinePrefixes.Style style : LinePrefixes.Style.values()) {
+            radio(panel, styles, style.text(), setup.linePrefixStyle == style, () -> setup.linePrefixStyle = style);
+        }
         end(panel);
         return panel;
     }

@@ -178,7 +178,10 @@ final class SelectedRoutes {
             out.add(tr("opposite direction"));
         }
         differs(out, tr("mode"), route.get("route"), wanted.route().getOsmRouteType());
-        differs(out, tr("number"), route.get("ref"), wanted.route().getShortName());
+        String number = wanted.route().getShortName();
+        if (!profile.linePrefixesOf(wanted.route().getAgencyId()).isLine(route.get("ref"), number)) {
+            differs(out, tr("number"), route.get("ref"), number);
+        }
         String operator = profile.forRoute(wanted.route()).getOperatorTag();
         String ofRoute = route.get("operator");
         if (ofRoute == null || Arrays.stream(ofRoute.split(";")).noneMatch(o -> operator.equalsIgnoreCase(o.trim()))) {
