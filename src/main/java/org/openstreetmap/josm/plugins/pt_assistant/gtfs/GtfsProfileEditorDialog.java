@@ -99,6 +99,7 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JComboBox<String> drivingSideField;
     private final JComboBox<String> stopMembersField;
     private final JCheckBox endStopRolesBox;
+    private final JCheckBox busStopTagOnlyBox;
     private final JComboBox<String> stopUpdateTargetField;
     private final JSpinner temporaryMaxDaysField;
     private final RouteNamesPanel routeNamesPanel;
@@ -185,6 +186,8 @@ public class GtfsProfileEditorDialog extends JDialog {
             + "that exist already keep the members they have. A platform and a stop_position listed next to each "
             + "other count as one stop."));
         this.endStopRolesBox = new JCheckBox(tr("Use the roles _entry_only and _exit_only"), profile.hasEndStopRoles());
+        this.busStopTagOnlyBox = new JCheckBox(busStopTagOnlyText(), profile.hasBusStopTagOnly());
+        this.busStopTagOnlyBox.setToolTipText(GtfsFeedSetup.busStopTagHelp());
         this.endStopRolesBox.setToolTipText(GtfsFeedSetup.endStopRolesHelp());
         this.stopUpdateTargetField = new JComboBox<>(STOP_UPDATE_TARGETS.stream()
             .map(GtfsProfileEditorDialog::stopUpdateTargetLabel).toArray(String[]::new));
@@ -478,6 +481,9 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("Stops in a new route:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopMembersField, GBC.eol().insets(0, 4, 4, 4));
 
+        panel.add(new JLabel(tr("New bus stops:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(busStopTagOnlyBox, GBC.eol().insets(0, 4, 4, 4));
+
         panel.add(new JLabel(tr("First and last stop of a route:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(endStopRolesBox, GBC.eol().insets(0, 4, 4, 4));
 
@@ -634,6 +640,7 @@ public class GtfsProfileEditorDialog extends JDialog {
         ).withLeftHandTraffic(drivingSideField.getSelectedIndex() == 1)
             .withStopMembers(STOP_MEMBERS.get(stopMembersField.getSelectedIndex()))
             .withEndStopRoles(endStopRolesBox.isSelected())
+            .withBusStopTagOnly(busStopTagOnlyBox.isSelected())
             .withStopUpdateTarget(STOP_UPDATE_TARGETS.get(stopUpdateTargetField.getSelectedIndex()))
             .withStopOperatorNameKey(stopOperatorNameKeyField.getText())
             .withDisappearedFixme(disappearedFixmeField.getText())
@@ -760,6 +767,10 @@ public class GtfsProfileEditorDialog extends JDialog {
     }
 
     /** Returns the label of a stop update target in the editor's drop-down. */
+    static String busStopTagOnlyText() {
+        return tr("Only highway=bus_stop, no PTv2 tags");
+    }
+
     private static String stopUpdateTargetLabel(GtfsOperatorProfile.StopUpdateTarget target) {
         return switch (target) {
             case PLATFORMS -> tr("platforms only");
