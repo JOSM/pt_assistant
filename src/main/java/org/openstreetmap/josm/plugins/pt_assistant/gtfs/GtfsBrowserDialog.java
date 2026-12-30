@@ -206,9 +206,13 @@ public class GtfsBrowserDialog extends JFrame {
         JPanel top = new JPanel(new BorderLayout(6, 6));
         top.setBorder(BorderFactory.createEmptyBorder(8, 8, 0, 8));
 
-        JPanel dirRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        dirRow.add(new JLabel(tr("GTFS folder / .zip:")));
-        dirRow.add(dirField);
+        // in a narrow window the field gets smaller, so that all buttons stay visible
+        JPanel dirRow = new JPanel(new BorderLayout(6, 0));
+        dirRow.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
+        dirRow.add(new JLabel(tr("GTFS folder / .zip:")), BorderLayout.WEST);
+        dirRow.add(dirField, BorderLayout.CENTER);
+        JPanel feedButtons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        dirRow.add(feedButtons, BorderLayout.EAST);
         JButton browseBtn = new JButton(tr("Browse..."));
         browseBtn.addActionListener(e -> chooseDirectory());
         JButton recentBtn = new JButton(tr("Recent feeds") + " \u25be");
@@ -216,22 +220,31 @@ public class GtfsBrowserDialog extends JFrame {
         recentBtn.addActionListener(e -> recentFeedsMenu().show(recentBtn, 0, recentBtn.getHeight()));
         JButton loadBtn = new JButton(tr("Load Feed"));
         loadBtn.addActionListener(e -> loadFeedAsync());
-        dirRow.add(browseBtn);
-        dirRow.add(recentBtn);
-        dirRow.add(loadBtn);
+        feedButtons.add(browseBtn);
+        feedButtons.add(recentBtn);
+        JButton findBtn = new JButton(FeedFinderDialog.title() + "…");
+        findBtn.setToolTipText(tr("Lists the GTFS feeds for the area on the map, with where to download them, their licence "
+            + "and whether they have shapes"));
+        findBtn.addActionListener(e -> {
+            FeedFinderDialog finder = new FeedFinderDialog(this);
+            finder.setVisible(true);
+            finder.load();
+        });
+        feedButtons.add(findBtn);
+        feedButtons.add(loadBtn);
         stopChangesBtn.setToolTipText(tr("Stops of the loaded feed whose name, route_ref or ref differ in OSM, stops "
             + "that are gone from the feed and possible ref changes, for the map view or the whole feed"));
         stopChangesBtn.addActionListener(e -> openStopChangesDialog());
-        dirRow.add(stopChangesBtn);
+        feedButtons.add(stopChangesBtn);
         tripChangesBtn.setToolTipText(tr("Route relations whose stops, tags, or sub-variants differ from the loaded "
             + "GTFS feed, disappeared routes, and unmapped GTFS variants, for the map view or the whole feed"));
         tripChangesBtn.addActionListener(e -> openTripChangesDialog());
-        dirRow.add(tripChangesBtn);
+        feedButtons.add(tripChangesBtn);
         JButton abbreviationsBtn = new JButton(GtfsNameScanDialog.TITLE);
         abbreviationsBtn.setToolTipText(tr("Looks for abbreviations in the names of all stops of the loaded feed, and in "
             + "those of the stops in OSM, and proposes what they stand for from the names of the streets there"));
         abbreviationsBtn.addActionListener(e -> openNameScan());
-        dirRow.add(abbreviationsBtn);
+        feedButtons.add(abbreviationsBtn);
 
         JPanel optsRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 10, 0));
         optsRow.add(new JLabel(tr("Operator profile:")));
@@ -867,6 +880,7 @@ public class GtfsBrowserDialog extends JFrame {
             agencies = Map.of("", currentAgencies.get(0));
         }
         GtfsFeedSetup setup = new GtfsFeedSetup(create ? draftForFeed(profile) : profile, create, agencies, survey);
+        setup.suggestFeedCode(ChosenFeeds.find(currentFeedSource));
         String overview = String.join("\n", currentFeedSource.getFileName().toString(),
             trn("{0} line", "{0} lines", allLines.size(), allLines.size()) + ", "
                 + trn("{0} stop", "{0} stops", survey.stops().size(), survey.stops().size()),

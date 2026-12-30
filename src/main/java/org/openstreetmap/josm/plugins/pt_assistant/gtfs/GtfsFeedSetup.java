@@ -47,6 +47,8 @@ class GtfsFeedSetup {
     boolean leftHand;
     RouteNames routeNames;
     GtfsFeedTags feedTags;
+    /** What the catalogue calls the feed whose code was filled in; empty if none was. */
+    String codeFrom = "";
 
     /**
      * Starts with what the profile has, or for a new one with what the survey suggests.
@@ -107,6 +109,14 @@ class GtfsFeedSetup {
             leftHand = true;
         }
         fillAgencies();
+    }
+
+    /** Fills in the code PTNA has for the feed, if it was found in the catalogue and the profile has none yet. */
+    void suggestFeedCode(ChosenFeeds.Chosen chosen) {
+        if (chosen != null && !chosen.code().isEmpty() && feedTags.feedCode().isEmpty()) {
+            feedTags = new GtfsFeedTags(feedTags.style(), chosen.code());
+            codeFrom = chosen.title();
+        }
     }
 
     /** Fills the empty cells of the agencies with what is usual, written as in OSM. */
@@ -219,7 +229,9 @@ class GtfsFeedSetup {
             out.addAll(routeNames.describe());
         }
         if (!feedTags.equals(base.getFeedTags())) {
-            out.add(feedTags.describe());
+            if (feedTags.namesFeed() || feedTags.style() != base.getFeedTags().style()) {
+                out.add(feedTags.describe());
+            }
             if (!feedTags.feedCode().equals(base.getFeedTags().feedCode())) {
                 out.add(tr("Code of the feed on PTNA: {0}", shown(feedTags.feedCode())));
             }

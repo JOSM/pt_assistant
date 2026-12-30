@@ -152,4 +152,22 @@ class GtfsFeedSetupTest {
         assertTrue(spot.minLat() <= 10.01 && 10.01 <= spot.maxLat() && spot.minLon() <= 20.01 && 20.01 <= spot.maxLon());
         assertNull(GtfsFeedSurvey.busiestSpot(List.of()));
     }
+
+    @Test
+    void theCodeOfTheChosenFeedIsFilledIn() {
+        ChosenFeeds.Chosen chosen = new ChosenFeeds.Chosen("Coniferal", "AR-X-Coniferal");
+        GtfsFeedSetup setup = new GtfsFeedSetup(DRAFT, true, agencies(), survey(Map.of()));
+        setup.suggestFeedCode(null);
+        assertEquals("", setup.feedTags.feedCode());
+        setup.suggestFeedCode(chosen);
+        assertEquals("AR-X-Coniferal", setup.result().getFeedTags().feedCode());
+        assertEquals(DRAFT.getFeedTags().style(), setup.feedTags.style(), "the mapper chooses whether the tags get it");
+        assertEquals("Coniferal", setup.codeFrom);
+
+        // a code that is there already stays
+        GtfsOperatorProfile base = DRAFT.withFeedTags(new GtfsFeedTags(GtfsFeedTags.Style.SUFFIX, "AR-X-Other"));
+        GtfsFeedSetup other = new GtfsFeedSetup(base, false, agencies(), survey(Map.of()));
+        other.suggestFeedCode(chosen);
+        assertEquals("AR-X-Other", other.feedTags.feedCode());
+    }
 }
