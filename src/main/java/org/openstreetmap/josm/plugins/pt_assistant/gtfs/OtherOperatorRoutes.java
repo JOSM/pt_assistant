@@ -54,7 +54,7 @@ final class OtherOperatorRoutes {
      * Finds the routes with the number of the line and at least half of its stops, but another operator.
      *
      * @param variants the variants that have no route
-     * @param used the routes that other variants have
+     * @param used the routes that other variants have, or that the mapper said are not the ones
      * @param stops the stops of the variants, by stop_id
      * @param routesById the GTFS routes of the variants, by route_id
      * @param data the OSM data
@@ -149,7 +149,7 @@ final class OtherOperatorRoutes {
         return out;
     }
 
-    private static String describe(Relation relation) {
+    static String describe(Relation relation) {
         String name = relation.get("name");
         if (name == null) {
             Map<String, String> tags = relation.getKeys();
