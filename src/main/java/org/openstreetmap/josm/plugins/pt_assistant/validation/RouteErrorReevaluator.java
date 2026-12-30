@@ -113,6 +113,9 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_NAME_TAG, PTAssistantValidatorTest.ERROR_CODE_VIA_TAG),
             error -> List.of(error.getCode(), String.valueOf(error.getDescription())),
             route -> canCheck(route) ? RouteTagChecker.check(new PTAssistantValidatorTest(), route) : null),
+        // the forbidden turns, told by the restriction and the ways
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_FORBIDDEN_TURN), error -> String.valueOf(error.getDescription()),
+            route -> canCheck(route) ? TurnChecker.check(new PTAssistantValidatorTest(), route) : null),
         // a stop area without a stop position or a platform, told by their code
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_STOPS,
                 PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_PLATFORM),
