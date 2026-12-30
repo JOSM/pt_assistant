@@ -1409,7 +1409,8 @@ public class GtfsBrowserDialog extends JFrame {
                     rawTablesPanel.setFeed(currentFeed, currentAgencyNames);
                     statusLabel.setText(trn("Loaded {0} line ({1} GTFS routes, profile: {2}). Select line and click Inspect.",
                         "Loaded {0} lines ({1} GTFS routes, profile: {2}). Select lines and click Inspect.",
-                        allLines.size(), allLines.size(), allRoutes.size(), detected.getName()));
+                        allLines.size(), allLines.size(), allRoutes.size(), detected.getName())
+                        + (currentFeed.hasTable("shapes") ? "" : " " + noShapes()));
                     if (!offerSetup()) {
                         offerAreaDownload(false);
                     }
@@ -1901,11 +1902,18 @@ public class GtfsBrowserDialog extends JFrame {
         Map<VariantRow, List<GtfsShapes.Candidate>> matched, List<String> without) {
     }
 
+    private static String noShapes() {
+        return tr("This feed has no shapes (no shapes.txt), so there is no GPX track for any of its lines.");
+    }
+
     private static LoadedShapes loadShapes(DuckDbGtfsFeed feed, List<VariantRow> rows, Map<String, GtfsStop> stops)
         throws java.sql.SQLException {
         Map<VariantRow, List<GtfsShapePoint>> linked = new LinkedHashMap<>();
         Map<VariantRow, List<GtfsShapes.Candidate>> matched = new LinkedHashMap<>();
         List<String> without = new ArrayList<>();
+        if (!feed.hasTable("shapes")) {
+            return new LoadedShapes(linked, matched, List.of(noShapes()));
+        }
         if (!feed.linksShapes()) {
             Map<GtfsVariant, List<GtfsShapes.Candidate>> found = feed.findShapes(
                 rows.stream().map(r -> r.variant).toList(), stops);

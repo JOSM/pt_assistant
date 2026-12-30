@@ -105,7 +105,8 @@ public final class GtfsNameConverter {
         private final String replacement;
 
         public CityOmission(String city, String replacement) {
-            this.city = city == null ? "" : city;
+            // the space behind it is added when it is looked for
+            this.city = city == null ? "" : city.strip();
             this.replacement = replacement == null ? "" : replacement;
         }
 
