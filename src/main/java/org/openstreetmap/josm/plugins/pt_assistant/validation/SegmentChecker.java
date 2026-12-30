@@ -994,6 +994,7 @@ public class SegmentChecker extends Checker {
         GuiHelper.runInEDT(() -> {
             closeChoice();
             BusAccessFix.close();
+            GpxDivergenceFix.close();
             if (MainApplication.getMap() == null) {
                 return;
             }

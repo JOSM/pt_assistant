@@ -153,7 +153,7 @@ public final class GtfsReferenceLayer extends Layer {
         GpxLayer layer = findGpxLayer(entry);
         if (layer == null && entry.shape().size() >= 2) {
             GtfsReferenceSnapshot data = snapshot;
-            layer = buildGpxLayer(data.feedId(), entry.route(), entry.variant(), entry.shape(),
+            layer = buildGpxLayer(data.feedId(), data.profile(), entry.route(), entry.variant(), entry.shape(),
                 data.stops(), entry.serviceSummary());
             MainApplication.getLayerManager().addLayer(layer, false);
         }
@@ -165,9 +165,10 @@ public final class GtfsReferenceLayer extends Layer {
     }
 
     /** Build the normal GPX layer with a persistent reference in its track metadata. */
-    public static GpxLayer buildGpxLayer(String feedId, GtfsRoute route, GtfsVariant variant,
-        List<GtfsShapePoint> points, Map<String, GtfsStop> stops, String comment) {
+    public static GpxLayer buildGpxLayer(String feedId, GtfsOperatorProfile profile, GtfsRoute route,
+        GtfsVariant variant, List<GtfsShapePoint> points, Map<String, GtfsStop> stops, String comment) {
         GpxLayer layer = GtfsGpxBuilder.buildGpxLayer(route, variant, points, stops, comment);
+        GtfsGpxBuilder.setFeed(layer.data, profile);
         String reference = trackReference(feedId, variant);
         for (var track : layer.data.getTracks()) {
             track.put(GpxConstants.GPX_DESC, reference);

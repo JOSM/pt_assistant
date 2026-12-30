@@ -1842,6 +1842,7 @@ public class GtfsBrowserDialog extends JFrame {
         }
         final DuckDbGtfsFeed feedSnapshot = currentFeed;
         final String feedId = currentFeedId;
+        final GtfsOperatorProfile profile = selectedProfile();
         final Map<String, GtfsStop> stopsSnapshot = new HashMap<>(currentStops);
         final long myFeedGen = feedGeneration;
         statusLabel.setText(trn("Loading the GTFS shape of {0} variant as GPX layer...",
@@ -1863,11 +1864,11 @@ public class GtfsBrowserDialog extends JFrame {
                     LoadedShapes loaded = get();
                     List<GpxLayer> layers = new ArrayList<>();
                     loaded.linked.forEach((row, points) ->
-                        layers.add(GtfsReferenceLayer.buildGpxLayer(feedId, row.route, row.variant, points, stopsSnapshot,
-                            gpxComment(row))));
+                        layers.add(GtfsReferenceLayer.buildGpxLayer(feedId, profile, row.route, row.variant, points,
+                            stopsSnapshot, gpxComment(row))));
                     chooseShapes(loaded.matched, stopsSnapshot).forEach((row, shape) -> {
-                        GpxLayer layer = GtfsReferenceLayer.buildGpxLayer(feedId, row.route, row.variant, shape.points(),
-                            stopsSnapshot, gpxComment(row));
+                        GpxLayer layer = GtfsReferenceLayer.buildGpxLayer(feedId, profile, row.route, row.variant,
+                            shape.points(), stopsSnapshot, gpxComment(row));
                         String name = tr("{0} (shape {1}, matched by its course)", layer.getName(), shape.shapeId());
                         layer.setName(name);
                         layer.data.getTracks().forEach(track -> track.put(GpxConstants.GPX_NAME, name));

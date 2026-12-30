@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -38,6 +39,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.PathEn
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.Route;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.StopCall;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes.WayOccurrence;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxBuilder;
 import org.xml.sax.SAXException;
 
 /**
@@ -67,13 +69,26 @@ public final class GpxRouteComparison {
 
     public static final class TrackEntry {
         private final String name;
+        private final String feed;
         private final String shapeIdHint;
         private final List<LatLon> points;
         private final IndexedPolyline indexed;
         private final BBox bbox;
 
         public TrackEntry(String name, List<LatLon> points) {
+            this(name, points, null);
+        }
+
+        /**
+         * Creates a track.
+         *
+         * @param name the name of the track
+         * @param points its points
+         * @param feed the id of the operator profile of the GTFS feed it is from, or null if it is not from a feed
+         */
+        public TrackEntry(String name, List<LatLon> points, String feed) {
             this.name = name == null || name.isEmpty() ? "GPX track" : name;
+            this.feed = feed;
             this.shapeIdHint = extractShapeIdHint(this.name);
             this.points = Collections.unmodifiableList(new ArrayList<>(points));
             this.indexed = new IndexedPolyline(this.points);
@@ -82,6 +97,14 @@ public final class GpxRouteComparison {
 
         public String name() {
             return name;
+        }
+
+        /**
+         * Returns the id of the operator profile of the GTFS feed this track is from, or null if that is not known.
+         * It stays the same when a new edition of the feed is used.
+         */
+        public String feed() {
+            return feed;
         }
 
         public String shapeIdHint() {
@@ -156,6 +179,15 @@ public final class GpxRouteComparison {
         }
     }
 
+    /**
+     * A point of a route that is too far from the track.
+     *
+     * @param at the point
+     * @param metres how far it is from the track
+     */
+    public record OffPoint(LatLon at, double metres) {
+    }
+
     public static final class ComparisonResult {
         private final Relation relation;
         private final TrackEntry track;
@@ -167,6 +199,7 @@ public final class GpxRouteComparison {
         private final double medianDeviationMetres;
         private final List<Way> divergingWays;
         private List<Way> offTrackWays = List.of();
+        private Map<Way, List<OffPoint>> offPoints = Map.of();
         private final List<List<LatLon>> uncoveredGpxSegments;
         private final List<StopIssue> stopIssues;
         private final boolean fromCachedShape;
@@ -241,6 +274,11 @@ public final class GpxRouteComparison {
             return offTrackWays;
         }
 
+        /** Returns where the diverging ways are too far from the track, in the order of the route. */
+        public Map<Way, List<OffPoint>> offPoints() {
+            return offPoints;
+        }
+
         public List<List<LatLon>> uncoveredGpxSegments() {
             return uncoveredGpxSegments;
         }
@@ -308,7 +346,7 @@ public final class GpxRouteComparison {
             if (points.size() >= 2) {
                 String attrName = track.getString("name");
                 String name = attrName != null && !attrName.isEmpty() ? attrName : fallbackName + " #" + index;
-                result.add(new TrackEntry(name, points));
+                result.add(new TrackEntry(name, points, GtfsGpxBuilder.feedOf(track)));
             }
             index++;
         }
@@ -608,6 +646,7 @@ public final class GpxRouteComparison {
 
         boolean hasGaps = cached != null ? cached.hasGaps() : detectGaps(occurrences);
         Set<Way> divergingWays = new LinkedHashSet<>();
+        Map<Way, List<OffPoint>> offPoints = new LinkedHashMap<>();
         Set<Way> offTrack = new LinkedHashSet<>();
         List<Double> pointDistances = new ArrayList<>();
         double maxDev = 0;
@@ -631,16 +670,13 @@ public final class GpxRouteComparison {
             if (wayCoords.isEmpty()) {
                 continue;
             }
-            boolean diverges = false;
+            List<OffPoint> off = new ArrayList<>();
             for (int i = 0; i < wayCoords.size(); i++) {
                 LatLon pt = wayCoords.get(i);
                 double d = gpxIndexed.project(pt).distance;
                 pointDistances.add(d);
                 if (d > maxDev) {
                     maxDev = d;
-                }
-                if (d > wayThresholdMetres) {
-                    diverges = true;
                 }
                 if (i > 0) {
                     LatLon mid = new LatLon((wayCoords.get(i - 1).lat() + pt.lat()) / 2.0,
@@ -650,11 +686,15 @@ public final class GpxRouteComparison {
                         maxDev = dm;
                     }
                     if (dm > wayThresholdMetres) {
-                        diverges = true;
+                        off.add(new OffPoint(mid, dm));
                     }
                 }
+                if (d > wayThresholdMetres) {
+                    off.add(new OffPoint(pt, d));
+                }
             }
-            if (diverges) {
+            if (!off.isEmpty()) {
+                offPoints.computeIfAbsent(occurrence.way(), way -> new ArrayList<>()).addAll(off);
                 divergingWays.add(occurrence.way());
                 if (matchedShare(wayCoords, gpxIndexed, wayThresholdMetres) < OFF_TRACK_MAX_MATCHED_SHARE) {
                     offTrack.add(occurrence.way());
@@ -684,6 +724,7 @@ public final class GpxRouteComparison {
             }
         });
         result.offTrackWays = List.copyOf(offTrack);
+        result.offPoints = Collections.unmodifiableMap(offPoints);
         return result;
     }
 

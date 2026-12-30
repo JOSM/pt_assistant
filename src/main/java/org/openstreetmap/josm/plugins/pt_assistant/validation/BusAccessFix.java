@@ -59,6 +59,7 @@ final class BusAccessFix {
                 forget();
             }
             SegmentChecker.closeChoice();
+            GpxDivergenceFix.close();
             Runnable before = open;
             open = null;
             if (MainApplication.getMap() == null) {
