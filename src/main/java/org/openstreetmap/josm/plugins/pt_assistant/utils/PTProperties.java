@@ -26,6 +26,10 @@ public final class PTProperties {
     public static final BooleanProperty SPIDER_BADGES =
         new BooleanProperty("pt_assistant.spider.badges", true);
 
+    /** Whether the GPX track of the relation whose editor has the focus is shown, and the other tracks are hidden. */
+    public static final BooleanProperty SHOW_GPX_OF_EDITOR =
+        new BooleanProperty("pt_assistant.gpx.show-track-of-editor", true);
+
     public static void addViewChangeListener(Runnable listener) {
         if (listener != null) {
             VIEW_LISTENERS.add(listener);

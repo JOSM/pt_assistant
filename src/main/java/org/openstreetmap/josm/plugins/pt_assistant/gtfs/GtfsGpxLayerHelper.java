@@ -7,6 +7,7 @@ import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.geom.Path2D;
 import java.awt.geom.Point2D;
+import java.lang.ref.WeakReference;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -23,6 +24,9 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapView;
 import org.openstreetmap.josm.gui.dialogs.LayerListDialog;
 import org.openstreetmap.josm.gui.layer.GpxLayer;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
+import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker;
 
 /**
  * Helper for linking OSM PTv2 route relations to open JOSM {@link GpxLayer}s
@@ -34,7 +38,54 @@ public final class GtfsGpxLayerHelper {
     private static final Color HALO_COLOR = new Color(15, 23, 42, 130);
     private static final Color CORE_COLOR = new Color(6, 182, 212, 210);
 
+    /** The relation whose track was shown last because its editor got the focus, and the layer of that track. */
+    private static WeakReference<Relation> shownFor = new WeakReference<>(null);
+    private static WeakReference<GpxLayer> shownLayer = new WeakReference<>(null);
+
     private GtfsGpxLayerHelper() {
+    }
+
+    /**
+     * Finds the open layer with the GPX track of a route: the linked one, or else the one with the track that the
+     * routing helper follows, which can also be found by where the route runs.
+     *
+     * @return the layer, or {@code null} if no track of the route is loaded
+     */
+    public static GpxLayer findGpxLayer(Relation relation) {
+        GpxLayer linked = findLinkedGpxLayer(relation);
+        if (linked != null || relation == null) {
+            return linked;
+        }
+        GpxGuide guide = GpxGuide.forRelation(relation, GpxItineraryChecker.collectLoadedGpxTracks());
+        return guide == null ? null : MainApplication.getLayerManager().getLayersOfType(GpxLayer.class).stream()
+            .filter(l -> l.data != null && l.data.getTracks().stream()
+                .anyMatch(t -> guide.track().name().equals(t.getString("name"))))
+            .findFirst().orElse(null);
+    }
+
+    /**
+     * The editor of {@code relation} got the focus: shows the layer with its GPX track and hides those with other
+     * tracks. Without a track of the relation all layers stay as they are. So they do when the focus comes back to the
+     * same editor, as the mapper can have shown other tracks in the meantime.
+     */
+    public static void showForFocusedEditor(Relation relation) {
+        if (relation == null || !PTProperties.SHOW_GPX_OF_EDITOR.get()) {
+            return;
+        }
+        List<GpxLayer> layers = MainApplication.getLayerManager().getLayersOfType(GpxLayer.class);
+        if (layers.isEmpty() || (relation == shownFor.get() && layers.contains(shownLayer.get()))) {
+            return;
+        }
+        GpxLayer own = findGpxLayer(relation);
+        if (own == null) {
+            return;
+        }
+        shownFor = new WeakReference<>(relation);
+        shownLayer = new WeakReference<>(own);
+        own.setVisible(true);
+        // a layer with only waypoints, such as recorded stops, has no track to mix up with this one
+        layers.stream().filter(l -> l != own && l.data != null && !l.data.getTracks().isEmpty())
+            .forEach(l -> l.setVisible(false));
     }
 
     /**
