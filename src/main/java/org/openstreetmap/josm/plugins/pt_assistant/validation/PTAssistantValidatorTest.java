@@ -82,6 +82,7 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_NAME_TAG = 37_080;
     public static final int ERROR_CODE_VIA_TAG = 37_081;
     public static final int ERROR_CODE_SEVERAL_ROUTE_MASTERS = 37_082;
+    public static final int ERROR_CODE_FORBIDDEN_TURN = 37_083;
 
     private List<org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry> loadedGpxTracks =
         List.of();
@@ -193,6 +194,7 @@ public class PTAssistantValidatorTest extends Test {
 
         this.errors.addAll(bothDirectionsErrors(this, r));
         this.errors.addAll(RouteTagChecker.check(this, r));
+        this.errors.addAll(TurnChecker.check(this, r));
 
         proceedWithSorting(r);
 
