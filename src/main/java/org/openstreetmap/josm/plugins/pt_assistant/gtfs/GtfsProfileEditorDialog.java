@@ -50,6 +50,7 @@ import javax.swing.text.JTextComponent;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.CityOmission;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.ConversionTrace;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameConverter.Rule;
+import org.openstreetmap.josm.gui.widgets.VerticallyScrollablePanel;
 import org.openstreetmap.josm.tools.GBC;
 
 /**
@@ -295,18 +296,28 @@ public class GtfsProfileEditorDialog extends JDialog {
         tabs.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 8));
         tabs.addTab(tr("Name Rules ({0})", ruleTableModel.getRowCount()), buildRulesTab());
         tabs.addTab(tr("City names"), buildCitiesTab());
-        tabs.addTab(tr("Operator Metadata"), buildMetadataTab());
+        tabs.addTab(tr("Operator Metadata"), scrolling(buildMetadataTab()));
         JPanel routeNamesTab = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 8));
         routeNamesTab.add(routeNamesPanel);
-        tabs.addTab(tr("Route Names"), routeNamesTab);
+        tabs.addTab(tr("Route Names"), scrolling(routeNamesTab));
         JPanel feedTagsTab = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 8));
         feedTagsPanel.setToolTipText("<html><p width=400>" + FeedTagsPanel.introduction() + "</p></html>");
         feedTagsTab.add(feedTagsPanel);
-        tabs.addTab(tr("GTFS tags"), feedTagsTab);
+        tabs.addTab(tr("GTFS tags"), scrolling(feedTagsTab));
         if (agencyTableModel.getRowCount() > 1 || !initialProfile.getAgencies().isEmpty()) {
             tabs.addTab(tr("Agencies ({0})", agencyTableModel.getRowCount()), buildAgenciesTab());
         }
         return tabs;
+    }
+
+    /** Returns a form as wide as the window, with a scrollbar if the window is not high enough for it. */
+    private static JScrollPane scrolling(JPanel form) {
+        VerticallyScrollablePanel view = new VerticallyScrollablePanel(new BorderLayout());
+        view.add(form, BorderLayout.NORTH);
+        JScrollPane pane = view.getVerticalScrollPane();
+        pane.setBorder(BorderFactory.createEmptyBorder());
+        pane.getVerticalScrollBar().setUnitIncrement(16);
+        return pane;
     }
 
     private JPanel buildRulesTab() {
