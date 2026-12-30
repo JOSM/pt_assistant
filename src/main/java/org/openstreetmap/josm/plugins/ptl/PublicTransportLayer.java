@@ -284,7 +284,7 @@ public class PublicTransportLayer extends Layer {
         public AddLayerAction() {
             super(tr("Visualize public transport routes"), ICON,
                     tr("Displays the paths and stops of selected public transport routes"),
-                    null, false, null, false);
+                    null, false, "pt_assistant/visualizeroutes", false);
         }
 
         @Override

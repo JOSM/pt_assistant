@@ -65,9 +65,9 @@ import org.xml.sax.SAXException;
  */
 public class CompareRoutesWithGpxAction extends JosmAction {
     public CompareRoutesWithGpxAction() {
-        super(tr("Compare routes with GPX..."), null,
+        super(tr("Compare routes with GPX..."), (String) null,
                 tr("Compare bus route relations against GTFS-generated GPX tracks"),
-                null, false);
+                null, false, "pt_assistant/compareroutes", true);
     }
 
     @Override

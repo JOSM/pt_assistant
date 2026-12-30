@@ -109,7 +109,8 @@ public final class CachedNetworkLayer extends Layer {
     public static final class ShowAction extends JosmAction {
         public ShowAction() {
             super(tr("Show cached PT network"), (String) null,
-                tr("A map layer with the lines of all cached routes, also where no data is loaded"), null, false);
+                tr("A map layer with the lines of all cached routes, also where no data is loaded"), null, false,
+                "pt_assistant/cachednetwork", true);
         }
 
         @Override

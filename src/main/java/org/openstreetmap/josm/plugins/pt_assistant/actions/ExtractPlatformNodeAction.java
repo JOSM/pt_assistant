@@ -32,10 +32,12 @@ public class ExtractPlatformNodeAction extends JosmAction {
         // CHECKSTYLE.OFF: LineLength
         super(
             tr("Extract platform node"),
-            null,
+            (String) null,
             tr("Makes a separate platform from a stop or platform that is part of a way"),
             Shortcut.registerShortcut("tools:extplatformnode", tr("Extract platform node"), KeyEvent.VK_G, Shortcut.ALT_CTRL),
-            false
+            false,
+            "pt_assistant/extractplatformnode",
+            true
         );
         putValue("help", ht("/Action/ExtractPlatformNode"));
         // CHECKSTYLE.ON: LineLength
