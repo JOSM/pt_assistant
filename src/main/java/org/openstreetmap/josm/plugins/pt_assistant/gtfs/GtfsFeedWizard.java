@@ -349,7 +349,10 @@ final class GtfsFeedWizard {
         JPanel panel = panel();
         paragraph(panel, FeedTagsPanel.introduction());
         panel.add(new FeedTagsPanel(setup.feedTags, tags -> setup.feedTags = tags), GBC.eol().insets(4, 6, 0, 6));
-        paragraph(panel, tr("If you do not know the code, leave this as it is. It can be changed later."));
+        paragraph(panel, setup.codeFrom.isEmpty()
+            ? tr("If you do not know the code, leave this as it is. It can be changed later.")
+            : tr("The code is that of ''{0}'', which you found under ''{1}''. Choose above whether the tags get it.",
+                setup.codeFrom, FeedFinderDialog.title()));
         end(panel);
         return panel;
     }
