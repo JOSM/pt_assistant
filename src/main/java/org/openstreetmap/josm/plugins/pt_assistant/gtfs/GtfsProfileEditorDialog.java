@@ -102,6 +102,7 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JComboBox<String> stopUpdateTargetField;
     private final JSpinner temporaryMaxDaysField;
     private final RouteNamesPanel routeNamesPanel;
+    private final FeedTagsPanel feedTagsPanel;
     private final JCheckBox openingHoursBox;
     private final JCheckBox shorterOpeningHoursBox;
     private final JTextField stopRefKeysField;
@@ -220,6 +221,7 @@ public class GtfsProfileEditorDialog extends JDialog {
                 .collect(Collectors.joining(", ")),
             40
         );
+        this.feedTagsPanel = new FeedTagsPanel(profile.getFeedTags(), tags -> { });
         this.stopTagsToRemoveField = new JTextField(String.join(", ", profile.getStopTagsToRemove()), 40);
 
         setLayout(new BorderLayout(8, 8));
@@ -286,6 +288,10 @@ public class GtfsProfileEditorDialog extends JDialog {
         JPanel routeNamesTab = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 8));
         routeNamesTab.add(routeNamesPanel);
         tabs.addTab(tr("Route Names"), routeNamesTab);
+        JPanel feedTagsTab = new JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 8));
+        feedTagsPanel.setToolTipText("<html><p width=400>" + FeedTagsPanel.introduction() + "</p></html>");
+        feedTagsTab.add(feedTagsPanel);
+        tabs.addTab(tr("GTFS tags"), feedTagsTab);
         if (agencyTableModel.getRowCount() > 1 || !initialProfile.getAgencies().isEmpty()) {
             tabs.addTab(tr("Agencies ({0})", agencyTableModel.getRowCount()), buildAgenciesTab());
         }
@@ -628,7 +634,8 @@ public class GtfsProfileEditorDialog extends JDialog {
                 ((Number) temporaryMaxDaysField.getValue()).intValue(),
                 openingHoursBox.isSelected(), shorterOpeningHoursBox.isSelected()))
             .withAgencies(agencyTableModel.agencies())
-            .withRouteNames(routeNamesPanel.get());
+            .withRouteNames(routeNamesPanel.get())
+            .withFeedTags(feedTagsPanel.get());
     }
 
     private void saveProfile() {

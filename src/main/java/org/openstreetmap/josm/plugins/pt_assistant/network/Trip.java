@@ -7,6 +7,7 @@ import java.util.List;
 
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsFeedTags;
 
 /** Level 4: a route relation, i.e. one variant of a line's trips, as stops and the legs between them. */
 public final class Trip {
@@ -75,12 +76,12 @@ public final class Trip {
 
     /** Returns {@code gtfs:shape_id} of the relation, or null. */
     public String gtfsShapeId() {
-        return relation.get("gtfs:shape_id");
+        return GtfsFeedTags.ofAnyFeed(relation, "gtfs:shape_id");
     }
 
     /** Returns {@code gtfs:route_id} of the relation, else of its line; or null. */
     public String gtfsRouteId() {
-        String own = relation.get("gtfs:route_id");
+        String own = GtfsFeedTags.ofAnyFeed(relation, "gtfs:route_id");
         return own != null ? own : line.info().gtfsRouteId();
     }
 

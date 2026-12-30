@@ -224,8 +224,8 @@ public final class GtfsRouteMatcher {
             osmRefs.add(platformSequence(rel));
             long id = rel.getUniqueId();
             uniqueRel[j] = id == 0 || seenIds.add(id);
-            osmRouteIds[j] = rel.get("gtfs:route_id") == null ? "" : rel.get("gtfs:route_id").trim();
-            osmShapeIds[j] = rel.get("gtfs:shape_id") == null ? "" : rel.get("gtfs:shape_id").trim();
+            osmRouteIds[j] = activeProfile.getFeedTags().get(rel, GtfsFeedTags.ROUTE_ID);
+            osmShapeIds[j] = activeProfile.getFeedTags().get(rel, GtfsFeedTags.SHAPE_ID);
             osmModes[j] = rel.get("route") == null ? "" : rel.get("route").trim().toLowerCase(java.util.Locale.ROOT);
         }
 

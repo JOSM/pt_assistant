@@ -102,4 +102,20 @@ class RouteMasterCheckerTest {
         assertEquals(1, check(master(route("ref", "437"), "ref", "43")).size());
         assertEquals(1, check(master(route("ref", "43b"), "ref", "43a")).size());
     }
+
+    @Test
+    void routeInTwoRouteMastersIsReportedFromEachSide() {
+        Relation route = route("ref", "43");
+        Relation first = master(route, "ref", "43");
+        assertEquals(List.of(), check(route));
+        Relation second = master(route, "ref", "43");
+        for (Relation r : List.of(route, first, second)) {
+            List<TestError> errors = check(r);
+            assertEquals(1, errors.size());
+            assertEquals(PTAssistantValidatorTest.ERROR_CODE_SEVERAL_ROUTE_MASTERS, errors.get(0).getCode());
+            assertEquals(Set.of(route, first, second), Set.copyOf(errors.get(0).getPrimitives()));
+        }
+        second.setMembers(List.of());
+        assertEquals(List.of(), check(route));
+    }
 }

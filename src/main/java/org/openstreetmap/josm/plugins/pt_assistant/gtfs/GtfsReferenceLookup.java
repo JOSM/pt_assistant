@@ -5,10 +5,8 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 import static org.openstreetmap.josm.tools.I18n.tr;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
-import java.awt.BorderLayout;
 import java.awt.Component;
-import java.awt.Container;
-import java.awt.FlowLayout;
+import java.awt.Dimension;
 import java.awt.event.ActionEvent;
 import java.awt.event.HierarchyEvent;
 import java.nio.file.Path;
@@ -23,11 +21,11 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 
-import javax.swing.JButton;
+import javax.swing.Action;
+import javax.swing.BorderFactory;
 import javax.swing.JLabel;
 import javax.swing.JOptionPane;
-import javax.swing.JPanel;
-import javax.swing.JSplitPane;
+import javax.swing.JToolBar;
 import javax.swing.SwingUtilities;
 import javax.swing.SwingWorker;
 import javax.swing.Timer;
@@ -36,11 +34,15 @@ import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Tag;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEditorAction;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
+import org.openstreetmap.josm.gui.tagging.TagEditorModel;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorTags;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorTopRow;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsLine;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsLookupGeometry.Segment;
@@ -54,6 +56,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.Stop
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRelationMatcher.Variant;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsRouteMatcher.PlatformKey;
 import org.openstreetmap.josm.plugins.pt_assistant.stoparea.StopAreaCreator;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.tools.ImageProvider;
 import org.openstreetmap.josm.tools.Logging;
 
@@ -172,11 +175,16 @@ public final class GtfsReferenceLookup {
         return null;
     }
 
+    /** Returns whether the action has a button in the row at the top of the relation editor, whatever tab is open. */
+    public static boolean isInTopRow(Action action) {
+        return action instanceof LookupAction || action instanceof AddTagsAction;
+    }
+
     /** Provides the GTFS reference action for the relation editor's members toolbar. */
     public static List<AbstractRelationEditorAction> relationEditorActions(IRelationEditorActionAccess editorAccess) {
         LookupAction action = new LookupAction(editorAccess);
         EDITORS.add(action);
-        return List.of(action);
+        return List.of(action, action.addTags);
     }
 
     /**
@@ -216,25 +224,18 @@ public final class GtfsReferenceLookup {
             }
         }
 
-        String routeId = safeTag(relation, "gtfs:route_id");
-        String shapeId = safeTag(relation, "gtfs:shape_id");
-        if (!routeId.isEmpty()) {
-            List<ReferenceVariant> byRoute = all.stream()
-                .filter(reference -> routeId.equals(reference.entry().variant().getRouteId()))
-                .filter(reference -> shapeId.isEmpty()
-                    || shapeId.equals(reference.entry().variant().getShapeId()))
-                .toList();
-            if (!byRoute.isEmpty()) {
-                return byRoute;
-            }
+        List<ReferenceVariant> byRoute = all.stream().filter(reference -> {
+            String shapeId = gtfsId(relation, GtfsFeedTags.SHAPE_ID, reference);
+            return hasId(relation, GtfsFeedTags.ROUTE_ID, reference, reference.entry().variant().getRouteId())
+                && (shapeId.isEmpty() || shapeId.equals(reference.entry().variant().getShapeId()));
+        }).toList();
+        if (!byRoute.isEmpty()) {
+            return byRoute;
         }
-        if (!shapeId.isEmpty()) {
-            List<ReferenceVariant> byShape = all.stream()
-                .filter(reference -> shapeId.equals(reference.entry().variant().getShapeId()))
-                .toList();
-            if (!byShape.isEmpty()) {
-                return byShape;
-            }
+        List<ReferenceVariant> byShape = all.stream().filter(reference ->
+            hasId(relation, GtfsFeedTags.SHAPE_ID, reference, reference.entry().variant().getShapeId())).toList();
+        if (!byShape.isEmpty()) {
+            return byShape;
         }
 
         String ref = safeTag(relation, "ref");
@@ -255,6 +256,15 @@ public final class GtfsReferenceLookup {
         }).toList();
     }
 
+    private static String gtfsId(Relation relation, String key, ReferenceVariant reference) {
+        return reference.snapshot().profile().getFeedTags().get(relation, key);
+    }
+
+    private static boolean hasId(Relation relation, String key, ReferenceVariant reference, String id) {
+        String own = gtfsId(relation, key, reference);
+        return !own.isEmpty() && own.equals(id);
+    }
+
     private static String safeTag(Relation relation, String key) {
         String value = relation.get(key);
         return value == null ? "" : value.trim();
@@ -271,6 +281,62 @@ public final class GtfsReferenceLookup {
         }
     }
 
+    /**
+     * Returns the changes that give a relation the GTFS tags of what it was matched with.
+     *
+     * @param tags the tags of the relation
+     * @param master whether it is a route_master
+     * @param line the line it was matched with
+     * @param variants the variant of the route, or of each route in the route_master
+     * @return the new value for each key that changes; an empty value removes it
+     */
+    static Map<String, String> tagEdits(Map<String, String> tags, boolean master, LineMatch line, List<Variant> variants) {
+        GtfsOperatorProfile profile = line.feed().profile();
+        if (master) {
+            return profile.forLine(line.line()).getFeedTags().masterEdits(tags,
+                variants.stream().map(variant -> variant.pattern().getRouteId()).toList(), line.line().getRouteIds());
+        }
+        Variant variant = variants.get(0);
+        return profile.forRoute(variant.route()).getFeedTags().routeEdits(tags, variant.pattern(), true);
+    }
+
+    /** Makes the changes in the tags of a relation editor. */
+    static void apply(TagEditorModel model, Map<String, String> edits) {
+        model.updateTags(edits.entrySet().stream().map(edit -> new Tag(edit.getKey(), edit.getValue())).toList());
+    }
+
+    /** Writes the GTFS tags of the match that {@link LookupAction} found, and changes nothing else. */
+    private static final class AddTagsAction extends AbstractRelationEditorAction implements EditorButton.Placed {
+        private static final long serialVersionUID = 1L;
+
+        private final LookupAction lookup;
+
+        AddTagsAction(IRelationEditorActionAccess access, LookupAction lookup) {
+            super(access);
+            this.lookup = lookup;
+            putValue(NAME, tr("Add GTFS tags"));
+            putValue(SHORT_DESCRIPTION, tr("Write the gtfs: tags of the matching GTFS variant in the tags of this relation. "
+                + "Nothing else changes."));
+            new ImageProvider("dialogs/relation", "gtfs_tags.svg").getResource().attachImageIcon(this, true);
+            setEnabled(false);
+        }
+
+        @Override
+        public EditorButton place() {
+            return EditorButton.RELATION;
+        }
+
+        @Override
+        protected void updateEnabledState() {
+            setEnabled(!lookup.matches.isEmpty());
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent event) {
+            lookup.addTags();
+        }
+    }
+
     private static final class LookupAction extends AbstractRelationEditorAction implements EditorButton.Placed {
         @Override
         public EditorButton place() {
@@ -281,32 +347,41 @@ public final class GtfsReferenceLookup {
 
         private final Timer debounce = new Timer(250, e -> runLookup());
         private final JLabel label = new JLabel();
-        private final JPanel status = new JPanel(new FlowLayout(FlowLayout.LEADING, 6, 2));
-        private final JButton create = new JButton(this);
+        private final JToolBar status = new JToolBar();
+        private final AddTagsAction addTags;
 
         private SwingWorker<?, ?> work;
         private long generation;
         private Query matchedQuery;
         private List<LineMatch> matches = List.of();
         private boolean retry;
+        /** What the last click did, to show once the changed tags have been looked up. */
+        private String done = "";
 
         LookupAction(IRelationEditorActionAccess access) {
             super(access);
-            putValue(NAME, tr("Create GTFS reference"));
+            putValue(NAME, tr("Show GTFS data as a layer"));
             putValue(SHORT_DESCRIPTION, tr("Look up this route in the loaded GTFS feeds"));
-            new ImageProvider("dialogs/relation", "gpx_select.svg").getResource().attachImageIcon(this, true);
+            new ImageProvider("gtfs.svg").getResource().attachImageIcon(this, true);
             setEnabled(false);
             debounce.setRepeats(false);
+            addTags = new AddTagsAction(access, this);
 
-            create.setHideActionText(false);
-            create.setText(tr("Create GTFS reference"));
+            status.setFloatable(false);
+            status.setOpaque(false);
+            status.setBorder(BorderFactory.createEmptyBorder());
+            status.addSeparator();
+            status.add(this);
+            status.add(addTags);
             status.add(label);
-            status.add(create);
+            label.setBorder(BorderFactory.createEmptyBorder(0, 6, 0, 0));
+            // in a small window the text gets shorter, not the buttons
+            label.setMinimumSize(new Dimension(0, 0));
             status.setVisible(false);
 
             access.getTagModel().addTableModelListener(e -> scheduleLookup());
             access.getMemberTableModel().addTableModelListener(e -> scheduleLookup());
-            access.getMemberTable().addHierarchyListener(e -> {
+            window().addHierarchyListener(e -> {
                 if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) {
                     scheduleLookup();
                 }
@@ -317,6 +392,12 @@ public final class GtfsReferenceLookup {
         @Override
         protected void updateEnabledState() {
             setEnabled(retry || !matches.isEmpty());
+            addTags.updateEnabledState();
+        }
+
+        /** Returns the window: the table with the members is hidden while the tab with the ways and the stops is open. */
+        private Component window() {
+            return editorAccess.getEditor() instanceof Component window ? window : editorAccess.getMemberTable();
         }
 
         private void scheduleLookup() {
@@ -330,7 +411,7 @@ public final class GtfsReferenceLookup {
             matchedQuery = null;
             retry = false;
             updateEnabledState();
-            if (!editorAccess.getMemberTable().isShowing()) {
+            if (!window().isShowing()) {
                 return;
             }
             String type = editorAccess.getTagModel().getTags().get("type");
@@ -339,12 +420,14 @@ public final class GtfsReferenceLookup {
                 return;
             }
             if (FEEDS.isEmpty()) {
-                status.setVisible(false);
                 putValue(SHORT_DESCRIPTION, tr("Load a feed in the GTFS browser to look up this relation"));
+                label.setText("");
+                installStatus();
+                status.setVisible(RouteUtils.isVersionTwoPTRoute(EditorTags.of(editorAccess)));
                 return;
             }
             installStatus();
-            showStatus(tr("Looking up GTFS reference…"));
+            showStatus(tr("Looking up GTFS data…"));
             debounce.restart();
         }
 
@@ -352,15 +435,11 @@ public final class GtfsReferenceLookup {
             if (status.getParent() != null) {
                 return;
             }
-            // JOSM's standard editor puts the members and selection split pane inside a BorderLayout panel.
-            // Custom editors still get the toolbar action and its status tooltip.
-            Component split = SwingUtilities.getAncestorOfClass(JSplitPane.class, editorAccess.getMemberTable());
-            Container host = split == null ? null : split.getParent();
-            if (split instanceof JSplitPane pane && pane.getOrientation() == JSplitPane.HORIZONTAL_SPLIT
-                && host != null && host.getLayout() instanceof BorderLayout layout
-                && layout.getLayoutComponent(BorderLayout.PAGE_START) == null
-                && layout.getLayoutComponent(BorderLayout.NORTH) == null) {
-                host.add(status, BorderLayout.PAGE_START);
+            // custom editors only have the buttons with the members, and the text as their tooltip
+            JToolBar row = EditorTopRow.of(editorAccess.getMemberTable());
+            if (row != null) {
+                EditorTopRow.addLast(row, status);
+                row.revalidate();
             }
         }
 
@@ -368,8 +447,6 @@ public final class GtfsReferenceLookup {
             label.setText(message);
             label.setToolTipText(message);
             putValue(SHORT_DESCRIPTION, message);
-            create.setText(retry ? tr("Retry GTFS lookup") : tr("Create GTFS reference"));
-            create.setVisible(!matches.isEmpty() || retry);
             status.setVisible(true);
             status.revalidate();
         }
@@ -398,7 +475,8 @@ public final class GtfsReferenceLookup {
                         matches = get();
                         matchedQuery = query;
                         updateEnabledState();
-                        showStatus(matchStatus(matches, query));
+                        showStatus(done.isEmpty() ? matchStatus(matches, query) : done);
+                        done = "";
                     } catch (ExecutionException ex) {
                         reportFailure(tr("GTFS lookup failed."), ex.getCause());
                     } catch (InterruptedException ex) {
@@ -419,32 +497,83 @@ public final class GtfsReferenceLookup {
                 scheduleLookup();
                 return;
             }
+            Choice choice = chooseVariants(false);
+            if (choice != null) {
+                capture(choice.line(), choice.selections(), generation);
+            }
+        }
+
+        /** The line and the variants the mapper chose. */
+        private record Choice(LineMatch line, List<RouteChoices> routes, List<Variant> variants) {
+            List<Selection> selections() {
+                List<Selection> selections = new ArrayList<>();
+                for (int i = 0; i < routes.size(); i++) {
+                    Variant variant = variants.get(i);
+                    selections.add(new Selection(variant.route(), variant.pattern(), null, routes.get(i).relation().relationId()));
+                }
+                return selections;
+            }
+        }
+
+        /**
+         * Asks which line and variants to take, where there are several.
+         *
+         * @param onlyRouteId whether only the GTFS route matters, so that variants of the same one need no question
+         * @return the choice; or null if it was cancelled, or the relation changed meanwhile
+         */
+        private Choice chooseVariants(boolean onlyRouteId) {
             long request = generation;
             LineMatch line = choose(matches, tr("Choose a GTFS line"), LineMatch::label);
             if (line == null || request != generation) {
-                return;
+                return null;
             }
-            List<Selection> selections = new ArrayList<>();
+            List<Variant> variants = new ArrayList<>();
             for (RouteChoices choice : line.choices()) {
-                Variant variant = choose(choice.variants(),
+                boolean same = onlyRouteId
+                    && choice.variants().stream().map(v -> v.pattern().getRouteId()).distinct().count() == 1;
+                Variant variant = choose(same ? choice.variants().subList(0, 1) : choice.variants(),
                     tr("Choose a GTFS variant for relation {0}", choice.relation().relationId()), LookupAction::variantLabel);
                 if (variant == null || request != generation) {
-                    return;
+                    return null;
                 }
-                selections.add(new Selection(variant.route(), variant.pattern(), null, choice.relation().relationId()));
+                variants.add(variant);
             }
             if (!Objects.equals(matchedQuery, readQuery(editorAccess))) {
                 scheduleLookup();
+                return null;
+            }
+            return new Choice(line, line.choices(), variants);
+        }
+
+        /** Writes the GTFS tags in the tags of the editor; they are saved with the relation. */
+        private void addTags() {
+            Query query = readQuery(editorAccess);
+            if (matches.isEmpty() || !Objects.equals(matchedQuery, query)) {
+                scheduleLookup();
                 return;
             }
-            capture(line, selections, request);
+            boolean master = query.line() != null;
+            Choice choice = chooseVariants(master);
+            if (choice == null) {
+                return;
+            }
+            TagEditorModel model = editorAccess.getTagModel();
+            Map<String, String> edits = tagEdits(model.getTags(), master, choice.line(), choice.variants());
+            if (!edits.isEmpty()) {
+                done = tr("GTFS tags changed: {0}", String.join(", ", edits.keySet()));
+                apply(model, edits);
+            } else if (master && !choice.line().feed().profile().forLine(choice.line().line()).getFeedTags().namesFeed()) {
+                showStatus(tr("A route_master only gets GTFS tags if the GTFS profile has the code of the feed (tab GTFS tags)"));
+            } else {
+                showStatus(tr("The GTFS tags are right already"));
+            }
         }
 
         private void capture(LineMatch line, List<Selection> selections, long request) {
             List<LineMatch> candidates = matches;
             matches = List.of();
             updateEnabledState();
-            showStatus(tr("Capturing GTFS reference…"));
+            showStatus(tr("Reading the GTFS data…"));
             Feed feed = line.feed();
             work = new SwingWorker<GtfsReferenceSnapshot, Void>() {
                 @Override
@@ -463,9 +592,9 @@ public final class GtfsReferenceLookup {
                         GtfsReferenceCapture.addLayer(get());
                         matches = candidates;
                         updateEnabledState();
-                        showStatus(tr("GTFS reference ready: {0}", line.label()));
+                        showStatus(tr("The GTFS layer is ready: {0}", line.label()));
                     } catch (ExecutionException ex) {
-                        reportFailure(tr("Could not create the GTFS reference."), ex.getCause());
+                        reportFailure(tr("Could not create the GTFS layer."), ex.getCause());
                     } catch (InterruptedException ex) {
                         Thread.currentThread().interrupt();
                     }
@@ -498,7 +627,7 @@ public final class GtfsReferenceLookup {
                 labels = numbered;
             }
             Object chosen = JOptionPane.showInputDialog(editorAccess.getMemberTable(), message,
-                tr("Create GTFS reference"), JOptionPane.QUESTION_MESSAGE, null, labels.toArray(), labels.get(0));
+                tr("Show GTFS data as a layer"), JOptionPane.QUESTION_MESSAGE, null, labels.toArray(), labels.get(0));
             return chosen == null ? null : options.get(labels.indexOf(chosen));
         }
 
@@ -519,7 +648,7 @@ public final class GtfsReferenceLookup {
             }
             LineMatch match = result.get(0);
             if (!match.isUnambiguous()) {
-                return tr("GTFS match: {0}. Choose the variants to capture.", match.label());
+                return tr("GTFS match: {0}, with several variants to choose from", match.label());
             }
             if (query.line() != null) {
                 return trn("GTFS match: {0} ({1} of {2} member route)", "GTFS match: {0} ({1} of {2} member routes)",

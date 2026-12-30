@@ -79,6 +79,9 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_ROUTE_MASTER_MEMBER = 37_077;
     public static final int ERROR_CODE_STOP_ORDER = 37_078;
     public static final int ERROR_CODE_BOTH_DIRECTIONS = 37_079;
+    public static final int ERROR_CODE_NAME_TAG = 37_080;
+    public static final int ERROR_CODE_VIA_TAG = 37_081;
+    public static final int ERROR_CODE_SEVERAL_ROUTE_MASTERS = 37_082;
 
     private List<org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry> loadedGpxTracks =
         List.of();
@@ -189,6 +192,7 @@ public class PTAssistantValidatorTest extends Test {
         }
 
         this.errors.addAll(bothDirectionsErrors(this, r));
+        this.errors.addAll(RouteTagChecker.check(this, r));
 
         proceedWithSorting(r);
 

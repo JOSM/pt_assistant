@@ -89,6 +89,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsScheduleHeatmapPanel
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsServiceTimelinePanel.TimelineRowData;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopAligner.AlignedGroup;
 import org.openstreetmap.josm.spi.preferences.Config;
+import org.openstreetmap.josm.plugins.pt_assistant.network.LineColors;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheGtfsSync;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheProvisioner;
@@ -373,12 +374,17 @@ public class GtfsBrowserDialog extends JFrame {
         });
         showCacheStatus(OsmCacheStatus.get());
 
+        JButton ptnaBtn = new JButton("PTNA \u25be");
+        ptnaBtn.setToolTipText(tr("Pages of PTNA, a website that checks the public transport in OSM"));
+        ptnaBtn.addActionListener(e -> ptnaMenu().show(ptnaBtn, 0, ptnaBtn.getHeight()));
+
         JButton closeBtn = new JButton(tr("Close"));
         closeBtn.addActionListener(e -> dispose());
 
         buttons.add(loadApplyBtn);
         buttons.add(updateCacheBtn);
         buttons.add(cacheBtn);
+        buttons.add(ptnaBtn);
         buttons.add(closeBtn);
 
         // the cache reports on its own line, so that it does not overwrite the browser's messages
@@ -1228,6 +1234,65 @@ public class GtfsBrowserDialog extends JFrame {
         return menu;
     }
 
+    /** Returns the menu with the pages of PTNA about feeds, this feed and the selected line. */
+    private JPopupMenu ptnaMenu() {
+        JPopupMenu menu = new JPopupMenu();
+        JMenuItem feeds = new JMenuItem(tr("Find a feed, with its address and licence"));
+        feeds.setToolTipText(tr("PTNA lists many feeds, by country. Read what it says about the licence of a feed before you "
+            + "use it for OSM."));
+        feeds.addActionListener(e -> PtnaLinks.open(PtnaLinks.FEEDS));
+        menu.add(feeds);
+        String code = selectedProfile().getFeedTags().feedCode();
+        boolean known = GtfsFeedTags.isCode(code);
+        JMenuItem feed = new JMenuItem(known ? tr("The feed {0}", code) : tr("The feed that is open"));
+        feed.addActionListener(e -> PtnaLinks.open(PtnaLinks.feed(code)));
+        menu.add(feed);
+        PtnaRoute route = selectedPtnaRoute();
+        JMenuItem compare = new JMenuItem(route == null || route.relationId() > 0
+            ? tr("Compare the selected line with OSM") : tr("The trips of the selected line"));
+        if (route != null) {
+            compare.addActionListener(e -> PtnaLinks.open(PtnaLinks.route(code, route.routeId(), route.relationId())));
+        }
+        menu.add(compare);
+        feed.setEnabled(known);
+        compare.setEnabled(known && route != null);
+        if (!known) {
+            String hint = tr("First fill in the code that PTNA has for this feed, under ''{0}''", setupBtn.getText());
+            feed.setToolTipText(hint);
+            compare.setToolTipText(hint);
+        } else if (route == null) {
+            compare.setToolTipText(tr("Select a line or a variant first"));
+        }
+        return menu;
+    }
+
+    /**
+     * A GTFS route to show on PTNA.
+     *
+     * @param routeId its route_id
+     * @param relationId the uploaded route_master, else route, to compare it with; 0 if there is none
+     */
+    private record PtnaRoute(String routeId, long relationId) {
+    }
+
+    private PtnaRoute selectedPtnaRoute() {
+        List<VariantRow> rows = getSelectedVariantRows();
+        if (!rows.isEmpty()) {
+            Relation route = rows.get(0).matchedRelation;
+            Relation master = route == null || route.getDataSet() == null ? null : LineColors.routeMaster(route);
+            return new PtnaRoute(rows.get(0).variant.getRouteId(),
+                Math.max(0, master != null && !master.isNew() ? master.getId() : route == null ? 0 : route.getId()));
+        }
+        List<GtfsLine> lines = getSelectedLines();
+        if (lines.isEmpty() || lines.get(0).getRouteIds().isEmpty()) {
+            return null;
+        }
+        OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
+        Relation master = layer == null ? null
+            : GtfsOsmIntegrator.selectRouteMaster(layer.getDataSet(), lines.get(0), Set.of(), selectedProfile());
+        return new PtnaRoute(lines.get(0).getRouteIds().get(0), master == null ? 0 : master.getId());
+    }
+
     private void clearInspectedState() {
         currentRows = List.of();
         currentStops = Map.of();
@@ -1733,17 +1798,17 @@ public class GtfsBrowserDialog extends JFrame {
                 try {
                     List<GtfsReferenceSnapshot> captured = get();
                     captured.forEach(GtfsReferenceCapture::addLayer);
-                    statusLabel.setText(trn("GTFS references saved for {0} line.",
-                        "GTFS references saved for {0} lines.",
+                    statusLabel.setText(trn("The GTFS layer of {0} line is ready.",
+                        "The GTFS layers of {0} lines are ready.",
                         captured.size(), captured.size()));
                     proceed(k);
                 } catch (Exception e) {
                     giveUp(k);
                     Logging.warn(e);
-                    statusLabel.setText(tr("Could not create GTFS references."));
+                    statusLabel.setText(tr("Could not create the GTFS layers."));
                     JOptionPane.showMessageDialog(GtfsBrowserDialog.this,
-                        tr("Could not create GTFS references:\n{0}", e.getMessage()),
-                        tr("GTFS Reference Error"), JOptionPane.ERROR_MESSAGE);
+                        tr("Could not create the GTFS layers:\n{0}", e.getMessage()),
+                        tr("GTFS layers"), JOptionPane.ERROR_MESSAGE);
                 }
             }
         }.execute();

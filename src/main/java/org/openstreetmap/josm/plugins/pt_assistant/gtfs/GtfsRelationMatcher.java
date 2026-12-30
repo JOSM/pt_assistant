@@ -51,6 +51,11 @@ final class GtfsRelationMatcher {
         String tag(String key) {
             return tags.getOrDefault(key, "").trim();
         }
+
+        /** Returns a GTFS id, as far as it is of the feed of the profile. */
+        String gtfsId(String key, GtfsOperatorProfile profile) {
+            return profile.getFeedTags().get(tags, key);
+        }
     }
 
     record Query(Route line, List<Route> routes) {
@@ -81,9 +86,11 @@ final class GtfsRelationMatcher {
     static List<LineMatch> match(Query query, List<Feed> feeds) throws SQLException {
         List<LineMatch> matches = new ArrayList<>();
         String masterRef = query.line() == null ? "" : query.line().tag("ref");
-        List<String> shapeIds = query.routes().stream().filter(route -> route.tag("gtfs:route_id").isEmpty())
-            .map(route -> route.tag("gtfs:shape_id")).filter(shape -> !shape.isEmpty()).distinct().toList();
         for (Feed feed : feeds) {
+            List<String> shapeIds = query.routes().stream()
+                .filter(route -> route.gtfsId(GtfsFeedTags.ROUTE_ID, feed.profile()).isEmpty())
+                .map(route -> route.gtfsId(GtfsFeedTags.SHAPE_ID, feed.profile()))
+                .filter(shape -> !shape.isEmpty()).distinct().toList();
             Map<String, Set<String>> routesByShape = feed.data().loadRouteIdsForShapes(shapeIds);
             for (GtfsLine line : feed.lines()) {
                 if (Thread.currentThread().isInterrupted()) {
@@ -155,7 +162,7 @@ final class GtfsRelationMatcher {
             if (!compatibleLine(relation, line, profile)) {
                 continue;
             }
-            Set<String> shapeRoutes = routesByShape.getOrDefault(relation.tag("gtfs:shape_id"), Set.of());
+            Set<String> shapeRoutes = routesByShape.getOrDefault(relation.gtfsId(GtfsFeedTags.SHAPE_ID, profile), Set.of());
             boolean knownShape = line.getRouteIds().stream().anyMatch(shapeRoutes::contains);
             boolean inheritsLine = relation.tag("ref").isEmpty() && query.line() != null
                 && identifiesLine(query.line(), line, profile);
@@ -170,7 +177,8 @@ final class GtfsRelationMatcher {
         String operatorRef = operatorRef(relation, profile);
         return (!operatorRef.isEmpty() && operatorRef.equals(profile.operatorLineId(line)))
             || matchesLinePublicRef(relation.tag("ref"), line)
-            || (!relation.tag("gtfs:route_id").isEmpty() && line.getRouteIds().contains(relation.tag("gtfs:route_id")));
+            || Arrays.stream(relation.gtfsId(GtfsFeedTags.ROUTE_ID, profile).split(";")).map(String::trim)
+                .anyMatch(line.getRouteIds()::contains);
     }
 
     private static boolean matchesLinePublicRef(String publicRef, GtfsLine line) {
@@ -221,8 +229,8 @@ final class GtfsRelationMatcher {
             platformNames.put(platform.key(), nameForms(name, profile.normalizeStopName(name)));
         }
         List<PlatformKey> osmSequence = relation.stops().stream().map(Stop::key).toList();
-        String routeId = relation.tag("gtfs:route_id");
-        String shapeId = relation.tag("gtfs:shape_id");
+        String routeId = relation.gtfsId(GtfsFeedTags.ROUTE_ID, profile);
+        String shapeId = relation.gtfsId(GtfsFeedTags.SHAPE_ID, profile);
         boolean hasMatchingRef = line.getRoutes().stream().anyMatch(route -> matchesPublicRef(publicRef, route.getShortName()));
         boolean mayInferFromGeometry = hasMatchingRef || matchesPublicRef(publicRef, line.getShortName());
         GtfsLookupGeometry geometry = new GtfsLookupGeometry(relation.itinerary());

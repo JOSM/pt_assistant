@@ -103,6 +103,7 @@ public final class GtfsOperatorProfile implements Cloneable {
     /** The agencies that call at each stop of the loaded feed, by stop_id. Not a setting: it is not saved. */
     private final Map<String, Set<String>> stopAgencies;
     private RouteNames routeNames;
+    private GtfsFeedTags feedTags;
 
     /**
      * How the routes and stops of one agency of a feed are tagged in OSM.
@@ -495,7 +496,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey, stopDefaultTags,
             excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, stopMembers,
             scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName, null,
-            Map.of(), Map.of(), RouteNames.DEFAULT);
+            Map.of(), Map.of(), RouteNames.DEFAULT, GtfsFeedTags.DEFAULT);
     }
 
     private GtfsOperatorProfile(
@@ -525,9 +526,11 @@ public final class GtfsOperatorProfile implements Cloneable {
         GtfsStopRefRule stopRefRule,
         Map<String, AgencyTags> agencies,
         Map<String, Set<String>> stopAgencies,
-        RouteNames routeNames
+        RouteNames routeNames,
+        GtfsFeedTags feedTags
     ) {
         this.routeNames = routeNames;
+        this.feedTags = feedTags;
         this.agencies = agencies;
         this.stopAgencies = stopAgencies;
         this.stopRefRule = stopRefRule;
@@ -604,7 +607,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, left, stopMembers,
             scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies, routeNames);
+            stopRefRule, agencies, stopAgencies, routeNames, feedTags);
     }
 
     /** Returns how the routes are named. */
@@ -616,6 +619,18 @@ public final class GtfsOperatorProfile implements Cloneable {
     public GtfsOperatorProfile withRouteNames(RouteNames names) {
         GtfsOperatorProfile out = copy();
         out.routeNames = names;
+        return out;
+    }
+
+    /** Returns how the GTFS tags of routes say which feed they are from. */
+    public GtfsFeedTags getFeedTags() {
+        return feedTags;
+    }
+
+    /** Returns a copy of this profile whose routes say it like this. */
+    public GtfsOperatorProfile withFeedTags(GtfsFeedTags tags) {
+        GtfsOperatorProfile out = copy();
+        out.feedTags = tags;
         return out;
     }
 
@@ -633,7 +648,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, options, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies, routeNames);
+            stopRefRule, agencies, stopAgencies, routeNames, feedTags);
     }
 
     /** Returns which stops a route relation created from GTFS lists; the platforms unless the profile says else. */
@@ -650,7 +665,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic, members,
             scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies, routeNames);
+            stopRefRule, agencies, stopAgencies, routeNames, feedTags);
     }
 
     /** Returns whether the first and last stop of a route get the roles for getting on or off only. */
@@ -713,7 +728,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, effective, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies, routeNames);
+            stopRefRule, agencies, stopAgencies, routeNames, feedTags);
     }
 
     /**
@@ -767,7 +782,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, effective,
-            stopRefRule, agencies, stopAgencies, routeNames);
+            stopRefRule, agencies, stopAgencies, routeNames, feedTags);
     }
 
     /** Returns how the reference that OSM has for a stop follows from its stop_id, or null if there is no rule. */
@@ -786,7 +801,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            rule, agencies, stopAgencies, routeNames);
+            rule, agencies, stopAgencies, routeNames, feedTags);
     }
 
     /**
@@ -821,7 +836,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, normalized, platformInName,
-            stopRefRule, agencies, stopAgencies, routeNames);
+            stopRefRule, agencies, stopAgencies, routeNames, feedTags);
     }
 
     /** Returns the explicitly configured operator stop name key, or empty if derived automatically. */
@@ -839,7 +854,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, normalized, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies, routeNames);
+            stopRefRule, agencies, stopAgencies, routeNames, feedTags);
     }
 
     /**
@@ -853,7 +868,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies, routeNames);
+            stopRefRule, agencies, stopAgencies, routeNames, feedTags);
     }
 
     /**
@@ -869,7 +884,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies, routeNames);
+            stopRefRule, agencies, stopAgencies, routeNames, feedTags);
     }
 
     /** Returns a copy of this profile as the start of a new one with this name. */
@@ -1100,7 +1115,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, nameConverter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, nameKey, disappearedFixme, platformInName,
-            stopRefRule, tags, byStopId, routeNames);
+            stopRefRule, tags, byStopId, routeNames, feedTags);
     }
 
     /**
@@ -1242,7 +1257,7 @@ public final class GtfsOperatorProfile implements Cloneable {
             lineIdPattern, networkByLinePrefix, converter, stopMatchDistanceMeters, stopRouteRefKey,
             stopDefaultTags, excludeRouteRefRegexes, networkDisplayNames, stopTagsToRemove, leftHandTraffic,
             stopMembers, scheduleOptions, stopUpdateTarget, stopOperatorNameKey, disappearedFixme, platformInName,
-            stopRefRule, agencies, stopAgencies, routeNames);
+            stopRefRule, agencies, stopAgencies, routeNames, feedTags);
     }
 
     public String normalizeStopName(String rawName) {
@@ -1384,6 +1399,8 @@ public final class GtfsOperatorProfile implements Cloneable {
             .add("routeNameSeparator", routeNames.separator())
             .add("routeNameAlwaysShown", routeNames.alwaysShown())
             .add("routeVia", routeNames.via())
+            .add("feedTagStyle", feedTags.style().name().toLowerCase(Locale.ROOT))
+            .add("feedCode", feedTags.feedCode())
             .add("stopDefaultTags", stopTagsObj)
             .add("stopTagsToRemove", stopTagsToRemoveArr)
             .add("stopRefKeys", stopRefs)
@@ -1646,7 +1663,10 @@ public final class GtfsOperatorProfile implements Cloneable {
                     obj.containsKey("platformWords") ? readStringList(obj.getJsonArray("platformWords"))
                         : PlatformInName.DEFAULT_WORDS)
             ).withStopRefRule(GtfsStopRefRule.of(obj.getString("stopRefPattern", ""),
-                obj.getString("stopRefReplacement", ""))).withAgencies(readAgencies(obj)).withRouteNames(readRouteNames(obj));
+                obj.getString("stopRefReplacement", ""))).withAgencies(readAgencies(obj)).withRouteNames(readRouteNames(obj))
+                .withFeedTags(new GtfsFeedTags(
+                    GtfsFeedTags.Style.valueOf(obj.getString("feedTagStyle", "ids_only").trim().toUpperCase(Locale.ROOT)),
+                    obj.getString("feedCode", "")));
         } catch (Exception e) {
             throw new IOException("Invalid GTFS operator profile JSON: " + e.getMessage(), e);
         }

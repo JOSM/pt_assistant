@@ -75,7 +75,8 @@ public final class GtfsLineVariants {
             String refKey = feed.profile().forLine(l).getOperatorRefKey();
             boolean byOperatorRef = !refKey.isEmpty() && refKey.equals(line.operatorRefKey())
                 && line.operatorRef() != null && line.operatorRef().equals(l.getLineId());
-            boolean byRouteId = line.gtfsRouteId() != null && l.getRouteIds().contains(line.gtfsRouteId());
+            boolean byRouteId = line.gtfsRouteId() != null
+                && java.util.Arrays.stream(line.gtfsRouteId().split(";")).anyMatch(id -> l.getRouteIds().contains(id.trim()));
             if (byOperatorRef || byRouteId) {
                 out.add(l);
             }

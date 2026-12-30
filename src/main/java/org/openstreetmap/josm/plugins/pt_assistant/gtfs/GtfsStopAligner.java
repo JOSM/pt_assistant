@@ -352,7 +352,7 @@ public final class GtfsStopAligner {
                 if (matchedByOsm.containsKey(rel)) {
                     continue;
                 }
-                boolean sameLine = routeById.containsKey(GtfsModels.safe(rel.get("gtfs:route_id")))
+                boolean sameLine = routeById.containsKey(activeProfile.getFeedTags().get(rel, GtfsFeedTags.ROUTE_ID))
                     || routeById.values().stream().anyMatch(r -> isSameLine(rel, r, activeProfile.forRoute(r)));
                 if (sameLine) {
                     units.add(List.of(buildOsmColumn(rel, -1, activeProfile)));

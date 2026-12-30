@@ -46,6 +46,7 @@ class GtfsFeedSetup {
     boolean platformFromMapped;
     boolean leftHand;
     RouteNames routeNames;
+    GtfsFeedTags feedTags;
 
     /**
      * Starts with what the profile has, or for a new one with what the survey suggests.
@@ -73,6 +74,7 @@ class GtfsFeedSetup {
         platformFromMapped = base.getPlatformInName().mappedToo();
         leftHand = base.isLeftHandTraffic();
         routeNames = base.getRouteNames();
+        feedTags = base.getFeedTags();
         GtfsStopRefRule rule = base.getStopRefRule();
         source = rule == null ? Source.CODE
             : WHOLE.equals(rule.getPattern()) && "$1".equals(rule.getReplacement()) ? Source.STOP_ID : Source.RULE;
@@ -165,7 +167,7 @@ class GtfsFeedSetup {
         }
         return p.withPlatformInName(p.getPlatformInName().withToLocalRef(platformToLocalRef)
             .withMappedToo(platformFromMapped))
-            .withLeftHandTraffic(leftHand).withRouteNames(routeNames);
+            .withLeftHandTraffic(leftHand).withRouteNames(routeNames).withFeedTags(feedTags);
     }
 
     /** Returns what will be different, for the summary; empty if nothing is. */
@@ -215,6 +217,12 @@ class GtfsFeedSetup {
         }
         if (!routeNames.equals(base.getRouteNames())) {
             out.addAll(routeNames.describe());
+        }
+        if (!feedTags.equals(base.getFeedTags())) {
+            out.add(feedTags.describe());
+            if (!feedTags.feedCode().equals(base.getFeedTags().feedCode())) {
+                out.add(tr("Code of the feed on PTNA: {0}", shown(feedTags.feedCode())));
+            }
         }
         if (!out.isEmpty()) {
             out.add(0, create ? tr("Create the profile ''{0}'' for this feed", p.getName())
