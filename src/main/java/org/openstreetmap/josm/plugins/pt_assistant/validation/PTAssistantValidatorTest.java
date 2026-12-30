@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -9,9 +10,11 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import javax.swing.SwingUtilities;
 
+import org.openstreetmap.josm.command.ChangeMembersCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SelectCommand;
 import org.openstreetmap.josm.command.SequenceCommand;
@@ -34,6 +37,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
+import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -83,6 +87,7 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_VIA_TAG = 37_081;
     public static final int ERROR_CODE_SEVERAL_ROUTE_MASTERS = 37_082;
     public static final int ERROR_CODE_FORBIDDEN_TURN = 37_083;
+    public static final int ERROR_CODE_STOP_ROLES = 37_084;
 
     private List<org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry> loadedGpxTracks =
         List.of();
@@ -192,6 +197,7 @@ public class PTAssistantValidatorTest extends Test {
         this.errors.addAll(bothDirectionsErrors(this, r));
         this.errors.addAll(RouteTagChecker.check(this, r));
         this.errors.addAll(TurnChecker.check(this, r));
+        this.errors.addAll(stopRoleErrors(this, r));
 
         proceedWithSorting(r);
 
@@ -234,6 +240,26 @@ public class PTAssistantValidatorTest extends Test {
 
         return true;
 
+    }
+
+    /**
+     * Finds the stops of a route beside the road that have the role of a stop_position, or the other way around.
+     *
+     * @param test the test that reports the error
+     * @param r the PTv2 route
+     * @return one error for all those stops, or none
+     */
+    static List<TestError> stopRoleErrors(Test test, Relation r) {
+        List<RelationMember> members = r.getMembers();
+        List<RelationMember> corrected = StopRoles.corrected(members);
+        List<OsmPrimitive> stops = IntStream.range(0, members.size())
+            .filter(i -> !members.get(i).equals(corrected.get(i))).mapToObj(i -> members.get(i).getMember()).distinct().toList();
+        return stops.isEmpty() ? List.of() : List.of(TestError.builder(test, Severity.WARNING, ERROR_CODE_STOP_ROLES)
+            .message(tr("PT: Stops of the route have the wrong role"),
+                trn("{0} stop: a stop beside the road needs the role platform, a stop_position the role stop",
+                    "{0} stops: a stop beside the road needs the role platform, a stop_position the role stop",
+                    stops.size(), stops.size()))
+            .primitives(r).highlight(stops).build());
     }
 
     /**
@@ -400,7 +426,8 @@ public class PTAssistantValidatorTest extends Test {
                 || testError.getCode() == ERROR_CODE_SOLITARY_STOP_POSITION
                 || testError.getCode() == ERROR_CODE_PLATFORM_PART_OF_HIGHWAY
                 || testError.getCode() == ERROR_CODE_FIRST_LAST_STOP_WAY_TAG
-                || testError.getCode() == ERROR_CODE_STOP_NOT_SERVED) {
+                || testError.getCode() == ERROR_CODE_STOP_NOT_SERVED
+                || testError.getCode() == ERROR_CODE_STOP_ROLES) {
             return true;
         }
 
@@ -446,6 +473,11 @@ public class PTAssistantValidatorTest extends Test {
             } else {
                 FixDisplay.nothingChanged((Relation) testError.getPrimitives().iterator().next());
             }
+        }
+
+        if (testError.getCode() == ERROR_CODE_STOP_ROLES) {
+            Relation route = (Relation) testError.getPrimitives().iterator().next();
+            commands.add(new ChangeMembersCommand(route, StopRoles.corrected(route.getMembers())));
         }
 
         if (testError.getCode() == ERROR_CODE_STUB_GAP) {

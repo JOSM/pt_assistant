@@ -4,9 +4,11 @@ package org.openstreetmap.josm.plugins.pt_assistant.data;
 import java.util.List;
 
 import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
 /**
@@ -47,6 +49,31 @@ public final class StopRoles {
             return Kind.STOP_POSITION;
         }
         return PTStop.isPTPlatform(member) ? Kind.PLATFORM : null;
+    }
+
+    /**
+     * Returns the members with the role of a stop_position or of a platform where it is the other way around. Older
+     * routes often have the role {@code stop} for a bus stop beside the road, which PTv2 keeps for a node on the road.
+     * A bus stop that is a node of a road (not of a sidewalk), and members that are not downloaded, keep their role.
+     *
+     * @param members the members of a PTv2 route
+     * @return the members, in the same order; equal to {@code members} if all roles are right
+     */
+    public static List<RelationMember> corrected(List<RelationMember> members) {
+        return members.stream().map(StopRoles::corrected).toList();
+    }
+
+    private static RelationMember corrected(RelationMember member) {
+        OsmPrimitive p = member.getMember();
+        String role = member.getRole();
+        Kind kind = p.isIncomplete() ? null : kindOf(member);
+        if (kind == Kind.STOP_POSITION && role.startsWith("platform")) {
+            return new RelationMember("stop" + role.substring("platform".length()), p);
+        }
+        boolean onRoad = p instanceof Node n && n.getParentWays().stream().anyMatch(w ->
+            RouteUtils.isWaySuitableForPublicTransport(w) || RouteUtils.isFerryOrAerialway(w));
+        return kind == Kind.PLATFORM && role.startsWith("stop") && !onRoad
+            ? new RelationMember("platform" + role.substring("stop".length()), p) : member;
     }
 
     /** Returns whether the member counts as a stop when the stops of a route are numbered. */

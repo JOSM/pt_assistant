@@ -39,6 +39,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.sort.RelationSorter;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.data.EndStopRoles;
+import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorTags;
@@ -220,6 +221,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
             rel.remove("fixme:relation");
         }
         computeRefs(rel);
+        rel.setMembers(StopRoles.corrected(rel.getMembers()));
 
         // first loop trough all the members and remove the roles
         List<RelationMember> members = new ArrayList<>();
