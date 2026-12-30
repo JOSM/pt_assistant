@@ -48,6 +48,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     private final JCheckBox splitWay1;
     private final JCheckBox splitWay2;
     private final JCheckBox hideLabelsAboveScale;
+    private final JCheckBox showGpxOfEditor;
     private final JSpinner labelMaxScaleSpinner;
     private final JComboBox<HelperJournal.Verbosity> helperExplains;
     private final JComboBox<GpxQuestion.Load> loadTrack;
@@ -99,6 +100,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         modeOfTransportToStop = new JCheckBox(tr("Don’t add public_transport=platform and mode of transport to node representing the stop (suffice with highway=bus_stop or railway=tram_stop)"));
         splitWay1 = new JCheckBox(tr("Add public_transport=stop_position + mode of transport on these nodes"));
         splitWay2 = new JCheckBox(tr("Always split ways, even if they are not at the end of the itinerary"));
+        showGpxOfEditor = new JCheckBox(tr("Show the GPX track of the relation editor that has the focus, and hide the other tracks"));
         hideLabelsAboveScale = new JCheckBox(tr("Hide stop/route labels when zoomed out beyond map scale (m/px):"));
         labelMaxScaleSpinner = new JSpinner(new SpinnerNumberModel(0.7, 0.0, 1000.0, 0.1));
         hideLabelsAboveScale.addActionListener(e -> labelMaxScaleSpinner.setEnabled(hideLabelsAboveScale.isSelected()));
@@ -194,6 +196,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         labelScalePanel.add(hideLabelsAboveScale);
         labelScalePanel.add(labelMaxScaleSpinner);
         mainPanel.add(labelScalePanel);
+        mainPanel.add(showGpxOfEditor);
 
         createPreferenceTabWithScrollPane(gui, mainPanel);
     }
@@ -232,6 +235,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         ADD_MODE_OF_TRANSPORT.put(this.modeOfTransportToStop.isSelected());
         SPLITWAY_1.put(this.splitWay1.isSelected());
         SPLITWAY_2.put(this.splitWay2.isSelected());
+        PTProperties.SHOW_GPX_OF_EDITOR.put(this.showGpxOfEditor.isSelected());
         PTProperties.HIDE_LABELS_ABOVE_SCALE.put(this.hideLabelsAboveScale.isSelected());
         PTProperties.LABEL_MAX_SCALE.put(((Number) this.labelMaxScaleSpinner.getValue()).doubleValue());
         String server = String.valueOf(overpassServer.getEditor().getItem()).trim();
@@ -283,6 +287,8 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         splitWay1.setSelected(SPLITWAY_1.get());
 
         splitWay2.setSelected(SPLITWAY_2.get());
+
+        showGpxOfEditor.setSelected(PTProperties.SHOW_GPX_OF_EDITOR.get());
 
         boolean hideLabels = PTProperties.HIDE_LABELS_ABOVE_SCALE.get();
         hideLabelsAboveScale.setSelected(hideLabels);

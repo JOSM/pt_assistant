@@ -138,6 +138,11 @@ public final class PtRouteEditorDialog extends JDialog {
         return relation != null && relation.getDataSet() != null && RouteUtils.isPTRoute(relation);
     }
 
+    /** Returns the route this window is for. */
+    public Relation getRelation() {
+        return relation;
+    }
+
     private PtRouteEditorDialog(Relation relation) {
         super(MainApplication.getMainFrame(), false);
         org.openstreetmap.josm.plugins.pt_assistant.utils.LetterIcons.apply(this, "PT",

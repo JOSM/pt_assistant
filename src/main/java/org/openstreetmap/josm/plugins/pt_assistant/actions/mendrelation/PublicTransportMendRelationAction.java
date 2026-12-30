@@ -1023,21 +1023,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      */
     private void offerVisibleGpx() {
         org.openstreetmap.josm.gui.layer.GpxLayer layer =
-            org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper.findLinkedGpxLayer(relation);
-        if (layer == null) {
-            // matched by its tags and not by the shape id: the layer that holds the track the helper would follow
-            GpxGuide guide = GpxGuide.forRelation(relation, GpxItineraryChecker.collectLoadedGpxTracks());
-            if (guide != null) {
-                for (org.openstreetmap.josm.gui.layer.GpxLayer candidate : MainApplication.getLayerManager()
-                    .getLayersOfType(org.openstreetmap.josm.gui.layer.GpxLayer.class)) {
-                    if (candidate.data != null && candidate.data.getTracks().stream()
-                        .anyMatch(t -> guide.track().name().equals(t.getString("name")))) {
-                        layer = candidate;
-                        break;
-                    }
-                }
-            }
-        }
+            org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper.findGpxLayer(relation);
         if (layer == null || layer.isVisible()) {
             return;
         }

@@ -11,6 +11,8 @@ import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.PtRouteEditorDialog;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
@@ -60,14 +62,19 @@ public class PTAssistantLayerManager
 
     /**
      * Listens to a focus change, sets the primitives attribute to the route
-     * relation in the top Relation Editor and repaints the map
+     * relation in the top Relation Editor and repaints the map. Shows the GPX track of that relation
      */
     @Override
     public void propertyChange(PropertyChangeEvent evt) {
 
-        if ("focusedWindow".equals(evt.getPropertyName())
-                && evt.getNewValue() instanceof GenericRelationEditor editor) {
+        if (!"focusedWindow".equals(evt.getPropertyName())) {
+            return;
+        }
+        if (evt.getNewValue() instanceof PtRouteEditorDialog editor) {
+            GtfsGpxLayerHelper.showForFocusedEditor(editor.getRelation());
+        } else if (evt.getNewValue() instanceof GenericRelationEditor editor) {
             Relation relation = editor.getRelation();
+            GtfsGpxLayerHelper.showForFocusedEditor(relation);
 
             if (isHighlightableRoute(relation)) {
                 getLayer().repaint(relation);
