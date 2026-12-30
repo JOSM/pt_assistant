@@ -57,13 +57,13 @@ public final class BusAccessQuestion {
         SolutionComparison shown = SolutionComparison.open(MendRelationOverlay.stopWayLayer(drawn, () -> null));
         List<ChoiceOption> choices = new ArrayList<>();
         for (String key : List.of("bus", "psv")) {
-            choices.add(option(numeric, choices.size(), trn("Add {0} to this road", "Add {0} to these {1} roads",
-                roads.size(), key + "=yes", roads.size()), answers, () -> answers.tag().add(roads, key)));
+            choices.add(option(numeric, choices.size(), trn("Add {1} to this road", "Add {1} to these {0} roads",
+                roads.size(), roads.size(), key + "=yes"), answers, () -> answers.tag().add(roads, key)));
         }
         if (all.size() > roads.size()) {
             for (String key : List.of("bus", "psv")) {
-                choices.add(option(numeric, choices.size(), trn("Add {0} to the {1} road of the route with access=no",
-                    "Add {0} to all {1} roads of the route with access=no", all.size(), key + "=yes", all.size()), answers,
+                choices.add(option(numeric, choices.size(), trn("Add {1} to the {0} road of the route with access=no",
+                    "Add {1} to all {0} roads of the route with access=no", all.size(), all.size(), key + "=yes"), answers,
                     () -> answers.tag().add(all, key)));
             }
         }
