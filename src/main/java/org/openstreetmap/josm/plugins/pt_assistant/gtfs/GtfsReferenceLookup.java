@@ -243,11 +243,12 @@ public final class GtfsReferenceLookup {
         String network = safeTag(relation, "network");
         return all.stream().filter(reference -> {
             GtfsReferenceSnapshot snapshot = reference.snapshot();
-            String operatorRefKey = snapshot.profile().forLine(snapshot.line()).getOperatorRefKey();
+            GtfsOperatorProfile lineProfile = snapshot.profile().forLine(snapshot.line());
+            String operatorRefKey = lineProfile.getOperatorRefKey();
             String operatorRef = operatorRefKey.isEmpty() ? "" : safeTag(relation, operatorRefKey);
             boolean lineMatch = (!operatorRef.isEmpty() && operatorRef.equals(snapshot.line().getLineId()))
-                || (!ref.isEmpty() && (ref.equals(snapshot.line().getShortName())
-                    || ref.equals(reference.entry().route().getShortName())));
+                || lineProfile.getLinePrefixes().isLine(ref, snapshot.line().getShortName())
+                || lineProfile.getLinePrefixes().isLine(ref, reference.entry().route().getShortName());
             boolean modeMatch = mode.isEmpty() || mode.equals(snapshot.line().getOsmRouteType())
                 || mode.equals(reference.entry().route().getOsmRouteType());
             boolean networkMatch = network.isEmpty() || snapshot.line().getNetwork().isEmpty()

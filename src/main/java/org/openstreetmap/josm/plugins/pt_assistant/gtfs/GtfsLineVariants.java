@@ -4,7 +4,6 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
@@ -84,10 +83,9 @@ public final class GtfsLineVariants {
         if (!out.isEmpty() || line.ref() == null) {
             return out;
         }
-        String ref = line.ref().trim().toLowerCase(Locale.ROOT);
         List<GtfsLine> sameRef = feed.lines().stream()
             .filter(l -> sameOperator(line.operator(), feed.profile(), l))
-            .filter(l -> l.getShortName() != null && l.getShortName().trim().toLowerCase(Locale.ROOT).equals(ref))
+            .filter(l -> feed.profile().forLine(l).getLinePrefixes().isLine(line.ref(), l.getShortName()))
             .toList();
         if (sameRef.size() == 1) {
             return sameRef;

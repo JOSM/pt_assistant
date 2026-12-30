@@ -85,7 +85,7 @@ public final class GtfsStopPositionLayer {
             List<String> desc = new ArrayList<>();
             desc.add(tr("GTFS stop_id {0}", g.stopId()));
             if (g.routeRef() != null && !g.routeRef().isBlank()) {
-                desc.add(tr("lines {0}", g.routeRef()));
+                desc.add(tr("lines {0}", String.join(";", RouteRefs.numbers(g.routeRef()))));
             }
             if (Double.isFinite(row.distanceMeters())) {
                 desc.add(tr("{0} m from OSM stop {1}", Math.round(row.distanceMeters()),

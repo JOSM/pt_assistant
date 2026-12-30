@@ -442,7 +442,7 @@ public final class GtfsStopAligner {
             return true;
         }
         String operator = GtfsModels.safe(rel.get("operator"));
-        return !route.getShortName().isEmpty() && route.getShortName().equals(GtfsModels.safe(rel.get("ref")))
+        return profile.linePrefixesOf(route.getAgencyId()).isLine(rel.get("ref"), route.getShortName())
             && (route.getOsmRouteType().isEmpty() || route.getOsmRouteType().equals(rel.get("route")))
             && (profile.getOperatorTag().isEmpty() || operator.isEmpty()
                 || profile.getOperatorTag().equalsIgnoreCase(operator));

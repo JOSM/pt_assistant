@@ -100,6 +100,8 @@ public class GtfsProfileEditorDialog extends JDialog {
     private final JComboBox<String> stopMembersField;
     private final JCheckBox endStopRolesBox;
     private final JCheckBox busStopTagOnlyBox;
+    private final JTextField lineAbbreviationField;
+    private final JComboBox<String> linePrefixStyleField;
     private final JComboBox<String> stopUpdateTargetField;
     private final JSpinner temporaryMaxDaysField;
     private final RouteNamesPanel routeNamesPanel;
@@ -186,6 +188,12 @@ public class GtfsProfileEditorDialog extends JDialog {
             + "that exist already keep the members they have. A platform and a stop_position listed next to each "
             + "other count as one stop."));
         this.endStopRolesBox = new JCheckBox(tr("Use the roles _entry_only and _exit_only"), profile.hasEndStopRoles());
+        this.lineAbbreviationField = new JTextField(profile.getLinePrefixes().abbreviation());
+        this.lineAbbreviationField.setToolTipText(tr("What mappers put before the line numbers of this operator, such as UL "
+            + "in UL806. For a feed with several agencies, each can have its own in the tab with the agencies."));
+        this.linePrefixStyleField = new JComboBox<>(LinePrefixes.Style.texts().toArray(new String[0]));
+        this.linePrefixStyleField.setSelectedIndex(profile.getLinePrefixes().style().ordinal());
+        this.linePrefixStyleField.setToolTipText("<html><body width='400'>" + LinePrefixes.Style.help() + "</body></html>");
         this.busStopTagOnlyBox = new JCheckBox(busStopTagOnlyText(), profile.hasBusStopTagOnly());
         this.busStopTagOnlyBox.setToolTipText(GtfsFeedSetup.busStopTagHelp());
         this.endStopRolesBox.setToolTipText(GtfsFeedSetup.endStopRolesHelp());
@@ -481,6 +489,12 @@ public class GtfsProfileEditorDialog extends JDialog {
         panel.add(new JLabel(tr("Stops in a new route:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(stopMembersField, GBC.eol().insets(0, 4, 4, 4));
 
+        panel.add(new JLabel(tr("Abbreviation before line numbers (e.g. UL):")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(lineAbbreviationField, GBC.eol().fill(GBC.HORIZONTAL).insets(0, 4, 4, 4));
+
+        panel.add(new JLabel(tr("Lines in route_ref:")), GBC.std().insets(4, 4, 8, 4));
+        panel.add(linePrefixStyleField, GBC.eol().insets(0, 4, 4, 4));
+
         panel.add(new JLabel(tr("New bus stops:")), GBC.std().insets(4, 4, 8, 4));
         panel.add(busStopTagOnlyBox, GBC.eol().insets(0, 4, 4, 4));
 
@@ -641,6 +655,8 @@ public class GtfsProfileEditorDialog extends JDialog {
             .withStopMembers(STOP_MEMBERS.get(stopMembersField.getSelectedIndex()))
             .withEndStopRoles(endStopRolesBox.isSelected())
             .withBusStopTagOnly(busStopTagOnlyBox.isSelected())
+            .withLinePrefixes(new LinePrefixes(lineAbbreviationField.getText(),
+                LinePrefixes.Style.values()[linePrefixStyleField.getSelectedIndex()]))
             .withStopUpdateTarget(STOP_UPDATE_TARGETS.get(stopUpdateTargetField.getSelectedIndex()))
             .withStopOperatorNameKey(stopOperatorNameKeyField.getText())
             .withDisappearedFixme(disappearedFixmeField.getText())
@@ -939,7 +955,7 @@ public class GtfsProfileEditorDialog extends JDialog {
             feedAgencies.forEach((id, name) -> {
                 GtfsOperatorProfile.AgencyTags t = known.get(id);
                 all.put(id, new GtfsOperatorProfile.AgencyTags(name, t == null ? "" : t.operator(),
-                    t == null ? "" : t.refKey()));
+                    t == null ? "" : t.refKey(), t == null ? "" : t.abbreviation()));
             });
             known.forEach(all::putIfAbsent);
             ids.addAll(all.keySet());
@@ -961,7 +977,8 @@ public class GtfsProfileEditorDialog extends JDialog {
                 GtfsOperatorProfile.AgencyTags proposed = proposal.apply(t.name());
                 tags.set(i, new GtfsOperatorProfile.AgencyTags(t.name(),
                     t.operator().isEmpty() ? proposed.operator() : t.operator(),
-                    t.refKey().isEmpty() ? proposed.refKey() : t.refKey()));
+                    t.refKey().isEmpty() ? proposed.refKey() : t.refKey(),
+                    t.abbreviation().isEmpty() ? proposed.abbreviation() : t.abbreviation()));
             }
             fireTableDataChanged();
         }
@@ -973,7 +990,7 @@ public class GtfsProfileEditorDialog extends JDialog {
 
         @Override
         public int getColumnCount() {
-            return 4;
+            return 5;
         }
 
         @Override
@@ -982,7 +999,8 @@ public class GtfsProfileEditorDialog extends JDialog {
                 case 0 -> "agency_id";
                 case 1 -> tr("Agency");
                 case 2 -> "operator";
-                default -> tr("Reference key");
+                case 3 -> tr("Reference key");
+                default -> tr("Abbreviation");
             };
         }
 
@@ -998,16 +1016,20 @@ public class GtfsProfileEditorDialog extends JDialog {
                 case 0 -> ids.get(rowIndex);
                 case 1 -> t.name();
                 case 2 -> t.operator();
-                default -> t.refKey();
+                case 3 -> t.refKey();
+                default -> t.abbreviation();
             };
         }
 
         @Override
         public void setValueAt(Object value, int rowIndex, int columnIndex) {
             GtfsOperatorProfile.AgencyTags t = tags.get(rowIndex);
-            tags.set(rowIndex, columnIndex == 2
-                ? new GtfsOperatorProfile.AgencyTags(t.name(), value == null ? "" : value.toString(), t.refKey())
-                : new GtfsOperatorProfile.AgencyTags(t.name(), t.operator(), value == null ? "" : value.toString()));
+            String text = value == null ? "" : value.toString();
+            tags.set(rowIndex, switch (columnIndex) {
+                case 2 -> new GtfsOperatorProfile.AgencyTags(t.name(), text, t.refKey(), t.abbreviation());
+                case 3 -> new GtfsOperatorProfile.AgencyTags(t.name(), t.operator(), text, t.abbreviation());
+                default -> t.withAbbreviation(text);
+            });
             fireTableCellUpdated(rowIndex, columnIndex);
         }
     }

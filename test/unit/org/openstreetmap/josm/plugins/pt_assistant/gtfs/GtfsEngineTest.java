@@ -882,6 +882,23 @@ class GtfsEngineTest {
     }
 
     @Test
+    void theLinesOfOperatorsWithAnAbbreviationSayWhoseTheyAre() throws Exception {
+        parquet(tempDir, "routes", "SELECT 'r1' AS route_id, '806' AS route_short_name, '1' AS agency_id "
+            + "UNION ALL SELECT 'r2', '806', '2' UNION ALL SELECT 'r3', '57', '3'");
+        parquet(tempDir, "trips", "SELECT 't1' AS trip_id, 'r1' AS route_id UNION ALL SELECT 't2', 'r2' "
+            + "UNION ALL SELECT 't3', 'r3'");
+        parquet(tempDir, "stop_times", "SELECT 't1' AS trip_id, 'A' AS stop_id, 1 AS stop_sequence "
+            + "UNION ALL SELECT 't2', 'A', 1 UNION ALL SELECT 't3', 'A', 1");
+        DuckDbGtfsFeed feed = new DuckDbGtfsFeed(tempDir);
+        GtfsOperatorProfile profile = GtfsOperatorProfile.GENERIC.withAgencies(Map.of(
+            "1", new GtfsOperatorProfile.AgencyTags("SL", "", "", "SL"),
+            "2", new GtfsOperatorProfile.AgencyTags("UL", "", "", "UL")));
+        assertEquals(Map.of("A", "57;806"), feed.loadStopRouteRefs(List.of("A")));
+        assertEquals(Set.of("57", "SL|806", "UL|806"),
+            Set.of(feed.loadStopRouteRefs(List.of("A"), profile).get("A").split(";")));
+    }
+
+    @Test
     void aRouteWhoseServicesHaveOneDateEachKeepsItsReferenceWhenTheDatesAddUp() throws Exception {
         parquet(tempDir, "routes", "SELECT 'r1' AS route_id, '3' AS route_short_name "
             + "UNION ALL SELECT 'r2', '5'");

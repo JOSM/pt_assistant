@@ -394,8 +394,16 @@ public class GtfsRawTablesPanel extends JPanel {
     private RawTableResult enrichStopsWithOsm(RawTableResult res, GtfsOperatorProfile profile) {
         OsmDataLayer activeLayer = MainApplication.getLayerManager().getEditLayer();
         DataSet ds = activeLayer != null ? activeLayer.getDataSet() : null;
-        if (ds == null || res.getRows().isEmpty()) {
+        if (res.getRows().isEmpty()) {
             return res;
+        }
+        if (ds == null) {
+            int lines = res.getColumns().indexOf("route_ref");
+            return lines < 0 ? res : new RawTableResult(res.getColumns(), res.getRows().stream().map(row -> {
+                List<String> shown = new ArrayList<>(row);
+                shown.set(lines, RouteRefs.of("", row.get(lines), profile).value());
+                return shown;
+            }).toList());
         }
         List<String> cols = new ArrayList<>(res.getColumns());
         int idIdx = cols.indexOf("stop_id");
@@ -445,6 +453,10 @@ public class GtfsRawTablesPanel extends JPanel {
                         rr = matched.get("route_ref");
                     }
                     osmRouteRef = rr == null ? "" : rr.trim();
+                }
+                if (routeRefIdx >= 0 && !row.get(routeRefIdx).isEmpty()) {
+                    RouteRefs.Result lines = RouteRefs.of(osmRouteRef, row.get(routeRefIdx), profile);
+                    newRow.set(routeRefIdx, lines.sameLines() ? osmRouteRef : lines.value());
                 }
                 newRow.add(insertNameAt, osmName);
                 newRow.add(insertRefAt, osmRouteRef);

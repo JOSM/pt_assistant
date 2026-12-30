@@ -605,6 +605,7 @@ public final class GtfsTripChangeAnalyzer {
         String fromName = profile.getPlatformInName().nameOnly(GtfsModels.singleSpaced(primary.fromName()));
         String toName = profile.getPlatformInName().nameOnly(GtfsModels.singleSpaced(primary.toName()));
 
+        ref = profile.linePrefixesOf(primary.route().getAgencyId()).refOfRoute(safe(r.tags().get("ref")), ref);
         if (!ref.isEmpty() && !ref.equals(safe(r.tags().get("ref")))) {
             toSet.put("ref", ref);
         }

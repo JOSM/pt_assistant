@@ -38,6 +38,24 @@ class RouteRefTest {
         assertEquals(expected, checker.getErrors().size());
     }
 
+    @ParameterizedTest
+    @CsvSource({"570;UL183, 0", "SL570;UL183, 0", "570;UL 183, 0", "570;SL183, 1", "570, 1"})
+    void aLineCanHaveTheNetworkOfItsRouteBeforeIt(String routeRef, int expected) {
+        Node stop = new Node(new LatLon(59.6, 17.7));
+        stop.put("highway", "bus_stop");
+        stop.put("route_ref", routeRef);
+        DataSet data = new DataSet(stop);
+        Relation sl = route(stop, "570", "2");
+        sl.put("network", "SL");
+        Relation ul = route(stop, "183", "2");
+        ul.put("network", "UL");
+        data.addPrimitive(sl);
+        data.addPrimitive(ul);
+        NodeChecker checker = new NodeChecker(stop, new PTAssistantValidatorTest());
+        checker.performRouteRefMatchingTest(stop);
+        assertEquals(expected, checker.getErrors().size());
+    }
+
     private static Relation route(Node stop, String ref, String version) {
         Relation route = new Relation();
         route.put("type", "route");

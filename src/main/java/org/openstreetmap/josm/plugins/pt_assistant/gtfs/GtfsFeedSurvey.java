@@ -13,6 +13,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
@@ -36,12 +40,14 @@ import org.openstreetmap.josm.tools.RightAndLefthandTraffic;
  * @param rule how a tag follows from a part of the stop_id; null if that was not found
  * @param operators the values of {@code operator} in OSM, and how often each was seen
  * @param refKeys the {@code ref:*} tags of the OSM stops, and how often each was seen
+ * @param linePrefixes the capitals before line numbers in route_ref, and how often each was seen
  * @param leftHand whether vehicles drive on the left there; null if not known
  * @param area the area to download for this feed; null if its stops have no coordinates
  * @param lastDownload when that area was downloaded completely; null if it was not
  */
 record GtfsFeedSurvey(List<GtfsStop> stops, int platforms, List<GtfsStopKeyDetector.Finding> keys,
     GtfsStopRefRuleDetector.Finding rule, Map<String, Integer> operators, Map<String, Integer> refKeys,
+    Map<String, Integer> linePrefixes,
     Boolean leftHand, BBox area, Instant lastDownload) {
 
     /** With fewer OSM stops than this in the cache, those of one busy spot are downloaded. */
@@ -50,6 +56,10 @@ record GtfsFeedSurvey(List<GtfsStop> stops, int platforms, List<GtfsStopKeyDetec
     private static final int MAX_PLATFORMS = 2000;
     /** How often a busy server is asked. */
     private static final int ATTEMPTS = 3;
+    /** An abbreviation and a line number. A single letter is more likely a part of the number. */
+    private static final Pattern LINE_PREFIX = Pattern.compile("(\\p{Lu}{2,5}) ?\\d.*");
+    /** How often an abbreviation is seen before it is taken for one. */
+    private static final int ENOUGH_PREFIXES = 2;
     private static final long PAUSE_MILLIS = 5_000;
     /** The size of the spot to look at, in degrees. */
     private static final double SPOT_DEG = 0.04;
@@ -115,6 +125,7 @@ record GtfsFeedSurvey(List<GtfsStop> stops, int platforms, List<GtfsStopKeyDetec
         DataSet data = new DataSet();
         Map<String, Integer> operators = new HashMap<>(routeOperators);
         Map<String, Integer> refKeys = new HashMap<>();
+        Map<String, Integer> linePrefixes = new HashMap<>();
         int step = Math.max(1, osm.size() / MAX_PLATFORMS);
         for (int i = 0; i < osm.size(); i++) {
             Node n = osm.get(i);
@@ -124,13 +135,19 @@ record GtfsFeedSurvey(List<GtfsStop> stops, int platforms, List<GtfsStopKeyDetec
                 }
             }
             n.keySet().stream().filter(k -> k.startsWith("ref:")).forEach(k -> refKeys.merge(k, 1, Integer::sum));
+            for (String line : GtfsStopChangeAnalyzer.parseTokens(n.get("route_ref"))) {
+                Matcher m = LINE_PREFIX.matcher(line);
+                if (m.matches()) {
+                    linePrefixes.merge(m.group(1), 1, Integer::sum);
+                }
+            }
             if (i % step == 0) {
                 data.addPrimitive(n);
             }
         }
         return new GtfsFeedSurvey(stops, data.getNodes().size(),
             GtfsStopKeyDetector.scan(data, stops).stream().filter(f -> f.matches() > 0).toList(),
-            GtfsStopRefRuleDetector.propose(data, stops, profile), operators, refKeys, drivesLeft(stops), area,
+            GtfsStopRefRuleDetector.propose(data, stops, profile), operators, refKeys, linePrefixes, drivesLeft(stops), area,
             lastDownload);
     }
 
@@ -193,7 +210,16 @@ record GtfsFeedSurvey(List<GtfsStop> stops, int platforms, List<GtfsStopKeyDetec
         if (key == null) {
             key = mostUsed(refKeys, plain.operator(), "ref:");
         }
-        return new AgencyTags(agencyName, plain.operator(), key == null ? plain.refKey() : key);
+        return new AgencyTags(agencyName, plain.operator(), key == null ? plain.refKey() : key,
+            abbreviation(agencyName));
+    }
+
+    /** Returns the name or its initials, if mappers put that before line numbers in route_ref; else nothing. */
+    private String abbreviation(String agencyName) {
+        String initials = Pattern.compile("[^\\p{L}]+").splitAsStream(agencyName).filter(w -> !w.isEmpty())
+            .map(w -> w.substring(0, 1)).collect(Collectors.joining()).toUpperCase(Locale.ROOT);
+        return Stream.of(agencyName.trim(), initials)
+            .filter(a -> linePrefixes.getOrDefault(a, 0) >= ENOUGH_PREFIXES).findFirst().orElse("");
     }
 
     /** Returns the text seen most that is the name, apart from case, accents, spaces and the like; null if none is. */
