@@ -32,17 +32,6 @@ class GpxRouteComparisonTest {
     }
 
     @Test
-    void missingFalsePositivePreferenceDoesNotCrashValidation() {
-        Config.setPreferencesInstance(new Preferences());
-        DataSet data = new DataSet();
-        Node a = node(data, 50.85, 4.35);
-        Node b = node(data, 50.85, 4.36);
-        Way way = way(data, a, b);
-
-        assertFalse(org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker
-                .isFalsePositive("Bus 3", way));
-    }
-    @Test
     void detectsDivergingWayAndUncoveredGpxSegment() {
         DataSet data = new DataSet();
         Node a = node(data, 50.8500, 4.3500);

@@ -43,7 +43,7 @@ public final class FixDisplay {
     /** With more routes than this, no editors are opened: the routes are selected and named in the message. */
     static final int MAX_EDITORS = 3;
     /** How long to wait for another fix, in milliseconds. */
-    private static final int DELAY_MS = 300;
+    static final int DELAY_MS = 300;
 
     /**
      * What a command did to the members of a route.

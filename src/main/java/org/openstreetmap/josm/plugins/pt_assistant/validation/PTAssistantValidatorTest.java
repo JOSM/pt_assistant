@@ -187,10 +187,7 @@ public class PTAssistantValidatorTest extends Test {
         wayChecker.performRoadTypeTest();
         this.errors.addAll(wayChecker.getErrors());
 
-        boolean checkedGtfsGeometry = GtfsReferenceChecker.checkRelation(this, r, loadedGtfsReferences, this.errors);
-        if (!checkedGtfsGeometry && !loadedGpxTracks.isEmpty()) {
-            this.errors.addAll(GpxItineraryChecker.checkRelation(this, r, loadedGpxTracks));
-        }
+        this.errors.addAll(GpxItineraryChecker.checkGeometry(this, r, loadedGtfsReferences, loadedGpxTracks));
 
         this.errors.addAll(bothDirectionsErrors(this, r));
         this.errors.addAll(RouteTagChecker.check(this, r));

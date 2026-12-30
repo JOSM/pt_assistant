@@ -78,7 +78,8 @@ final class GtfsReferenceChecker {
             return false;
         }
         String name = GtfsGpxBuilder.buildLayerName(entry.route(), entry.variant(), reference.snapshot().stops());
-        errors.addAll(GpxItineraryChecker.checkReferenceTrack(test, relation, new TrackEntry(name, points)));
+        errors.addAll(GpxItineraryChecker.checkReferenceTrack(test, relation, new TrackEntry(name, points,
+            reference.snapshot().profile().getId())));
         return true;
     }
 

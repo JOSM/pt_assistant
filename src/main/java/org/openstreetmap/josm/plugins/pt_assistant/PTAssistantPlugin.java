@@ -192,6 +192,7 @@ public class PTAssistantPlugin extends Plugin {
         MainMenu.add(menu, new PublicTransportLayer.AddLayerAction());
         MainMenu.add(menu, new DistanceBetweenStops());
         MainMenu.add(menu, new CompareRoutesWithGpxAction());
+        MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.actions.ImpreciseGpxAreasAction());
         MainMenu.add(menu, new GtfsBrowserAction());
         MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsStopRefLookupAction());
         MainMenu.add(menu, new org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsNameRuleAction());

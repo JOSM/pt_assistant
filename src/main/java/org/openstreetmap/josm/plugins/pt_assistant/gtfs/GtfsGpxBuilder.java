@@ -11,6 +11,7 @@ import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.gpx.GpxConstants;
 import org.openstreetmap.josm.data.gpx.GpxData;
 import org.openstreetmap.josm.data.gpx.GpxTrack;
+import org.openstreetmap.josm.data.gpx.IGpxTrack;
 import org.openstreetmap.josm.data.gpx.WayPoint;
 import org.openstreetmap.josm.gui.layer.GpxLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
@@ -23,7 +24,21 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
  */
 public final class GtfsGpxBuilder {
 
+    private static final String FEED_PREFIX = "pt_assistant:gtfs-profile:";
+
     private GtfsGpxBuilder() {
+    }
+
+    /** Remembers in the tracks which feed they are from; the source of a track is kept when it is saved. */
+    static void setFeed(GpxData gpx, GtfsOperatorProfile profile) {
+        gpx.getTracks().forEach(track -> track.put(GpxConstants.GPX_SRC, FEED_PREFIX + profile.getId()));
+    }
+
+    /** Returns the id of the operator profile of the feed that the track is from, or null if it is not known. */
+    public static String feedOf(IGpxTrack track) {
+        String source = track.getString(GpxConstants.GPX_SRC);
+        return source != null && source.length() > FEED_PREFIX.length() && source.startsWith(FEED_PREFIX)
+            ? source.substring(FEED_PREFIX.length()) : null;
     }
 
     public static GpxData buildGpxData(

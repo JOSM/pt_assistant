@@ -91,7 +91,7 @@ class GtfsReferenceSessionTest {
     void restoresLinkToRenamedTrackLayer() throws Exception {
         GtfsReferenceLayer layer = makeLayer();
         Entry entry = layer.snapshot().entries().get(0);
-        GpxLayer gpx = GtfsReferenceLayer.buildGpxLayer(layer.snapshot().feedId(), entry.route(),
+        GpxLayer gpx = GtfsReferenceLayer.buildGpxLayer(layer.snapshot().feedId(), layer.snapshot().profile(), entry.route(),
             entry.variant(), entry.shape(), layer.snapshot().stops(), entry.serviceSummary());
         gpx.rename("Renamed track layer");
 
@@ -101,6 +101,8 @@ class GtfsReferenceSessionTest {
         GtfsReferenceLayer restoredReference = restored.stream().filter(GtfsReferenceLayer.class::isInstance)
             .map(GtfsReferenceLayer.class::cast).findFirst().orElseThrow();
         assertEquals("Renamed track layer", restoredGpx.getName());
+        assertEquals(List.of(layer.snapshot().profile().getId()), restoredGpx.data.getTracks().stream()
+            .map(GtfsGpxBuilder::feedOf).toList(), "the feed of the track is saved with it");
         GuiHelper.runInEDTAndWaitWithException(() -> {
             MainApplication.getLayerManager().addLayer(restoredGpx, false);
             try {
