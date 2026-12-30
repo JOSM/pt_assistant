@@ -136,7 +136,7 @@ public final class GtfsRouteMatcher {
         return orderedOverlap(calls, ofRoute, Set::contains);
     }
 
-    private static <L, R> int orderedOverlap(List<L> left, List<R> right, BiPredicate<L, R> same) {
+    static <L, R> int orderedOverlap(List<L> left, List<R> right, BiPredicate<L, R> same) {
         int[] lengths = new int[right.size() + 1];
         for (L leftItem : left) {
             int diagonal = 0;

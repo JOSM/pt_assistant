@@ -71,12 +71,15 @@ import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.gpx.GpxConstants;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.PrimitiveId;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.layer.GpxLayer;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.MemberLoader;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsLine;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsShapePoint;
@@ -157,6 +160,8 @@ public class GtfsBrowserDialog extends JFrame {
     /** When each of the shorter variants that were dropped from the list runs, as for opening_hours. */
     private Map<GtfsVariant, String> currentShorterHours = Map.of();
     private DataSet inspectedDataSet;
+    /** The relations this window selected last, which is not a choice of the mapper. */
+    private Set<Relation> selectedHere = Set.of();
     private long feedGeneration;
     private long inspectionGeneration;
     private String currentFeedId;
@@ -2049,6 +2054,7 @@ public class GtfsBrowserDialog extends JFrame {
             return 0;
         }
         activeDs.setSelected(toSelect);
+        selectedHere = Set.copyOf(toSelect);
         return toSelect.size();
     }
 
@@ -2063,14 +2069,13 @@ public class GtfsBrowserDialog extends JFrame {
         if (choices == null || !choices.anySelected()) {
             return;
         }
+        // before the OSM data is loaded: that takes a while, and the mapper may go on working meanwhile
+        List<PrimitiveId> pointedOut = choices.applyOsm() ? relationsSelectedByMapper() : List.of();
         button.setEnabled(false);
         Runnable finished = () -> button.setEnabled(true);
         Set<Integer> numbers = selected.stream().map(r -> r.number).collect(Collectors.toSet());
 
-        Continuation afterData = new Continuation(() -> {
-            List<VariantRow> found = currentRows.stream().filter(r -> numbers.contains(r.number))
-                .collect(Collectors.toList());
-            List<VariantRow> rows = choices.applyOsm() ? withRoutesOfOtherOperators(found) : found;
+        java.util.function.Consumer<List<VariantRow>> withRows = rows -> {
             if (rows == null) {
                 finished.run();
                 return;
@@ -2105,7 +2110,7 @@ public class GtfsBrowserDialog extends JFrame {
                 List<Relation> matched = rows.stream().map(r -> r.matchedRelation)
                     .filter(r -> r != null && r.getDataSet() != null && !r.isDeleted())
                     .distinct().collect(Collectors.toList());
-                int downloading = org.openstreetmap.josm.plugins.pt_assistant.editor.MemberLoader.download(matched,
+                int downloading = MemberLoader.download(matched,
                     afterMembers);
                 if (downloading > 0) {
                     statusLabel.setText(trn("Downloading the members of {0} route…",
@@ -2113,6 +2118,16 @@ public class GtfsBrowserDialog extends JFrame {
                 }
             } else {
                 afterMembers.run();
+            }
+        };
+
+        Continuation afterData = new Continuation(() -> {
+            List<VariantRow> found = currentRows.stream().filter(r -> numbers.contains(r.number))
+                .collect(Collectors.toList());
+            if (choices.applyOsm()) {
+                withExistingRoutes(found, pointedOut, withRows);
+            } else {
+                withRows.accept(found);
             }
         }, finished);
 
@@ -2132,11 +2147,95 @@ public class GtfsBrowserDialog extends JFrame {
     }
 
     /**
-     * Asks whether the routes that OSM has under another operator are the ones of the variants without a route.
+     * Returns the relations the mapper selected, on the map or else in the list of relations. Those that this window
+     * selected itself do not count.
+     */
+    private List<PrimitiveId> relationsSelectedByMapper() {
+        OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
+        if (layer == null) {
+            return List.of();
+        }
+        DataSet ds = layer.getDataSet();
+        Collection<Relation> selected = ds.getSelectedRelations();
+        if (!selected.isEmpty() && !selectedHere.equals(Set.copyOf(selected))
+            && !SelectedRoutes.routes(SelectedRoutes.ids(selected), ds).isEmpty()) {
+            return SelectedRoutes.ids(selected);
+        }
+        MapFrame map = MainApplication.getMap();
+        return map == null || map.relationListDialog == null ? List.of()
+            : SelectedRoutes.ids(map.relationListDialog.getSelectedRelations().stream()
+                .filter(r -> !selectedHere.contains(r)).toList());
+    }
+
+    /**
+     * Asks about the routes in OSM that may be the ones of the variants without a route: first those the mapper
+     * selected, then those of another operator.
+     *
+     * @param pointedOut the relations the mapper selected
+     * @param then gets the rows, with those routes where the mapper said so; null if nothing is to be done
+     */
+    private void withExistingRoutes(List<VariantRow> rows, List<PrimitiveId> pointedOut,
+        java.util.function.Consumer<List<VariantRow>> then) {
+        OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
+        if (layer == null || (inspectedDataSet != null && inspectedDataSet != layer.getDataSet())) {
+            then.accept(rows);
+            return;
+        }
+        Set<Relation> inUse = rows.stream().map(r -> r.matchedRelation).collect(Collectors.toSet());
+        List<Relation> routes = SelectedRoutes.routes(pointedOut, layer.getDataSet()).stream()
+            .filter(r -> !inUse.contains(r)).toList();
+        if (routes.isEmpty() || rows.stream().noneMatch(r -> r.matchedRelation == null && r.route != null)) {
+            then.accept(withRoutesOfOtherOperators(rows, Set.of()));
+            return;
+        }
+        // their stops have to be known to tell how much they look like the variants
+        int downloading = MemberLoader.download(routes, () -> {
+            List<VariantRow> chosen = withSelectedRoutes(rows, routes, layer.getDataSet());
+            then.accept(chosen == null ? null : withRoutesOfOtherOperators(chosen, routes));
+        });
+        if (downloading > 0) {
+            statusLabel.setText(trn("Downloading the members of {0} route…",
+                "Downloading the members of {0} routes…", downloading, downloading));
+        }
+    }
+
+    /**
+     * Asks which of the selected routes to use for the variants without a route.
      *
      * @return the rows, with those routes where the mapper said so; null if nothing is to be done
      */
-    private List<VariantRow> withRoutesOfOtherOperators(List<VariantRow> rows) {
+    private List<VariantRow> withSelectedRoutes(List<VariantRow> rows, List<Relation> routes, DataSet ds) {
+        GtfsOperatorProfile profile = selectedProfile();
+        Map<String, List<OsmPrimitive>> platformsByRef = GtfsOsmIntegrator.indexPlatformsByRef(ds, profile);
+        List<SelectedRoutes.Wanted> wanted = rows.stream().filter(r -> r.matchedRelation == null && r.route != null)
+            .map(r -> new SelectedRoutes.Wanted(r.variant, r.route, label(r),
+                VariantCalls.of(r.variant, r.route, currentStops, platformsByRef, ds, profile))).toList();
+        Map<Relation, String> matchedTo = new HashMap<>();
+        for (VariantRow r : currentRows) {
+            if (r.matchedRelation != null && r.route != null) {
+                matchedTo.put(r.matchedRelation, label(r));
+            }
+        }
+        return withRoutes(rows, SelectedRoutes.ask(this, wanted, routes, matchedTo, profile));
+    }
+
+    private String label(VariantRow row) {
+        return row.number + ": " + (row.route.getShortName() + " " + fromTo(row.variant)).trim();
+    }
+
+    /** Returns the rows with the routes chosen for them; null if {@code chosen} is null. */
+    private static List<VariantRow> withRoutes(List<VariantRow> rows, Map<GtfsVariant, Relation> chosen) {
+        return chosen == null ? null : rows.stream().map(r -> !chosen.containsKey(r.variant) ? r
+            : new VariantRow(r.number, r.route, r.variant, r.schedule, chosen.get(r.variant))).collect(Collectors.toList());
+    }
+
+    /**
+     * Asks whether the routes that OSM has under another operator are the ones of the variants without a route.
+     *
+     * @param askedAbout the routes that the mapper was already asked about
+     * @return the rows, with those routes where the mapper said so; null if nothing is to be done
+     */
+    private List<VariantRow> withRoutesOfOtherOperators(List<VariantRow> rows, Collection<Relation> askedAbout) {
         OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
         if (layer == null || (inspectedDataSet != null && inspectedDataSet != layer.getDataSet())) {
             return rows;
@@ -2147,20 +2246,19 @@ public class GtfsBrowserDialog extends JFrame {
         Map<GtfsVariant, String> labels = new IdentityHashMap<>();
         for (VariantRow r : without) {
             routes.put(r.variant.getRouteId(), r.route);
-            labels.put(r.variant, r.number + ": " + (r.route.getShortName() + " " + fromTo(r.variant)).trim());
+            labels.put(r.variant, label(r));
         }
         GtfsOperatorProfile profile = selectedProfile();
+        Set<Relation> used = new HashSet<>(askedAbout);
+        currentRows.stream().map(r -> r.matchedRelation).filter(java.util.Objects::nonNull).forEach(used::add);
         List<OtherOperatorRoutes.Candidate> candidates = OtherOperatorRoutes.find(
             without.stream().map(r -> r.variant).collect(Collectors.toList()),
-            currentRows.stream().map(r -> r.matchedRelation).filter(java.util.Objects::nonNull).collect(Collectors.toSet()),
-            currentStops, routes, layer.getDataSet(), profile);
+            used, currentStops, routes, layer.getDataSet(), profile);
         if (candidates.isEmpty()) {
             return rows;
         }
-        Map<GtfsVariant, Relation> taken = OtherOperatorRoutes.ask(this, candidates, labels,
-            profile.forRoute(without.get(0).route).getOperatorTag());
-        return taken == null ? null : rows.stream().map(r -> !taken.containsKey(r.variant) ? r
-            : new VariantRow(r.number, r.route, r.variant, r.schedule, taken.get(r.variant))).collect(Collectors.toList());
+        return withRoutes(rows, OtherOperatorRoutes.ask(this, candidates, labels,
+            profile.forRoute(without.get(0).route).getOperatorTag()));
     }
 
     /** Returns the names of the first and the last stop of a variant. */
