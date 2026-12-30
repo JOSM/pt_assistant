@@ -195,6 +195,94 @@ class StopSplitTest {
         assertEquals("0-3 4-5", shown(), "JOSM reloads it");
     }
 
+    private String modes(int at, OpenRelationEditors.Editor... editors) {
+        return String.join(" ", split(at, editors).stopPosition().getKeys().keySet().stream()
+            .filter(key -> !"public_transport".equals(key)).sorted().toList());
+    }
+
+    /** The road is not in the route yet, or only in its editor. */
+    @Test
+    void theModeIsThatOfTheRouteInAnOpenEditor() {
+        route.put("route", "trolleybus");
+        assertEquals("trolleybus", modes(1, editor(next)));
+        assertEquals("trolleybus", modes(2, editor(longWay)));
+    }
+
+    @Test
+    void anEditorOfARouteThatCannotUseTheRoadDoesNotCount() {
+        route.put("route", "subway");
+        assertEquals("bus", modes(2, editor(next)));
+        route.put("route", "hiking");
+        assertEquals("bus", modes(3, editor(next)));
+    }
+
+    /** Of two open editors, the one that has the road is meant. */
+    @Test
+    void theEditorWithTheRoadGoesFirst() {
+        Relation other = new Relation();
+        other.put("route", "coach");
+        route.put("route", "trolleybus");
+        OpenRelationEditors.Editor withRoad = editor(longWay);
+        MemberTableModel road = model;
+        OpenRelationEditors.Editor without = editor(next);
+        MemberTableModel elsewhere = model;
+        assertEquals("trolleybus", modes(2, editorOf(other, elsewhere), editorOf(withRoad.relation(), road)));
+        assertEquals("coach trolleybus", modes(5, editorOf(other, elsewhere), editorOf(without.relation(), elsewhere)));
+    }
+
+    private OpenRelationEditors.Editor editorOf(Relation relation, MemberTableModel members) {
+        return new OpenRelationEditors.Editor() {
+            @Override
+            public DataSet dataSet() {
+                return ds;
+            }
+
+            @Override
+            public Relation relation() {
+                return relation;
+            }
+
+            @Override
+            public boolean isDirty() {
+                return false;
+            }
+
+            @Override
+            public MemberTableModel members() {
+                return members;
+            }
+        };
+    }
+
+    @Test
+    void withoutARouteTheModeIsThatOfTheWay() {
+        assertEquals("bus", modes(1));
+        longWay.setKeys(java.util.Map.of("railway", "tram"));
+        assertEquals("tram", modes(2));
+        longWay.setKeys(java.util.Map.of("railway", "rail"));
+        assertEquals("train", modes(3));
+    }
+
+    @Test
+    void noModeWhereItIsNotClear() {
+        longWay.put("highway", "footway");
+        assertEquals("", modes(1));
+        longWay.setKeys(java.util.Map.of("highway", "residential", "bus", "no"));
+        assertEquals("", modes(2));
+        longWay.setKeys(java.util.Map.of("highway", "residential", "railway", "tram"));
+        assertEquals("", modes(3));
+    }
+
+    /** A road that is in a route, and a node that says what stops there, are not guessed about. */
+    @Test
+    void whatIsKnownGoesFirst() {
+        n.get(1).put("trolleybus", "yes");
+        assertEquals("trolleybus", modes(1));
+        saved(longWay);
+        route.put("route", "coach");
+        assertEquals("coach", modes(2));
+    }
+
     /** What was changed in the editor after the split stays when the split is undone. */
     @Test
     void undoKeepsLaterChangesInTheEditor() {

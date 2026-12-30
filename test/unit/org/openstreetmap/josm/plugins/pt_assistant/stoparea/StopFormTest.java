@@ -276,6 +276,16 @@ class StopFormTest {
         assertEquals("platform", outline.get("highway"));
     }
 
+    /** The mode of the new stop position is the one in the form, not what the road suggests. */
+    @Test
+    void theStopPositionHasOnlyTheModesOfTheForm() {
+        Node platform = node(0, -5, "highway", "bus_stop", "public_transport", "platform", "trolleybus", "yes");
+        save(StopForm.of(List.of(platform)), true, "name", "Kerk");
+        Node position = ds.getNodes().stream().filter(n -> n.hasTag("public_transport", "stop_position")).findFirst()
+            .orElseThrow();
+        assertEquals(Map.of("public_transport", "stop_position", "trolleybus", "yes", "name", "Kerk"), position.getKeys());
+    }
+
     @Test
     void onlyOneStopAtATime() {
         Node south = node(0, -5, "highway", "bus_stop", "public_transport", "platform", "bus", "yes");

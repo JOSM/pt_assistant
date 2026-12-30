@@ -117,6 +117,11 @@ public final class RouteUtils {
         return r != null && r.hasTag(OSMTags.KEY_ROUTE, acceptedRouteTags);
     }
 
+    /** Returns whether this is a mode of public transport, as the value of {@code route=*} or the key on a stop. */
+    public static boolean isPTMode(String mode) {
+        return Arrays.asList(acceptedRouteTags).contains(mode);
+    }
+
     /**
      * Checks, if the given relation member is a way that represents part of the route itself
      * (i.e. not something along the way like a stop area for public transport).
