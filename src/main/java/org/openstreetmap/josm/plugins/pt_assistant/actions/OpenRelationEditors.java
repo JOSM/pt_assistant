@@ -7,12 +7,14 @@ import java.awt.Window;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.function.BiFunction;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.openstreetmap.josm.command.Command;
@@ -24,6 +26,7 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 
 /**
  * The relation editors that are open. The members in an editor that were not applied yet are not in the data set, so
@@ -45,6 +48,11 @@ public final class OpenRelationEditors {
         boolean isDirty();
 
         MemberTableModel members();
+
+        /** Returns the value of {@code route=*} as the editor shows it, or null. */
+        default String mode() {
+            return relation() == null ? null : relation().get("route");
+        }
     }
 
     private record JosmEditor(IRelationEditorActionAccess access) implements Editor {
@@ -68,6 +76,12 @@ public final class OpenRelationEditors {
         @Override
         public MemberTableModel members() {
             return access.getMemberTableModel();
+        }
+
+        @Override
+        public String mode() {
+            // a new route has its tags only here
+            return access.getTagModel().getTags().get("route");
         }
     }
 
@@ -115,6 +129,18 @@ public final class OpenRelationEditors {
         return editors.stream().filter(e -> e.dataSet() == way.getDataSet() && e.isDirty() && e.relation() != null
             && RouteUtils.isPTRoute(e.relation()) && members(e).stream().anyMatch(m -> m.getMember().equals(way)))
             .map(Editor::relation).toList();
+    }
+
+    /**
+     * Returns the modes of transport of the routes in the editors that can use one of the ways. If there are editors
+     * that have such a way among their members, only those count.
+     */
+    static Set<String> modesFor(List<Editor> editors, Collection<Way> ways) {
+        List<Editor> fitting = editors.stream().filter(e -> RouteUtils.isPTMode(e.mode())
+            && ways.stream().anyMatch(w -> StopWayFinder.isWaySuitableForMode(e.mode(), w))).toList();
+        List<Editor> withWay = fitting.stream()
+            .filter(e -> members(e).stream().anyMatch(m -> m.isWay() && ways.contains(m.getWay()))).toList();
+        return (withWay.isEmpty() ? fitting : withWay).stream().map(Editor::mode).collect(Collectors.toCollection(HashSet::new));
     }
 
     /** Returns the members of the route with both pieces: those in its open editor, if that has changes, else the saved ones. */

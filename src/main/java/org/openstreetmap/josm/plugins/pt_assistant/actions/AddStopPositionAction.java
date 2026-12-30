@@ -37,6 +37,7 @@ import org.openstreetmap.josm.gui.layer.Layer;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapView;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.tools.Geometry;
 import org.openstreetmap.josm.tools.ImageProvider;
@@ -158,7 +159,7 @@ public class AddStopPositionAction extends MapMode {
 
     /**
      * Makes a stop position as {@link #addStopPosition(DataSet, Node, EastNorth, List, boolean, boolean, List)} does,
-     * with the relation editors that are open.
+     * with the relation editors that are open. On a way without a route the caller has to add the mode of transport.
      *
      * @param ds the data set to edit
      * @param existing the node that becomes the stop position, or null for a new node
@@ -170,7 +171,7 @@ public class AddStopPositionAction extends MapMode {
      */
     public static StopPositionEdit addStopPosition(DataSet ds, Node existing, EastNorth at, List<WaySegment> segments,
             boolean addTags, boolean alwaysSplit) {
-        return addStopPosition(ds, existing, at, segments, addTags, alwaysSplit, OpenRelationEditors.of(ds));
+        return addStopPosition(ds, existing, at, segments, addTags, alwaysSplit, OpenRelationEditors.of(ds), false);
     }
 
     /**
@@ -190,6 +191,11 @@ public class AddStopPositionAction extends MapMode {
      */
     static StopPositionEdit addStopPosition(DataSet ds, Node existing, EastNorth click, List<WaySegment> segments,
             boolean addTags, boolean alwaysSplit, List<OpenRelationEditors.Editor> editors) {
+        return addStopPosition(ds, existing, click, segments, addTags, alwaysSplit, editors, true);
+    }
+
+    private static StopPositionEdit addStopPosition(DataSet ds, Node existing, EastNorth click, List<WaySegment> segments,
+            boolean addTags, boolean alwaysSplit, List<OpenRelationEditors.Editor> editors, boolean guessMode) {
         List<Command> done = new ArrayList<>();
         Node stopPos = existing;
         if (stopPos == null) {
@@ -221,6 +227,9 @@ public class AddStopPositionAction extends MapMode {
                     }
                 }
             }
+            if (guessMode && tags.isEmpty() && stopPos.keySet().stream().noneMatch(RouteUtils::isPTMode)) {
+                modesWithoutRoute(stopPos.getParentWays(), editors).forEach(mode -> tags.put(mode, "yes"));
+            }
             tags.put("public_transport", "stop_position");
             tags.entrySet().removeIf(t -> t.getValue().equals(existing == null ? null : existing.get(t.getKey())));
             if (!tags.isEmpty()) {
@@ -241,6 +250,32 @@ public class AddStopPositionAction extends MapMode {
         }
         return new StopPositionEdit(stopPos, done.size() == 1 ? done.get(0)
             : new SequenceCommand(tr("Add stop position"), done));
+    }
+
+    /**
+     * Returns the modes of transport for a stop on ways that are in no route: those of the routes in the open relation
+     * editors, or else the one the ways are made for. That is none if there is a choice, as where a road crosses a
+     * railway or has tram tracks in it.
+     */
+    private static Set<String> modesWithoutRoute(List<Way> ways, List<OpenRelationEditors.Editor> editors) {
+        Set<String> modes = OpenRelationEditors.modesFor(editors, ways);
+        if (modes.isEmpty()) {
+            for (Way w : ways) {
+                boolean closed = w.hasTag("bus", "no") || w.hasTag("psv", "no") && !w.hasKey("bus");
+                if (w.hasKey("highway") && !closed && WayUtils.isSuitableForBuses(w)) {
+                    modes.add("bus");
+                }
+                if (w.hasTag("railway", "rail")) {
+                    modes.add("train");
+                } else if (w.hasTag("railway", "tram", "light_rail", "subway", "monorail")) {
+                    modes.add(w.get("railway"));
+                }
+            }
+            if (modes.size() > 1) {
+                return Set.of();
+            }
+        }
+        return modes;
     }
 
     private static void execute(List<Command> done, Command c) {
