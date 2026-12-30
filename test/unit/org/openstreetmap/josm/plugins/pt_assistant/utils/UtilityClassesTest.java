@@ -11,9 +11,7 @@ class UtilityClassesTest {
         TestUtil.testUtilityClass(DialogUtils.class);
         TestUtil.testUtilityClass(GeometryUtils.class);
         TestUtil.testUtilityClass(GuiUtils.class);
-        TestUtil.testUtilityClass(NodeUtils.class);
         TestUtil.testUtilityClass(NotificationUtils.class);
-        TestUtil.testUtilityClass(PrimitiveUtils.class);
         TestUtil.testUtilityClass(PTIcons.class);
         TestUtil.testUtilityClass(PTProperties.class);
         TestUtil.testUtilityClass(RouteUtils.class);
