@@ -131,8 +131,8 @@ final class TurnChecker {
         List<Node> turns = new ArrayList<>();
         for (int i = 0; i + 1 < ways.size(); i++) {
             Set<Node> shared = shared(ways.get(i), ways.get(i + 1));
-            if (shared.size() > 1 && i > 0) {
-                // a way is not left where it was entered
+            if (i > 0 && (shared.size() > 1 || !ways.get(i).isClosed())) {
+                // a way is not left where it was entered; where it seems so, a piece of road was left in the route
                 shared.remove(turns.get(i - 1));
             }
             if (shared.size() > 1 && i + 2 < ways.size()) {

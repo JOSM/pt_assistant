@@ -175,6 +175,13 @@ class TurnCheckerTest {
         assertEquals(0, count("bus", middle, west, west, middle), "at the other end");
     }
 
+    /** A piece of road that was left in the route sticks out at the junction; the route does not come from there. */
+    @Test
+    void aLeftoverPieceOfRoadIsNotDriven() {
+        restrict("no_left_turn", west, north, n1);
+        assertEquals(0, count("bus", middle, west, north));
+    }
+
     @Test
     void intoARoundabout() {
         Way roundabout = way(n1, n3, n5, n1);
