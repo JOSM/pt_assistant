@@ -68,6 +68,32 @@ class GtfsFeedSetupTest {
     }
 
     @Test
+    void newBusStopsCanGetHighwayBusStopOnly() throws Exception {
+        GtfsFeedSetup setup = new GtfsFeedSetup(DRAFT, false, Map.of(), survey(Map.of()));
+        assertFalse(setup.result().hasBusStopTagOnly());
+        setup.busStopTagOnly = true;
+        assertTrue(setup.changes().stream().anyMatch(c -> c.contains("highway=bus_stop")), setup.changes().toString());
+        GtfsOperatorProfile p = GtfsOperatorProfile.fromJson(new java.io.ByteArrayInputStream(
+            setup.result().toJsonString().getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        assertTrue(p.hasBusStopTagOnly());
+        // it survives other changes
+        p = p.withLeftHandTraffic(true).withStopMembers(GtfsOperatorProfile.StopMembers.BOTH).withDisappearedFixme("gone")
+            .asProfileFor("y", "Y", "");
+
+        GtfsStop stop = stops().get(0);
+        Node bus = GtfsOsmIntegrator.newStopNode(stop, "bus", p, "7");
+        assertEquals("bus_stop", bus.get("highway"));
+        assertEquals("Stop 0", bus.get("name"));
+        assertEquals("7", bus.get("route_ref"));
+        assertFalse(bus.hasKey("public_transport"));
+        assertFalse(bus.hasKey("bus"));
+        Node tram = GtfsOsmIntegrator.newStopNode(stop, "tram", p, "");
+        assertEquals("platform", tram.get("public_transport"));
+        assertEquals("yes", tram.get("tram"));
+        assertEquals("yes", GtfsOsmIntegrator.newStopNode(stop, "bus", p.withBusStopTagOnly(false), "").get("bus"));
+    }
+
+    @Test
     void severalAgenciesGetTheirOwnTagsWrittenAsInOsm() {
         GtfsFeedSetup setup = new GtfsFeedSetup(DRAFT, true, agencies(), survey(Map.of()));
         GtfsOperatorProfile p = setup.result();

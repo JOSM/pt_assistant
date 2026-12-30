@@ -88,6 +88,9 @@ final class StopForm {
     /** What the form showed at first. */
     private final Values shown;
 
+    /** Whether a new bus stop gets highway=bus_stop alone here: so says its profile, or that of every feed here. */
+    private final boolean busStopTagOnly;
+
     private StopForm(DataSet ds, OsmPrimitive selected, StopAreas.Stop stop, boolean isNew, Values shown) {
         this.ds = ds;
         this.isNew = isNew;
@@ -102,6 +105,9 @@ final class StopForm {
                 .collect(Collectors.toMap(GtfsOperatorProfile::getId, p -> p, (a, b) -> b));
         this.area = MappingAreas.of(selected, profiles);
         this.profile = area == null ? null : profileOf(selected, area, profiles);
+        this.busStopTagOnly = area != null && (profile != null ? profile.hasBusStopTagOnly()
+            : !area.feeds().isEmpty() && area.feeds().stream().map(profiles::get)
+                .allMatch(p -> p != null && p.hasBusStopTagOnly()));
         this.shown = shown == null ? initialValues() : shown;
     }
 
@@ -397,6 +403,9 @@ final class StopForm {
             edit(edits, p, HIGHWAY, p instanceof Node ? "bus_stop" : "platform");
         } else if (platform instanceof Way && !now.modes().isEmpty() && !now.modes().equals(Set.of("ferry"))) {
             edit(edits, p, RAILWAY, "platform");
+        }
+        if (busStopTagOnly && platform instanceof Node && now.modes().equals(Set.of("bus"))) {
+            edits.get(p).keySet().removeAll(List.of(PUBLIC_TRANSPORT, "bus"));
         }
     }
 

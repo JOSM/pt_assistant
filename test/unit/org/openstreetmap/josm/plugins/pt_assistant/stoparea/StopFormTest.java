@@ -7,6 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.File;
+import java.io.IOException;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -18,6 +20,7 @@ import java.util.stream.Collectors;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.data.Preferences;
 import org.openstreetmap.josm.data.coor.LatLon;
@@ -29,7 +32,10 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.projection.ProjectionRegistry;
 import org.openstreetmap.josm.data.projection.Projections;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
+import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.BBox;
 import org.openstreetmap.josm.spi.preferences.Config;
+import org.openstreetmap.josm.spi.preferences.IBaseDirectories;
 
 /** Tests {@link StopForm}. The road runs from west to east along y = 0; x and y are in metres. */
 class StopFormTest {
@@ -263,6 +269,51 @@ class StopFormTest {
         Node onRoad = road.getNode(0);
         save(StopForm.of(List.of(onRoad)), false);
         assertEquals(Map.of("public_transport", "stop_position", "bus", "yes"), onRoad.getKeys());
+    }
+
+    /** Where every feed of the area says so, a new bus stop gets no tags of PTv2. */
+    @Test
+    void newBusStopWithHighwayBusStopOnly(@TempDir File dir) throws IOException {
+        IBaseDirectories before = Config.getDirs();
+        Config.setBaseDirectoriesProvider(new IBaseDirectories() {
+            @Override
+            public File getPreferencesDirectory(boolean create) {
+                return dir;
+            }
+
+            @Override
+            public File getUserDataDirectory(boolean create) {
+                return dir;
+            }
+
+            @Override
+            public File getCacheDirectory(boolean create) {
+                return dir;
+            }
+        });
+        try {
+            GtfsOperatorProfile one = GtfsOperatorProfile.GENERIC.asProfileFor("one", "One", "").withBusStopTagOnly(true);
+            GtfsOperatorProfile two = GtfsOperatorProfile.GENERIC.asProfileFor("two", "Two", "");
+            GtfsOperatorProfile.saveToUserDirectory(one);
+            GtfsOperatorProfile.saveToUserDirectory(two);
+            MappingAreas.use(List.of(new MappingArea("Here", new BBox(50, 4, 51, 5), StopAreaStyle.NONE,
+                List.of("one", "two"), "")));
+            Node n = node(0, -5);
+            save(StopForm.of(List.of(n)), false, "name", "Kerk");
+            assertEquals("platform", n.get("public_transport"), "one of the feeds does want it");
+
+            GtfsOperatorProfile.saveToUserDirectory(two.withBusStopTagOnly(true));
+            Node bus = node(50, -5);
+            save(StopForm.of(List.of(bus)), false, "name", "Kerk");
+            assertEquals(Map.of("highway", "bus_stop", "name", "Kerk"), bus.getKeys());
+            Node both = node(100, -5);
+            save(StopForm.of(List.of(both)), false, "tram", "yes");
+            assertEquals(Map.of("highway", "bus_stop", "public_transport", "platform", "bus", "yes", "tram", "yes"),
+                both.getKeys());
+        } finally {
+            MappingAreas.use(null);
+            Config.setBaseDirectoriesProvider(before);
+        }
     }
 
     @Test

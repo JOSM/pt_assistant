@@ -622,7 +622,7 @@ public class GtfsRawTablesPanel extends JPanel {
                     gtfsCoor.lat() - d, gtfsCoor.lon() - d, gtfsCoor.lat() + d, gtfsCoor.lon() + d));
             }
             int create = JOptionPane.showConfirmDialog(this,
-                tr("No matching OSM stop found for ''{0}'' ({1}).\nCreate a new public_transport=platform node here?",
+                tr("No matching OSM stop found for ''{0}'' ({1}).\nCreate a new node for it here?",
                     gtfsName.isEmpty() ? stopId : gtfsName, stopId),
                 tr("Stop Not Found in OSM"), JOptionPane.YES_NO_OPTION);
             if (create == JOptionPane.YES_OPTION && gtfsCoor != null) {

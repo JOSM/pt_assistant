@@ -431,6 +431,11 @@ public final class GtfsOsmIntegrator {
         if (mode != null && !mode.isBlank()) {
             n.put(mode, "yes");
         }
+        if (bus && activeProfile.hasBusStopTagOnly()) {
+            n.remove("public_transport");
+            n.remove("bus");
+            n.put("highway", "bus_stop");
+        }
         String operator = operators.stream().map(GtfsOperatorProfile::getOperatorTag).filter(t -> !t.isEmpty())
             .distinct().collect(java.util.stream.Collectors.joining(";"));
         if (!operator.isEmpty() && !n.hasKey("operator")) {

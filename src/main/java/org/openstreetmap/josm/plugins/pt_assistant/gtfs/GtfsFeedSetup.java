@@ -37,6 +37,7 @@ class GtfsFeedSetup {
     final GtfsProfileEditorDialog.AgencyTableModel agencies;
     String name;
     boolean endStopRoles;
+    boolean busStopTagOnly;
     /** Whether the reference goes in the key of the operator, not in {@code ref}. */
     boolean ownKey;
     Source source;
@@ -64,6 +65,7 @@ class GtfsFeedSetup {
         this.survey = survey;
         name = base.getName();
         endStopRoles = base.hasEndStopRoles();
+        busStopTagOnly = base.hasBusStopTagOnly();
         Map<String, AgencyTags> known = new LinkedHashMap<>(base.getAgencies());
         if (agencyNames.size() == 1) {
             // the only agency has the values of the profile itself
@@ -171,7 +173,8 @@ class GtfsFeedSetup {
         if (!ownKey) {
             keys.add("ref");
         }
-        p = p.withStopRefKeys(new ArrayList<>(keys)).withEndStopRoles(endStopRoles);
+        p = p.withStopRefKeys(new ArrayList<>(keys)).withEndStopRoles(endStopRoles)
+            .withBusStopTagOnly(busStopTagOnly);
         if (ruleError() == null) {
             p = p.withStopRefRule(rule());
         }
@@ -210,6 +213,10 @@ class GtfsFeedSetup {
         if (!p.getConfiguredStopRefKeys().equals(base.getConfiguredStopRefKeys())) {
             out.add(tr("Tags to find a stop by: {0}", String.join(", ", p.getConfiguredStopRefKeys())));
         }
+        if (busStopTagOnly != base.hasBusStopTagOnly()) {
+            out.add(busStopTagOnly ? tr("New bus stops get highway=bus_stop only")
+                : tr("New bus stops also get public_transport=platform and bus=yes"));
+        }
         if (endStopRoles != base.hasEndStopRoles()) {
             out.add(endStopRoles ? tr("The first and last stop of a route get the roles _entry_only and _exit_only")
                 : tr("The first and last stop of a route get the same role as the other stops"));
@@ -244,6 +251,12 @@ class GtfsFeedSetup {
             out.add(tr("The rule for the reference of the stops is left out, as it is not valid: {0}", ruleError()));
         }
         return out;
+    }
+
+    /** Returns what the setting for the tags of new bus stops does. */
+    static String busStopTagHelp() {
+        return tr("In some countries, such as Sweden, mappers use highway=bus_stop only, without public_transport=platform "
+            + "and bus=yes. Stops that are in OSM already keep the tags they have.");
     }
 
     /** Returns what the setting for the roles of the first and last stop does. */

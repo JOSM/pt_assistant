@@ -280,6 +280,11 @@ final class GtfsFeedWizard {
             panel.add(box, GBC.eol().insets(8, 0, 0, 0));
             panel.add(mapped, GBC.eol().insets(24, 0, 0, 4));
         }
+        heading(panel, tr("New bus stops"));
+        paragraph(panel, GtfsFeedSetup.busStopTagHelp());
+        JCheckBox tagOnly = new JCheckBox(GtfsProfileEditorDialog.busStopTagOnlyText(), setup.busStopTagOnly);
+        tagOnly.addActionListener(e -> setup.busStopTagOnly = tagOnly.isSelected());
+        panel.add(tagOnly, GBC.eol().insets(8, 0, 0, 4));
         heading(panel, tr("First and last stop"));
         paragraph(panel, GtfsFeedSetup.endStopRolesHelp());
         JCheckBox roles = new JCheckBox(tr("Use the roles _entry_only and _exit_only"), setup.endStopRoles);
