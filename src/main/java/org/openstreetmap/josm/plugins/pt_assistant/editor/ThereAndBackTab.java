@@ -46,7 +46,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.editor.ThereAndBackRows.Kind;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.ThereAndBackRows.Row;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.DirectionLook;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
-import org.openstreetmap.josm.tools.Logging;
 
 /**
  * A tab in JOSM's relation editor for a bicycle, foot or horse route. Ways that are taken in both directions go over the
@@ -81,30 +80,9 @@ public final class ThereAndBackTab extends JPanel {
     }
 
     static ThereAndBackTab install(IRelationEditorActionAccess access) {
-        try {
-            MemberPage first = MemberPage.of(access.getMemberTable());
-            if (first == null) {
-                Logging.warn("PT Assistant: this relation editor has another layout, so there is no tab with the ways there and back");
-                return null;
-            }
-            ThereAndBackTab tab = new ThereAndBackTab(access);
-            first.addTab(tr("There and Back"), tab, tr("Which ways are taken in both directions, and which only there or back"));
-            first.tabs().addChangeListener(e -> {
-                Component chosen = first.tabs().getSelectedComponent();
-                tab.refreshLater();
-                if (first.tabs().isShowing() && (chosen == tab || chosen == first.page())) {
-                    SHOWN.put(chosen == tab);
-                }
-            });
-            if (SHOWN.get()) {
-                first.tabs().setSelectedComponent(tab);
-            }
-            return tab;
-        } catch (RuntimeException e) {
-            // the editor itself must go on working
-            Logging.error(e);
-            return null;
-        }
+        return MemberPage.install(access, SHOWN, tr("There and Back"),
+            tr("Which ways are taken in both directions, and which only there or back"),
+            () -> new ThereAndBackTab(access), ThereAndBackTab::refreshLater);
     }
 
     ThereAndBackTab(IRelationEditorActionAccess access) {

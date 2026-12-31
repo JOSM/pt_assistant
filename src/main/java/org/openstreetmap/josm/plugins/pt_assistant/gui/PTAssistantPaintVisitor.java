@@ -869,18 +869,10 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         for (int i = 0; i < r.getMembersCount(); i++) {
             if (r.getMember(i).isWay()) {
                 Way way = r.getMember(i).getWay();
-                Color colour = way.isSelected() ? selectedColour(route.use(i)) : DirectionLook.colour(route.use(i));
+                Color colour = way.isSelected() ? DirectionLook.selectedColour(route.use(i)) : DirectionLook.colour(route.use(i));
                 drawWay(way, new Color(colour.getRed(), colour.getGreen(), colour.getBlue(), 100));
             }
         }
-    }
-
-    private static Color selectedColour(ThereAndBack.Use use) {
-        return switch (use) {
-            case THERE -> new Color(255, 255, 0);
-            case BACK -> new Color(128, 0, 128);
-            case BOTH, OTHER -> new Color(0, 255, 0);
-        };
     }
 
     private void drawWay(Way way, Color color) {

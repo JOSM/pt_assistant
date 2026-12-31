@@ -203,4 +203,53 @@ class ThereAndBackTest {
         assertEquals(Map.of(1, List.of(Problem.NOT_CONNECTED)), problems(ThereAndBack.of(route, List.of(
             new RelationMember("", ab), new RelationMember("", cd)))));
     }
+
+    private static List<RelationMember> members(Object... roleAndWay) {
+        return IntStream.range(0, roleAndWay.length / 2)
+            .mapToObj(i -> new RelationMember((String) roleAndWay[2 * i], (Way) roleAndWay[2 * i + 1])).toList();
+    }
+
+    @Test
+    void theDirectionsPartAndJoinOnARoundabout() {
+        // two streets with separate carriageways, between a street, a ring in the middle and another street
+        Node a = node(0, 0);
+        Node b = node(1, 0);
+        Node west1 = node(2, 0.1);
+        Node west2 = node(2, -0.1);
+        Node east1 = node(3, 0.1);
+        Node east2 = node(3, -0.1);
+        Node c = node(4, 0);
+        Node d = node(5, 0);
+        Way ab = way(a, b);
+        Way in = way(b, west1);
+        Way backOut = way(west2, b);
+        Way ring = way(west1, west2, east2, east1, west1);
+        ring.put("junction", "roundabout");
+        Way out = way(east1, c);
+        Way backIn = way(c, east2);
+        Way cd = way(c, d);
+        ThereAndBack read = ThereAndBack.of(bicycleRoute(), members("", ab, "forward", in, "forward", backOut, "", ring,
+            "forward", out, "forward", backIn, "", cd));
+
+        assertEquals(Map.of(), problems(read));
+        assertEquals(List.of(List.of(1), List.of(4)), read.splits().stream().map(Split::there).toList());
+        assertEquals(List.of(List.of(2), List.of(5)), read.splits().stream().map(Split::back).toList());
+
+        // only the way there goes over the ring
+        Way around = way(c, node(2.5, -2), b);
+        assertEquals(Map.of(), problems(ThereAndBack.of(bicycleRoute(), members("", ab, "forward", in, "forward", ring,
+            "forward", out, "forward", around, "", cd))));
+    }
+
+    @Test
+    void aWayThatIsTakenBothWaysNeedsNoRole() {
+        Node a = node(0, 0);
+        Node b = node(1, 0);
+        Node c = node(2, 0);
+        Node d = node(3, 0);
+        Way bc = way(b, c);
+
+        assertEquals(Map.of(1, List.of(Problem.ROLE_NOT_NEEDED), 2, List.of(Problem.ROLE_NOT_NEEDED)),
+            problems(ThereAndBack.of(bicycleRoute(), members("", way(a, b), "forward", bc, "backward", bc, "", way(c, d)))));
+    }
 }
