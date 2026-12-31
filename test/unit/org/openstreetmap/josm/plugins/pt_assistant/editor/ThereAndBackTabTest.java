@@ -1,0 +1,147 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.editor;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.awt.Component;
+import java.io.InputStream;
+import java.lang.reflect.Proxy;
+import java.util.List;
+import java.util.stream.IntStream;
+
+import javax.swing.JLabel;
+import javax.swing.SwingConstants;
+
+import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.gui.dialogs.relation.MemberTable;
+import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
+import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+import org.openstreetmap.josm.gui.tagging.TagEditorModel;
+import org.openstreetmap.josm.plugins.pt_assistant.TestEditors;
+import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.ThereAndBackRows.Kind;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.ThereAndBackRows.Row;
+import org.openstreetmap.josm.testutils.annotations.BasicPreferences;
+import org.openstreetmap.josm.testutils.annotations.Main;
+import org.openstreetmap.josm.testutils.annotations.Projection;
+
+/** Tests of {@link ThereAndBackTab}, with cycle highway F18. */
+@BasicPreferences
+@Main
+@Projection
+class ThereAndBackTabTest {
+    private MemberTable memberTable;
+    private MemberTableModel members;
+    private final TagEditorModel tags = new TagEditorModel();
+
+    private ThereAndBackTab tabOf(InputStream file) {
+        DataSet ds = TestFiles.importOsmFile(file, "F18");
+        Relation f18 = (Relation) ds.getPrimitiveById(13030631, OsmPrimitiveType.RELATION);
+        members = TestEditors.memberTable(f18);
+        members.populate(f18);
+        tags.initFromPrimitive(f18);
+        memberTable = new MemberTable(new OsmDataLayer(ds, "F18", null), f18, members);
+        return new ThereAndBackTab((IRelationEditorActionAccess) Proxy.newProxyInstance(getClass().getClassLoader(),
+            new Class<?>[] {IRelationEditorActionAccess.class}, (proxy, method, args) -> switch (method.getName()) {
+                case "getMemberTable" -> memberTable;
+                case "getMemberTableModel" -> members;
+                case "getTagModel" -> tags;
+                default -> null;
+            }));
+    }
+
+    @Test
+    void theWaysThereAndBackAreNextToEachOther() {
+        ThereAndBackTab tab = tabOf(TestFiles.F18_AFTER());
+        List<Row> rows = tab.rows();
+        int part = IntStream.range(0, rows.size()).filter(i -> rows.get(i).left() == 84).findFirst().orElseThrow() + 1;
+
+        assertEquals(Kind.PART, rows.get(part).kind());
+        assertEquals("The directions part here", tab.text(part, 0));
+        for (int i = 0; i < 5; i++) {
+            assertEquals(85 + i, rows.get(part + 1 + i).member(0));
+            assertEquals(91 + i, rows.get(part + 1 + i).member(1));
+        }
+        assertEquals("\u2193 Guido Gezellestraat", tab.text(part + 6, 0));
+        assertEquals("", tab.text(part + 6, 1));
+        assertEquals(Kind.JOIN, rows.get(part + 7).kind());
+        assertEquals("\u2195 Veert", tab.text(part + 8, 0));
+        assertEquals(96, rows.get(part + 8).member(1), "the last way goes over both columns");
+        assertEquals(part + 9, rows.size());
+    }
+
+    @Test
+    void theWaysThatGoBothWaysAreInTheMiddle() {
+        ThereAndBackTab tab = tabOf(TestFiles.F18_AFTER());
+        for (int row = 0; row < tab.rows().size(); row++) {
+            for (int column = 0; column < 2; column++) {
+                JLabel cell = (JLabel) tab.table().prepareRenderer(tab.table().getCellRenderer(row, column), row, column);
+                assertEquals(tab.rows().get(row).isWhole() ? SwingConstants.CENTER : SwingConstants.LEADING,
+                    cell.getHorizontalAlignment(), cell.getText());
+            }
+        }
+    }
+
+    @Test
+    void everyMemberIsShownOnce() {
+        for (InputStream file : List.of(TestFiles.F18_BEFORE(), TestFiles.F18_AFTER())) {
+            List<Row> rows = tabOf(file).rows();
+            assertEquals(IntStream.range(0, members.getRowCount()).boxed().toList(),
+                rows.stream().flatMapToInt(r -> IntStream.of(r.left(), r.right())).filter(i -> i >= 0).sorted().boxed().toList());
+        }
+    }
+
+    @Test
+    void theSelectionIsThatOfTheEditor() {
+        ThereAndBackTab tab = tabOf(TestFiles.F18_AFTER());
+        int row = IntStream.range(0, tab.rows().size()).filter(i -> tab.rows().get(i).right() == 95).findFirst().orElseThrow();
+
+        tab.table().changeSelection(row, 1, false, false);
+
+        assertArrayEquals(new int[] {95}, memberTable.getSelectedRows());
+    }
+
+    private static Relation busRoute() {
+        Relation bus = new Relation();
+        bus.put("type", "route");
+        bus.put("route", "bus");
+        return bus;
+    }
+
+    private String roleCell(int member) {
+        Component c = memberTable.prepareRenderer(memberTable.getCellRenderer(member, 0), member, 0);
+        return ((JLabel) c).getText();
+    }
+
+    @Test
+    void theListOfJosmTellsThereFromBack() {
+        tabOf(TestFiles.F18_AFTER());
+
+        assertEquals("backward  \u2193 there", roleCell(85));
+        assertEquals("forward  \u2191 back", roleCell(92));
+        assertEquals("", roleCell(96));
+        assertTrue(roleCell(65).endsWith("needs a role"));
+        assertEquals("backward", members.getValue(85).getRole(), "the role itself stays as it is");
+
+        members.updateRole(new int[] {85}, "");
+        assertEquals("", roleCell(85));
+
+        tags.initFromPrimitive(busRoute());
+        assertEquals("forward", roleCell(86), "only for the routes that it is meant for");
+    }
+
+    @Test
+    void theTabWaitsForABicycleRoute() {
+        tags.initFromPrimitive(busRoute());
+        int before = tags.getTableModelListeners().length;
+        ThereAndBackTab.addTo((IRelationEditorActionAccess) Proxy.newProxyInstance(getClass().getClassLoader(),
+            new Class<?>[] {IRelationEditorActionAccess.class}, (proxy, method, args) -> "getTagModel".equals(method.getName()) ? tags : null));
+        assertEquals(before + 1, tags.getTableModelListeners().length);
+    }
+}
