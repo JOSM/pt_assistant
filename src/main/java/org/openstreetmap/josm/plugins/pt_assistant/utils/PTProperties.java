@@ -105,7 +105,7 @@ public final class PTProperties {
         new BooleanProperty("pt_assistant.proceed-without-fix", true);
     /**
      * Whether the validator checks bicycle, foot and horse routes too, and the layer with all routes of the data has them.
-     * The layer of the selected route always shows them.
+     * Whether the layer of the selected route shows them is asked, unless this is on.
      */
     public static final BooleanProperty INCLUDE_NON_PT_ROUTES =
         new BooleanProperty("pt_assistant.include-non-pt-routes", false);

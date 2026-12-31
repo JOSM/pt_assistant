@@ -3,12 +3,12 @@ package org.openstreetmap.josm.plugins.pt_assistant.gui;
 
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
-import java.util.ArrayList;
+import java.util.List;
 
 import org.openstreetmap.josm.data.osm.DataSelectionListener;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
-import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.PtRouteEditorDialog;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper;
@@ -40,15 +40,17 @@ public class PTAssistantLayerManager
     @Override
     public void selectionChanged(SelectionChangeEvent event) {
 
-        ArrayList<OsmPrimitive> routes = new ArrayList<>();
-
-        for (OsmPrimitive primitive : event.getSelection()) {
-            if (primitive.getType().equals(OsmPrimitiveType.RELATION)
-                    && isHighlightableRoute((Relation) primitive)) {
-                routes.add(primitive);
-            }
+        List<Relation> relations = event.getSelection().stream()
+            .filter(Relation.class::isInstance).map(Relation.class::cast).toList();
+        showSelected(relations);
+        if (relations.stream().anyMatch(PTAssistantLayerManager::hasToAsk)) {
+            NonPTRoutesInLayer.ask(MainApplication.getMainFrame(), () -> showSelected(relations));
         }
+    }
 
+    private void showSelected(List<Relation> relations) {
+        List<OsmPrimitive> routes = relations.stream().filter(PTAssistantLayerManager::isHighlightableRoute)
+            .map(OsmPrimitive.class::cast).toList();
         if (!routes.isEmpty()) {
             getLayer().setPrimitives(routes);
         }
@@ -72,12 +74,19 @@ public class PTAssistantLayerManager
 
             if (isHighlightableRoute(relation)) {
                 getLayer().repaint(relation);
+            } else if (hasToAsk(relation)) {
+                NonPTRoutesInLayer.ask(editor, () -> getLayer().repaint(relation));
             }
         }
     }
 
     static boolean isHighlightableRoute(Relation relation) {
         return relation != null
-            && (RouteUtils.isVersionTwoPTRoute(relation) || RouteUtils.isBicycleFootOrHorseRoute(relation));
+            && (RouteUtils.isVersionTwoPTRoute(relation)
+                || (NonPTRoutesInLayer.known() == NonPTRoutesInLayer.Choice.SHOW && RouteUtils.isBicycleFootOrHorseRoute(relation)));
+    }
+
+    private static boolean hasToAsk(Relation relation) {
+        return NonPTRoutesInLayer.known() == NonPTRoutesInLayer.Choice.ASK && RouteUtils.isBicycleFootOrHorseRoute(relation);
     }
 }
