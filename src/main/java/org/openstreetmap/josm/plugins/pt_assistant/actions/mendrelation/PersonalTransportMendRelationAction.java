@@ -22,7 +22,6 @@ import javax.swing.JPanel;
 import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SequenceCommand;
-import org.openstreetmap.josm.command.SplitWayCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.NodePair;
@@ -664,91 +663,11 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             Way prev = super.currentWay;
             for (int i = 0; i < ways.size(); i++) {
                 Way w = ways.get(i);
-                Way w1 = null;
-                List<Node> breakNode = null;
-                boolean brk = false;
                 if (w.isNew()) {
-                    if (prev != null) {
-                        List<Way> par = new ArrayList<>(prev.firstNode().getParentWays());
-                        par.addAll(prev.lastNode().getParentWays());
-                        for (Way v : par) {
-                            if (v.getNodes().containsAll(w.getNodes())) {
-                                if (w.equals(v)) {
-                                    addNewWays(Collections.singletonList(v), ind);
-                                    prev = v;
-                                    ind++;
-                                    brk = true;
-                                    break;
-                                } else {
-                                    List<Node> temp = new ArrayList<>();
-                                    if (!v.isFirstLastNode(w.firstNode()))
-                                        temp.add(w.firstNode());
-                                    if (!v.isFirstLastNode(w.lastNode()))
-                                        temp.add(w.lastNode());
-                                    if (!temp.isEmpty()) {
-                                        w1 = v;
-                                        breakNode = new ArrayList<>(temp);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // check if the new way is part of one of the parentWay of the super.nextWay's first
-                    // node
-                    for (Way v : super.wayToReachAfterGap.firstNode().getParentWays()) {
-                        if (v.getNodes().containsAll(w.getNodes()) && w1 == null) {
-                            if (!w.equals(v) && !v.isFirstLastNode(super.wayToReachAfterGap.firstNode())) {
-                                w1 = v;
-                                breakNode = Collections.singletonList(super.wayToReachAfterGap.firstNode());
-                                break;
-                            } else if (w.equals(v)) {
-                                addNewWays(Collections.singletonList(v), ind);
-                                prev = v;
-                                ind++;
-                                brk = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    // check if the new way is part of one of the parentWay of the super.nextWay's first
-                    for (Way v : super.wayToReachAfterGap.lastNode().getParentWays()) {
-                        if (v.getNodes().containsAll(w.getNodes()) && w1 == null) {
-                            if (!w.equals(v) && !v.isFirstLastNode(super.wayToReachAfterGap.lastNode())) {
-                                w1 = v;
-                                breakNode = Collections.singletonList(super.wayToReachAfterGap.lastNode());
-                                break;
-                            } else if (w.equals(v)) {
-                                addNewWays(Collections.singletonList(v), ind);
-                                ind++;
-                                prev = v;
-                                brk = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (w1 != null && !brk) {
-                        int others = otherRelationsOf(w1);
-                        final Way whole = w1;
-                        final List<Node> at = breakNode;
-                        SplitWayCommand result = splitMember(() -> SplitWayCommand.split(whole, at, Collections.emptyList()));
-                        if (result != null) {
-                            noteSplit(w1, others, () -> tr("the route uses only the part of this way that you chose"));
-                            if (result.getOriginalWay().getNodes().contains(w.firstNode())
-                                    && result.getOriginalWay().getNodes().contains(w.lastNode()))
-                                w = result.getOriginalWay();
-                            else
-                                w = result.getNewWays().get(0);
-                            addNewWays(Collections.singletonList(w), ind);
-                            prev = w;
-                            ind++;
-                        }
-
-                    } else if (!brk) {
-                        Logging.debug("none");
+                    Way added = addPiece(w, prev, ind);
+                    if (added != null) {
+                        prev = added;
+                        ind++;
                     }
                 } else {
                     addNewWays(Collections.singletonList(w), ind);

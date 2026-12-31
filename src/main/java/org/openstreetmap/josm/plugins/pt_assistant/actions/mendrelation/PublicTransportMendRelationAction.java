@@ -6327,6 +6327,53 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
+     * Adds the way that a piece from a proposal lies on, right after member {@code index}. Where the piece is only a part
+     * of it, the way is split.
+     *
+     * @param piece a part of a way next to {@code previous} or to the way to reach, which is not in the data itself
+     * @param previous the way before it; can be null
+     * @return the way that was added; null if there is none
+     */
+    final Way addPiece(Way piece, Way previous, int index) {
+        List<Way> around = new ArrayList<>();
+        if (previous != null) {
+            around.addAll(previous.firstNode().getParentWays());
+            around.addAll(previous.lastNode().getParentWays());
+        }
+        for (Way way : around) {
+            List<Node> at = Stream.of(piece.firstNode(), piece.lastNode()).filter(n -> !way.isFirstLastNode(n)).toList();
+            if (way.getNodes().containsAll(piece.getNodes()) && (way.equals(piece) || !at.isEmpty())) {
+                return addPartOf(way, at, piece, index);
+            }
+        }
+        for (Node reach : List.of(wayToReachAfterGap.firstNode(), wayToReachAfterGap.lastNode())) {
+            for (Way way : reach.getParentWays()) {
+                if (way.getNodes().containsAll(piece.getNodes()) && (way.equals(piece) || !way.isFirstLastNode(reach))) {
+                    return addPartOf(way, List.of(reach), piece, index);
+                }
+            }
+        }
+        return null;
+    }
+
+    private Way addPartOf(Way way, List<Node> at, Way piece, int index) {
+        Way part = way;
+        if (!way.equals(piece)) {
+            int others = otherRelationsOf(way);
+            SplitWayCommand split = splitMember(() -> SplitWayCommand.split(way, at, Collections.emptyList()));
+            if (split == null) {
+                return null;
+            }
+            noteSplit(way, others, () -> tr("the route uses only the part of this way that you chose"));
+            Way original = split.getOriginalWay();
+            part = original.containsNode(piece.firstNode()) && original.containsNode(piece.lastNode()) ? original
+                : split.getNewWays().get(0);
+        }
+        addNewWays(Collections.singletonList(part), index);
+        return part;
+    }
+
+    /**
      * Splits a way that may be in the route. JOSM then adds all parts to the relation, and an editor without unsaved
      * changes reads the relation again; the helper goes on with the members it had, and then keeps one part of them.
      * So the editor is made to list those members again: otherwise a part that is not kept stays in its list, or the
@@ -6663,10 +6710,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             Way prev = currentWay;
             for (int i = 0; i < ways.size(); i++) {
                 Way w = ways.get(i);
-                Way w1 = null;
-                List<Node> breakNode = null;
-                boolean brk = false;
-
                 SplitSelection selection = selections.get(w);
                 if (selection != null) {
                     Way selected = selection.selected();
@@ -6680,88 +6723,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     prev = selected;
                     ind++;
                 } else if (w.isNew()) {
-                    if (prev != null) {
-                        List<Way> par = new ArrayList<>(prev.firstNode().getParentWays());
-                        par.addAll(prev.lastNode().getParentWays());
-                        for (Way v : par) {
-                            if (v.getNodes().containsAll(w.getNodes())) {
-                                if (w.equals(v)) {
-                                    addNewWays(Collections.singletonList(v), ind);
-                                    prev = v;
-                                    ind++;
-                                    brk = true;
-                                    break;
-                                } else {
-                                    List<Node> temp = new ArrayList<>();
-                                    if (!v.isFirstLastNode(w.firstNode()))
-                                        temp.add(w.firstNode());
-                                    if (!v.isFirstLastNode(w.lastNode()))
-                                        temp.add(w.lastNode());
-                                    if (temp.size() != 0) {
-                                        w1 = v;
-                                        breakNode = new ArrayList<>(temp);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // check if the new way is part of one of the parentWay of the nextWay's first
-                    // node
-                    for (Way v : wayToReachAfterGap.firstNode().getParentWays()) {
-                        if (v.getNodes().containsAll(w.getNodes()) && w1 == null) {
-                            if (!w.equals(v) && !v.isFirstLastNode(wayToReachAfterGap.firstNode())) {
-                                w1 = v;
-                                breakNode = Collections.singletonList(wayToReachAfterGap.firstNode());
-                                break;
-                            } else if (w.equals(v)) {
-                                addNewWays(Collections.singletonList(v), ind);
-                                prev = v;
-                                ind++;
-                                brk = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    // check if the new way is part of one of the parentWay of the nextWay's first
-                    for (Way v : wayToReachAfterGap.lastNode().getParentWays()) {
-                        if (v.getNodes().containsAll(w.getNodes()) && w1 == null) {
-                            if (!w.equals(v) && !v.isFirstLastNode(wayToReachAfterGap.lastNode())) {
-                                w1 = v;
-                                breakNode = Collections.singletonList(wayToReachAfterGap.lastNode());
-                                break;
-                            } else if (w.equals(v)) {
-                                addNewWays(Collections.singletonList(v), ind);
-                                ind++;
-                                prev = v;
-                                brk = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (w1 != null && !brk) {
-                        int others = otherRelationsOf(w1);
-                        Way whole = w1;
-                        List<Node> at = breakNode;
-                        SplitWayCommand result = splitMember(() -> SplitWayCommand.split(whole, at, Collections.emptyList()));
-                        if (result != null) {
-                            noteSplit(w1, others, () -> tr("the route uses only the part of this way that you chose"));
-                            if (result.getOriginalWay().getNodes().contains(w.firstNode())
-                                    && result.getOriginalWay().getNodes().contains(w.lastNode()))
-                                w = result.getOriginalWay();
-                            else
-                                w = result.getNewWays().get(0);
-
-                            addNewWays(Collections.singletonList(w), ind);
-                            prev = w;
-                            ind++;
-                        }
-
-                    } else if (!brk) {
-                        Logging.debug("none");
+                    Way added = addPiece(w, prev, ind);
+                    if (added != null) {
+                        prev = added;
+                        ind++;
                     }
                 } else {
                     if (w.isInnerNode(currentNode) && !w.firstNode().equals(w.lastNode())) {
