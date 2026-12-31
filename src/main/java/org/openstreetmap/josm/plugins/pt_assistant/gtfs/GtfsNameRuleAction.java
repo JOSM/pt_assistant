@@ -218,7 +218,7 @@ public class GtfsNameRuleAction extends JosmAction {
             }
         }
         return closest(stops.stream().filter(s -> s.getStopName().equals(name)
-            || distance(s, at) <= MAX_DISTANCE_METRES && profile.normalizeStopName(s).equals(name)).toList(), at,
+            || (distance(s, at) <= MAX_DISTANCE_METRES && profile.normalizeStopName(s).equals(name))).toList(), at,
             MAX_DISTANCE_METRES);
     }
 
@@ -321,8 +321,8 @@ public class GtfsNameRuleAction extends JosmAction {
     /** Lets the open GTFS browsers use the changed profile. */
     static void profileSaved(String oldId, String newId, List<String> agencies) {
         for (Window w : Window.getWindows()) {
-            if (w instanceof GtfsBrowserDialog && w.isDisplayable()) {
-                ((GtfsBrowserDialog) w).profileSaved(oldId, newId, agencies);
+            if (w instanceof GtfsBrowserDialog browser && browser.isDisplayable()) {
+                browser.profileSaved(oldId, newId, agencies);
             }
         }
     }

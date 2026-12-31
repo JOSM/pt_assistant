@@ -608,7 +608,7 @@ final class StopsBesideWays {
     boolean canMove(Collection<Integer> selected, int delta) {
         for (int i : selected) {
             int to = i + delta;
-            if (to < 0 || Math.max(i, to) >= isStop.length || !selected.contains(to) && isStop[to] != isStop[i]) {
+            if (to < 0 || Math.max(i, to) >= isStop.length || (!selected.contains(to) && isStop[to] != isStop[i])) {
                 return false;
             }
         }

@@ -55,7 +55,7 @@ public final class RoundTrip {
     public static Optional<RoundTrip> of(Relation route) {
         if (route == null || !RouteUtils.isPTRoute(route)
                 || route.getMembers().stream().anyMatch(m -> !m.getMember().isUsable()
-                    || m.isWay() && m.getWay().hasIncompleteNodes() || PtV2Conversion.isForOneDirection(m.getRole()))) {
+                    || (m.isWay() && m.getWay().hasIncompleteNodes()) || PtV2Conversion.isForOneDirection(m.getRole()))) {
             return Optional.empty();
         }
         List<RelationMember> ways = ways(route);
@@ -77,8 +77,8 @@ public final class RoundTrip {
         OsmPrimitive last = stop(stops.size() - 1);
         String name = simple(first.get("name"));
         String from = simple(route.get("from"));
-        return first == last || !name.isEmpty() && name.equals(simple(last.get("name")))
-            || !from.isEmpty() && from.equals(simple(route.get("to")));
+        return first == last || (!name.isEmpty() && name.equals(simple(last.get("name"))))
+            || (!from.isEmpty() && from.equals(simple(route.get("to"))));
     }
 
     private static String simple(String name) {

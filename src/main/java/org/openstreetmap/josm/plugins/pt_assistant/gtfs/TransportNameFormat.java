@@ -113,8 +113,8 @@ public final class TransportNameFormat implements NameFormatterHook {
     @Override
     public String checkFormat(IRelation<?> relation, String defaultName) {
         String name = composed(relation);
-        if (name == null || RouteNames.DEFAULT.equals(setting(relation))
-            && TaggingPresetNameTemplateList.getInstance().findPresetTemplate(relation) != null) {
+        if (name == null || (RouteNames.DEFAULT.equals(setting(relation))
+            && TaggingPresetNameTemplateList.getInstance().findPresetTemplate(relation) != null)) {
             // without a choice of the mapper's, a preset of theirs that gives names comes first
             return null;
         }

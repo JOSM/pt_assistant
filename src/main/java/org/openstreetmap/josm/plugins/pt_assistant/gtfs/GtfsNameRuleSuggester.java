@@ -357,7 +357,7 @@ final class GtfsNameRuleSuggester {
             && stopName.substring(name.get(last).end(), name.get(last + 1).start()).isBlank();
         return !changes.isEmpty() && !cutOff
             && changes.stream().allMatch(m -> looksAbbreviated(m.from().text(), m.to()) && !m.to().endsWith("."))
-            && (run.stream().anyMatch(Match::isTelling) || atStop && (run.size() == name.size() || changes.size() > 1));
+            && (run.stream().anyMatch(Match::isTelling) || (atStop && (run.size() == name.size() || changes.size() > 1)));
     }
 
     /** Returns the words of a name that can say which street or object it is about, to look up other names with. */
@@ -429,7 +429,7 @@ final class GtfsNameRuleSuggester {
     private static boolean abbreviates(Token shortWord, String fullWord) {
         String s = shortWord.normalized();
         if (s.isEmpty() || s.length() >= fullWord.length() || s.charAt(0) != fullWord.charAt(0)
-            || Character.isDigit(s.charAt(0)) || s.length() == 1 && !shortWord.hasDot()) {
+            || Character.isDigit(s.charAt(0)) || (s.length() == 1 && !shortWord.hasDot())) {
             return false;
         }
         int at = 0;
@@ -485,7 +485,7 @@ final class GtfsNameRuleSuggester {
                         if (!same && !(abbreviates(t, word) && word.startsWith(stem))) {
                             continue;
                         }
-                        if (end || fits(after, street, k + 1) || after == null && fits(before, street, k - 1)) {
+                        if (end || fits(after, street, k + 1) || (after == null && fits(before, street, k - 1))) {
                             if (same) {
                                 return Evidence.CONFIRMED;
                             }
@@ -501,7 +501,7 @@ final class GtfsNameRuleSuggester {
             return neighbour != null && at >= 0 && at < street.size()
                 && (neighbour.normalized().equals(street.get(at)) 
                     // "Ana" is a name, and not short for Anhanguera
-                    || neighbour.hasDot() && abbreviates(neighbour, street.get(at)));
+                    || (neighbour.hasDot() && abbreviates(neighbour, street.get(at))));
         }
     }
 

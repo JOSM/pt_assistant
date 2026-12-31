@@ -99,16 +99,12 @@ class GtfsNameRuleDialog extends JDialog {
         }
 
         private static String describe(Suggestion s) {
-            switch (s.scope()) {
-            case THIS_NAME:
-                return tr("Only stops that are called exactly ''{0}''", s.from());
-            case PHRASE:
-                return tr("''{0}'' in the name of any stop", s.from());
-            case WORD:
-                return tr("The word ''{0}'' in any name becomes ''{1}''", s.from(), s.to().trim());
-            default:
-                return tr("Any word that ends in ''{0}'' gets ''{1}'' there", s.from(), s.to());
-            }
+            return switch (s.scope()) {
+                case THIS_NAME -> tr("Only stops that are called exactly ''{0}''", s.from());
+                case PHRASE -> tr("''{0}'' in the name of any stop", s.from());
+                case WORD -> tr("The word ''{0}'' in any name becomes ''{1}''", s.from(), s.to().trim());
+                default -> tr("Any word that ends in ''{0}'' gets ''{1}'' there", s.from(), s.to());
+            };
         }
     }
 
@@ -312,14 +308,11 @@ class GtfsNameRuleDialog extends JDialog {
     }
 
     private static String text(Evidence evidence) {
-        switch (evidence) {
-        case CONFIRMED:
-            return tr("the same");
-        case CONTRADICTED:
-            return tr("another word");
-        default:
-            return "";
-        }
+        return switch (evidence) {
+            case CONFIRMED -> tr("the same");
+            case CONTRADICTED -> tr("another word");
+            default -> "";
+        };
     }
 
     private void save() {

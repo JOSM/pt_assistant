@@ -87,7 +87,7 @@ final class GtfsTripVariantCache {
         List<GtfsVariant> variants = feed.loadStopPatterns(routeIds, false, 1);
         // variants that differ only in the bay of a terminus are one route: each has the schedule of all of them
         List<GtfsVariant> folded = feed.foldTerminusBays(variants);
-        Map<GtfsVariant, GtfsVariantSchedule> schedules = new IdentityHashMap<>();
+        IdentityHashMap<GtfsVariant, GtfsVariantSchedule> schedules = new IdentityHashMap<>();
         for (GtfsVariantSchedule s : feed.loadSchedules(routeIds, folded)) {
             folded.get(s.getVariantIndex()).bayVariantsOrSelf().forEach(v -> schedules.put(v, s));
         }

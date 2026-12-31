@@ -249,7 +249,7 @@ final class FeedCatalog {
         Map<String, Boolean> asked = new HashMap<>();
         return feeds.stream()
             .filter(f -> f.box() == null || f.box().intersects(area))
-            .filter(f -> f.box() != null && !f.isLarge() || asked.computeIfAbsent(f.country(), c -> near.test(c, area)))
+            .filter(f -> (f.box() != null && !f.isLarge()) || asked.computeIfAbsent(f.country(), c -> near.test(c, area)))
             .sorted(Comparator.comparingDouble(Feed::area).thenComparing(Feed::title)).toList();
     }
 

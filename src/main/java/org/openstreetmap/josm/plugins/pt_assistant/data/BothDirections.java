@@ -233,7 +233,7 @@ public final class BothDirections {
     /** Returns the place next to a segment if that is closer than the best one until now. */
     private static Place better(Place best, LatLon at, Way way, Node a, Node b, boolean missing) {
         double metres = GeometryUtils.segmentMetres(at, a.getCoor(), b.getCoor());
-        if (metres > FAR || best != null && metres > best.metres + 0.01) {
+        if (metres > FAR || (best != null && metres > best.metres + 0.01)) {
             return best;
         }
         double[] h = GeometryUtils.eastNorthMetres(a, b);

@@ -95,7 +95,7 @@ public final class StopUtils {
         return n != null && (n.hasTag("public_transport", "platform") || n.hasTag("highway", "platform")
             || n.hasTag("railway", "platform"))
             && n.getParentWays().stream().anyMatch(w -> !w.isDeleted() && (RouteUtils.isFerryOrAerialway(w)
-                || w.hasKey("highway", "railway") && !w.hasTag("highway", "platform") && !w.hasTag("railway", "platform")));
+                || (w.hasKey("highway", "railway") && !w.hasTag("highway", "platform") && !w.hasTag("railway", "platform"))));
     }
 
     /**

@@ -31,7 +31,6 @@ import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.download.DownloadDialog;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.FeedCatalog.Feed;
-import org.openstreetmap.josm.plugins.pt_assistant.gtfs.FeedCatalog.Key;
 import org.openstreetmap.josm.tools.Logging;
 import org.openstreetmap.josm.tools.OpenBrowser;
 
@@ -82,7 +81,7 @@ class FeedFinderDialog extends JDialog {
         table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         table.setAutoCreateRowSorter(true);
         DefaultTableCellRenderer plain = new DefaultTableCellRenderer();
-        plain.putClientProperty("html.disable", Boolean.TRUE);
+        plain.putClientProperty("html.disable", true);
         table.setDefaultRenderer(Object.class, plain);
         int[] widths = {330, 210, 55, 110, 65, 45, 65, 140};
         for (int i = 0; i < widths.length; i++) {
@@ -224,11 +223,11 @@ class FeedFinderDialog extends JDialog {
 
     private void showSelected() {
         Feed feed = selected();
-        downloadBtn.setEnabled(feed != null && feed.key() == Key.NONE);
-        downloadBtn.setToolTipText(feed == null ? null : feed.key() == Key.NONE ? feed.download()
+        downloadBtn.setEnabled(feed != null && feed.key() == FeedCatalog.Key.NONE);
+        downloadBtn.setToolTipText(feed == null ? null : feed.key() == FeedCatalog.Key.NONE ? feed.download()
             : tr("This address needs a key"));
         copyBtn.setEnabled(feed != null && !feed.copy().isEmpty());
-        keyBtn.setEnabled(feed != null && feed.key() != Key.NONE && !feed.keyPage().isEmpty());
+        keyBtn.setEnabled(feed != null && feed.key() != FeedCatalog.Key.NONE && !feed.keyPage().isEmpty());
         keyBtn.setToolTipText(feed == null || feed.keyPage().isEmpty() ? null : feed.keyPage());
         licenceBtn.setEnabled(feed != null && !feed.licence().isEmpty());
         licenceBtn.setToolTipText(feed == null || feed.licence().isEmpty() ? null : feed.licence());
@@ -241,9 +240,9 @@ class FeedFinderDialog extends JDialog {
         List<String> lines = new ArrayList<>();
         lines.add(tr("Address: {0}", feed.download()));
         String name = feed.keyName().isEmpty() ? "?" : feed.keyName();
-        if (feed.key() == Key.IN_ADDRESS) {
+        if (feed.key() == FeedCatalog.Key.IN_ADDRESS) {
             lines.add(tr("This address needs a key, in the parameter {0} behind it.", name));
-        } else if (feed.key() == Key.IN_HEADER) {
+        } else if (feed.key() == FeedCatalog.Key.IN_HEADER) {
             lines.add(tr("This address needs a key, in the HTTP header {0}. A web browser cannot send that.", name));
         }
         lines.add(feed.licence().isEmpty()
@@ -305,7 +304,7 @@ class FeedFinderDialog extends JDialog {
                 case 2 -> feed.country();
                 case 3 -> new Size(feed);
                 case 4 -> feed.shapes() == null ? "?" : feed.shapes() ? tr("yes") : tr("no");
-                case 5 -> feed.key() == Key.NONE ? tr("no") : tr("yes");
+                case 5 -> feed.key() == FeedCatalog.Key.NONE ? tr("no") : tr("yes");
                 case 6 -> feed.licence().isEmpty() ? "?" : tr("link");
                 default -> codes.of(feed);
             };

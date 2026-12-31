@@ -5,6 +5,7 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Stream;
 
 /**
  * The abbreviation of an operator that mappers put before the number of its lines, such as {@code UL806}, and when
@@ -38,12 +39,15 @@ public record LinePrefixes(String abbreviation, Style style) {
 
         /** Returns the texts of all styles, in their order, to choose from. */
         static List<String> texts() {
-            return List.of(tr("abbreviation only where operators share a stop"), tr("always with the abbreviation"),
-                tr("never with the abbreviation"));
+            return Stream.of(values()).map(Style::text).toList();
         }
 
         String text() {
-            return texts().get(ordinal());
+            return switch (this) {
+                case SHARED_STOPS -> tr("abbreviation only where operators share a stop");
+                case ALWAYS -> tr("always with the abbreviation");
+                case NEVER -> tr("never with the abbreviation");
+            };
         }
 
         /** Says what the choice does. */

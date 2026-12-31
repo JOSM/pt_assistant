@@ -34,7 +34,7 @@ public final class EditorTopRow {
 
     /** Adds buttons with a text behind them, which stay at the end of the row. */
     public static void addLast(JToolBar row, JComponent buttons) {
-        buttons.putClientProperty(LAST, Boolean.TRUE);
+        buttons.putClientProperty(LAST, true);
         row.add(buttons);
     }
 

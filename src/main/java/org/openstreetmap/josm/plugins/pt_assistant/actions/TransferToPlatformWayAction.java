@@ -96,7 +96,7 @@ public class TransferToPlatformWayAction extends JosmAction {
             }
             if (p instanceof Node n) {
                 node = StopUtils.verifyStopAreaPlatform(n) || n.hasTag("railway", "tram_stop") ? n : null;
-            } else if (p instanceof Way || p instanceof Relation r && r.isMultipolygon()) {
+            } else if (p instanceof Way || (p instanceof Relation r && r.isMultipolygon())) {
                 platform = p.hasTag(PUBLIC_TRANSPORT, PLATFORM) || p.hasTag("highway", PLATFORM)
                     || p.hasTag("railway", PLATFORM) ? p : null;
             }
@@ -175,7 +175,7 @@ public class TransferToPlatformWayAction extends JosmAction {
     /** Returns whether nothing is left of the node once its stop is elsewhere. */
     static boolean isLeftOver(Node node) {
         return stayingTags(node).isEmpty() && node.getReferrers().stream()
-            .allMatch(p -> p.isDeleted() || p instanceof Relation r && !r.isMultipolygon());
+            .allMatch(p -> p.isDeleted() || (p instanceof Relation r && !r.isMultipolygon()));
     }
 
     /** Returns whether the node is on the road or track itself, where the vehicles stop. */

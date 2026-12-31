@@ -427,8 +427,8 @@ final class PtNetworkBuilder {
                 }
                 // the place of a stop_position is known: a platform nearer to another node does not change that
                 boolean known = n == position;
-                if (best == null || known && nodes.get(best.node()) != position
-                    || cost < best.cost() && (known || nodes.get(best.node()) != position)) {
+                if (best == null || (known && nodes.get(best.node()) != position)
+                    || (cost < best.cost() && (known || nodes.get(best.node()) != position))) {
                     best = new Spot(w, node, cost);
                 }
             }

@@ -185,7 +185,7 @@ public final class GtfsStopRefRuleDetector {
 
     /** Returns whether both are digits or both letters: a pattern cannot tell then where the one part ends. */
     private static boolean sameKind(char a, char b) {
-        return Character.isDigit(a) && Character.isDigit(b) || Character.isLetter(a) && Character.isLetter(b);
+        return (Character.isDigit(a) && Character.isDigit(b)) || (Character.isLetter(a) && Character.isLetter(b));
     }
 
     /** Returns a pattern for exactly this text. */

@@ -104,8 +104,8 @@ record StopSplit(Way original, Way added, Node stopPosition) {
         }
         int first = indexOfWay(members, 0, 1);
         int last = indexOfWay(members, members.size() - 1, -1);
-        return first >= 0 && (isPiece(members.get(first)) && isAtStopPosition(stops.get(0).getMember())
-            || isPiece(members.get(last)) && isAtStopPosition(stops.get(stops.size() - 1).getMember()));
+        return first >= 0 && ((isPiece(members.get(first)) && isAtStopPosition(stops.get(0).getMember()))
+            || (isPiece(members.get(last)) && isAtStopPosition(stops.get(stops.size() - 1).getMember())));
     }
 
     /**

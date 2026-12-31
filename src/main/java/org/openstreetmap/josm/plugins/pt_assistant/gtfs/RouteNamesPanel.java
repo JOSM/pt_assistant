@@ -4,6 +4,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.awt.GridBagLayout;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -16,6 +17,10 @@ import org.openstreetmap.josm.tools.GBC;
 
 /** The choices for {@link RouteNames}, with an example. */
 class RouteNamesPanel extends JPanel {
+    /** In the order of the texts below. */
+    private static final List<RouteNames.NameTag> NAME_TAGS = List.of(RouteNames.NameTag.values());
+    private static final List<RouteNames.Layout> LAYOUTS = List.of(RouteNames.Layout.values());
+
 
     private static final long serialVersionUID = 1L;
 
@@ -41,8 +46,8 @@ class RouteNamesPanel extends JPanel {
     RouteNamesPanel(RouteNames names, String operator, Consumer<RouteNames> changed) {
         super(new GridBagLayout());
         this.operator = operator.isEmpty() ? tr("Operator") : operator;
-        nameTag.setSelectedIndex(names.nameTag().ordinal());
-        layout.setSelectedIndex(names.layout().ordinal());
+        nameTag.setSelectedIndex(NAME_TAGS.indexOf(names.nameTag()));
+        layout.setSelectedIndex(LAYOUTS.indexOf(names.layout()));
         separator.setSelectedItem(names.separator());
         via.setSelected(names.via());
         via.setToolTipText(tr("The stop that the most lines call at, of the stops that only this route has. A via tag that "
@@ -78,8 +83,8 @@ class RouteNamesPanel extends JPanel {
 
     /** Returns what is chosen. */
     RouteNames get() {
-        return new RouteNames(RouteNames.NameTag.values()[nameTag.getSelectedIndex()],
-            RouteNames.Layout.values()[layout.getSelectedIndex()], (String) separator.getSelectedItem(), via.isSelected(),
+        return new RouteNames(NAME_TAGS.get(nameTag.getSelectedIndex()),
+            LAYOUTS.get(layout.getSelectedIndex()), (String) separator.getSelectedItem(), via.isSelected(),
             alwaysShown.isSelected());
     }
 }

@@ -303,8 +303,8 @@ public class DuckDbGtfsFeed {
             GtfsVariant container = null;
             GtfsVariant part = null;
             for (GtfsVariant other : byRoute.get(row.getRouteId())) {
-                if (other == row || container != null
-                    && other.getStopIds().size() <= container.getStopIds().size()) {
+                if (other == row || (container != null
+                    && other.getStopIds().size() <= container.getStopIds().size())) {
                     continue;
                 }
                 GtfsVariant bay = bayThatIsPartOf(row, other);
@@ -617,13 +617,13 @@ public class DuckDbGtfsFeed {
      */
     Map<GtfsVariant, List<GtfsShapes.Candidate>> findShapes(Collection<GtfsVariant> variants, Map<String, GtfsStop> stops)
         throws SQLException {
-        Map<GtfsVariant, List<GtfsShapes.Candidate>> found = new IdentityHashMap<>();
+        IdentityHashMap<GtfsVariant, List<GtfsShapes.Candidate>> found = new IdentityHashMap<>();
         if (variants.isEmpty() || !hasTable("shapes")) {
             return found;
         }
         try (Connection conn = DuckDbBridge.openConnection()) {
             Map<String, GtfsShapePoint[]> ends = shapeEnds(conn);
-            Map<GtfsVariant, List<String>> near = new IdentityHashMap<>();
+            IdentityHashMap<GtfsVariant, List<String>> near = new IdentityHashMap<>();
             for (GtfsVariant variant : variants) {
                 List<GtfsStop> path = variant.getStopIds().stream().map(stops::get).toList();
                 // a stop without a position cannot be checked

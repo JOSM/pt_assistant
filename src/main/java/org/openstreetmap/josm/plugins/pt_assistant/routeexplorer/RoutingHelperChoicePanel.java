@@ -430,7 +430,7 @@ public class RoutingHelperChoicePanel extends JPanel {
         MapFrame map = MainApplication.getMap();
         RoutingHelperChoicePanel shown = map == null ? null : map.getTopPanel(RoutingHelperChoicePanel.class);
         if (shown != null && shown.journal != null
-            && (shown.journal == journal || route != null && shown.journal.route() == route)) {
+            && (shown.journal == journal || (route != null && shown.journal.route() == route))) {
             hideFromMap();
         }
     }

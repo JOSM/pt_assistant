@@ -128,7 +128,7 @@ final class GtfsFeedWizard {
             + "reference key holds the operator''s own numbers of stops and lines."));
         JTable table = new JTable(setup.agencies);
         // a cell that is still being edited counts when the mapper goes to the next page
-        table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        table.putClientProperty("terminateEditOnFocusLost", true);
         table.getColumnModel().getColumn(0).setMaxWidth(110);
         JScrollPane scroll = new JScrollPane(table);
         scroll.setPreferredSize(new Dimension(560, Math.min(300, 28 + table.getRowHeight() * (table.getRowCount() + 1))));

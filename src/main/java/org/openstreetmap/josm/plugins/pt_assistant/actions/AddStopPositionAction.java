@@ -261,7 +261,7 @@ public class AddStopPositionAction extends MapMode {
         Set<String> modes = OpenRelationEditors.modesFor(editors, ways);
         if (modes.isEmpty()) {
             for (Way w : ways) {
-                boolean closed = w.hasTag("bus", "no") || w.hasTag("psv", "no") && !w.hasKey("bus");
+                boolean closed = w.hasTag("bus", "no") || (w.hasTag("psv", "no") && !w.hasKey("bus"));
                 if (w.hasKey("highway") && !closed && WayUtils.isSuitableForBuses(w)) {
                     modes.add("bus");
                 }

@@ -102,8 +102,8 @@ final class EndStopWayChecker {
         Node listed = stop.getStopPosition();
         Node position = listed != null && relation.getMembers().stream().anyMatch(m -> m.getMember() == listed)
             ? listed : null;
-        if (position != null && isOnWayOf(position, inRoute) || stop.getPlatform() != null
-                && hasStopPositionOn(stop.getPlatform(), inRoute)) {
+        if ((position != null && isOnWayOf(position, inRoute)) || (stop.getPlatform() != null
+                && hasStopPositionOn(stop.getPlatform(), inRoute))) {
             return null;
         }
         StopAdjacency.Result found = position == null ? null : StopAdjacency.of(position);
@@ -134,7 +134,7 @@ final class EndStopWayChecker {
      */
     private static boolean hasStopPositionOn(OsmPrimitive platform, List<Way> ways) {
         return platform.getReferrers().stream()
-            .filter(area -> area instanceof Relation && !area.isDeleted() && StopUtils.isStopArea((Relation) area))
+            .filter(area -> area instanceof Relation relation && !relation.isDeleted() && StopUtils.isStopArea(relation))
             .map(Relation.class::cast)
             .anyMatch(area -> area.getMembers().stream().filter(m -> m.isNode() && StopUtils.isStopPosition(m.getNode()))
                 .map(RelationMember::getNode)

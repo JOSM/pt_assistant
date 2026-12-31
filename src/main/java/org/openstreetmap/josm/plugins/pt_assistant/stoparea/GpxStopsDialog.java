@@ -60,7 +60,7 @@ final class GpxStopsDialog {
     static JPanel panel(Model model, String problem) {
         JTable table = new JTable(model);
         // a name that is still being typed when OK is pressed counts
-        table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        table.putClientProperty("terminateEditOnFocusLost", true);
         table.setAutoCreateRowSorter(true);
         table.getColumnModel().getColumn(0).setMaxWidth(60);
         table.getColumnModel().getColumn(1).setPreferredWidth(230);

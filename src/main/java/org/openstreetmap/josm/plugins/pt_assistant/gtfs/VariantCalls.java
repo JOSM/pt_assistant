@@ -167,7 +167,7 @@ final class VariantCalls {
     private Call call(GtfsStop stop, GtfsStop previous, GtfsStop next) {
         OsmPrimitive nearest = GtfsOsmIntegrator.findMatchingPlatform(stop, platformsByRef, dataSet, profile, stops);
         if (stop == null || dataSet == null || !stop.hasValidCoords()
-            || nearest != null && refersTo(nearest, stop)) {
+            || (nearest != null && refersTo(nearest, stop))) {
             return new Call(stop, nearest, List.of());
         }
         List<OsmPrimitive> around = platformsAround(stop);
@@ -363,7 +363,7 @@ final class VariantCalls {
         double bestMetres = ROAD_METRES;
         for (Way way : dataSet.searchWays(GeometryUtils.bboxAround(platform, ROAD_METRES))) {
             if (!way.isUsable() || !way.hasKey("highway", "railway") || GtfsOsmIntegrator.isOsmPlatform(way)
-                || !mode.isEmpty() && !StopWayFinder.isWaySuitableForMode(mode, way)) {
+                || (!mode.isEmpty() && !StopWayFinder.isWaySuitableForMode(mode, way))) {
                 continue;
             }
             for (int i = 1; i < way.getNodesCount(); i++) {

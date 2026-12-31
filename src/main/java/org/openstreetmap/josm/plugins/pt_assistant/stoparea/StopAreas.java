@@ -210,7 +210,7 @@ final class StopAreas {
         Set<Doubt> out = new HashSet<>(excluded);
         List<Command> commands = new ArrayList<>();
         List<Relation> relations = new ArrayList<>();
-        Map<Area, Relation> made = new IdentityHashMap<>();
+        IdentityHashMap<Area, Relation> made = new IdentityHashMap<>();
         int created = 0;
         int completed = 0;
         int grouped = 0;
@@ -342,8 +342,8 @@ final class StopAreas {
                 boolean certain = unit.platforms.stream().anyMatch(p -> shareArea(p, position) || isPairInRoute(position, p));
                 boolean named = position.getName() != null && unit.name() != null;
                 boolean sameName = named && withoutPlatform(position.getName()).equalsIgnoreCase(unit.name());
-                if (certain && metres <= TOGETHER_METRES || unit.platforms.stream().anyMatch(p -> fitModes(position, p))
-                        && metres <= (sameName ? NAMED_PAIR_METRES : PAIR_METRES)) {
+                if ((certain && metres <= TOGETHER_METRES) || (unit.platforms.stream().anyMatch(p -> fitModes(position, p))
+                        && metres <= (sameName ? NAMED_PAIR_METRES : PAIR_METRES))) {
                     pairs.add(new Pair(unit, position, certain, metres));
                 }
             }
@@ -352,7 +352,7 @@ final class StopAreas {
         Set<Node> taken = new HashSet<>();
         for (Pair p : pairs) {
             // a tram and a bus can each have their own stop_position at one platform
-            if (p.certain() || p.unit().positions.isEmpty() && !taken.contains(p.position())) {
+            if (p.certain() || (p.unit().positions.isEmpty() && !taken.contains(p.position()))) {
                 p.unit().positions.add(p.position());
                 taken.add(p.position());
                 noteDoubt(p, pairs);
@@ -524,7 +524,7 @@ final class StopAreas {
 
     private void add(Area area, OsmPrimitive p, String role, String doubt) {
         // a stop_position for both directions can be in two relations, but nothing is taken from the ones that exist
-        if (area.existing != null && area.existing.getMemberPrimitives().contains(p) || !areasOf(p).isEmpty()
+        if ((area.existing != null && area.existing.getMemberPrimitives().contains(p)) || !areasOf(p).isEmpty()
                 || area.toAdd.putIfAbsent(p, role) != null) {
             return;
         }
@@ -553,7 +553,7 @@ final class StopAreas {
 
     static boolean isFurniture(OsmPrimitive p) {
         return p.hasTag("amenity", "bench", "waste_basket")
-            || p.hasTag("amenity", "shelter") && (!p.hasKey("shelter_type") || p.hasTag("shelter_type", "public_transport"));
+            || (p.hasTag("amenity", "shelter") && (!p.hasKey("shelter_type") || p.hasTag("shelter_type", "public_transport")));
     }
 
     private void addFurniture() {

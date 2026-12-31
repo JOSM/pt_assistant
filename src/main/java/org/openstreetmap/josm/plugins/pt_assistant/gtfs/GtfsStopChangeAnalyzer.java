@@ -576,8 +576,8 @@ public final class GtfsStopChangeAnalyzer {
         PlatformInName.Split split = platform.split(gtfsName);
         boolean move = split != null && platform.mappedToo();
         String name = gtfsName;
-        if (split != null && (move || !osmName.equalsIgnoreCase(gtfsName)
-            && (platform.toLocalRef() || osmName.equalsIgnoreCase(split.name())))) {
+        if (split != null && (move || (!osmName.equalsIgnoreCase(gtfsName)
+            && (platform.toLocalRef() || osmName.equalsIgnoreCase(split.name()))))) {
             name = split.name();
             if (!split.platform().equalsIgnoreCase(safe(tags.get("local_ref")))) {
                 edits.put("local_ref", split.platform());
@@ -590,7 +590,7 @@ public final class GtfsStopChangeAnalyzer {
             // a name of its own, which only loses the number
             edits.put("name", platform.nameOnly(osmName));
         }
-        if (!osmOpName.isEmpty() || move && !opNameKey.isEmpty()) {
+        if (!osmOpName.isEmpty() || (move && !opNameKey.isEmpty())) {
             edits.put(opNameKey, gtfsName);
         }
     }

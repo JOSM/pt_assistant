@@ -55,7 +55,7 @@ final class RoutePasses {
         private final List<Way> ways = new ArrayList<>();
         private final List<OsmPrimitive> stops = new ArrayList<>();
         /** The first and last way near a stop, or an empty array if it is not known which time it is passed. */
-        private final Map<OsmPrimitive, int[]> near = new IdentityHashMap<>();
+        private final IdentityHashMap<OsmPrimitive, int[]> near = new IdentityHashMap<>();
 
         Path(Relation route) {
             for (RelationMember m : route.getMembers()) {
@@ -116,7 +116,7 @@ final class RoutePasses {
                 Way next = way(i + 1);
                 if (next != null && next != w && next.containsNode(joint) && leavesAt(i, joint) && entersAt(i + 1, joint)) {
                     out.add(new Pass(i, i + 1, new Turn(w, w.isClosed() ? forward(i) : (Boolean) (w.lastNode() == joint),
-                        next, next.isClosed() || !next.isFirstLastNode(joint) ? forward(i + 1)
+                        next, (next.isClosed() || !next.isFirstLastNode(joint)) ? forward(i + 1)
                             : (Boolean) (next.firstNode() == joint))));
                 } else if (i == 0 && ways.size() > 1 && entersAt(i, joint)) {
                     // the route starts here: it only departs
@@ -139,7 +139,7 @@ final class RoutePasses {
 
         private boolean entersAt(int i, Node joint) {
             Way w = way(i);
-            Boolean forward = w.isClosed() || !w.isFirstLastNode(joint) ? null : forward(i);
+            Boolean forward = (w.isClosed() || !w.isFirstLastNode(joint)) ? null : forward(i);
             return forward == null || (forward ? w.firstNode() : w.lastNode()) == joint;
         }
 
@@ -182,7 +182,7 @@ final class RoutePasses {
         }
     }
 
-    private final Map<Relation, Path> paths = new IdentityHashMap<>();
+    private final IdentityHashMap<Relation, Path> paths = new IdentityHashMap<>();
 
     /** Returns the direction that a oneway street or a roundabout is driven in, or null. */
     static Boolean onewayForward(Way w) {

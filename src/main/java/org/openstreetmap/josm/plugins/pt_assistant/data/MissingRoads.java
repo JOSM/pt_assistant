@@ -124,7 +124,7 @@ final class MissingRoads {
 
     private void growFrom(Set<Node> reached) {
         boolean grown = false;
-        while (!waiting.isEmpty() || grown && !pieces.isEmpty()) {
+        while (!waiting.isEmpty() || (grown && !pieces.isEmpty())) {
             Set<Node> goals = new LinkedHashSet<>();
             waiting.values().forEach(goals::addAll);
             pieces.forEach(goals::addAll);

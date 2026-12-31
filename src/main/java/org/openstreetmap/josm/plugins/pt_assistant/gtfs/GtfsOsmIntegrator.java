@@ -377,7 +377,7 @@ public final class GtfsOsmIntegrator {
             }
             for (String part : raw.split(";")) {
                 String ref = part.trim();
-                if (ref.isEmpty() || !uniqueRef && ref.equals(own) && !ref.equals(stop.getStopId())) {
+                if (ref.isEmpty() || (!uniqueRef && ref.equals(own) && !ref.equals(stop.getStopId()))) {
                     continue;
                 }
                 any = true;

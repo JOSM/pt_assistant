@@ -57,7 +57,7 @@ class ChoicePage implements WizardPage {
         panel.setBorder(BorderFactory.createEmptyBorder(4, 4, 4, 4));
         panel.add(WizardDialog.text(intro), GBC.eol().fill(GBC.HORIZONTAL));
         for (Item item : items) {
-            JCheckBox box = new JCheckBox(item.label(), item.present() || suggest && item.canChange());
+            JCheckBox box = new JCheckBox(item.label(), item.present() || (suggest && item.canChange()));
             box.setEnabled(item.canChange());
             JTextArea description = WizardDialog.text(item.description());
             description.setBorder(BorderFactory.createEmptyBorder(0, 30, 6, 8));

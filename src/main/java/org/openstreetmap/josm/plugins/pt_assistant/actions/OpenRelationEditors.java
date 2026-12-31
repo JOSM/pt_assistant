@@ -172,7 +172,7 @@ public final class OpenRelationEditors {
     private abstract static class MembersCommand extends Command {
         private final List<Editor> editors;
         /** The members of each editor before and after, for an undo that brings back exactly the first. */
-        private final Map<Editor, List<List<RelationMember>>> changed = new IdentityHashMap<>();
+        private final IdentityHashMap<Editor, List<List<RelationMember>>> changed = new IdentityHashMap<>();
 
         MembersCommand(List<Editor> editors, DataSet ds) {
             super(ds);
