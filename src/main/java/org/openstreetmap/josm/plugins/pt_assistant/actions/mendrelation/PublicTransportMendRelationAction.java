@@ -63,7 +63,6 @@ import javax.swing.SwingUtilities;
 import org.openstreetmap.josm.actions.AutoScaleAction;
 import org.openstreetmap.josm.actions.downloadtasks.DownloadOsmTask;
 import org.openstreetmap.josm.actions.downloadtasks.DownloadParams;
-import org.openstreetmap.josm.actions.relation.DownloadSelectedIncompleteMembersAction;
 import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SplitWayCommand;
@@ -85,7 +84,6 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.MapView;
 import org.openstreetmap.josm.gui.Notification;
-import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
@@ -382,14 +380,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     @Override
     public void actionPerformed(ActionEvent e) {
-        turnByTurn = false;
-        if (relation.hasIncompleteMembers()) {
-            downloadIncompleteRelations();
-            new Notification(tr("Downloading incomplete relation members. Please wait until the download has finished."))
-                    .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(3600).show();
-        } else {
-            initialise();
-        }
+        initialise();
     }
 
     public void initialise() {
@@ -3300,29 +3291,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         subList.clear();
         subList.addAll(sorted);
         memberTableModel.fireTableDataChanged();
-    }
-
-    private void downloadIncompleteRelations() {
-        List<Relation> parents = Collections.singletonList(relation);
-
-        Future<?> future = MainApplication.worker
-                .submit(new DownloadRelationMemberTask(parents,
-                        Utils.filteredCollection(DownloadSelectedIncompleteMembersAction
-                                .buildSetOfIncompleteMembers(new ArrayList<>(parents)), OsmPrimitive.class),
-                        MainApplication.getLayerManager().getEditLayer()));
-
-        MainApplication.worker.submit(() -> {
-            try {
-                NotificationUtils.downloadWithNotifications(future, tr("Incomplete relations"));
-                SwingUtilities.invokeLater(() -> {
-                    if (!abort) {
-                        initialise();
-                    }
-                });
-            } catch (InterruptedException | ExecutionException e1) {
-                Logging.error(e1);
-            }
-        });
     }
 
     int findNumberOfCommonNodes(Way way, Way previousWay) {
@@ -7059,6 +7027,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         defaultStates();
         nextIndex = false;
         abort = true;
+        if (MainApplication.getMap() != null) {
+            MainApplication.getMap().mapView.removeKeyListener(choiceKeys);
+        }
+        choiceKeys = null;
         removeTemporarylayers();
         finishJournal(tr("it was stopped before the end of the route"));
     }

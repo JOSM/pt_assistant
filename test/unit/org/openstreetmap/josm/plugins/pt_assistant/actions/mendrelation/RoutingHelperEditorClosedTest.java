@@ -141,6 +141,15 @@ class RoutingHelperEditorClosedTest {
     }
 
     @Test
+    void aStoppedHelperDoesNotListenToTheKeys() throws Exception {
+        RoutingHelperHarness h = helper();
+        KeyListener keys = new KeyAdapter() { };
+        h.listenForChoice(keys);
+        h.stop();
+        assertFalse(List.of(MainApplication.getMap().mapView.getKeyListeners()).contains(keys));
+    }
+
+    @Test
     void withoutDownloadsTheRemovalIsAskedOnce() throws Exception {
         RoutingHelperHarness h = helper();
         h.asksBeforeRemoval = true;
