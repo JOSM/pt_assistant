@@ -14,6 +14,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /**
  * Which ways of a bicycle, foot or horse route are taken in both directions, and which only on the way there or on the
@@ -45,6 +46,8 @@ public final class ThereAndBack {
         NOT_DOWNLOADED,
         /** It has no role, but it can only be taken in one direction. */
         ROLE_MISSING,
+        /** It is listed twice, for the way there and for the way back, although one time without a role is enough. */
+        ROLE_NOT_NEEDED,
         /** Its role says that it is taken against its oneway direction. */
         AGAINST_ONEWAY,
         /** It does not touch the way before it, or, where the directions part, the one before it in the same direction. */
@@ -60,8 +63,8 @@ public final class ThereAndBack {
      *
      * @param there the indices of the members of the way there, in the order in which they are taken
      * @param back those of the way back, in the order in which they are listed: the last one is taken first
-     * @param part where the directions part; null if the route starts with this stretch
-     * @param join where they join again; null if they do not
+     * @param part where the directions part, for a ring one of its nodes; null if the route starts with this stretch
+     * @param join where they join again, for a ring the node where the way there reaches it; null if they do not
      */
     public record Split(List<Integer> there, List<Integer> back, Node part, Node join) {
     }
@@ -75,7 +78,7 @@ public final class ThereAndBack {
     public record Step(Way way, Node from) {
         /** Returns the node where the way is left. */
         public Node to() {
-            return from.equals(way.firstNode()) ? way.lastNode() : way.firstNode();
+            return WayUtils.getOtherNode(way, from);
         }
 
         String role() {
@@ -185,16 +188,16 @@ public final class ThereAndBack {
     private int readSplit(int first) {
         Set<Node> before = at;
         Step firstStep = step(members.get(first));
-        Node part = before == null ? null : before.contains(firstStep.from()) ? firstStep.from()
-            : before.contains(firstStep.to()) ? firstStep.to() : null;
+        // a ring can be left and reached again at different nodes: then the directions part on all of it
+        Set<Node> part = before == null ? null : partOf(before, firstStep);
         if (before != null && part == null) {
             add(first, Problem.NOT_CONNECTED);
         }
         List<Integer> there = new ArrayList<>();
         List<Integer> back = new ArrayList<>();
         // the way there grows from its end, the way back, which is listed the other way round, from its start
-        Node thereEnd = part == null ? firstStep.from() : part;
-        Node backStart = thereEnd;
+        Set<Node> thereEnd = part == null ? entries(firstStep) : part;
+        Set<Node> backStart = thereEnd;
         int i = first;
         for (; i < members.size() && !joined(there, back, thereEnd, backStart); i++) {
             RelationMember member = members.get(i);
@@ -206,48 +209,98 @@ public final class ThereAndBack {
                 break;
             }
             Step step = step(member);
-            if (step.from().equals(thereEnd) && (there.isEmpty() || !step.to().equals(backStart))) {
+            if (touch(entries(step), thereEnd) && (there.isEmpty() || !touch(exits(step), backStart))) {
                 there.add(i);
-                thereEnd = step.to();
+                thereEnd = exits(step);
                 uses[i] = Use.THERE;
             } else {
                 // a route can also start with this stretch, at two places that are not the same
-                if (!step.to().equals(backStart) && (part != null || !back.isEmpty())) {
+                if (!touch(exits(step), backStart) && (part != null || !back.isEmpty())) {
                     add(i, Problem.NOT_CONNECTED);
                 }
                 back.add(i);
-                backStart = step.from();
+                backStart = entries(step);
                 uses[i] = Use.BACK;
             }
             if (bicycle && isAgainstOneway(step)) {
                 add(i, Problem.AGAINST_ONEWAY);
             }
         }
-        boolean joined = joined(there, back, thereEnd, backStart);
         // what comes next is not known if it is not downloaded, and there is nothing to join at the end of the route
         boolean goesOn = i < members.size() && isKnownWay(members.get(i));
+        boolean joined = joined(there, back, thereEnd, backStart)
+            || goesOn && !there.isEmpty() && !back.isEmpty() && joinOnRing(members.get(i), thereEnd, backStart);
         if (!joined && goesOn && back.isEmpty()) {
             // a route can go around in a circle and come back where it was
-            if (before != null && !thereEnd.equals(part)) {
+            if (before != null && (part == null || !touch(thereEnd, part))) {
                 add(first, Problem.NO_WAY_BACK);
             }
         } else if (!joined && !back.isEmpty() && (goesOn || i == members.size())) {
             add(back.get(back.size() - 1), Problem.NOT_JOINED);
         }
-        splits.add(new Split(List.copyOf(there), List.copyOf(back), part, joined ? thereEnd : null));
-        at = new HashSet<>(Set.of(thereEnd));
-        if (!joined && !back.isEmpty()) {
-            at.add(backStart);
+        findTakenBothWays(there, back);
+        splits.add(new Split(List.copyOf(there), List.copyOf(back), part == null ? null : anyOf(part),
+            joined ? anyOf(thereEnd) : null));
+        at = new HashSet<>(thereEnd);
+        if (!back.isEmpty()) {
+            at.addAll(backStart);
         }
         return i;
+    }
+
+    /** Returns where the directions part: a node, or the ring before the first way; null if that way does not touch it. */
+    private static Set<Node> partOf(Set<Node> before, Step first) {
+        if (!touch(before, entries(first)) && !touch(before, exits(first))) {
+            return null;
+        }
+        // only a ring can be left at more than two nodes
+        if (before.size() > 2) {
+            return before;
+        }
+        Set<Node> part = new HashSet<>(touch(before, entries(first)) ? entries(first) : exits(first));
+        part.retainAll(before);
+        return part;
+    }
+
+    private static boolean joinOnRing(RelationMember next, Set<Node> thereEnd, Set<Node> backStart) {
+        Way ring = next.getWay();
+        return ring.isClosed() && thereEnd.stream().anyMatch(ring::containsNode) && backStart.stream().anyMatch(ring::containsNode);
+    }
+
+    /** A way that is taken there as well as back needs no role, and has its place among the ways that are taken both ways. */
+    private void findTakenBothWays(List<Integer> there, List<Integer> back) {
+        for (int i : there) {
+            for (int j : back) {
+                if (members.get(i).getWay().equals(members.get(j).getWay())) {
+                    add(i, Problem.ROLE_NOT_NEEDED);
+                    add(j, Problem.ROLE_NOT_NEEDED);
+                }
+            }
+        }
+    }
+
+    private static Set<Node> entries(Step step) {
+        return step.way().isClosed() ? ends(step.way()) : Set.of(step.from());
+    }
+
+    private static Set<Node> exits(Step step) {
+        return step.way().isClosed() ? ends(step.way()) : Set.of(step.to());
+    }
+
+    private static boolean touch(Set<Node> one, Set<Node> other) {
+        return !Collections.disjoint(one, other);
+    }
+
+    private static Node anyOf(Set<Node> nodes) {
+        return nodes.iterator().next();
     }
 
     private static boolean isKnownWay(RelationMember member) {
         return RouteUtils.isRouteWayMember(member) && isKnown(member);
     }
 
-    private static boolean joined(List<Integer> there, List<Integer> back, Node thereEnd, Node backStart) {
-        return !there.isEmpty() && !back.isEmpty() && thereEnd.equals(backStart);
+    private static boolean joined(List<Integer> there, List<Integer> back, Set<Node> thereEnd, Set<Node> backStart) {
+        return !there.isEmpty() && !back.isEmpty() && touch(thereEnd, backStart);
     }
 
     private static Step step(RelationMember member) {

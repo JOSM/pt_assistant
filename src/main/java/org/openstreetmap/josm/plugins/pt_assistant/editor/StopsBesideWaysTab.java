@@ -54,7 +54,6 @@ import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
-import javax.swing.event.TableModelListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellRenderer;
@@ -195,30 +194,10 @@ public final class StopsBesideWaysTab extends JPanel {
     }
 
     static StopsBesideWaysTab install(IRelationEditorActionAccess access) {
-        try {
+        return MemberPage.install(access, SHOWN, tr("Ways and Stops"), tr("The stops next to the ways they are on"), () -> {
             Original original = Original.of(access);
-            if (original == null) {
-                Logging.warn("PT Assistant: this relation editor has another layout, so there is no tab with the stops");
-                return null;
-            }
-            StopsBesideWaysTab tab = new StopsBesideWaysTab(access, original);
-            JTabbedPane tabs = original.tabs();
-            new MemberPage(tabs, original.page()).addTab(tr("Ways and Stops"), tab, tr("The stops next to the ways they are on"));
-            tabs.addChangeListener(e -> {
-                tab.takeParts();
-                if (tabs.isShowing() && (tabs.getSelectedComponent() == tab || tabs.getSelectedComponent() == original.page())) {
-                    SHOWN.put(tabs.getSelectedComponent() == tab);
-                }
-            });
-            if (SHOWN.get()) {
-                tabs.setSelectedComponent(tab);
-            }
-            return tab;
-        } catch (RuntimeException e) {
-            // the editor itself must go on working
-            Logging.error(e);
-            return null;
-        }
+            return original == null ? null : new StopsBesideWaysTab(access, original);
+        }, StopsBesideWaysTab::takeParts);
     }
 
     /**

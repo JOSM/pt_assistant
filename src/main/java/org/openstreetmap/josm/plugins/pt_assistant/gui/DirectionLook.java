@@ -28,6 +28,15 @@ public final class DirectionLook {
         };
     }
 
+    /** Returns the colour on the map of a selected way that is taken like this. */
+    public static Color selectedColour(Use use) {
+        return switch (use) {
+            case THERE -> Color.YELLOW;
+            case BACK -> new Color(128, 0, 128);
+            case BOTH, OTHER -> Color.GREEN;
+        };
+    }
+
     /**
      * Returns this background with some of the colour in it for a way that is only taken there or back, so that a text on
      * it can still be read; those that are taken both ways stay as they are, so that the others stand out.
@@ -74,6 +83,7 @@ public final class DirectionLook {
         return switch (problem) {
             case NOT_DOWNLOADED -> tr("not downloaded");
             case ROLE_MISSING -> tr("needs a role");
+            case ROLE_NOT_NEEDED -> tr("needs no role");
             case AGAINST_ONEWAY -> tr("against the oneway direction");
             case NOT_CONNECTED -> tr("not connected");
             case NO_WAY_BACK -> tr("no way back");
@@ -87,6 +97,8 @@ public final class DirectionLook {
             case NOT_DOWNLOADED -> tr("This way is not downloaded, so nothing can be said about it.");
             case ROLE_MISSING -> tr("This way can only be taken in one direction, so it belongs to the way there or to the way "
                 + "back, and needs the role forward or backward. The other direction needs other ways.");
+            case ROLE_NOT_NEEDED -> tr("This way is listed for the way there and for the way back. It is taken in both "
+                + "directions, so list it once, without a role.");
             case AGAINST_ONEWAY -> tr("With this role the way is taken against its oneway direction.");
             case NOT_CONNECTED -> tr("This way does not touch the one before it in the same direction.");
             case NO_WAY_BACK -> tr("The route only goes in one direction from here. Add the way back after the way there, or remove "
