@@ -70,19 +70,21 @@ public final class ThereAndBack {
     }
 
     /**
-     * A way that is taken from one of its ends to the other.
+     * A way that is taken from one place to another.
      *
      * @param way the way
      * @param from the node where it is entered
+     * @param to the node where it is left
      */
-    public record Step(Way way, Node from) {
-        /** Returns the node where the way is left. */
-        public Node to() {
-            return WayUtils.getOtherNode(way, from);
+    public record Step(Way way, Node from, Node to) {
+        /** A way that is taken from one of its ends to the other. */
+        public Step(Way way, Node from) {
+            this(way, from, WayUtils.getOtherNode(way, from));
         }
 
         String role() {
-            return from.equals(way.firstNode()) ? FORWARD : BACKWARD;
+            // a ring can be entered anywhere, and is taken in the direction in which it is drawn
+            return way.isClosed() || from.equals(way.firstNode()) ? FORWARD : BACKWARD;
         }
     }
 
@@ -351,7 +353,7 @@ public final class ThereAndBack {
     }
 
     private static boolean isSame(Step there, Step back) {
-        return there.way().equals(back.way()) && there.from().equals(back.to());
+        return there.way().equals(back.way()) && (there.way().isClosed() || there.from().equals(back.to()));
     }
 
     private static void addSplit(List<RelationMember> members, List<Step> there, List<Step> back) {

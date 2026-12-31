@@ -142,8 +142,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private static final DownloadParams DEFAULT_DOWNLOAD_PARAMS = new DownloadParams();
     private static final String ONEWAY_CONFLICT = "vehicle travels against oneway restriction";
 
-    private static final Color CURRENT_WAY_COLOR = new Color(255, 255, 255, 190);
-    private static final Color NEXT_WAY_COLOR = new Color(169, 169, 169, 210);
+    static final Color CURRENT_WAY_COLOR = new Color(255, 255, 255, 190);
+    static final Color NEXT_WAY_COLOR = new Color(169, 169, 169, 210);
 
     Relation relation;
     MemberTableModel memberTableModel;
@@ -187,7 +187,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     Node previousCurrentNode = null;
     AbstractMapViewPaintable temporaryLayer = null;
     /** The listener for the keys of the choices that are shown, or that were shown last. */
-    private KeyListener choiceKeys;
+    KeyListener choiceKeys;
     /** Whether the relation editor was closed: from then on the helper shows nothing any more. */
     private boolean editorClosed;
     String notice = null;
@@ -4499,20 +4499,21 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * know, and nodes asked about before are left out.
      */
     static List<Node> undownloadedNodes(Way white, Way grey, Set<Node> askedAlready) {
-        List<Node> out = new ArrayList<>();
         if (white == null || white.getDataSet() == null) {
-            return out;
+            return new ArrayList<>();
         }
-        Area area = white.getDataSet().getDataSourceArea();
-        for (Way way : grey == null || grey == white ? List.of(white) : List.of(white, grey)) {
-            for (Node node : way.getNodes()) {
-                if (!node.isNew() && node.isLatLonKnown() && !askedAlready.contains(node) && !out.contains(node)
-                        && (area == null || !area.contains(node.lon(), node.lat()))) {
-                    out.add(node);
-                }
-            }
+        List<Node> nodes = new ArrayList<>(white.getNodes());
+        if (grey != null && grey != white) {
+            nodes.addAll(grey.getNodes());
         }
-        return out;
+        return undownloaded(white.getDataSet(), nodes, askedAlready);
+    }
+
+    /** Returns which of these nodes the server knows, lie where nothing was downloaded yet, and were not asked for before. */
+    static List<Node> undownloaded(DataSet data, Collection<Node> nodes, Set<Node> askedAlready) {
+        Area area = data.getDataSourceArea();
+        return nodes.stream().distinct().filter(node -> !node.isNew() && node.isLatLonKnown() && !askedAlready.contains(node)
+            && (area == null || !area.contains(node.lon(), node.lat()))).collect(Collectors.toCollection(ArrayList::new));
     }
 
     /** Returns the Overpass query for all the ways that have one of {@code nodes}, with their nodes. */
@@ -5466,7 +5467,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         MainApplication.getMap().mapView.addKeyListener(keyListener);
     }
 
-    private void removeKeyListenerAndTemporaryLayer(KeyListener keyListener) {
+    void removeKeyListenerAndTemporaryLayer(KeyListener keyListener) {
         MainApplication.getMap().mapView.removeKeyListener(keyListener);
         MainApplication.getMap().mapView.removeTemporaryLayer(temporaryLayer);
         hideChoices();
@@ -5640,6 +5641,14 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
         };
 
+        List<ChoiceOption> own = choicesOfMode().stream().map(option -> {
+            Runnable chosen = () -> {
+                removeKeyListenerAndTemporaryLayer(keyListener);
+                option.onSelect().run();
+            };
+            mapKeyActions().put(option.key(), chosen);
+            return new ChoiceOption(option.key(), option.label(), option.badgeColor(), chosen);
+        }).toList();
         char duplicatesKey = duplicatesKey(numeric, allowedCharacters);
         // the key can differ from one choice to the next
         mapKeyActions().remove('6');
@@ -5707,6 +5716,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }));
         }
         actionOptions.addAll(extraActions);
+        actionOptions.addAll(own);
         if (duplicates > 0) {
             actionOptions.add(new ChoiceOption(duplicatesKey, trn("Remove {0} duplicate", "Remove {0} duplicates",
                 duplicates, duplicates), null, mapKeyActions().get(duplicatesKey)));
@@ -5715,11 +5725,21 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         showInEditor(currentIndex);
         actionOptions.add(new ChoiceOption('\u238B', tr("Cancel"), null, () -> onEscapeKeyPressed(keyListener)));
 
-        RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(infoText, variantOptions, actionOptions,
-            journal()));
+        RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(infoText == null ? hintOfMode() : infoText,
+            variantOptions, actionOptions, journal()));
         MainApplication.getMap().mapView.requestFocus();
         listenForChoice(keyListener);
         return keyListener;
+    }
+
+    /** Returns what else can be chosen for this kind of route, with keys that no other choice has. */
+    List<ChoiceOption> choicesOfMode() {
+        return List.of();
+    }
+
+    /** Returns what to tell the mapper of this kind of route while a way is chosen, if there is nothing more urgent; or null. */
+    String hintOfMode() {
+        return null;
     }
 
     /**
@@ -5733,7 +5753,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** Keys of buttons that are offered with every choice, beside those of the choice itself. */
     private Map<Character, Runnable> mapKeyActions;
 
-    private Map<Character, Runnable> mapKeyActions() {
+    Map<Character, Runnable> mapKeyActions() {
         if (mapKeyActions == null) {
             mapKeyActions = new HashMap<>();
         }
@@ -5908,6 +5928,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         );
     }
 
+    /** Shows the ways that a question is about: close up, and then one step out. */
+    static void zoomCloseTo(Collection<? extends OsmPrimitive> ways) {
+        if (GuidedZoom.enabled() && !ways.isEmpty()) {
+            GuidedZoom.start(ways, 1);
+        } else {
+            AutoScaleAction.zoomTo(ways);
+        }
+    }
+
     void displayWaysToRemove(List<Integer> wayIndices) {
 
         // find the letters of the fix variants:
@@ -5948,11 +5977,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             waysToZoom.add(members.get(i).getWay());
         }
 
-        if (GuidedZoom.enabled() && !waysToZoom.isEmpty()) {
-            GuidedZoom.start(waysToZoom, 1); // the ways to remove, and one step out
-        } else {
-            AutoScaleAction.zoomTo(waysToZoom);
-        }
+        zoomCloseTo(waysToZoom);
 
         // display the fix variants:
         temporaryLayer = MendRelationOverlay.removeLayer(removal, () -> currentWay, CURRENT_WAY_COLOR);
@@ -6379,7 +6404,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * @param split makes the command, once the members are saved; it can be null
      * @return the command, which was carried out
      */
-    final SplitWayCommand splitMember(Supplier<SplitWayCommand> split) {
+    SplitWayCommand splitMember(Supplier<SplitWayCommand> split) {
         save();
         boolean inStep = inStepWithEditor();
         List<RelationMember> rows = editorRows();
@@ -6398,7 +6423,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      *
      * @param before the last command before the splits; null if there was none
      */
-    private void undoSplits(Command before) {
+    void undoSplits(Command before) {
         // without unsaved changes the editor follows the relation back
         reloadEditor();
         List<Command> commands = UndoRedoHandler.getInstance().getUndoCommands();
@@ -7024,6 +7049,11 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     private void onEscapeKeyPressed(final KeyListener source) {
         MainApplication.getMap().mapView.removeKeyListener(source);
+        pause();
+    }
+
+    /** Stops the walk where it is; starting the helper again goes on from there. */
+    void pause() {
         nextIndex = false;
         shorterRoutes = false;
         setEnable = true;
