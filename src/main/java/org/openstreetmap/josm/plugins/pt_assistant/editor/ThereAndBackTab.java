@@ -48,8 +48,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.gui.DirectionLook;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /**
- * A tab in JOSM's relation editor for a bicycle, foot or horse route. Ways that are taken in both directions go over the
- * whole width; where the directions part, the way there is on the left and the way back on the right. The members are
+ * A tab in JOSM's relation editor for a bicycle, foot or horse route. Ways that are taken in both directions are in the
+ * middle, over the whole width; where the directions part, the way there is on the left and the way back on the right. The members are
  * edited in the first tab, where the roles get the same colours.
  */
 public final class ThereAndBackTab extends JPanel {
@@ -296,7 +296,7 @@ public final class ThereAndBackTab extends JPanel {
             setForeground(chosen ? t.getSelectionForeground() : !known ? Color.GRAY
                 : member >= 0 && !route().problems(member).isEmpty() ? DirectionLook.warning(background) : t.getForeground());
             setFont(place ? t.getFont().deriveFont(Font.ITALIC) : t.getFont());
-            setHorizontalAlignment(place ? SwingConstants.CENTER : SwingConstants.LEADING);
+            setHorizontalAlignment(r.isWhole() ? SwingConstants.CENTER : SwingConstants.LEADING);
             setBorder(BorderFactory.createCompoundBorder(
                 BorderFactory.createMatteBorder(0, 5, 0, 0, use == Use.OTHER || !known ? t.getBackground() : DirectionLook.colour(use)),
                 BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 0, 1, 0, t.getGridColor()),
