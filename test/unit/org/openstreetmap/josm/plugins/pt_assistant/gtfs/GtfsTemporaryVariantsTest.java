@@ -15,6 +15,8 @@ import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -161,6 +163,47 @@ class GtfsTemporaryVariantsTest {
                 assertFalse(s.isShortLived(100000));
             }
         }
+    }
+
+    @Test
+    void theHoursAfterMidnightBelongToTheDayOfService() throws Exception {
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement()) {
+            copy(stmt, "routes", "SELECT 'r1' AS route_id, '7' AS route_short_name, 'Line' AS route_long_name, 3 AS route_type");
+            copy(stmt, "trips", "SELECT 't' || n AS trip_id, 'r1' AS route_id, 'mofr' AS service_id, '' AS shape_id, "
+                + "'End' AS trip_headsign FROM range(5, 25) t(n)");
+            // each hour from 05:00, the last one at 24:00
+            copy(stmt, "stop_times", "SELECT 't' || n AS trip_id, 's1' AS stop_id, 1 AS stop_sequence, "
+                + "n || ':00:00' AS departure_time, n || ':00:00' AS arrival_time FROM range(5, 25) t(n) "
+                + "UNION ALL SELECT 't' || n, 's2', 2, n || ':20:00', n || ':20:00' FROM range(5, 25) t(n)");
+            copy(stmt, "stops", "SELECT 's1' AS stop_id, '1' AS stop_code, 'A' AS stop_name, 51.21 AS stop_lat, 4.40 AS stop_lon "
+                + "UNION ALL SELECT 's2', '2', 'B', 51.22, 4.41");
+            // Monday 7 to Friday 11 December 2026
+            copy(stmt, "calendar_dates", "SELECT 'mofr' AS service_id, CAST(20261200 + n AS VARCHAR) AS date, "
+                + "1 AS exception_type FROM range(7, 12) t(n)");
+        }
+        DuckDbGtfsFeed feed = new DuckDbGtfsFeed(tempDir);
+        GtfsVariantSchedule schedule = feed.loadSchedules(List.of("r1"), feed.loadStopPatterns(List.of("r1"), false, 1)).get(0);
+        assertEquals("Mo-Fr 05:00-00:20", schedule.getOpeningHours());
+    }
+
+    @Test
+    void openingHoursOfNightTrips() {
+        assertEquals("Mo-Fr 05:00-00:20", hours(5, 300, 480, 660, 840, 1020, 1200, 1380, 1460));
+        // the feed has the trips after midnight on the next day
+        assertEquals("Mo-Su 05:00-00:20", hours(7, 20, 300, 480, 660, 840, 1020, 1200, 1380));
+        // trips that start after midnight only
+        assertEquals("Tu-Sa 00:30-02:00", hours(5, 1470, 1560));
+        assertEquals("Mo 05:00-08:00; Tu-Fr 00:30-08:00; Sa 00:30-02:30", hours(5, 300, 480, 1470, 1590));
+        assertEquals("Mo-Su 23:00-04:00", hours(7, 1380, 1500, 1680));
+        assertEquals("Mo-Su 05:00-24:00", hours(7, 300, 480, 660, 840, 1020, 1200, 1380, 1440));
+        assertEquals("Mo-Su 00:00-24:00", hours(7, 0, 180, 360, 540, 720, 900, 1080, 1260, 1439, 1500));
+        assertEquals("", hours(0, 300));
+    }
+
+    /** Returns the opening hours for the same minutes on the first days of the week. */
+    private static String hours(int days, Integer... minutes) {
+        return GtfsScheduleAnalyzer.formatOpeningHours(IntStream.range(0, 7)
+            .mapToObj(d -> d < days ? Set.of(minutes) : Set.<Integer>of()).toList());
     }
 
     private void copy(Statement stmt, String table, String select) throws Exception {

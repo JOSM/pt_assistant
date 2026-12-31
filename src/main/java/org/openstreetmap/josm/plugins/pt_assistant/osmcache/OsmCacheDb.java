@@ -236,17 +236,17 @@ public final class OsmCacheDb {
 
     /**
      * Has the GTFS variants read from the feed again if they were stored when each terminus bay still had opening
-     * hours of its own.
+     * hours of its own, or with the hours after midnight on the wrong day.
      */
     private static void readTripVariantsAgainOnce(Connection conn) throws SQLException {
         try (Statement st = conn.createStatement()) {
-            try (ResultSet rs = st.executeQuery("SELECT 1 FROM cache_meta WHERE key = 'trip_variant_bays'")) {
+            try (ResultSet rs = st.executeQuery("SELECT 1 FROM cache_meta WHERE key = 'trip_variant_hours'")) {
                 if (rs.next()) {
                     return;
                 }
             }
             st.execute("DELETE FROM gtfs_trip_variant_route");
-            st.execute("INSERT INTO cache_meta VALUES ('trip_variant_bays', '1')");
+            st.execute("INSERT INTO cache_meta VALUES ('trip_variant_hours', '1')");
         }
     }
 
