@@ -19,6 +19,8 @@ import java.util.Map.Entry;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import org.openstreetmap.josm.data.osm.BBox;
+import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
@@ -853,25 +855,15 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         if (!takeAllStopRefLabelsDue()) {
             return;
         }
-        Collection<Relation> allRelations = null;
-        if (MainApplication.getLayerManager().getEditLayer() != null
-                && MainApplication.getLayerManager().getEditLayer().getDataSet() != null)
-            allRelations = MainApplication.getLayerManager().getEditLayer().getDataSet().getRelations();
-
-        if (allRelations != null) {
-            java.util.Set<OsmPrimitive> drawnStops = new java.util.HashSet<>();
-            for (Relation rel : allRelations) {
-                for (RelationMember rm : rel.getMembers()) {
-                    if (PTStop.isPTStop(rm) || (rm.getMember().isIncomplete()
-                            && (rm.isNode() || rm.hasRole(PUBLIC_TRANSPORT_NODE_ROLES)))) {
-                        if ((PTStop.isPTStopPosition(rm) || PTStop.isPTPlatform(rm))
-                                && drawnStops.add(rm.getMember())) {
-                            drawStopLabel(rm.getMember());
-                        }
-                    }
-                }
-            }
+        DataSet data = MainApplication.getLayerManager().getEditDataSet();
+        if (data != null) {
+            stopsIn(data, mv.getState().getViewArea().getLatLonBoundsBox().toBBox()).forEach(this::drawStopLabel);
         }
+    }
+
+    /** Returns the stops and platforms in a box: the labels off screen need not be made. */
+    static List<OsmPrimitive> stopsIn(DataSet data, BBox box) {
+        return data.searchPrimitives(box).stream().filter(p -> PTStop.isPTStop(new RelationMember("", p))).toList();
     }
 
     private void drawCycleRoute(Relation r) {
