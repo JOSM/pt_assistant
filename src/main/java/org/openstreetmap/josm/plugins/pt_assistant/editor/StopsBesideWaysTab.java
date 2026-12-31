@@ -54,7 +54,6 @@ import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
-import javax.swing.event.TableModelEvent;
 import javax.swing.event.TableModelListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.JTableHeader;
@@ -148,7 +147,8 @@ public final class StopsBesideWaysTab extends JPanel {
         static Original of(IRelationEditorActionAccess access) {
             JSplitPane horizontal = ancestor(JSplitPane.class, access.getMemberTable());
             JSplitPane vertical = horizontal == null ? null : ancestor(JSplitPane.class, horizontal);
-            JTabbedPane tabs = vertical == null ? null : ancestor(JTabbedPane.class, vertical);
+            MemberPage page = vertical == null ? null : MemberPage.of(vertical);
+            JTabbedPane tabs = page == null ? null : page.tabs();
             Container role = access.getTextFieldRole().getParent();
             if (tabs == null || role == null || !(horizontal.getLeftComponent() instanceof JPanel panel)
                     || role.getParent() != panel || !(panel.getLayout() instanceof GridBagLayout)) {
@@ -156,11 +156,7 @@ public final class StopsBesideWaysTab extends JPanel {
             }
             JToolBar tools = first(JToolBar.class, panel);
             JToolBar selectionTools = first(JToolBar.class, (Container) horizontal.getRightComponent());
-            Component page = vertical;
-            while (page.getParent() != tabs) {
-                page = page.getParent();
-            }
-            return tools == null || selectionTools == null ? null : new Original(tabs, page, vertical,
+            return tools == null || selectionTools == null ? null : new Original(tabs, page.page(), vertical,
                 vertical.getTopComponent(), horizontal, panel, role, tools, selectionTools, EditorTopRow.of(tabs));
         }
 
@@ -186,24 +182,10 @@ public final class StopsBesideWaysTab extends JPanel {
      * @param access the editor
      */
     public static void addTo(IRelationEditorActionAccess access) {
-        if (RouteUtils.isVersionTwoPTRoute(EditorTags.of(access))) {
-            // the editor makes its tabs after its buttons
-            SwingUtilities.invokeLater(() -> install(access));
-            return;
-        }
-        access.getTagModel().addTableModelListener(new TableModelListener() {
-            @Override
-            public void tableChanged(TableModelEvent e) {
-                if (RouteUtils.isVersionTwoPTRoute(EditorTags.of(access))) {
-                    access.getTagModel().removeTableModelListener(this);
-                    // the table with the tags first has to be ready with this change
-                    SwingUtilities.invokeLater(() -> installWhileEditing(access));
-                }
-            }
-        });
+        EditorTags.once(access, RouteUtils::isVersionTwoPTRoute, () -> installWhileEditing(access));
     }
 
-    /** Adds the tab while the tags are being edited, which can go on if the tags move to the tab. */
+    /** Adds the tab; if the tags are being edited, that can go on when the tags move to the tab. */
     private static void installWhileEditing(IRelationEditorActionAccess access) {
         Component focused = KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner();
         StopsBesideWaysTab tab = install(access);
@@ -221,8 +203,7 @@ public final class StopsBesideWaysTab extends JPanel {
             }
             StopsBesideWaysTab tab = new StopsBesideWaysTab(access, original);
             JTabbedPane tabs = original.tabs();
-            int index = tabs.indexOfComponent(original.page()) + 1;
-            tabs.insertTab(tr("Ways and Stops"), null, tab, tr("The stops next to the ways they are on"), index);
+            new MemberPage(tabs, original.page()).addTab(tr("Ways and Stops"), tab, tr("The stops next to the ways they are on"));
             tabs.addChangeListener(e -> {
                 tab.takeParts();
                 if (tabs.isShowing() && (tabs.getSelectedComponent() == tab || tabs.getSelectedComponent() == original.page())) {
@@ -255,6 +236,8 @@ public final class StopsBesideWaysTab extends JPanel {
         JTabbedPane tabs = Original.ancestor(JTabbedPane.class, table);
         if (tabs != null && tabs.getSelectedComponent() instanceof StopsBesideWaysTab tab) {
             tab.showAround(member);
+        } else if (tabs != null && tabs.getSelectedComponent() instanceof ThereAndBackTab tab) {
+            tab.show(member);
         } else {
             table.makeMemberVisible(member);
         }

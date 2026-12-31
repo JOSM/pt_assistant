@@ -205,6 +205,7 @@ public class PTAssistantPlugin extends Plugin {
             public List<AbstractRelationEditorAction> getActions(IRelationEditorActionAccess editorAccess) {
                 org.openstreetmap.josm.plugins.pt_assistant.actions.OpenRelationEditors.add(editorAccess);
                 org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWaysTab.addTo(editorAccess);
+                org.openstreetmap.josm.plugins.pt_assistant.editor.ThereAndBackTab.addTo(editorAccess);
                 Relation relation = editorAccess.getEditor().getRelation();
                 if (relation == null || !org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils.isPTRoute(relation)) {
                     return List.of();

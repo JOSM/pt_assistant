@@ -71,6 +71,11 @@ public final class TestFiles {
 
     public static InputStream F74_F75() { return TestFiles.class.getResourceAsStream("/F74_F75.osm"); }
 
+    /** Cycle highway F18 when only the station of Willebroek was downloaded, before the way back there was added. */
+    public static InputStream F18_BEFORE() { return TestFiles.class.getResourceAsStream("/F18_before.osm"); }
+    /** The same, completely downloaded, and with the ways there and back in order. */
+    public static InputStream F18_AFTER() { return TestFiles.class.getResourceAsStream("/F18_after.osm"); }
+
     /** Returns base directories for JOSM that are all this one. */
     public static IBaseDirectories directories(File dir) {
         return new IBaseDirectories() {

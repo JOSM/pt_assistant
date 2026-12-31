@@ -30,11 +30,10 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapView;
-import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
-import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
 import org.openstreetmap.josm.gui.layer.validation.PaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
+import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
 import org.openstreetmap.josm.plugins.pt_assistant.network.CorridorView;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Line;
@@ -866,35 +865,22 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     }
 
     private void drawCycleRoute(Relation r) {
-
-        List<RelationMember> members = new ArrayList<>(r.getMembers());
-        members.removeIf(m -> !m.isWay());
-        WayConnectionTypeCalculator connectionTypeCalculator = new WayConnectionTypeCalculator();
-        List<WayConnectionType> links = connectionTypeCalculator.updateLinks(members);
-
-        for (int i = 0; i < links.size(); i++) {
-            WayConnectionType link = links.get(i);
-            Way way = members.get(i).getWay();
-            if (!link.isOnewayLoopForwardPart && !link.isOnewayLoopBackwardPart) {
-                if (way.isSelected()) {
-                    drawWay(way, new Color(0, 255, 0, 100));
-                } else {
-                    drawWay(way, new Color(0, 255, 255, 100));
-                }
-            } else if (link.isOnewayLoopForwardPart) {
-                if (way.isSelected()) {
-                    drawWay(way, new Color(255, 255, 0, 100));
-                } else {
-                    drawWay(way, new Color(255, 0, 0, 100));
-                }
-            } else {
-                if (way.isSelected()) {
-                    drawWay(way, new Color(128, 0, 128, 100));
-                } else {
-                    drawWay(way, new Color(0, 0, 255, 100));
-                }
+        ThereAndBack route = ThereAndBack.of(r, r.getMembers());
+        for (int i = 0; i < r.getMembersCount(); i++) {
+            if (r.getMember(i).isWay()) {
+                Way way = r.getMember(i).getWay();
+                Color colour = way.isSelected() ? selectedColour(route.use(i)) : DirectionLook.colour(route.use(i));
+                drawWay(way, new Color(colour.getRed(), colour.getGreen(), colour.getBlue(), 100));
             }
         }
+    }
+
+    private static Color selectedColour(ThereAndBack.Use use) {
+        return switch (use) {
+            case THERE -> new Color(255, 255, 0);
+            case BACK -> new Color(128, 0, 128);
+            case BOTH, OTHER -> new Color(0, 255, 0);
+        };
     }
 
     private void drawWay(Way way, Color color) {
