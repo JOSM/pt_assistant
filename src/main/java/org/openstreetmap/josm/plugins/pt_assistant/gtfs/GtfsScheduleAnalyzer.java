@@ -94,14 +94,6 @@ public final class GtfsScheduleAnalyzer {
     }
 
     /**
-     * Parses a GTFS time string (including {@code >= 24:00:00} overnight times) into minutes since midnight.
-     */
-    public static Integer parseGtfsMinutes(String raw) {
-        Integer secs = parseGtfsSeconds(raw);
-        return secs == null ? null : secs / 60;
-    }
-
-    /**
      * Formats an OSM duration/interval value in {@code HH:MM} (when whole minutes) or {@code HH:MM:SS}.
      */
     public static String formatOsmDuration(int totalSeconds) {

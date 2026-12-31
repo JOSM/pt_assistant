@@ -3903,10 +3903,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
-    List<Way> searchWaySequenceFromOtherRouteRelations(Relation r, Way current, Way next) {
-        return DonorRouteExtractor.searchWaySequence(r, current, next);
-    }
-
     /** Returns the node at which the path goes from {@code prevWay} to its twin; null if that is not known. */
     private Node twinEntry(Way way, Way prevWay, List<Way> path) {
         if (path.isEmpty()) {

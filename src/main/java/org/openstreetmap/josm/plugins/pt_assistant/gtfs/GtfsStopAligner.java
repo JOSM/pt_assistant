@@ -111,10 +111,6 @@ public final class GtfsStopAligner {
             return meta;
         }
 
-        public Relation getOsmRelation() {
-            return osmRelation;
-        }
-
         public List<StopCell> getStops() {
             return stops;
         }
