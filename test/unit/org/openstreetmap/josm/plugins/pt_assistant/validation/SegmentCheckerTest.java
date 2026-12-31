@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.List;
 import java.util.Set;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
@@ -24,6 +25,12 @@ import org.openstreetmap.josm.testutils.annotations.Projection;
 
 @Projection
 class SegmentCheckerTest {
+    /** Other tests leave correct segments behind, and they are counted here. */
+    @BeforeEach
+    void forgetSegments() {
+        SegmentChecker.reset();
+    }
+
     @Test
     void reportsStopPositionFarFromEveryRouteWayAsNotServed() {
         DataSet data = new DataSet();

@@ -25,6 +25,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.openstreetmap.josm.data.Bounds;
 import org.openstreetmap.josm.data.Preferences;
+import org.openstreetmap.josm.data.projection.ProjectionRegistry;
+import org.openstreetmap.josm.data.projection.Projections;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.FeedCatalog.Feed;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.FeedCatalog.Key;
 import org.openstreetmap.josm.spi.preferences.Config;
@@ -54,6 +56,8 @@ class FeedCatalogTest {
         Preferences prefs = new Preferences();
         prefs.enableSaveOnPut(false);
         Config.setPreferencesInstance(prefs);
+        // the territories need one; no other test may have set it yet
+        ProjectionRegistry.setProjection(Projections.getProjectionByCode("EPSG:3857"));
         Territories.initializeInternalData();
     }
 
