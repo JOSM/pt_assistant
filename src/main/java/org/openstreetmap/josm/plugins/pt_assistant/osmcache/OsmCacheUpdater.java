@@ -55,6 +55,7 @@ import org.openstreetmap.josm.io.OsmReader;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
 import org.openstreetmap.josm.tools.HttpClient;
 import org.openstreetmap.josm.tools.Logging;
@@ -72,9 +73,8 @@ public final class OsmCacheUpdater {
 
     /** Above this many missing stop ids, all tagged stops in the feed's box are fetched instead of a long regex. */
     static final int MAX_LISTED_STOPS = 2000;
-    /** The route values of public transport. */
-    static final String PT_MODES = "bus|coach|trolleybus|share_taxi|tram|light_rail|subway|train|monorail|ferry|"
-        + "funicular|aerialway";
+    /** The route values of public transport, for a regular expression in a query. */
+    static final String PT_MODES = String.join("|", RouteUtils.PT_MODES);
     /** The highway values no bus stops on, left out of the ways downloaded next to the stops. */
     static final String NOT_FOR_VEHICLES = "footway|path|cycleway|steps|pedestrian|bridleway|corridor|elevator|"
         + "platform|proposed|construction|abandoned|razed|via_ferrata";

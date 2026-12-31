@@ -62,18 +62,33 @@ public final class MappingAreas {
         return List.copyOf(areas);
     }
 
+    /** Takes over what another JOSM saved, before the mapper gets to see or change an area. */
+    public static synchronized void reload() {
+        areas = null;
+    }
+
     /**
-     * Keeps an area.
+     * Keeps an area. Where another JOSM changed it in the meantime, only what is different from {@code before} changes.
      *
-     * @param oldName the name of the area that it replaces; null if there is none
-     * @param area the area
-     * @throws IOException if the file cannot be written, or if what it has cannot be read
+     * @param before the area as it was when the change began; null for a new one
+     * @param after the area as it is to be
+     * @throws IOException if the file cannot be written, if what it has cannot be read, or if it has another area with
+     * this name
      */
-    public static synchronized void save(String oldName, MappingArea area) throws IOException {
+    public static synchronized void save(MappingArea before, MappingArea after) throws IOException {
         List<MappingArea> changed = readForChange();
-        changed.removeIf(a -> a.name().equals(oldName) || a.name().equals(area.name()));
-        changed.add(area);
+        String oldName = before == null ? null : before.name();
+        MappingArea now = changed.stream().filter(a -> a.name().equals(oldName)).findFirst().orElse(null);
+        changed.remove(now);
+        if (changed.stream().anyMatch(a -> a.name().equals(after.name()))) {
+            throw new IOException(nameTaken(after.name()));
+        }
+        changed.add(now == null ? after : now.withChange(before, after));
         store(changed);
+    }
+
+    static String nameTaken(String name) {
+        return tr("There is an area with the name ''{0}'' already.", name);
     }
 
     /**
@@ -163,7 +178,7 @@ public final class MappingAreas {
         return free;
     }
 
-    private static boolean isTaken(String name) {
+    static boolean isTaken(String name) {
         return all().stream().anyMatch(a -> a.name().equals(name));
     }
 

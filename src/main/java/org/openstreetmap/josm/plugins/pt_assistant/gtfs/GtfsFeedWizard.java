@@ -315,11 +315,13 @@ final class GtfsFeedWizard {
     /** Asks which stop_area relations the mapper wants. The answer goes for the place, so other feeds there share it. */
     private Optional<WizardPage> stopAreaPage() {
         String id = setup.base.getId();
+        MappingAreas.reload();
         MappingArea area = MappingAreas.ofFeed(id, setup.name, setup.survey.stops().stream().filter(GtfsStop::hasValidCoords)
             .map(s -> new LatLon(s.getLat(), s.getLon())).toList());
         if (area == null) {
             return Optional.empty();
         }
+        MappingArea before = MappingAreas.all().contains(area) ? area : null;
         StopAreaPanel panel = new StopAreaPanel(area.stopAreas() == null
             ? tr("This goes for the area of this feed, ''{0}'', also for other feeds there and for stops that no feed has.",
                 area.name())
@@ -330,16 +332,16 @@ final class GtfsFeedWizard {
             MappingArea chosen = area.withStopAreas(panel.chosen()).withFeed(id);
             if (chosen.stopAreas() != area.stopAreas() || !area.feeds().contains(id)) {
                 changes.add(new WizardPage.Change(tr("In the area ''{0}'': {1}", area.name(), chosen.stopAreas().describe()),
-                    () -> saveArea(chosen)));
+                    () -> saveArea(before, chosen)));
             }
             changes.addAll(panel.styleChanges());
             return changes;
         }));
     }
 
-    private static void saveArea(MappingArea area) {
+    private static void saveArea(MappingArea before, MappingArea area) {
         try {
-            MappingAreas.save(area.name(), area);
+            MappingAreas.save(before, area);
         } catch (IOException e) {
             Logging.warn(e);
             JOptionPane.showMessageDialog(MainApplication.getMainFrame(),

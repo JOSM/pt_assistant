@@ -29,6 +29,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.projection.ProjectionRegistry;
 import org.openstreetmap.josm.data.projection.Projections;
+import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.BBox;
 import org.openstreetmap.josm.spi.preferences.Config;
@@ -69,22 +70,7 @@ class MappingAreasTest {
     @Test
     void aFileThatCannotBeReadIsNotWrittenOver(@TempDir File dir) throws IOException {
         IBaseDirectories before = Config.getDirs();
-        Config.setBaseDirectoriesProvider(new IBaseDirectories() {
-            @Override
-            public File getPreferencesDirectory(boolean create) {
-                return dir;
-            }
-
-            @Override
-            public File getUserDataDirectory(boolean create) {
-                return dir;
-            }
-
-            @Override
-            public File getCacheDirectory(boolean create) {
-                return dir;
-            }
-        });
+        Config.setBaseDirectoriesProvider(TestFiles.directories(dir));
         try {
             MappingAreas.use(null);
             MappingAreas.save(null, COUNTRY);
@@ -95,6 +81,20 @@ class MappingAreasTest {
             MappingAreas.save(null, open);
             assertEquals(List.of(COUNTRY, CITY, open), MappingAreas.fromJson(Files.readString(file)));
             assertEquals(List.of(COUNTRY, CITY, open), MappingAreas.all());
+
+            // the other JOSM adds a feed to the city, and this one, which still has it without, chooses a profile
+            MappingArea theirs = CITY.withFeed("tram").withStopAreas(StopAreaStyle.NONE);
+            Files.writeString(file, MappingAreas.toJson(List.of(COUNTRY, theirs)));
+            MappingArea ours = new MappingArea(CITY.name(), CITY.bounds(), CITY.stopAreas(), List.of("bus"), "other");
+            MappingAreas.save(CITY, ours);
+            assertEquals(List.of(COUNTRY, new MappingArea(CITY.name(), CITY.bounds(), StopAreaStyle.NONE,
+                List.of("tram", "bus"), "other")), MappingAreas.all());
+            assertThrows(IOException.class, () -> MappingAreas.save(null, COUNTRY), "the name is taken");
+            assertEquals(2, MappingAreas.fromJson(Files.readString(file)).size());
+
+            Files.writeString(file, MappingAreas.toJson(List.of(CITY)));
+            MappingAreas.reload();
+            assertEquals(List.of(CITY), MappingAreas.all());
 
             String broken = Files.readString(file).substring(0, 100);
             Files.writeString(file, broken);

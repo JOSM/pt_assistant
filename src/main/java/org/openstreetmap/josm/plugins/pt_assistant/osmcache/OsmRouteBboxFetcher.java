@@ -20,6 +20,7 @@ import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.io.IllegalDataException;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.tools.Logging;
 
 /**
@@ -109,7 +110,7 @@ public final class OsmRouteBboxFetcher {
         }
 
         int ghostsRemoved = OsmCacheDb.reconcileRoutesInBbox(bbox, presentRoutes, storedBefore,
-            Set.of(OsmCacheUpdater.PT_MODES.split("\\|")));
+            Set.copyOf(RouteUtils.PT_MODES));
         OsmCacheDb.recordRouteBboxFetch(bbox, presentRoutes.size());
         String doneMsg = trn("OSM cache: downloaded {0} route for the bbox.",
             "OSM cache: downloaded {0} routes for the bbox.", presentRoutes.size(), presentRoutes.size());

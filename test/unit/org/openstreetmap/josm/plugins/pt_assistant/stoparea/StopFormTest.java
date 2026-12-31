@@ -32,6 +32,7 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.projection.ProjectionRegistry;
 import org.openstreetmap.josm.data.projection.Projections;
+import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.BBox;
 import org.openstreetmap.josm.spi.preferences.Config;
@@ -275,22 +276,7 @@ class StopFormTest {
     @Test
     void newBusStopWithHighwayBusStopOnly(@TempDir File dir) throws IOException {
         IBaseDirectories before = Config.getDirs();
-        Config.setBaseDirectoriesProvider(new IBaseDirectories() {
-            @Override
-            public File getPreferencesDirectory(boolean create) {
-                return dir;
-            }
-
-            @Override
-            public File getUserDataDirectory(boolean create) {
-                return dir;
-            }
-
-            @Override
-            public File getCacheDirectory(boolean create) {
-                return dir;
-            }
-        });
+        Config.setBaseDirectoriesProvider(TestFiles.directories(dir));
         try {
             GtfsOperatorProfile one = GtfsOperatorProfile.GENERIC.asProfileFor("one", "One", "").withBusStopTagOnly(true);
             GtfsOperatorProfile two = GtfsOperatorProfile.GENERIC.asProfileFor("two", "Two", "");

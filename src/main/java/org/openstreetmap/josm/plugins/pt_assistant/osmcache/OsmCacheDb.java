@@ -625,18 +625,19 @@ public final class OsmCacheDb {
 
     private static IngestResult ingestChunk(List<Snapshot> all, Instant fetchedAt, boolean fresh)
         throws SQLException {
-        List<Snapshot> snaps = all.stream().filter(s -> !isGone(s.key(), s.version())).toList();
-        if (snaps.isEmpty()) {
-            return new IngestResult(0, 0, 0, 0);
-        }
-        Map<Kind, List<Snapshot>> byKind = new HashMap<>();
-        for (Snapshot s : snaps) {
-            byKind.computeIfAbsent(s.kind(), k -> new ArrayList<>()).add(s);
-        }
-        Timestamp ts = Timestamp.from(fetchedAt);
         // stops, routes, route masters, stop areas: in the order of IngestResult
         int[] written = new int[4];
+        // what is gone is looked up in the lock too: a download that ends meanwhile may find more of it
         synchronized (LOCK) {
+            List<Snapshot> snaps = all.stream().filter(s -> !isGone(s.key(), s.version())).toList();
+            if (snaps.isEmpty()) {
+                return new IngestResult(0, 0, 0, 0);
+            }
+            Map<Kind, List<Snapshot>> byKind = new HashMap<>();
+            for (Snapshot s : snaps) {
+                byKind.computeIfAbsent(s.kind(), k -> new ArrayList<>()).add(s);
+            }
+            Timestamp ts = Timestamp.from(fetchedAt);
             withTransaction(conn -> {
                 written[0] = writeStops(conn, byKind.getOrDefault(Kind.STOP, List.of()), ts);
                 written[1] = writeRoutes(conn, byKind.getOrDefault(Kind.ROUTE, List.of()), ts);
@@ -2339,7 +2340,7 @@ public final class OsmCacheDb {
                 }
             }
         }
-        return removeRefs(stale);
+        return removeGone(stale);
     }
 
     /** Returns GTFS stop ids inside {@code bbox} that do not yet have metadata for {@code (feedId, profileId)}. */
@@ -3175,7 +3176,7 @@ public final class OsmCacheDb {
                 }
             }
         }
-        return removeRefs(stale);
+        return removeGone(stale);
     }
 
     /**

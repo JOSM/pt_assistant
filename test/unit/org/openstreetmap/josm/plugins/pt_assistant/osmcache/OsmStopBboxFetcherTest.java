@@ -92,6 +92,9 @@ class OsmStopBboxFetcherTest {
         int removed = OsmCacheDb.reconcileStopsInBbox(bbox, List.of(new OsmCacheDb.ObjRef("n", 1001)),
             Instant.now().plusSeconds(1));
         assertEquals(1, removed);
+        // an open file from before does not bring the deleted stop back
+        assertEquals(1, OsmCacheDb.ingest(ds.allPrimitives()).stops());
+        assertEquals(1, OsmCacheDb.loadCachedStopsInBbox(bbox).size());
         OsmCacheDb.recordStopBboxFetch(bbox, 1);
 
         OsmCacheDb.StopBboxFetch snap = OsmCacheDb.latestCoveringStopBboxFetch(
