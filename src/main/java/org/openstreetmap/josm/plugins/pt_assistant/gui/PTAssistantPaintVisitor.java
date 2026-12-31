@@ -857,7 +857,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         }
         DataSet data = MainApplication.getLayerManager().getEditDataSet();
         if (data != null) {
-            stopsIn(data, mv.getRealBounds().toBBox()).forEach(this::drawStopLabel);
+            stopsIn(data, mv.getState().getViewArea().getLatLonBoundsBox().toBBox()).forEach(this::drawStopLabel);
         }
     }
 
