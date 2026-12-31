@@ -73,7 +73,7 @@ public final class OsmCacheUpdater {
     /** Above this many missing stop ids, all tagged stops in the feed's box are fetched instead of a long regex. */
     static final int MAX_LISTED_STOPS = 2000;
     /** The route values of public transport. */
-    private static final String PT_MODES = "bus|coach|trolleybus|share_taxi|tram|light_rail|subway|train|monorail|ferry|"
+    static final String PT_MODES = "bus|coach|trolleybus|share_taxi|tram|light_rail|subway|train|monorail|ferry|"
         + "funicular|aerialway";
     /** The highway values no bus stops on, left out of the ways downloaded next to the stops. */
     static final String NOT_FOR_VEHICLES = "footway|path|cycleway|steps|pedestrian|bridleway|corridor|elevator|"

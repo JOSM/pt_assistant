@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
 import java.time.Instant;
 
 import org.junit.jupiter.api.AfterEach;
@@ -36,7 +37,9 @@ class OsmRouteBboxFetcherTest {
     void queryIncludesPtRoutesMastersAndRoundedOutwardsBbox() {
         OsmCacheDb.BBox bbox = new OsmCacheDb.BBox(50.8000004, 4.6000009, 50.9000001, 4.8000002);
         String q = OsmRouteBboxFetcher.buildRoutesBboxQuery(bbox);
-        assertTrue(q.contains("rel[\"type\"=\"route\"][\"route\"~\"^(bus|tram|"));
+        // all modes that a feed can have: afterwards the box counts as downloaded for all of them
+        assertTrue(q.contains("rel[\"type\"=\"route\"][\"route\"~\"^(bus|coach|trolleybus|share_taxi|tram|light_rail|"
+            + "subway|train|monorail|ferry|funicular|aerialway)$\"]("), q);
         assertTrue(q.contains("rel(br.routes)[\"type\"=\"route_master\"]"));
         assertTrue(q.contains("50.800000,4.600000,50.900001,4.800001"));
         assertTrue(q.contains("out meta qt;"));
@@ -87,11 +90,11 @@ class OsmRouteBboxFetcherTest {
 
         // both were stored just now: an answer from before that may lack them without their being gone
         assertEquals(0, OsmCacheDb.reconcileRoutesInBbox(bbox, List.of(new OsmCacheDb.ObjRef("r", 201)),
-            Instant.now().minus(OsmCacheDb.OVERPASS_LAG)));
+            Instant.now().minus(OsmCacheDb.OVERPASS_LAG), Set.of("bus")));
         assertEquals(2, OsmCacheDb.loadCachedRoutesInBbox(bbox).size());
 
         int removed = OsmCacheDb.reconcileRoutesInBbox(bbox, List.of(new OsmCacheDb.ObjRef("r", 201)),
-            Instant.now().plusSeconds(1));
+            Instant.now().plusSeconds(1), Set.of("bus"));
         assertEquals(1, removed);
         OsmCacheDb.recordRouteBboxFetch(bbox, 1);
 

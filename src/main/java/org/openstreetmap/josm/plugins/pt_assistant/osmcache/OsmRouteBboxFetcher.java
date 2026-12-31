@@ -54,7 +54,7 @@ public final class OsmRouteBboxFetcher {
         return String.format(Locale.ROOT, """
             [out:xml][timeout:%d];
             rel["type"="route"]\
-            ["route"~"^(bus|tram|trolleybus|train|light_rail|subway|ferry|coach|share_taxi|monorail)$"]\
+            ["route"~"^(%s)$"]\
             (%.6f,%.6f,%.6f,%.6f)->.routes;
             rel(br.routes)["type"="route_master"]->.masters;
             node(r.routes)->.stopNodes;
@@ -63,7 +63,8 @@ public final class OsmRouteBboxFetcher {
             (.routes; .masters; .stopNodes; .platforms; .platformNodes;);
             out meta qt;
             """,
-            QUERY_TIMEOUT_SECONDS, down(bbox.minLat()), down(bbox.minLon()), up(bbox.maxLat()), up(bbox.maxLon()));
+            QUERY_TIMEOUT_SECONDS, OsmCacheUpdater.PT_MODES,
+            down(bbox.minLat()), down(bbox.minLon()), up(bbox.maxLat()), up(bbox.maxLon()));
     }
 
     private static double down(double deg) {
@@ -107,7 +108,8 @@ public final class OsmRouteBboxFetcher {
             return failed(e.getMessage(), 0, progress);
         }
 
-        int ghostsRemoved = OsmCacheDb.reconcileRoutesInBbox(bbox, presentRoutes, storedBefore);
+        int ghostsRemoved = OsmCacheDb.reconcileRoutesInBbox(bbox, presentRoutes, storedBefore,
+            Set.of(OsmCacheUpdater.PT_MODES.split("\\|")));
         OsmCacheDb.recordRouteBboxFetch(bbox, presentRoutes.size());
         String doneMsg = trn("OSM cache: downloaded {0} route for the bbox.",
             "OSM cache: downloaded {0} routes for the bbox.", presentRoutes.size(), presentRoutes.size());

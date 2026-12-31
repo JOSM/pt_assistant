@@ -3064,16 +3064,7 @@ public final class OsmCacheDb {
      * kept: the answer may predate them.
      *
      * @param storedBefore only routes stored before this may be removed; see {@link #OVERPASS_LAG}
-     */
-    public static int reconcileRoutesInBbox(BBox bbox, Collection<ObjRef> presentRoutes, Instant storedBefore)
-        throws SQLException {
-        return reconcileRoutesInBbox(bbox, presentRoutes, storedBefore, null);
-    }
-
-    /**
-     * Does the same after a download of the routes of some modes only.
-     *
-     * @param modes the {@code route} values that were downloaded: other routes are kept; null for all
+     * @param modes the {@code route} values that were downloaded: other routes are kept
      */
     static int reconcileRoutesInBbox(BBox bbox, Collection<ObjRef> presentRoutes, Instant storedBefore,
         Set<String> modes) throws SQLException {
@@ -3104,7 +3095,7 @@ public final class OsmCacheDb {
                     while (rs.next()) {
                         ObjRef ref = new ObjRef("r", rs.getLong(1));
                         String mode = rs.getString(2);
-                        if (!present.contains(ref) && (modes == null || (mode != null && modes.contains(mode)))) {
+                        if (!present.contains(ref) && mode != null && modes.contains(mode)) {
                             stale.add(ref);
                         }
                     }
