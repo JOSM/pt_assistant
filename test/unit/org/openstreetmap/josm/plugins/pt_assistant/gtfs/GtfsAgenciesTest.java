@@ -17,9 +17,11 @@ import java.util.Set;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.Preferences;
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsLine;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
@@ -147,6 +149,47 @@ class GtfsAgenciesTest {
             "10", "5");
         assertEquals("Coniferal", unknown.get("operator"));
         assertEquals("79", unknown.get("ref:Coniferal"));
+    }
+
+    @Test
+    void theSameNumberInAnotherTownIsAnotherLine() {
+        GtfsLine line = GtfsLine.groupRoutes(List.of(ERSA_10), GtfsOperatorProfile.GENERIC).get(0);
+        // the route of the line in OSM stops here, and belongs to somebody
+        assertTrue(joinsMaster(line, new LatLon(-31.4005, -64.2), Map.of("operator", "X", "network", "X")));
+        assertFalse(joinsMaster(line, new LatLon(-30.4, -64.2), Map.of("operator", "X", "network", "X")));
+        assertFalse(joinsMaster(line, new LatLon(-30.4, -64.2), Map.of()));
+        // where its routes stop is not loaded: only one that says nothing else is taken for the line
+        assertTrue(joinsMaster(line, null, Map.of()));
+        assertFalse(joinsMaster(line, null, Map.of("operator", "X")));
+        assertFalse(joinsMaster(line, null, Map.of("network", "X")));
+    }
+
+    /** Tells whether a new route of the line goes in the route_master with its number whose route stops at a place. */
+    private static boolean joinsMaster(GtfsLine line, LatLon osmStop, Map<String, String> tags) {
+        DataSet ds = new DataSet();
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        if (osmStop != null) {
+            Node platform = new Node(osmStop);
+            platform.put("public_transport", "platform");
+            ds.addPrimitive(platform);
+            route.addMember(new RelationMember("platform", platform));
+        }
+        ds.addPrimitive(route);
+        Relation master = new Relation();
+        master.setKeys(tags);
+        master.put("type", "route_master");
+        master.put("route_master", "bus");
+        master.put("ref", "10");
+        master.addMember(new RelationMember("", route));
+        ds.addPrimitive(master);
+        GtfsVariant variant = new GtfsVariant("e10", List.of("s1", "s2"), 5, "sh", "B");
+        GtfsOsmIntegrator.buildApplyLine(ds, line,
+            List.of(new GtfsOsmIntegrator.VariantApplySpec(ERSA_10, variant, null, null, List.of())),
+            Map.of("s1", new GtfsStop("s1", "1", "A", -31.4, -64.2, ""), "s2", new GtfsStop("s2", "2", "B", -31.41, -64.2, "")),
+            false, GtfsOperatorProfile.GENERIC, Map.of()).getCommand().executeCommand();
+        return master.getMembersCount() == 2;
     }
 
     @Test

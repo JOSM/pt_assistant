@@ -5,7 +5,9 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,6 +28,12 @@ public final class GtfsScheduleAnalyzer {
     public static final List<String> DAY_NAMES = List.of("Mo", "Tu", "We", "Th", "Fr", "Sa", "Su");
     private static final Pattern HHMMSS_PATTERN = Pattern.compile("^(\\d+):(\\d{2})(?::(\\d{2})(?:\\.\\d+)?)?$");
     private static final DateTimeFormatter ISO_DATE = DateTimeFormatter.ISO_LOCAL_DATE;
+
+    private static final int DAY_MINUTES = 1440;
+    /** A longer time without a departure or arrival splits the opening hours. */
+    private static final int MAX_GAP_MINUTES = 180;
+    /** Between trips after midnight that a feed has partly on the evening and partly on the next day. */
+    private static final int MAX_NIGHT_GAP_MINUTES = 60;
 
     private GtfsScheduleAnalyzer() {
     }
@@ -151,7 +159,7 @@ public final class GtfsScheduleAnalyzer {
             Collections.sort(sorted);
             for (int i = 1; i < sorted.size(); i++) {
                 int gap = sorted.get(i) - sorted.get(i - 1);
-                if (gap > 0 && gap <= 180 * 60) {
+                if (gap > 0 && gap <= MAX_GAP_MINUTES * 60) {
                     gapSum += gap;
                     gapCount++;
                 }
@@ -187,39 +195,36 @@ public final class GtfsScheduleAnalyzer {
     }
 
     public static String dayWindows(List<Integer> sortedMinutes, int gapMinutes) {
-        return dayWindows(sortedMinutes, gapMinutes, false);
+        return formatWindows(clusters(sortedMinutes, gapMinutes));
     }
 
-    public static String dayWindows(List<Integer> sortedMinutes, int gapMinutes, boolean allowOvernightWrap) {
-        if (sortedMinutes == null || sortedMinutes.isEmpty()) {
-            return "";
-        }
+    /** Splits sorted minutes in {first, last} of each stretch without a gap of more than {@code gapMinutes}. */
+    private static List<int[]> clusters(Collection<Integer> sortedMinutes, int gapMinutes) {
         List<int[]> clusters = new ArrayList<>();
-        int start = sortedMinutes.get(0);
-        int prev = start;
-        for (int i = 1; i < sortedMinutes.size(); i++) {
-            int cur = sortedMinutes.get(i);
-            if (cur - prev > gapMinutes) {
-                clusters.add(new int[] {start, prev});
-                start = cur;
-            }
-            prev = cur;
-        }
-        clusters.add(new int[] {start, prev});
-
-        if (allowOvernightWrap && clusters.size() >= 2) {
-            int[] first = clusters.get(0);
-            int[] last = clusters.get(clusters.size() - 1);
-            if (first[0] < 360 && last[1] >= 1260 && (1440 - last[1]) + first[0] <= gapMinutes) {
-                List<int[]> merged = new ArrayList<>(clusters.subList(1, clusters.size() - 1));
-                merged.add(new int[] {last[0], first[1]});
-                clusters = merged;
+        for (int minute : sortedMinutes) {
+            int[] last = clusters.isEmpty() ? null : clusters.get(clusters.size() - 1);
+            if (last == null || minute - last[1] > gapMinutes) {
+                clusters.add(new int[] {minute, minute});
+            } else {
+                last[1] = minute;
             }
         }
+        return clusters;
+    }
 
-        return clusters.stream()
-            .map(c -> c[0] == c[1] ? formatHhMm(c[0]) : formatHhMm(c[0]) + "-" + formatHhMm(c[1]))
-            .collect(Collectors.joining(", "));
+    private static String formatWindows(List<int[]> windows) {
+        return windows.stream().map(GtfsScheduleAnalyzer::formatWindow).collect(Collectors.joining(", "));
+    }
+
+    /** Formats a window that starts before 24:00 and may end after it, on the next day. */
+    private static String formatWindow(int[] window) {
+        if (window[0] == window[1]) {
+            return formatHhMm(window[0]);
+        }
+        if (window[1] - window[0] >= DAY_MINUTES) {
+            return "00:00-24:00";
+        }
+        return formatHhMm(window[0]) + "-" + formatHhMm(window[1] > DAY_MINUTES ? window[1] - DAY_MINUTES : window[1]);
     }
 
     public static String formatDayList(List<Integer> days1To7) {
@@ -252,28 +257,94 @@ public final class GtfsScheduleAnalyzer {
         return DAY_NAMES.get(start - 1) + "-" + DAY_NAMES.get(end - 1);
     }
 
-    public static String formatOpeningHours(List<Set<Integer>> minutesByDay) {
-        Map<String, List<Integer>> groups = new LinkedHashMap<>();
-        for (int d = 1; d <= 7; d++) {
-            Set<Integer> mins = minutesByDay.get(d - 1);
-            if (mins.isEmpty()) {
-                continue;
-            }
-            List<Integer> sorted = new ArrayList<>(mins);
-            Collections.sort(sorted);
-            boolean prevDayActive = !minutesByDay.get((d + 5) % 7).isEmpty();
-            boolean nextDayActive = !minutesByDay.get(d % 7).isEmpty();
-            String window = dayWindows(sorted, 180, prevDayActive && nextDayActive);
-            if (!window.isEmpty()) {
-                groups.computeIfAbsent(window, k -> new ArrayList<>()).add(d);
+    /**
+     * Formats when a variant runs as an {@code opening_hours} value.
+     *
+     * @param minutesByServiceDay the minutes at which a trip departs or arrives, for each day of service from Monday
+     * on; they go on after 1440 for trips past midnight, as the times in the feed do
+     * @return the value; empty if there are no minutes
+     */
+    public static String formatOpeningHours(List<Set<Integer>> minutesByServiceDay) {
+        List<List<int[]>> windowsByDay = new ArrayList<>();
+        for (Set<Integer> minutes : minutesByServiceDay) {
+            windowsByDay.add(clusters(new TreeSet<>(minutes), MAX_GAP_MINUTES));
+        }
+        // a feed can also have the trips after midnight on the next day: they belong to the evening before
+        List<int[]> tails = new ArrayList<>();
+        for (int d = 0; d < 7; d++) {
+            List<int[]> evening = windowsByDay.get((d + 6) % 7);
+            List<int[]> day = windowsByDay.get(d);
+            tails.add(!evening.isEmpty() && !day.isEmpty()
+                && goesOn(evening.get(evening.size() - 1), day.get(0)) ? day.get(0) : null);
+        }
+        for (int d = 0; d < 7; d++) {
+            int[] tail = tails.get(d);
+            if (tail != null) {
+                List<int[]> evening = windowsByDay.get((d + 6) % 7);
+                int[] last = evening.get(evening.size() - 1);
+                last[1] = Math.max(last[1], tail[1] + DAY_MINUTES);
+                windowsByDay.get(d).remove(tail);
             }
         }
-        if (groups.isEmpty()) {
-            return "";
+
+        // trips that only start after midnight are on the next day
+        List<List<int[]>> windowsByDate = new ArrayList<>();
+        for (int d = 0; d < 7; d++) {
+            windowsByDate.add(new ArrayList<>());
+        }
+        for (int d = 0; d < 7; d++) {
+            for (int[] window : windowsByDay.get(d)) {
+                int later = window[0] / DAY_MINUTES;
+                int start = window[0] - later * DAY_MINUTES;
+                int end = window[1] - later * DAY_MINUTES;
+                int date = d + later;
+                // one that lasts a day or longer ends at midnight, and goes on from there on the next dates
+                while (end - start >= DAY_MINUTES) {
+                    windowsByDate.get(date++ % 7).add(new int[] {start, DAY_MINUTES});
+                    start = 0;
+                    end -= DAY_MINUTES;
+                }
+                if (end > 0 || date == d + later) {
+                    windowsByDate.get(date % 7).add(new int[] {start, end});
+                }
+            }
+        }
+        Map<String, List<Integer>> groups = new LinkedHashMap<>();
+        for (int d = 0; d < 7; d++) {
+            List<int[]> windows = windowsByDate.get(d);
+            if (!windows.isEmpty()) {
+                groups.computeIfAbsent(formatWindows(joined(windows)), k -> new ArrayList<>()).add(d + 1);
+            }
         }
         return groups.entrySet().stream()
             .map(e -> formatDayList(e.getValue()) + " " + e.getKey())
             .collect(Collectors.joining("; "));
+    }
+
+    /** Returns the windows of a day in order, with those that follow each other within the gap as one. */
+    private static List<int[]> joined(List<int[]> windows) {
+        windows.sort(Comparator.comparingInt(w -> w[0]));
+        List<int[]> out = new ArrayList<>();
+        for (int[] window : windows) {
+            int[] last = out.isEmpty() ? null : out.get(out.size() - 1);
+            if (last == null || window[0] - last[1] > MAX_GAP_MINUTES) {
+                out.add(window);
+            } else {
+                last[1] = Math.max(last[1], window[1]);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Tells whether the first window of a day is the end of the last one of the evening before. Where that already
+     * has the trips after midnight, the window can also be the start of the morning, after a short night.
+     */
+    private static boolean goesOn(int[] evening, int[] morning) {
+        int maxGap = evening[1] > DAY_MINUTES ? MAX_NIGHT_GAP_MINUTES : MAX_GAP_MINUTES;
+        return morning[0] < 360 && morning[1] < 1260 && evening[0] < DAY_MINUTES && evening[1] >= 1260
+            && morning[0] + DAY_MINUTES - evening[1] <= maxGap
+            && morning[1] + DAY_MINUTES - evening[0] < DAY_MINUTES;
     }
 
     /**
@@ -368,7 +439,7 @@ public final class GtfsScheduleAnalyzer {
             if (!rawMinutes.isEmpty()) {
                 List<Integer> sorted = new ArrayList<>(rawMinutes);
                 Collections.sort(sorted);
-                notes.add("Times found (" + dayWindows(sorted, 180) + "), no calendar dates");
+                notes.add("Times found (" + dayWindows(sorted, MAX_GAP_MINUTES) + "), no calendar dates");
             } else {
                 notes.add("No calendar dates or departure times in feed");
             }

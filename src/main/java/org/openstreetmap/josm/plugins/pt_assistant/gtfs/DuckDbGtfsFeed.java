@@ -717,6 +717,8 @@ public class DuckDbGtfsFeed {
         @SuppressWarnings("unchecked")
         Set<ServiceOffset>[][][] hourCellServices = new Set[n][7][24];
         List<List<Set<Integer>>> minutesByDay = new ArrayList<>(n);
+        // the same by the day of service, going on after 24:00, for opening_hours
+        List<List<Set<Integer>>> minutesByServiceDay = new ArrayList<>(n);
         List<Set<Integer>> rawMinutes = new ArrayList<>(n);
         List<Set<LocalDate>> variantDates = new ArrayList<>(n);
         List<List<Integer>> variantDurationsSec = new ArrayList<>(n);
@@ -729,13 +731,16 @@ public class DuckDbGtfsFeed {
 
         for (int i = 0; i < n; i++) {
             List<Set<Integer>> byDay = new ArrayList<>(7);
+            List<Set<Integer>> byServiceDay = new ArrayList<>(7);
             for (int d = 0; d < 7; d++) {
                 byDay.add(new HashSet<>());
+                byServiceDay.add(new HashSet<>());
                 for (int h = 0; h < 24; h++) {
                     hourCellServices[i][d][h] = new HashSet<>();
                 }
             }
             minutesByDay.add(byDay);
+            minutesByServiceDay.add(byServiceDay);
             rawMinutes.add(new HashSet<>());
             variantDates.add(new HashSet<>());
             variantDurationsSec.add(new ArrayList<>());
@@ -922,7 +927,9 @@ public class DuckDbGtfsFeed {
                     }
                     int actualWd = Math.floorMod(baseWd + dayOffset, 7);
                     minutesByDay.get(idx).get(actualWd).add(modMin);
+                    minutesByServiceDay.get(idx).get(baseWd).add(depMin);
                     if (arrMin != null) {
+                        minutesByServiceDay.get(idx).get(baseWd).add(arrMin);
                         int arrActualWd = Math.floorMod(baseWd + arrDayOffset, 7);
                         minutesByDay.get(idx).get(arrActualWd).add(arrModMin);
                     }
@@ -990,7 +997,7 @@ public class DuckDbGtfsFeed {
                 }
             }
 
-            String oh = GtfsScheduleAnalyzer.formatOpeningHours(minutesByDay.get(i));
+            String oh = GtfsScheduleAnalyzer.formatOpeningHours(minutesByServiceDay.get(i));
             String interval = GtfsScheduleAnalyzer.computeAverageInterval(sampleDepsByDate);
             String duration = GtfsScheduleAnalyzer.computeMedianDuration(variantDurationsSec.get(i));
             double distanceKm = GtfsScheduleAnalyzer.shapeDistanceKm(shapesById.get(variants.get(i).getShapeId()));

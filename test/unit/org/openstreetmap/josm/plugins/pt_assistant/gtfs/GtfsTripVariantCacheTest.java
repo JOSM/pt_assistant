@@ -6,9 +6,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
+import java.sql.Connection;
+import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -66,6 +69,22 @@ class GtfsTripVariantCacheTest {
         assertEquals(9, v.getTripCount());
         assertEquals("a", v.getShapeId());
         assertEquals("Mo-Fr", got.get(0).openingHours());
+    }
+
+    @Test
+    void variantsStoredWithTheOldOpeningHoursAreReadAgain() throws Exception {
+        OsmCacheDb.replaceGtfsTripVariants(FEED, List.of("r1"), List.of(row("r1", 0, 5, "z", "t1", null, null)));
+        assertEquals(Set.of(), OsmCacheDb.gtfsRoutesWithoutTripVariants(FEED, List.of("r1")));
+        Path file = tempDir.resolve("osm_cache.duckdb");
+        try (Connection conn = DuckDbBridge.openFileConnection(file); Statement st = conn.createStatement()) {
+            // as a version before the one that has the hours after midnight on the right day left it
+            st.execute("UPDATE cache_meta SET key = 'trip_variant_bays' WHERE key LIKE 'trip_variant_%'");
+        }
+        OsmCacheTestAccess.useDatabase(file);
+        assertEquals(Set.of("r1"), OsmCacheDb.gtfsRoutesWithoutTripVariants(FEED, List.of("r1")));
+        OsmCacheDb.replaceGtfsTripVariants(FEED, List.of("r1"), List.of());
+        OsmCacheTestAccess.useDatabase(file);
+        assertEquals(Set.of(), OsmCacheDb.gtfsRoutesWithoutTripVariants(FEED, List.of("r1")), "only once");
     }
 
     @Test

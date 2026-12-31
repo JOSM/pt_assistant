@@ -1074,7 +1074,7 @@ public class GtfsBrowserDialog extends JFrame {
     }
 
     /** Reads the profiles again after one was saved, selects the one with {@code id} and matches again with it. */
-    private void reloadProfiles(String id) {
+    void reloadProfiles(String id) {
         availableProfiles = GtfsOperatorProfile.loadAllProfiles();
         suppressProfileEvent = true;
         try {
