@@ -5,10 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -19,16 +23,19 @@ import org.openstreetmap.josm.TestUtils;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.NodeData;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.SimplePrimitiveId;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.io.IllegalDataException;
 import org.openstreetmap.josm.io.OsmReader;
 import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 import org.openstreetmap.josm.testutils.annotations.Projection;
+import org.openstreetmap.josm.testutils.annotations.Territories;
 
 /**
  * Unit tests for class {@link SortPTRouteMembersAction}.
@@ -334,5 +341,88 @@ class SortPTRouteMembersActionTest {
         platformWayWithIncompleteNodes.setNodes(List.of(completeNode));
         platformMultipolygon.setMembers(List.of(new RelationMember("outer", completeOuterWay)));
         assertTrue(SortPTRouteMembersAction.collectIncompletePrimitives(route).isEmpty());
+    }
+
+    /** The download runs on the only thread of the worker: it must not wait for another task there. */
+    @Test
+    void testDownloadOfIncompleteMembersEnds() throws Exception {
+        DataSet testDs = new DataSet();
+        Node stop = new Node(1002L);
+        testDs.addPrimitive(stop);
+        Relation relation = TestUtils.newRelation("type=route route=bus", new RelationMember("platform", stop));
+        testDs.addPrimitive(relation);
+        var original = SortPTRouteMembersAction.memberDownload;
+        try {
+            SortPTRouteMembersAction.memberDownload = (parents, incomplete) -> () -> {
+                NodeData data = new NodeData(1002L);
+                data.setCoor(new LatLon(50.0, 4.0));
+                stop.load(data);
+            };
+            CompletableFuture<Boolean> done = new CompletableFuture<>();
+            SortPTRouteMembersAction.downloadIncompleteAndContinue(relation, () -> done.complete(true));
+            assertTrue(done.get(20, TimeUnit.SECONDS));
+        } finally {
+            SortPTRouteMembersAction.memberDownload = original;
+        }
+    }
+
+    @Test
+    void testCancelledDownloadDoesNotStartAgain() throws Exception {
+        DataSet testDs = new DataSet();
+        Node stop = new Node(1003L);
+        testDs.addPrimitive(stop);
+        Relation relation = TestUtils.newRelation("type=route route=bus", new RelationMember("platform", stop));
+        testDs.addPrimitive(relation);
+        var original = SortPTRouteMembersAction.memberDownload;
+        AtomicInteger downloads = new AtomicInteger();
+        try {
+            SortPTRouteMembersAction.memberDownload = (parents, incomplete) -> downloads::incrementAndGet;
+            SortPTRouteMembersAction.downloadIncompleteAndContinue(relation, () -> fail("the stop is still missing"));
+            MainApplication.worker.submit(() -> { }).get(20, TimeUnit.SECONDS);
+            assertEquals(1, downloads.get());
+        } finally {
+            SortPTRouteMembersAction.memberDownload = original;
+        }
+    }
+
+    /** In the United Kingdom the stops are on the left, whichever route was sorted before and from where. */
+    @Test
+    @Territories
+    void testStopsOnTheLeftAreServedInLeftHandTraffic() {
+        DataSet testDs = new DataSet();
+        List<Node> nodes = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            nodes.add(new Node(new LatLon(52.5, -1.5 + i * 0.002)));
+        }
+        Relation route = TestUtils.newRelation("type=route route=bus public_transport:version=2 ref=1");
+        for (int i : new int[] {2, 0, 1}) {
+            Node stop = TestUtils.newNode("public_transport=platform highway=bus_stop name=Stop" + i);
+            stop.setCoor(new LatLon(52.50005, -1.499 + i * 0.002)); // north of a road that goes east: on the left
+            testDs.addPrimitive(stop);
+            route.addMember(new RelationMember("platform", stop));
+        }
+        for (int i = 0; i < 3; i++) {
+            Way way = TestUtils.newWay("highway=residential", nodes.get(i), nodes.get(i + 1));
+            testDs.addPrimitiveRecursive(way);
+            route.addMember(new RelationMember("", way));
+        }
+        testDs.addPrimitive(route);
+        var question = SortPTRouteMembersAction.stopQuestion;
+        boolean zooming = SortPTRouteMembersAction.zooming;
+        List<String> asked = new ArrayList<>();
+        try {
+            SortPTRouteMembersAction.zooming = true;
+            SortPTRouteMembersAction.stopQuestion = number -> {
+                asked.add(number);
+                return UnservedStops.Answer.REMOVE;
+            };
+            SortPTRouteMembersAction.sortPTRouteMembers(route);
+        } finally {
+            SortPTRouteMembersAction.stopQuestion = question;
+            SortPTRouteMembersAction.zooming = zooming;
+        }
+        assertEquals(List.of(), asked);
+        assertEquals(List.of("Stop0", "Stop1", "Stop2"), route.getMembers().stream().filter(RelationMember::isNode)
+            .map(m -> m.getNode().getName()).collect(Collectors.toList()));
     }
 }

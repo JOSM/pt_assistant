@@ -56,8 +56,6 @@ public class TransferToPlatformWayAction extends JosmAction {
     /** Tells what kind of object the node is besides a stop: such a tag stays, and the node with it. */
     private static final Set<String> OTHER_FEATURES = Set.of("highway", "railway", "amenity", "shelter_type", "advertising",
         "barrier", "emergency", "historic", "leisure", "man_made", "natural", "power", "shop", "tourism");
-    private static final Set<String> MODES = Set.of("bus", "coach", "trolleybus", "share_taxi", "tram", "light_rail",
-        "subway", "train", "monorail", "ferry");
 
     /** The two selected objects. */
     record Pair(Node node, OsmPrimitive platform) {
@@ -248,7 +246,7 @@ public class TransferToPlatformWayAction extends JosmAction {
         Map<String, String> staying = stayingTags(node);
         Map<String, String> change = new HashMap<>();
         for (String key : node.getKeys().keySet()) {
-            if (!staying.containsKey(key) && !(onRoad && MODES.contains(key))) {
+            if (!staying.containsKey(key) && !(onRoad && RouteUtils.PT_MODES.contains(key))) {
                 change.put(key, null);
             }
         }

@@ -3,6 +3,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
@@ -18,6 +19,7 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.TestError;
 
 /** A way that leaves the route and goes nowhere makes a gap; removing it joins the ways around it. */
@@ -156,5 +158,26 @@ class StubGapTest {
         // way b moves away from the road and is joined to the end of the stub instead
         b.setNodes(List.of(stub.lastNode(), node(4.004, 51.001)));
         assertEquals(null, RouteChecker.fixStubError(error));
+    }
+
+    /** The way before the gap is in the route twice, and the gap is after the second time. */
+    @Test
+    void theMissingWayGoesInTheGapAndNotAfterTheSameWayElsewhere() {
+        Node n1 = node(4.002, 51.0);
+        Node n2 = node(4.004, 51.0);
+        Node n3 = node(4.006, 51.0);
+        Way a = way(node(4.000, 51.0), n1);
+        Way b = way(n1, n2);
+        Way back = way(n2, node(4.003, 51.001));
+        back.addNode(n1);
+        Way missing = way(n2, n3);
+        Way d = way(n3, node(4.008, 51.0));
+        Relation r = route(a, b, back, b, d);
+        TestError error = TestError.builder(new PTAssistantValidatorTest(), Severity.WARNING,
+            PTAssistantValidatorTest.ERROR_CODE_TRIVIAL_FIX).message("gap").primitives(r, b, missing, d).build();
+
+        RouteChecker.fixTrivialError(error).executeCommand();
+        assertEquals(List.of(a, b, back, b, missing, d), r.getMembers().stream().map(RelationMember::getMember).toList());
+        assertNull(RouteChecker.fixTrivialError(error), "the gap is closed already");
     }
 }

@@ -13,7 +13,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Map.Entry;
 import java.util.Set;
 import java.util.SortedSet;
 import java.util.TreeSet;
@@ -23,13 +22,12 @@ import javax.swing.JPanel;
 import javax.swing.JScrollPane;
 
 import org.openstreetmap.josm.actions.JosmAction;
-import org.openstreetmap.josm.command.AddCommand;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.command.Command;
-import org.openstreetmap.josm.command.DeleteCommand;
 import org.openstreetmap.josm.command.SequenceCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
@@ -44,6 +42,7 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.conflict.tags.CombinePrimitiveResolverDialog;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.tools.Logging;
 import org.openstreetmap.josm.tools.UserCancelException;
@@ -57,9 +56,6 @@ import org.openstreetmap.josm.tools.Utils;
  */
 public class CreatePlatformNodeAction extends JosmAction {
 
-    private Node dummy1;
-    private Node dummy2;
-    private Node dummy3;
     private JCheckBox transferDetails;
 
     /**
@@ -110,156 +106,177 @@ public class CreatePlatformNodeAction extends JosmAction {
             }
         }
 
-        SortedSet<String> refs = new TreeSet<>();
-        DataSet ds = getLayerManager().getEditDataSet();
-
-        if (platformWay != null && platformNode != null) {
-            List<Command> cmdList = new ArrayList<>();
-            if (PTProperties.TRANSFER_PLATFORMWAY_TAG.get()) {
-                HashMap<String, String> tagsForWay = new HashMap<>();
-                HashMap<String, String> tagsForNode = new HashMap<>(platformNode.getKeys());
-
-                HashMap<String, String> nodeTagsRemove = new HashMap<>(platformNode.getKeys());
-                nodeTagsRemove.replaceAll((key, value) -> null);
-
-                HashMap<String, String> wayTagsRemove = new HashMap<>(platformWay.getKeys());
-                wayTagsRemove.replaceAll((key, value) -> null);
-
-                tagsForNode.putAll(platformWay.getKeys());
-                if (!PTAssistantPluginPreferences.ADD_MODE_OF_TRANSPORT.get()) {
-                    tagsForNode.replace("public_transport", "platform");
-                } else {
-                    tagsForNode.remove("public_transport", "platform");
-                    if (tagsForNode.containsKey("bus")) {
-                        tagsForNode.remove("bus", "yes");
-                        tagsForNode.put("highway", "bus_stop");
-                    }
-                    if (tagsForNode.containsKey("tram")) {
-                        tagsForNode.remove("tram", "yes");
-                        tagsForNode.put("railway", "tram_stop");
-                    }
-                }
-
-                tagsForNode.remove("amenity", "shelter");
-                tagsForNode.remove("shelter_type", "public_transport");
-
-                if (platformWay.hasTag("highway", "platform"))
-                    tagsForWay.put("highway", "platform");
-                if (platformWay.hasTag("railway", "platform"))
-                    tagsForWay.put("railway", "platform");
-                if (platformWay.hasTag("tactile_paving"))
-                    tagsForWay.put("tactile_paving", platformWay.get("tactile_paving"));
-                if (platformWay.hasTag("wheelchair"))
-                    tagsForWay.put("wheelchair", platformWay.get("wheelchair"));
-
-                // if the user has wants to keep the tag
-                if (!PTAssistantPluginPreferences.TRANSFER_DETAILS.get())
-                    tagsForWay.put("public_transport", "platform");
-                else
-                    tagsForWay.remove("public_transport", "platform");
-
-                cmdList.add(new ChangePropertyCommand(Collections.singleton(platformNode), nodeTagsRemove));
-                cmdList.add(new ChangePropertyCommand(Collections.singleton(platformWay), wayTagsRemove));
-                UndoRedoHandler.getInstance().add(new SequenceCommand("Remove Tags", cmdList));
-                cmdList.clear();
-
-                cmdList.add(new ChangePropertyCommand(Collections.singleton(platformNode), tagsForNode));
-                cmdList.add(new ChangePropertyCommand(Collections.singleton(platformWay), tagsForWay));
-                UndoRedoHandler.getInstance().add(new SequenceCommand("Change Tags", cmdList));
-                cmdList.clear();
-
-            }
-
-            // based on the user's response decide whether to transfer the relations or not
-            if (PTProperties.SUBSTITUTE_PLATFORMWAY_RELATION.get()) {
-                Map<Relation, List<Integer>> savedPositions = getSavedPositions(platformWay);
-                List<Relation> parentStopAreaRelation = removeWayFromRelationsCommand(platformWay);
-                cmdList.addAll(updateRelation(savedPositions, platformNode, platformWay, parentStopAreaRelation));
-                UndoRedoHandler.getInstance().add(new SequenceCommand("Update Relations", cmdList));
-            }
+        if (platformNode == null) {
+            return;
         }
-
-        if (platformNode != null && stopPositionNode != null && PTProperties.TRANSFER_STOPPOSITION_TAG.get()) {
-            dummy1 = new Node(platformNode.getEastNorth());
-            dummy2 = new Node(platformNode.getEastNorth());
-            dummy3 = new Node(platformNode.getEastNorth());
-
-            UndoRedoHandler.getInstance().add(new AddCommand(ds, dummy1));
-            UndoRedoHandler.getInstance().add(new AddCommand(ds, dummy2));
-            UndoRedoHandler.getInstance().add(new AddCommand(ds, dummy3));
-
-            refs.addAll(populateMap(stopPositionNode));
-            refs.addAll(populateMap(platformNode));
-
-            stopPositionNode.removeAll();
-            stopPositionNode.put("bus", "yes");
-            stopPositionNode.put("public_transport", "stop_position");
-
-            platformNode.removeAll();
-            platformNode.put("public_transport", "platform");
-            platformNode.put("highway", "bus_stop");
-            if (!refs.isEmpty()) {
-                platformNode.put("route_ref", getRefs(refs));
+        try {
+            Command transfer = transferCommand(platformNode, stopPositionNode, platformWay,
+                CombinePrimitiveResolverDialog::launchIfNecessary);
+            if (transfer != null) {
+                UndoRedoHandler.getInstance().add(transfer);
             }
-
-            if (PTAssistantPluginPreferences.ADD_MODE_OF_TRANSPORT.get()) {
-                stopPositionNode.remove("public_transport");
-                if (stopPositionNode.hasTag("bus")) {
-                    stopPositionNode.remove("bus");
-                    stopPositionNode.put("highway", "bus_stop");
-                }
-                if (stopPositionNode.hasTag("tram")) {
-                    stopPositionNode.remove("tram");
-                    stopPositionNode.put("railway", "tram_stop");
-                }
-            }
-
-            List<OsmPrimitive> prims = new ArrayList<>();
-            prims.add(platformNode);
-            prims.add(dummy1);
-            prims.add(dummy2);
-            prims.add(dummy3);
-
-            try {
-                TagCollection tagColl = TagCollection.unionOfAllPrimitives(prims);
-                List<Command> cmds = CombinePrimitiveResolverDialog.launchIfNecessary(tagColl, prims,
-                        Collections.singleton(platformNode));
-                UndoRedoHandler.getInstance().add(new SequenceCommand("merging", cmds));
-            } catch (UserCancelException ex) {
-                Logging.trace(ex);
-            } finally {
-                UndoRedoHandler.getInstance().add(new DeleteCommand(dummy1));
-                UndoRedoHandler.getInstance().add(new DeleteCommand(dummy2));
-                UndoRedoHandler.getInstance().add(new DeleteCommand(dummy3));
-            }
+        } catch (UserCancelException ex) {
+            Logging.trace(ex); // nothing was changed yet
         }
     }
 
-    public List<String> populateMap(OsmPrimitive prim) {
-        List<String> unInterestingTags = new ArrayList<>();
-        unInterestingTags.add("public_transport");
-        unInterestingTags.add("highway");
-        unInterestingTags.add("source");
+    /** Lets the mapper choose between the values of a tag, as {@link CombinePrimitiveResolverDialog} does. */
+    @FunctionalInterface
+    interface TagResolver {
+        List<Command> resolve(TagCollection tags, Collection<? extends OsmPrimitive> primitives,
+            Collection<? extends OsmPrimitive> targets) throws UserCancelException;
+    }
 
-        List<String> refs = new ArrayList<>();
-        for (Entry<String, String> tag : prim.getKeys().entrySet()) {
-            if ("note".equals(tag.getKey()) || "line".equals(tag.getKey()) || "lines".equals(tag.getKey())
-                    || "route_ref".equals(tag.getKey())) {
-                refs.addAll(addRefs(tag.getValue()));
-                continue;
+    /**
+     * Builds the one command that transfers the details. It changes nothing by itself.
+     *
+     * @param platformNode the node that gets the details
+     * @param stopPosition the stop_position they come from; null if there is none
+     * @param platformWay the platform way they come from; null if there is none
+     * @param resolver asks which value to keep where both have another one
+     * @return the command, or null if there is nothing to change
+     * @throws UserCancelException if the mapper cancels that question
+     */
+    static Command transferCommand(Node platformNode, Node stopPosition, Way platformWay, TagResolver resolver)
+        throws UserCancelException {
+        Map<String, String> platformTags = new HashMap<>(platformNode.getKeys());
+        List<Command> commands = new ArrayList<>();
+
+        if (platformWay != null) {
+            if (PTProperties.TRANSFER_PLATFORMWAY_TAG.get()) {
+                addTagsOfWay(platformTags, platformWay);
+                addTagChange(commands, platformWay, tagsLeftOnWay(platformWay));
             }
-
-            if (!unInterestingTags.contains(tag.getKey())) {
-                if (dummy1.get(tag.getKey()) == null) {
-                    dummy1.put(tag.getKey(), tag.getValue());
-                } else if (dummy2.get(tag.getKey()) == null) {
-                    dummy2.put(tag.getKey(), tag.getValue());
-                } else if (dummy3.get(tag.getKey()) == null) {
-                    dummy3.put(tag.getKey(), tag.getValue());
-                }
+            // based on the user's response decide whether to transfer the relations or not
+            if (PTProperties.SUBSTITUTE_PLATFORMWAY_RELATION.get()) {
+                commands.addAll(updateRelations(platformNode, platformWay));
             }
         }
-        return refs;
+
+        if (stopPosition != null && PTProperties.TRANSFER_STOPPOSITION_TAG.get()) {
+            platformTags = mergedTags(platformTags, stopPosition.getKeys(), resolver);
+            addTagChange(commands, stopPosition, tagsLeftOnStopPosition(stopPosition));
+        }
+        addTagChange(commands, platformNode, platformTags);
+        return commands.isEmpty() ? null
+            : new SequenceCommand(tr("Transfer details of stop to platform node"), commands);
+    }
+
+    private static void addTagsOfWay(Map<String, String> tagsForNode, Way platformWay) {
+        tagsForNode.putAll(platformWay.getKeys());
+        if (!PTAssistantPluginPreferences.ADD_MODE_OF_TRANSPORT.get()) {
+            tagsForNode.replace("public_transport", "platform");
+        } else {
+            tagsForNode.remove("public_transport", "platform");
+            useStopTags(tagsForNode);
+        }
+
+        tagsForNode.remove("amenity", "shelter");
+        tagsForNode.remove("shelter_type", "public_transport");
+    }
+
+    private static Map<String, String> tagsLeftOnWay(Way platformWay) {
+        Map<String, String> tagsForWay = new HashMap<>();
+        if (platformWay.hasTag("highway", "platform"))
+            tagsForWay.put("highway", "platform");
+        if (platformWay.hasTag("railway", "platform"))
+            tagsForWay.put("railway", "platform");
+        if (platformWay.hasTag("tactile_paving"))
+            tagsForWay.put("tactile_paving", platformWay.get("tactile_paving"));
+        if (platformWay.hasTag("wheelchair"))
+            tagsForWay.put("wheelchair", platformWay.get("wheelchair"));
+
+        // if the user has wants to keep the tag
+        if (!PTAssistantPluginPreferences.TRANSFER_DETAILS.get())
+            tagsForWay.put("public_transport", "platform");
+        return tagsForWay;
+    }
+
+    /** Returns the tags that say it is a stop_position, and of which mode; without a mode it is one for buses. */
+    private static Map<String, String> tagsLeftOnStopPosition(Node stopPosition) {
+        Map<String, String> tags = new HashMap<>(stopPosition.getKeys());
+        tags.keySet().retainAll(RouteUtils.PT_MODES);
+        if (tags.isEmpty()) {
+            tags.put(stopPosition.hasTag("railway", "tram_stop") ? "tram" : "bus", "yes");
+        }
+        tags.put("public_transport", "stop_position");
+
+        if (PTAssistantPluginPreferences.ADD_MODE_OF_TRANSPORT.get() && useStopTags(tags)) {
+            tags.remove("public_transport");
+        }
+        return tags;
+    }
+
+    /**
+     * Says with highway=bus_stop and railway=tram_stop that buses and trams stop there, instead of with bus=yes and
+     * tram=yes. There are no such tags for the other modes.
+     *
+     * @return whether there is such a tag now
+     */
+    private static boolean useStopTags(Map<String, String> tags) {
+        boolean bus = !"no".equals(tags.getOrDefault("bus", "no"));
+        boolean tram = !"no".equals(tags.getOrDefault("tram", "no"));
+        if (bus) {
+            tags.remove("bus", "yes");
+            tags.put("highway", "bus_stop");
+        }
+        if (tram) {
+            tags.remove("tram", "yes");
+            tags.put("railway", "tram_stop");
+        }
+        return bus || tram;
+    }
+
+    /** Returns the tags of the platform with those of the stop_position. Works on copies, so that cancelling is possible. */
+    private static Map<String, String> mergedTags(Map<String, String> platform, Map<String, String> stopPosition,
+        TagResolver resolver) throws UserCancelException {
+        SortedSet<String> refs = new TreeSet<>();
+        Node target = new Node(LatLon.ZERO);
+        List<OsmPrimitive> copies = new ArrayList<>();
+        copies.add(target);
+        for (Map<String, String> tags : List.of(stopPosition, platform)) {
+            Node copy = new Node(LatLon.ZERO);
+            copy.setKeys(detailsOf(tags, refs));
+            copies.add(copy);
+        }
+        target.put("public_transport", "platform");
+        target.put("highway", "bus_stop");
+        if (!refs.isEmpty()) {
+            target.put("route_ref", String.join(";", refs));
+        }
+        DataSet apart = new DataSet(); // the question and its commands need objects of a data set
+        copies.forEach(apart::addPrimitive);
+        resolver.resolve(TagCollection.unionOfAllPrimitives(copies), copies, Collections.singleton(target))
+            .forEach(Command::executeCommand);
+        return target.getKeys();
+    }
+
+    /** Adds the command that gives the object these tags instead of its own, if they differ. */
+    private static void addTagChange(List<Command> commands, OsmPrimitive primitive, Map<String, String> tags) {
+        Map<String, String> change = new HashMap<>(tags);
+        primitive.getKeys().forEach((key, value) -> {
+            if (!tags.containsKey(key)) {
+                change.put(key, null);
+            } else if (value.equals(tags.get(key))) {
+                change.remove(key);
+            }
+        });
+        if (!change.isEmpty()) {
+            commands.add(new ChangePropertyCommand(Collections.singleton(primitive), change));
+        }
+    }
+
+    /** Returns the tags that go to the platform as they are; the lines in the other ones are added to {@code refs}. */
+    private static Map<String, String> detailsOf(Map<String, String> tags, Set<String> refs) {
+        Map<String, String> details = new HashMap<>(tags);
+        details.keySet().removeAll(Set.of("public_transport", "highway", "source"));
+        for (String key : List.of("note", "line", "lines", "route_ref")) {
+            String value = details.remove(key);
+            if (value != null) {
+                refs.addAll(addRefs(value));
+            }
+        }
+        return details;
     }
 
     private static List<String> addRefs(String value) {
@@ -270,36 +287,6 @@ public class CreatePlatformNodeAction extends JosmAction {
             }
         }
         return refs;
-    }
-
-    private static String getRefs(Set<String> refs) {
-        StringBuilder sb = new StringBuilder();
-        if (refs.isEmpty())
-            return sb.toString();
-
-        for (String ref : refs) {
-            sb.append(ref).append(';');
-        }
-
-        return sb.toString().substring(0, sb.length() - 1);
-    }
-
-    private static List<Relation> removeWayFromRelationsCommand(Way way) {
-        List<Command> commands = new ArrayList<>();
-        List<Relation> referrers = new ArrayList<>(Utils.filteredCollection(way.getReferrers(), Relation.class));
-        List<Relation> parentStopAreaRelation = new ArrayList<>();
-        referrers.forEach(r -> {
-            if (StopUtils.isStopArea(r)) {
-                parentStopAreaRelation.add(r);
-            }
-            Relation c = new Relation(r);
-            c.removeMembersFor(way);
-            commands.add(new ChangeCommand(r, c));
-        });
-
-        UndoRedoHandler.getInstance().add(new SequenceCommand("Remove way from relations", commands));
-
-        return parentStopAreaRelation;
     }
 
     private static Map<Relation, List<Integer>> getSavedPositions(Way way) {
@@ -320,24 +307,25 @@ public class CreatePlatformNodeAction extends JosmAction {
         return savedPositions;
     }
 
-    private static List<Command> updateRelation(Map<Relation, List<Integer>> savedPositions, Node platformNode,
-            Way platformWay, List<Relation> parentStopAreaRelation) {
+    /** Returns the commands that put the platform node in the place of the way in its relations. */
+    private static List<Command> updateRelations(Node platformNode, Way platformWay) {
         Map<Relation, Relation> changingRelation = new HashMap<>();
         Map<Relation, Integer> memberOffset = new HashMap<>();
         List<Relation> referrers = new ArrayList<>(Utils.filteredCollection(platformNode.getReferrers(), Relation.class));
 
-        savedPositions.forEach((r, positions) -> positions.forEach(i -> {
-            if (!changingRelation.containsKey(r))
-                changingRelation.put(r, new Relation(r));
-
-            Relation c = changingRelation.get(r);
+        getSavedPositions(platformWay).forEach((r, positions) -> positions.forEach(i -> {
+            Relation c = changingRelation.computeIfAbsent(r, relation -> {
+                Relation withoutWay = new Relation(relation);
+                withoutWay.removeMembersFor(platformWay);
+                return withoutWay;
+            });
 
             if (!memberOffset.containsKey(r))
                 memberOffset.put(r, 0);
             int offset = memberOffset.get(r);
 
             // keep the platformWay in the stop area relation with platform role
-            if (parentStopAreaRelation.contains(r) && offset == 0)
+            if (StopUtils.isStopArea(r) && offset == 0)
                 c.addMember(i + offset++, new RelationMember("platform", platformWay));
 
             if (referrers.contains(r)) {

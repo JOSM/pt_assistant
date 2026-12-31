@@ -129,7 +129,7 @@ public final class ConvertToV2Action extends AbstractRelationEditorAction implem
         conversion.flip(questions.flipRoute.isSelected(), questions.flipOpposite.isSelected());
         conversion.split(questions.opposite.isSelected(), questions.routeMaster.isSelected(), r -> {
             if (conversion.getBySide() == null) {
-                SortPTRouteMembersAction.sortOnTheRightSide(r);
+                SortPTRouteMembersAction.sortPTRouteMembers(r);
             }
             assignEndStopRoles(r);
         });
