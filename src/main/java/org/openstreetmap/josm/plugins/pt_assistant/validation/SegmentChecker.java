@@ -86,12 +86,19 @@ public class SegmentChecker extends Checker {
     private static final Map<DataSet, EligibilityLookup> ELIGIBILITY_LOOKUPS = new WeakHashMap<>();
 
     /**
-     * PTRouteSegments that are wrong, stored in case the user calls the fix. They stay as long as their error does: the
-     * errors of a layer can still be fixed after another layer was validated.
+     * What the fix of an error needs.
+     *
+     * @param wrong the segment the error is about
+     * @param correct the correct segments of the validation that found the error: one list for all the errors of it
      */
-    protected static final Map<TestError, PTRouteSegment> wrongSegments = Collections.synchronizedMap(new WeakHashMap<>());
-    /** The correct segments of the validation that found an error, the same list for all the errors of it. */
-    private static final Map<TestError, List<PTRouteSegment>> correctOfRun = Collections.synchronizedMap(new WeakHashMap<>());
+    private record ForFix(PTRouteSegment wrong, List<PTRouteSegment> correct) {
+    }
+
+    /**
+     * What is needed in case the user calls the fix. It stays as long as the error does: the errors of a layer can still
+     * be fixed after another layer was validated.
+     */
+    private static final Map<TestError, ForFix> FOR_FIXES = Collections.synchronizedMap(new WeakHashMap<>());
     protected static HashMap<TestError.Builder, PTRouteSegment> wrongSegmentBuilders = new HashMap<>();
 
     /* Manager of the PTStops and PTWays of the current route */
@@ -160,14 +167,15 @@ public class SegmentChecker extends Checker {
     }
 
     /**
-     * Used for unit tests
+     * Returns the segment that an error is about.
      *
      * @param error
      *            test error
-     * @return wrong route segment
+     * @return wrong route segment; null if it is not known any more
      */
     protected static PTRouteSegment getWrongSegment(TestError error) {
-        return wrongSegments.get(error);
+        ForFix kept = FOR_FIXES.get(error);
+        return kept == null ? null : kept.wrong();
     }
 
     public void performFirstStopTest() {
@@ -663,7 +671,7 @@ public class SegmentChecker extends Checker {
             if (!tr("PT: Problem in the route segment with no automatic fix").equals(testError.getMessage())) {
                 return true;
             }
-            PTRouteSegment segment = wrongSegments.get(testError);
+            PTRouteSegment segment = getWrongSegment(testError);
             return hasComposedRepair(segment);
         }
 
@@ -757,8 +765,8 @@ public class SegmentChecker extends Checker {
         initialFix.add(startPTWay);
         initialFixes.add(initialFix);
 
-        List<List<PTWay>> allFixes = findWaysForFix(initialFixes, initialFix, previousNode, endPTWay);
-        for (List<PTWay> fix : allFixes) {
+        findWaysForFix(initialFixes, initialFix, previousNode, endPTWay);
+        for (List<PTWay> fix : initialFixes) {
             if (!fix.isEmpty() && fix.get(fix.size() - 1).equals(endPTWay)) {
                 wrongSegment.addFixVariant(fix);
             }
@@ -767,51 +775,48 @@ public class SegmentChecker extends Checker {
     }
 
     /**
-     * Recursive method to parse the route segment
+     * Follows the ways of the route from the end of a path, until the path gets to the last way of the segment, leads
+     * nowhere or meets itself. The next way in the order of the route goes first: if there are too many paths, only
+     * detours are left out.
      *
-     * @param allFixes
-     *            all fixes
-     * @param currentFix
-     *            current fix
-     * @param previousNode
-     *            previous node
-     * @param endWay
-     *            end way
-     * @return list of list of ways
+     * @param paths the paths found so far; {@code path} is one of them, and the ones that branch off are added
+     * @param path the path to go on with
+     * @param previousNode where the last way of the path is entered
+     * @param endWay the last way of the segment
      */
-    private List<List<PTWay>> findWaysForFix(List<List<PTWay>> allFixes, List<PTWay> currentFix, Node previousNode,
-            PTWay endWay) {
-
-        PTWay currentWay = currentFix.get(currentFix.size() - 1);
+    private void findWaysForFix(List<List<PTWay>> paths, List<PTWay> path, Node previousNode, PTWay endWay) {
+        List<PTWay> soFar = List.copyOf(path);
+        PTWay currentWay = soFar.get(soFar.size() - 1);
         Node nextNode = getOppositeEndNode(currentWay, previousNode);
 
-        // a way that the route passes twice leads to the same place both times
-        List<PTWay> nextWays = findNextPTWaysInDirectionOfTravel(currentWay, nextNode).stream().distinct().toList();
-
-        if (allFixes.size() >= MOST_PATHS) {
-            return allFixes;
-        }
-        if (nextWays.size() > 1) {
-            for (int i = 1; i < nextWays.size(); i++) {
-                List<PTWay> newFix = new ArrayList<>();
-                newFix.addAll(currentFix);
-                newFix.add(nextWays.get(i));
-                allFixes.add(newFix);
-                if (!nextWays.get(i).equals(endWay) && !currentFix.contains(nextWays.get(i))) {
-                    allFixes = findWaysForFix(allFixes, newFix, nextNode, endWay);
+        List<PTWay> branch = path;
+        for (PTWay next : waysToTry(findNextPTWaysInDirectionOfTravel(currentWay, nextNode), soFar, endWay)) {
+            if (branch == null) {
+                if (paths.size() >= MOST_PATHS) {
+                    return;
                 }
+                branch = new ArrayList<>(soFar);
+                paths.add(branch);
             }
-        }
-
-        if (!nextWays.isEmpty()) {
-            boolean contains = currentFix.contains(nextWays.get(0));
-            currentFix.add(nextWays.get(0));
-            if (!nextWays.get(0).equals(endWay) && !contains) {
-                allFixes = findWaysForFix(allFixes, currentFix, nextNode, endWay);
+            branch.add(next);
+            if (!next.equals(endWay) && !soFar.contains(next)) {
+                findWaysForFix(paths, branch, nextNode, endWay);
             }
+            branch = null;
         }
+    }
 
-        return allFixes;
+    /**
+     * Leaves one of the passes over each road, also if they have different roles: they all lead to the same place. The
+     * last way of the segment goes before the others, and a pass that is not in the path yet before one that is.
+     */
+    private static Collection<PTWay> waysToTry(List<PTWay> nextWays, List<PTWay> soFar, PTWay endWay) {
+        Map<OsmPrimitive, PTWay> passes = new LinkedHashMap<>();
+        for (PTWay way : nextWays) {
+            passes.merge(way.getMember(), way, (kept, other) -> !kept.equals(endWay)
+                && (other.equals(endWay) || (soFar.contains(kept) && !soFar.contains(other))) ? other : kept);
+        }
+        return passes.values();
     }
 
     /**
@@ -823,7 +828,7 @@ public class SegmentChecker extends Checker {
      * @return fix command
      */
     protected static Command fixError(TestError testError) {
-        PTRouteSegment segment = wrongSegments.get(testError);
+        PTRouteSegment segment = getWrongSegment(testError);
         if (segment == null) {
             FixDisplay.nothingChanged((Relation) testError.getPrimitives().iterator().next());
             return null;
@@ -848,7 +853,7 @@ public class SegmentChecker extends Checker {
         // if the repairs of another route are shown, take them off the map
         GuiHelper.runInEDT(SegmentChecker::closeChoice);
 
-        PTRouteSegment wrongSegment = wrongSegments.get(testError);
+        PTRouteSegment wrongSegment = getWrongSegment(testError);
         if (wrongSegment == null) {
             return null;
         }
@@ -863,7 +868,7 @@ public class SegmentChecker extends Checker {
         }
 
         // 1) try to fix by using the correct segment:
-        List<PTRouteSegment> correct = correctOfRun.getOrDefault(testError, List.of());
+        List<PTRouteSegment> correct = correctSegmentsFor(testError);
         List<PTRouteSegment> correctSegmentsForThisError = new ArrayList<>();
         for (PTRouteSegment segment : indexed ? Collections.<PTRouteSegment>emptyList() : correct) {
             if (wrongSegment.getFirstWay().getUniqueId() == segment.getFirstWay().getUniqueId()
@@ -953,7 +958,7 @@ public class SegmentChecker extends Checker {
      */
     private static void displayFixVariants(List<List<PTWay>> fixVariants, TestError testError,
             List<? extends Collection<Relation>> routes, Runnable nextPage, IntConsumer chosen) {
-        PTRouteSegment wrongSegment = wrongSegments.get(testError);
+        PTRouteSegment wrongSegment = getWrongSegment(testError);
         List<List<Way>> paths = fixVariants.stream().limit(RepairChoice.MOST)
             .map(variant -> variant.stream().flatMap(way -> way.getWays().stream()).toList()).toList();
         Relation route = (Relation) testError.getPrimitives().iterator().next();
@@ -1063,7 +1068,7 @@ public class SegmentChecker extends Checker {
 
     private static void applyComposedRepair(TestError primary, ComposedRouteRepair.Target previewTarget,
             ComposedRouteRepair.Donor previewDonor) {
-        PTRouteSegment segment = wrongSegments.get(primary);
+        PTRouteSegment segment = getWrongSegment(primary);
         ComposedRouteRepair repair = buildComposedRepair(segment);
         if (repair == null || !previewTarget.snapshot.equals(previewTarget.relation.getMembers())) {
             showChangedRepair();
@@ -1077,10 +1082,10 @@ public class SegmentChecker extends Checker {
 
         Map<TestError, ComposedRouteRepair.Target> eligible = new LinkedHashMap<>();
         eligible.put(primary, repair.target(segment));
-        List<PTRouteSegment> run = correctOfRun.get(primary);
+        List<PTRouteSegment> run = correctSegmentsFor(primary);
         errorsWithSegments().entrySet().stream()
                 // not the errors of another layer or of an earlier validation
-                .filter(entry -> entry.getKey() != primary && correctOfRun.get(entry.getKey()) == run)
+                .filter(entry -> entry.getKey() != primary && correctSegmentsFor(entry.getKey()) == run)
                 .sorted(Comparator.comparingLong(entry -> entry.getValue().getRelation().getUniqueId()))
                 .forEach(entry -> {
                     ComposedRouteRepair.Target target = repair.target(entry.getValue());
@@ -1103,7 +1108,7 @@ public class SegmentChecker extends Checker {
         }
         List<ComposedRouteRepair.Target> targets = new ArrayList<>();
         for (TestError error : selected) {
-            PTRouteSegment wrong = wrongSegments.get(error);
+            PTRouteSegment wrong = getWrongSegment(error);
             ComposedRouteRepair.Target target = wrong == null ? null : current.target(wrong);
             if (target == null || !eligible.get(error).snapshot.equals(target.snapshot)
                     || !target.accepts(confirmedDonor.path)) {
@@ -1120,7 +1125,7 @@ public class SegmentChecker extends Checker {
         }
         UndoRedoHandler.getInstance().add(FixDisplay.showAfter(command.get(),
             targets.stream().map(target -> target.relation).distinct().toList()));
-        selected.forEach(wrongSegments::remove);
+        selected.forEach(FOR_FIXES::remove);
         if (MainApplication.getMap() != null && MainApplication.getMap().validatorDialog != null) {
             List<TestError> remaining = new ArrayList<>(MainApplication.getMap().validatorDialog.tree.getErrors());
             remaining.removeAll(selected);
@@ -1184,13 +1189,15 @@ public class SegmentChecker extends Checker {
     private static void carryOutSelectedFix(TestError testError, List<PTWay> fix) {
         // modify the route:
         Relation originalRelation = (Relation) testError.getPrimitives().iterator().next();
-        PTRouteSegment wrongSegment = wrongSegments.get(testError);
+        PTRouteSegment wrongSegment = getWrongSegment(testError);
         if (wrongSegment == null) {
+            FixDisplay.nothingChanged(originalRelation);
             return;
         }
         Optional<List<RelationMember>> members = getModifiedRelationMembers(originalRelation,
                 wrongSegment.getPTWays(), fix);
         if (members.isEmpty()) {
+            FixDisplay.nothingChanged(originalRelation);
             return;
         }
         Relation modifiedRelation = new Relation(originalRelation);
@@ -1198,10 +1205,10 @@ public class SegmentChecker extends Checker {
         ChangeCommand changeCommand = new ChangeCommand(originalRelation, modifiedRelation);
         UndoRedoHandler.getInstance().addNoRedraw(changeCommand);
         UndoRedoHandler.getInstance().afterAdd(changeCommand);
-        wrongSegments.remove(testError);
+        List<PTRouteSegment> correct = correctSegmentsFor(testError);
+        FOR_FIXES.remove(testError);
         wrongSegment.setPTWays(fix);
-        List<PTRouteSegment> correct = correctOfRun.get(testError);
-        if (correct != null && correct.stream().noneMatch(wrongSegment::equalsRouteSegment)) {
+        if (correct.stream().noneMatch(wrongSegment::equalsRouteSegment)) {
             correct.add(wrongSegment);
         }
 
@@ -1238,7 +1245,7 @@ public class SegmentChecker extends Checker {
 
         // modify the route:
         Relation originalRelation = (Relation) testError.getPrimitives().iterator().next();
-        PTRouteSegment wrongSegment = wrongSegments.get(testError);
+        PTRouteSegment wrongSegment = getWrongSegment(testError);
         if (wrongSegment == null) {
             return null;
         }
@@ -1249,7 +1256,7 @@ public class SegmentChecker extends Checker {
         }
         Relation modifiedRelation = new Relation(originalRelation);
         modifiedRelation.setMembers(members.get());
-        wrongSegments.remove(testError);
+        FOR_FIXES.remove(testError);
         return new ChangeCommand(originalRelation, modifiedRelation);
     }
 
@@ -1280,15 +1287,21 @@ public class SegmentChecker extends Checker {
      * @param found the errors that are in the validation result, with the segment each is about
      */
     static synchronized void keepForFixes(Map<TestError, PTRouteSegment> found) {
-        wrongSegments.putAll(found);
-        found.keySet().forEach(error -> correctOfRun.put(error, correctSegments));
+        found.forEach((error, segment) -> FOR_FIXES.put(error, new ForFix(segment, correctSegments)));
         reset();
     }
 
     private static Map<TestError, PTRouteSegment> errorsWithSegments() {
-        synchronized (wrongSegments) {
-            return new HashMap<>(wrongSegments);
+        Map<TestError, PTRouteSegment> segments = new HashMap<>();
+        synchronized (FOR_FIXES) {
+            FOR_FIXES.forEach((error, kept) -> segments.put(error, kept.wrong()));
         }
+        return segments;
+    }
+
+    private static List<PTRouteSegment> correctSegmentsFor(TestError error) {
+        ForFix kept = FOR_FIXES.get(error);
+        return kept == null ? List.of() : kept.correct();
     }
 
     /**

@@ -55,11 +55,15 @@ class SegmentCheckerFixesTest {
     }
 
     private Relation route(List<Way> ways) {
+        return routeOf(ways.stream().map(way -> new RelationMember("", way)).toList());
+    }
+
+    private Relation routeOf(List<RelationMember> members) {
         Relation route = new Relation();
         route.put("type", "route");
         route.put("route", "tram");
         route.put("public_transport:version", "2");
-        ways.forEach(way -> route.addMember(new RelationMember("", way)));
+        members.forEach(route::addMember);
         ds.addPrimitive(route);
         return route;
     }
@@ -79,10 +83,15 @@ class SegmentCheckerFixesTest {
 
     /** Looks for the fixes of a segment with all the ways of the route. */
     private static PTRouteSegment search(Relation route) {
+        return search(route, route.getMembersCount());
+    }
+
+    /** Looks for the fixes of a segment with the first {@code ways} ways of the route. */
+    private static PTRouteSegment search(Relation route, int ways) {
         PTRouteDataManager manager = new PTRouteDataManager(route);
         SegmentChecker checker = new SegmentChecker(route, new PTAssistantValidatorTest());
         checker.setManager(manager);
-        PTRouteSegment wrong = segment(route, manager.getPTWays().stream());
+        PTRouteSegment wrong = segment(route, manager.getPTWays().stream().limit(ways));
         SegmentChecker.wrongSegmentBuilders.put(error(route), wrong);
         checker.findFixes();
         return wrong;
@@ -114,6 +123,49 @@ class SegmentCheckerFixesTest {
         all.add(way(node(4.5), node(4.501)));
         Relation route = route(all);
         assertTimeoutPreemptively(Duration.ofSeconds(20), () -> search(route));
+    }
+
+    @Test
+    void theDirectWayIsNotLostBecauseOfAllTheWaysThroughADetour() {
+        Node junction = node(4.001);
+        Node beforeEnd = node(4.002);
+        Way first = way(node(4.0), junction);
+        Way direct = way(junction, beforeEnd);
+        Way last = way(beforeEnd, node(4.003));
+        List<Way> all = new ArrayList<>(List.of(first, direct, last));
+        // a later part of the route, with a choice between two halves at each of its loops
+        Node from = junction;
+        for (int i = 0; i < 12; i++) {
+            Node to = node(4.01 + i / 1000.0);
+            all.add(way(from, to));
+            all.add(way(from, to));
+            from = to;
+        }
+        PTRouteSegment wrong = search(route(all), 3);
+        // the others go around the first loop and come back
+        assertEquals(List.of(first, direct, last),
+            wrong.getFixVariants().get(0).stream().map(RelationMember::getWay).toList());
+    }
+
+    @Test
+    void aRoadWithAnotherRoleOnTheWayBackIsOneChoice() {
+        List<Node> nodes = new ArrayList<>();
+        for (int i = 0; i <= 14; i++) {
+            nodes.add(node(4 + i / 1000.0));
+        }
+        List<RelationMember> members = new ArrayList<>();
+        members.add(new RelationMember("", way(nodes.get(0), nodes.get(1))));
+        // two halves of a loop: this is the only real choice
+        members.add(new RelationMember("", way(nodes.get(1), nodes.get(2))));
+        members.add(new RelationMember("", way(nodes.get(1), nodes.get(2))));
+        for (int i = 2; i < 13; i++) {
+            members.add(new RelationMember("forward", way(nodes.get(i), nodes.get(i + 1))));
+        }
+        for (int i = 13; i > 2; i--) {
+            members.add(new RelationMember("backward", members.get(i).getMember()));
+        }
+        members.add(new RelationMember("", way(nodes.get(13), nodes.get(14))));
+        assertEquals(2, search(routeOf(members)).getFixVariants().size());
     }
 
     @Test

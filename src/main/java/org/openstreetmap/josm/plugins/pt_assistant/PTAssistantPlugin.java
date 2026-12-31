@@ -124,7 +124,7 @@ public class PTAssistantPlugin extends Plugin {
             newFrame.addMapMode(new IconToggleButton(new EdgeSelectionAction()));
             newFrame.addMapMode(new IconToggleButton(new DoubleSplitAction()));
             org.openstreetmap.josm.plugins.pt_assistant.wizard.PTWizard.offerOnce();
-                }
+        }
     }
 
     /**
@@ -209,7 +209,7 @@ public class PTAssistantPlugin extends Plugin {
                 if (relation == null || !org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils.isPTRoute(relation)) {
                     return List.of();
                 }
-                List<AbstractRelationEditorAction> actions = new java.util.ArrayList<>();
+                List<AbstractRelationEditorAction> actions = new ArrayList<>();
                 actions.add(new SortPTRouteMembersAction(editorAccess));
                 if (ConvertToV2Action.canConvert(relation)) {
                     actions.add(new ConvertToV2Action(editorAccess));
