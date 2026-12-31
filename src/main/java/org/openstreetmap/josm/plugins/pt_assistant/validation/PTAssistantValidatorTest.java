@@ -7,6 +7,7 @@ import static org.openstreetmap.josm.tools.I18n.trn;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map.Entry;
 import java.util.Set;
@@ -33,6 +34,7 @@ import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.IncompleteMembersDownloadRunnable;
 import org.openstreetmap.josm.plugins.pt_assistant.data.BothDirections;
+import org.openstreetmap.josm.plugins.pt_assistant.data.LastStopTurn;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
@@ -40,6 +42,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
 import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteMembers;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
@@ -88,6 +91,7 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_SEVERAL_ROUTE_MASTERS = 37_082;
     public static final int ERROR_CODE_FORBIDDEN_TURN = 37_083;
     public static final int ERROR_CODE_STOP_ROLES = 37_084;
+    public static final int ERROR_CODE_LAST_STOP_TURN = 37_085;
 
     private List<org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry> loadedGpxTracks =
         List.of();
@@ -158,6 +162,9 @@ public class PTAssistantValidatorTest extends Test {
             }
         }
 
+        // Needs only the end of the route, so it is done too when the rest is not loaded
+        this.errors.addAll(lastStopTurnErrors(this, r));
+
         if (r.hasIncompleteMembers()) {
             return;
         }
@@ -223,6 +230,47 @@ public class PTAssistantValidatorTest extends Test {
             .message(tr("PT: Route has the stops of both directions"),
                 tr("The button \"Convert to PTv2\" in the relation editor splits it into two routes"))
             .primitives(route).build()).stream().toList();
+    }
+
+    /**
+     * Finds whether a route passes its last stop on the other side of the road, and does not turn around to get to it.
+     *
+     * @param test the test that reports the error
+     * @param route a route
+     * @return one error, or none
+     */
+    static List<TestError> lastStopTurnErrors(Test test, Relation route) {
+        // a route that is mapped for both versions has its ways in one direction as well
+        if (!RouteUtils.isVersionTwoPTRoute(route)
+                && !(RouteUtils.isPTRoute(route) && route.hasTag("public_transport:version", "1+2"))) {
+            return List.of();
+        }
+        return LastStopTurn.of(route).filter(turn -> !turn.missing().isEmpty())
+            .map(turn -> TestError.builder(test, Severity.WARNING, ERROR_CODE_LAST_STOP_TURN)
+                .message(tr("PT: The route does not turn around to get to its last stop"),
+                    trn("The last stop is on the other side of the road: {0} way is missing to turn and come back to it",
+                        "The last stop is on the other side of the road: {0} ways are missing to turn and come back to it",
+                        turn.missing().size(), turn.missing().size()))
+                .primitives(route).highlight(lastStopAndTurn(turn)).build()).stream().toList();
+    }
+
+    private static Set<OsmPrimitive> lastStopAndTurn(LastStopTurn turn) {
+        Set<OsmPrimitive> shown = new LinkedHashSet<>(turn.missing());
+        shown.add(turn.platform());
+        shown.add(turn.position());
+        return shown;
+    }
+
+    /** Returns the command that adds the ways to turn around at the end of the route, or null if it does not need them. */
+    private static Command turnBeforeLastStop(Relation route) {
+        LastStopTurn turn = LastStopTurn.of(route).orElse(null);
+        if (turn == null || turn.missing().isEmpty()) {
+            return null;
+        }
+        List<RelationMember> members = new ArrayList<>(route.getMembers());
+        members.addAll(RouteMembers.itineraryInsertionIndex(members, RouteMembers.lastItineraryWay(members) + 1),
+            turn.missing().stream().map(way -> new RelationMember("", way)).toList());
+        return new ChangeMembersCommand(route, members);
     }
 
     /**
@@ -427,7 +475,8 @@ public class PTAssistantValidatorTest extends Test {
                 || testError.getCode() == ERROR_CODE_PLATFORM_PART_OF_HIGHWAY
                 || testError.getCode() == ERROR_CODE_FIRST_LAST_STOP_WAY_TAG
                 || testError.getCode() == ERROR_CODE_STOP_NOT_SERVED
-                || testError.getCode() == ERROR_CODE_STOP_ROLES) {
+                || testError.getCode() == ERROR_CODE_STOP_ROLES
+                || testError.getCode() == ERROR_CODE_LAST_STOP_TURN) {
             return true;
         }
 
@@ -478,6 +527,10 @@ public class PTAssistantValidatorTest extends Test {
         if (testError.getCode() == ERROR_CODE_STOP_ROLES) {
             Relation route = (Relation) testError.getPrimitives().iterator().next();
             commands.add(new ChangeMembersCommand(route, StopRoles.corrected(route.getMembers())));
+        }
+
+        if (testError.getCode() == ERROR_CODE_LAST_STOP_TURN) {
+            commands.add(shown(testError, turnBeforeLastStop((Relation) testError.getPrimitives().iterator().next())));
         }
 
         if (testError.getCode() == ERROR_CODE_STUB_GAP) {

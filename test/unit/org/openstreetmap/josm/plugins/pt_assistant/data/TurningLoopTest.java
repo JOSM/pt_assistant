@@ -20,8 +20,10 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
+import org.openstreetmap.josm.testutils.annotations.Projection;
 
 /** Tests splitting a road with a turning loop at its end. The loop is east of the road, drawn counterclockwise. */
+@Projection
 class TurningLoopTest {
 
     private final DataSet ds = new DataSet();
