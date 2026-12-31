@@ -9,6 +9,7 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.RememberedQuestion;
 import org.openstreetmap.josm.testutils.annotations.BasicPreferences;
 
 /** Tests which answers to the questions about GPX tracks are kept. */
@@ -24,11 +25,11 @@ class GpxQuestionTest {
 
     @Test
     void onlyAnAnswerForGoodIsKept() {
-        assertEquals(GpxQuestion.Load.NO, GpxQuestion.answered(GpxQuestion.LOAD, GpxQuestion.Load.NO, false));
+        assertEquals(GpxQuestion.Load.NO, RememberedQuestion.answered(GpxQuestion.LOAD, GpxQuestion.Load.NO, false));
         assertEquals(GpxQuestion.Load.ASK, GpxQuestion.LOAD.get());
-        assertNull(GpxQuestion.answered(GpxQuestion.LOAD, null, true), "the window was closed");
+        assertNull(RememberedQuestion.answered(GpxQuestion.LOAD, null, true), "the window was closed");
         assertEquals(GpxQuestion.Load.ASK, GpxQuestion.LOAD.get());
-        assertEquals(GpxQuestion.Load.LINE, GpxQuestion.answered(GpxQuestion.LOAD, GpxQuestion.Load.LINE, true));
+        assertEquals(GpxQuestion.Load.LINE, RememberedQuestion.answered(GpxQuestion.LOAD, GpxQuestion.Load.LINE, true));
         assertEquals(GpxQuestion.Load.LINE, GpxQuestion.LOAD.get());
         assertEquals(GpxQuestion.Show.ASK, GpxQuestion.SHOW.get(), "the other question is still asked");
     }

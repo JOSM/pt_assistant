@@ -99,7 +99,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         if (PTProperties.getPaintViewMode() == PTViewMode.SPIDER_BUNDLES) {
             List<Relation> relations = new ArrayList<>();
             for (OsmPrimitive primitive : primitives) {
-                if (primitive instanceof Relation relation) {
+                if (primitive instanceof Relation relation && !RouteUtils.isBicycleFootOrHorseRoute(relation)) {
                     relations.add(relation);
                 } else {
                     visit(primitive);
@@ -124,8 +124,7 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
     }
 
     private void visitRelation(Relation r) {
-        if (PTProperties.INCLUDE_NON_PT_ROUTES.get()
-                && (RouteUtils.isBicycleRoute(r) || RouteUtils.isFootRoute(r) || RouteUtils.isHorseRoute(r))) {
+        if (RouteUtils.isBicycleFootOrHorseRoute(r)) {
             drawCycleRoute(r);
             return;
         }

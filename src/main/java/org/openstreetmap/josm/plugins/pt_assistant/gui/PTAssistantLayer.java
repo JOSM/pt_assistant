@@ -58,6 +58,12 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
     public void setPrimitives(List<OsmPrimitive> newPrimitives) {
         primitives = new ArrayList<>(newPrimitives);
         focused = null;
+        invalidate();
+    }
+
+    /** Returns whether this route is drawn. */
+    boolean shows(Relation relation) {
+        return primitives.contains(relation);
     }
 
     /** The relation that has the focus in the relation editor, when it was the last thing to choose what is drawn. */

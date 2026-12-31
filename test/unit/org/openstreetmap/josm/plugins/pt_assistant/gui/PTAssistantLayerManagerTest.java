@@ -4,6 +4,8 @@ package org.openstreetmap.josm.plugins.pt_assistant.gui;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -27,6 +29,23 @@ class PTAssistantLayerManagerTest {
         shareTaxiV1.put("type", "route");
         shareTaxiV1.put("route", "share_taxi");
         assertFalse(PTAssistantLayerManager.isHighlightableRoute(shareTaxiV1));
+    }
+
+    /** They have no public_transport:version, and are shown if the mapper wants that. */
+    @Test
+    void testBicycleFootAndHorseRoutesAreHighlightable() {
+        NonPTRoutesInLayer.choose(NonPTRoutesInLayer.Choice.SHOW);
+        for (String mode : List.of("bicycle", "mtb", "foot", "walking", "hiking", "horse")) {
+            Relation route = new Relation();
+            route.put("type", "route");
+            route.put("route", mode);
+            assertTrue(PTAssistantLayerManager.isHighlightableRoute(route), mode);
+        }
+        Relation road = new Relation();
+        road.put("type", "route");
+        road.put("route", "road");
+        assertFalse(PTAssistantLayerManager.isHighlightableRoute(road));
+        NonPTRoutesInLayer.choose(NonPTRoutesInLayer.Choice.ASK);
     }
 
     @Test
