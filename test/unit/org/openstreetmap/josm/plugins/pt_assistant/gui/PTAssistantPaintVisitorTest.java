@@ -12,6 +12,10 @@ import java.util.Comparator;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.data.osm.BBox;
+import org.openstreetmap.josm.data.osm.DataSet;
+import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 
@@ -56,6 +60,26 @@ class PTAssistantPaintVisitorTest {
         visitor.requestAllStopRefLabels();
         visitor.visitPrimitives(java.util.Set.of());
         assertFalse(visitor.takeAllStopRefLabelsDue(), "the pass drew them");
+    }
+
+    @Test
+    void onlyTheStopsInViewGetALabel() {
+        DataSet data = new DataSet();
+        Node inView = new Node(new LatLon(50.5, 4.5));
+        inView.put("highway", "bus_stop");
+        Node elsewhere = new Node(new LatLon(51.5, 4.5));
+        elsewhere.put("highway", "bus_stop");
+        Node tree = new Node(new LatLon(50.5, 4.6));
+        tree.put("natural", "tree");
+        Way platform = new Way();
+        platform.put("public_transport", "platform");
+        Node a = new Node(new LatLon(50.6, 4.5));
+        Node b = new Node(new LatLon(50.6, 4.51));
+        List.of(inView, elsewhere, tree, a, b).forEach(data::addPrimitive);
+        platform.setNodes(List.of(a, b));
+        data.addPrimitive(platform);
+        assertEquals(java.util.Set.of(inView, platform),
+            java.util.Set.copyOf(PTAssistantPaintVisitor.stopsIn(data, new BBox(4, 50, 5, 51))));
     }
 
     @Test
