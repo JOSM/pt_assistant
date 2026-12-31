@@ -32,6 +32,8 @@ public final class GtfsScheduleAnalyzer {
     private static final int DAY_MINUTES = 1440;
     /** A longer time without a departure or arrival splits the opening hours. */
     private static final int MAX_GAP_MINUTES = 180;
+    /** Between trips after midnight that a feed has partly on the evening and partly on the next day. */
+    private static final int MAX_NIGHT_GAP_MINUTES = 60;
 
     private GtfsScheduleAnalyzer() {
     }
@@ -165,7 +167,7 @@ public final class GtfsScheduleAnalyzer {
             Collections.sort(sorted);
             for (int i = 1; i < sorted.size(); i++) {
                 int gap = sorted.get(i) - sorted.get(i - 1);
-                if (gap > 0 && gap <= 180 * 60) {
+                if (gap > 0 && gap <= MAX_GAP_MINUTES * 60) {
                     gapSum += gap;
                     gapCount++;
                 }
@@ -301,8 +303,18 @@ public final class GtfsScheduleAnalyzer {
         for (int d = 0; d < 7; d++) {
             for (int[] window : windowsByDay.get(d)) {
                 int later = window[0] / DAY_MINUTES;
-                windowsByDate.get((d + later) % 7)
-                    .add(new int[] {window[0] - later * DAY_MINUTES, window[1] - later * DAY_MINUTES});
+                int start = window[0] - later * DAY_MINUTES;
+                int end = window[1] - later * DAY_MINUTES;
+                int date = d + later;
+                // one that lasts a day or longer ends at midnight, and goes on from there on the next dates
+                while (end - start >= DAY_MINUTES) {
+                    windowsByDate.get(date++ % 7).add(new int[] {start, DAY_MINUTES});
+                    start = 0;
+                    end -= DAY_MINUTES;
+                }
+                if (end > 0 || date == d + later) {
+                    windowsByDate.get(date % 7).add(new int[] {start, end});
+                }
             }
         }
         Map<String, List<Integer>> groups = new LinkedHashMap<>();
@@ -332,10 +344,14 @@ public final class GtfsScheduleAnalyzer {
         return out;
     }
 
-    /** Tells whether the first window of a day is the end of the last one of the evening before. */
+    /**
+     * Tells whether the first window of a day is the end of the last one of the evening before. Where that already
+     * has the trips after midnight, the window can also be the start of the morning, after a short night.
+     */
     private static boolean goesOn(int[] evening, int[] morning) {
+        int maxGap = evening[1] > DAY_MINUTES ? MAX_NIGHT_GAP_MINUTES : MAX_GAP_MINUTES;
         return morning[0] < 360 && morning[1] < 1260 && evening[0] < DAY_MINUTES && evening[1] >= 1260
-            && morning[0] + DAY_MINUTES - evening[1] <= MAX_GAP_MINUTES
+            && morning[0] + DAY_MINUTES - evening[1] <= maxGap
             && morning[1] + DAY_MINUTES - evening[0] < DAY_MINUTES;
     }
 
@@ -431,7 +447,7 @@ public final class GtfsScheduleAnalyzer {
             if (!rawMinutes.isEmpty()) {
                 List<Integer> sorted = new ArrayList<>(rawMinutes);
                 Collections.sort(sorted);
-                notes.add("Times found (" + dayWindows(sorted, 180) + "), no calendar dates");
+                notes.add("Times found (" + dayWindows(sorted, MAX_GAP_MINUTES) + "), no calendar dates");
             } else {
                 notes.add("No calendar dates or departure times in feed");
             }

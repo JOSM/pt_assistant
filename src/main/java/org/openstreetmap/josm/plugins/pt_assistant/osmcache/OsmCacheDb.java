@@ -240,13 +240,15 @@ public final class OsmCacheDb {
      */
     private static void readTripVariantsAgainOnce(Connection conn) throws SQLException {
         try (Statement st = conn.createStatement()) {
-            try (ResultSet rs = st.executeQuery("SELECT 1 FROM cache_meta WHERE key = 'trip_variant_hours'")) {
+            try (ResultSet rs = st.executeQuery("SELECT 1 FROM cache_meta WHERE key = 'trip_variant_hours' "
+                 + "AND value = '2'")) {
                 if (rs.next()) {
                     return;
                 }
             }
             st.execute("DELETE FROM gtfs_trip_variant_route");
-            st.execute("INSERT INTO cache_meta VALUES ('trip_variant_hours', '1')");
+            st.execute("DELETE FROM cache_meta WHERE key = 'trip_variant_hours'");
+            st.execute("INSERT INTO cache_meta VALUES ('trip_variant_hours', '2')");
         }
     }
 

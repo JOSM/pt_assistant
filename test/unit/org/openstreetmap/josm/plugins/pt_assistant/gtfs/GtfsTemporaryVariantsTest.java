@@ -197,6 +197,14 @@ class GtfsTemporaryVariantsTest {
         assertEquals("Mo-Su 23:00-04:00", hours(7, 1380, 1500, 1680));
         assertEquals("Mo-Su 05:00-24:00", hours(7, 300, 480, 660, 840, 1020, 1200, 1380, 1440));
         assertEquals("Mo-Su 00:00-24:00", hours(7, 0, 180, 360, 540, 720, 900, 1080, 1260, 1439, 1500));
+        // round the clock, but not on every day of the week
+        Integer[] hourly = IntStream.rangeClosed(5, 29).mapToObj(h -> h * 60 + 20).toArray(Integer[]::new);
+        assertEquals("Mo 05:20-24:00; Tu-Fr 00:00-24:00; Sa 00:00-05:20", hours(5, hourly));
+        assertEquals("Mo-Su 00:00-24:00", hours(7, hourly));
+        // a short night: the morning does not belong to the evening before
+        assertEquals("Mo-Fr 04:30-09:00, 15:00-01:30", hours(5, 270, 400, 540, 900, 1080, 1260, 1440, 1530));
+        // the trip of 23:50 ends after midnight, and the later ones are on the next day
+        assertEquals("Mo-Su 05:00-01:10", hours(7, 20, 70, 300, 480, 660, 840, 1020, 1200, 1380, 1450));
         assertEquals("", hours(0, 300));
     }
 
