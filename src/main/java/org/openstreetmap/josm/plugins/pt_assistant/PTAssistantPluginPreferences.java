@@ -25,6 +25,7 @@ import org.openstreetmap.josm.gui.preferences.DefaultTabPreferenceSetting;
 import org.openstreetmap.josm.gui.preferences.PreferenceTabbedPane;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.HelperJournal;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GpxQuestion;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.NonPTRoutesInLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.tools.GBC;
@@ -54,6 +55,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
     private final JComboBox<HelperJournal.Verbosity> helperExplains;
     private final JComboBox<GpxQuestion.Load> loadTrack;
     private final JComboBox<GpxQuestion.Show> showTrack;
+    private final JComboBox<NonPTRoutesInLayer.Choice> nonPTRoutesInLayer;
     private final JCheckBox zoomOnGreen;
     private final JSpinner zoomOutSteps;
     private final JSpinner zoomOutSeconds;
@@ -118,6 +120,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         helperExplains.setToolTipText(tr("Brief: what the helper changed on its own, and why. Detailed: also why ways are offered or left out. Your own choices are not listed."));
         loadTrack = new JComboBox<>(GpxQuestion.Load.values());
         showTrack = new JComboBox<>(GpxQuestion.Show.values());
+        nonPTRoutesInLayer = new JComboBox<>(NonPTRoutesInLayer.Choice.values());
         // CHECKSTYLE.ON: LineLength
         overpassServer = new JComboBox<>();
         overpassServer.setEditable(true);
@@ -198,6 +201,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         labelScalePanel.add(hideLabelsAboveScale);
         labelScalePanel.add(labelMaxScaleSpinner);
         mainPanel.add(labelScalePanel);
+        mainPanel.add(row(tr("When a bicycle, foot or horse route is selected or edited:"), nonPTRoutesInLayer));
         mainPanel.add(showGpxOfEditor);
         mainPanel.add(showWayTraversal);
 
@@ -226,6 +230,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         HelperJournal.LEVEL.put((HelperJournal.Verbosity) this.helperExplains.getSelectedItem());
         GpxQuestion.LOAD.put((GpxQuestion.Load) this.loadTrack.getSelectedItem());
         GpxQuestion.SHOW.put((GpxQuestion.Show) this.showTrack.getSelectedItem());
+        NonPTRoutesInLayer.choose((NonPTRoutesInLayer.Choice) this.nonPTRoutesInLayer.getSelectedItem());
         ZOOM_ON_GREEN.put(this.zoomOnGreen.isSelected());
         ZOOM_OUT_STEPS.put(((Number) this.zoomOutSteps.getValue()).intValue());
         ZOOM_OUT_SECONDS.put(((Number) this.zoomOutSeconds.getValue()).doubleValue());
@@ -268,6 +273,7 @@ public class PTAssistantPluginPreferences extends DefaultTabPreferenceSetting {
         helperExplains.setSelectedItem(HelperJournal.LEVEL.get());
         loadTrack.setSelectedItem(GpxQuestion.LOAD.get());
         showTrack.setSelectedItem(GpxQuestion.SHOW.get());
+        nonPTRoutesInLayer.setSelectedItem(NonPTRoutesInLayer.setting());
         zoomOnGreen.setSelected(ZOOM_ON_GREEN.get());
         zoomOutSteps.setValue(zoomOutSteps());
         zoomOutSeconds.setValue(ZOOM_OUT_SECONDS.get());

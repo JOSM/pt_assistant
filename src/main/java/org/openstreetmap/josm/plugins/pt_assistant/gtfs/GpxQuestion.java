@@ -3,15 +3,11 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
 import static org.openstreetmap.josm.tools.I18n.tr;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Map;
-
-import javax.swing.JCheckBox;
-import javax.swing.JOptionPane;
 
 import org.openstreetmap.josm.data.preferences.EnumProperty;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.RememberedQuestion;
 
 /** The questions about the GPX track of a route when the routing helper starts, which can be answered for good. */
 public final class GpxQuestion {
@@ -80,24 +76,7 @@ public final class GpxQuestion {
      */
     public static <E extends Enum<E>> E ask(EnumProperty<E> setting, E ask, String title, String text,
             Map<E, String> options) {
-        E before = setting.get();
-        if (before != ask) {
-            return before;
-        }
-        JCheckBox always = new JCheckBox(tr("Don’t ask again, always do what I choose now"));
-        always.setToolTipText(tr("You can change this in the preferences of PT Assistant, under Routing Helper."));
-        List<E> answers = new ArrayList<>(options.keySet());
-        Object[] buttons = options.values().toArray();
-        int chosen = JOptionPane.showOptionDialog(MainApplication.getMainFrame(), new Object[] {text, always}, title,
-            JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, buttons, buttons[0]);
-        return answered(setting, chosen < 0 ? null : answers.get(chosen), always.isSelected());
-    }
-
-    /** Keeps the answer if it is for good; a window that was closed is no answer. */
-    static <E extends Enum<E>> E answered(EnumProperty<E> setting, E answer, boolean always) {
-        if (always && answer != null) {
-            setting.put(answer);
-        }
-        return answer;
+        return RememberedQuestion.ask(MainApplication.getMainFrame(), setting, ask, title, text, options,
+            tr("You can change this in the preferences of PT Assistant, under Routing Helper."));
     }
 }
