@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -13,12 +14,16 @@ import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.TestUtils;
 import org.openstreetmap.josm.command.SplitWayCommand;
+import org.openstreetmap.josm.data.UndoRedoHandler;
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.SimplePrimitiveId;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
@@ -27,10 +32,12 @@ import org.openstreetmap.josm.io.IllegalDataException;
 import org.openstreetmap.josm.io.OsmReader;
 import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
+import org.openstreetmap.josm.testutils.annotations.Projection;
 
 /**
  * Unit tests of {@link SplitRoundaboutAction}.
  */
+@Projection
 class SplitRoundaboutTest {
     private DataSet ds, ds1, ds2;
     private OsmDataLayer layer;
@@ -221,5 +228,77 @@ class SplitRoundaboutTest {
     				}
     			}
     		}
+    }
+
+    private static Way addWay(DataSet data, String tags, Node... nodes) {
+        Way way = TestUtils.newWay(tags, nodes);
+        data.addPrimitiveRecursive(way);
+        return way;
+    }
+
+    private static Node[] circle() {
+        Node[] n = new Node[4];
+        for (int i = 0; i < n.length; i++) {
+            n[i] = new Node(new LatLon(50 + 0.0002 * Math.sin(i * Math.PI / 2), 4 - 0.0002 * Math.cos(i * Math.PI / 2)));
+        }
+        return n;
+    }
+
+    private static Relation addRoute(DataSet data, Way... ways) {
+        Relation route = TestUtils.newRelation("type=route route=bus public_transport:version=2");
+        for (Way way : ways) {
+            route.addMember(new RelationMember("", way));
+        }
+        data.addPrimitive(route);
+        return route;
+    }
+
+    /** Where buses come and go by one road the circle cannot be split: the routes keep it. */
+    @Test
+    void testTurningCircleStaysInItsRoutes() {
+        DataSet data = new DataSet();
+        OsmDataLayer dataLayer = new OsmDataLayer(data, OsmDataLayer.createNewName(), null);
+        MainApplication.getLayerManager().addLayer(dataLayer);
+        SplitRoundaboutAction splitter = new SplitRoundaboutAction();
+        try {
+            Node[] n = circle();
+            Way road = addWay(data, "highway=residential", new Node(new LatLon(50, 3.99)), n[0]);
+            Way circle = addWay(data, "highway=residential junction=roundabout", n[0], n[1], n[2], n[3], n[0]);
+            Relation route = addRoute(data, road, circle, road);
+            int commands = UndoRedoHandler.getInstance().getUndoCommands().size();
+            splitter.continueAfterDownload(circle);
+            assertEquals(List.of(road, circle, road), route.getMembers().stream().map(RelationMember::getMember).toList());
+            assertEquals(commands, UndoRedoHandler.getInstance().getUndoCommands().size());
+        } finally {
+            splitter.destroy();
+            MainApplication.getLayerManager().removeLayer(dataLayer);
+        }
+    }
+
+    /** A route that crosses the roundabout and later ends on it: what is repaired of the first time stays. */
+    @Test
+    void testProblemAtTheSecondTimeKeepsTheFirst() {
+        ds = new DataSet();
+        Node[] n = circle();
+        Way west = addWay(ds, "highway=residential", new Node(new LatLon(50, 3.99)), n[0]);
+        Way circle = addWay(ds, "highway=residential junction=roundabout", n[0], n[1], n[2], n[3], n[0]);
+        Way east = addWay(ds, "highway=residential", n[2], new Node(new LatLon(50, 4.01)));
+        Relation route = addRoute(ds, west, circle, east, circle);
+        Map<String, String> tags = route.getKeys();
+        List<Relation> problems = new ArrayList<>();
+        action = new SplitRoundaboutAction() {
+            @Override
+            void openEditorsWithErrors(Relation r, String s) {
+                problems.add(r);
+            }
+        };
+        try {
+            Way first = splitWay(circle).stream().filter(w -> w.firstNode().equals(n[0])).findFirst().orElseThrow();
+            assertEquals(List.of(route), problems);
+            assertEquals(List.of(west, first, east), route.getMembers().stream().map(RelationMember::getMember).toList());
+            assertEquals(tags, route.getKeys());
+        } finally {
+            action.destroy();
+        }
     }
 }

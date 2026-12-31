@@ -36,6 +36,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationDialogManager;
@@ -101,7 +102,13 @@ public class SplitRoundaboutAction extends JosmAction {
         });
     }
 
-    private void continueAfterDownload(Way roundabout) {
+    void continueAfterDownload(Way roundabout) {
+        if (getSplitNodes(roundabout).size() < 2) {
+            new Notification(tr("The roundabout cannot be split: fewer than two of its nodes connect to a way of a route."))
+                .setIcon(JOptionPane.WARNING_MESSAGE).show();
+            return;
+        }
+
         // make the roundabout round, if requested
         if (PTProperties.ROUNDABOUT_SPLITTER_ALIGN_ALWAYS.get()
                 || JOptionPane.YES_OPTION == JOptionPane.showOptionDialog(MainApplication.getMainFrame(),
@@ -202,8 +209,7 @@ public class SplitRoundaboutAction extends JosmAction {
 
             if (entryWay == null || exitWay == null) {
                 openEditorsWithErrors(r, tr(
-                        "The roundabout is not directly connected to either of the previous or next way in the relation"),
-                        changingRelation);
+                        "The roundabout is not directly connected to either of the previous or next way in the relation"));
                 return;
             }
 
@@ -213,8 +219,7 @@ public class SplitRoundaboutAction extends JosmAction {
 
             if (entryNode == null || exitNode == null) {
                 openEditorsWithErrors(r, tr(
-                        "The roundabout is not directly connected to either of the previous or next way in the relation"),
-                        changingRelation);
+                        "The roundabout is not directly connected to either of the previous or next way in the relation"));
                 return;
             }
 
@@ -262,7 +267,7 @@ public class SplitRoundaboutAction extends JosmAction {
             List<Way> parents = filterParents(entryNode.getParentWays(), entryWay, entryNode);
 
             if (parents.size() == 0) {
-                openEditorsWithErrors(r, tr("Error in roundabout"), changingRelation);
+                openEditorsWithErrors(r, tr("Error in roundabout"));
                 return;
             }
 
@@ -275,8 +280,7 @@ public class SplitRoundaboutAction extends JosmAction {
                             || beforeEntryWay.hasTag("bicycle", "no", "use_sideway")
                             || afterExitWay.hasTag("bicycle", "no", "use_sideway")) {
                         openEditorsWithErrors(r,
-                                tr("Error: The paths connecting the roundabout in the relation do not allow bicycles."),
-                                changingRelation);
+                                tr("Error: The paths connecting the roundabout in the relation do not allow bicycles."));
                         return;
                     }
                 }
@@ -284,7 +288,7 @@ public class SplitRoundaboutAction extends JosmAction {
                 String role = curr.firstNode().equals(entryNode) ? "forward" : "backward";
                 List<Integer> idx = findIndexOfWaysOfDifferentLegs(beforeEntryWay, entryWay, exitWay, afterExitWay, c);
                 if (idx == null) {
-                    openEditorsWithErrors(r, "Error in roundabout", changingRelation);
+                    openEditorsWithErrors(r, tr("Error in roundabout"));
                     return;
                 }
                 Way middleWay1 = c.getMember(idx.get(2)).getWay();
@@ -702,17 +706,13 @@ public class SplitRoundaboutAction extends JosmAction {
         return offset;
     }
 
-    void openEditorsWithErrors(Relation r, String s, Map<Relation, Relation> changingRelation) {
-        // create editor:
-        Relation old = new Relation(r);
-        r.put("created_by", s);
+    /** Tells what is wrong with a route, and opens it so that the mapper can repair it. */
+    void openEditorsWithErrors(Relation r, String s) {
+        new Notification(s).setIcon(JOptionPane.WARNING_MESSAGE).show();
         OsmDataLayer layer = MainApplication.getLayerManager().getEditLayer();
-        changingRelation.put(old, r);
-
-        RelationEditor editor = RelationDialogManager.getRelationDialogManager().getEditorForRelation(layer, old);
+        RelationEditor editor = RelationDialogManager.getRelationDialogManager().getEditorForRelation(layer, r);
         if (editor == null) {
-            editor = RelationEditor.getEditor(layer, r, null);
-            editor.setVisible(true);
+            RelationEditor.getEditor(layer, r, null).setVisible(true);
             return;
         }
         editor.reloadDataFromRelation();
