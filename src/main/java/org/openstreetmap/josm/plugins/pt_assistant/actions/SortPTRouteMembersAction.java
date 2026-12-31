@@ -21,7 +21,6 @@ import javax.swing.JOptionPane;
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.coor.EastNorth;
-import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
@@ -48,12 +47,12 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.TrafficSide;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.tools.I18n;
 import org.openstreetmap.josm.tools.ImageProvider;
 import org.openstreetmap.josm.tools.Logging;
 import org.openstreetmap.josm.tools.Pair;
-import org.openstreetmap.josm.tools.RightAndLefthandTraffic;
 import org.openstreetmap.josm.tools.Utils;
 
 /**
@@ -75,8 +74,6 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
     /** Asks about a stop that the route cannot serve; it gets the number of the stop. */
     static Function<String, UnservedStops.Answer> stopQuestion = UnservedStops::ask;
     public static HashMap<Long, String> stopOrderMap = new HashMap<>();
-    public static LatLon locat = null;
-    public static boolean rightSide = true;
 
     /**
      * Creates a new SortPTRouteMembersAction
@@ -175,26 +172,13 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
 
     private void continueAfterDownload(Relation rel) {
         Relation newRel = new Relation(rel);
-        sortOnTheRightSide(newRel);
+        sortPTRouteMembers(newRel);
         newRel.setMembers(EndStopRoles.afterChange(rel, newRel.getMembers(),
             GtfsOperatorProfile.wantsEndStopRoles()));
         if (!newRel.getMembers().equals(rel.getMembers()) || !newRel.getKeys().equals(rel.getKeys())) {
             UndoRedoHandler.getInstance().add(new ChangeCommand(rel, newRel));
         }
         editor.reloadDataFromRelation();
-    }
-
-    /**
-     * Sorts the members, knowing on which side of the road vehicles drive where the route is.
-     *
-     * @param route route to be sorted
-     */
-    static void sortOnTheRightSide(Relation route) {
-        route.getMembers().stream().filter(RelationMember::isWay).findFirst().ifPresent(rm -> {
-            locat = rm.getWay().firstNode().getCoor();
-            rightSide = RightAndLefthandTraffic.isRightHandTraffic(locat);
-        });
-        sortPTRouteMembers(route);
     }
 
     public static Node getOtherNode(Way way, Node currentNode) {
@@ -319,6 +303,7 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                 wayStop.put(way, new ArrayList<>());
             wayStop.get(way).add(stop);
         });
+        boolean rightSide = TrafficSide.isRightHand(ways.get(0).firstNode().getCoor());
         HashMap<Way, ArrayList<PTStop>> RightSideStops = new HashMap<>();
         HashMap<Way, ArrayList<PTStop>> LeftSideStops = new HashMap<>();
         HashMap<Way, Integer> wayAlreadyThere = new HashMap<>();

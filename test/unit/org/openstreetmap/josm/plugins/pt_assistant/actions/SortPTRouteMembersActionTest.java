@@ -32,6 +32,7 @@ import org.openstreetmap.josm.io.IllegalDataException;
 import org.openstreetmap.josm.io.OsmReader;
 import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 import org.openstreetmap.josm.testutils.annotations.Projection;
+import org.openstreetmap.josm.testutils.annotations.Territories;
 
 /**
  * Unit tests for class {@link SortPTRouteMembersAction}.
@@ -360,5 +361,46 @@ class SortPTRouteMembersActionTest {
         } finally {
             SortPTRouteMembersAction.memberDownload = original;
         }
+    }
+
+    /** In the United Kingdom the stops are on the left, whichever route was sorted before and from where. */
+    @Test
+    @Territories
+    void testStopsOnTheLeftAreServedInLeftHandTraffic() {
+        DataSet testDs = new DataSet();
+        List<Node> nodes = new ArrayList<>();
+        for (int i = 0; i < 4; i++) {
+            nodes.add(new Node(new LatLon(52.5, -1.5 + i * 0.002)));
+        }
+        Relation route = TestUtils.newRelation("type=route route=bus public_transport:version=2 ref=1");
+        for (int i : new int[] {2, 0, 1}) {
+            Node stop = TestUtils.newNode("public_transport=platform highway=bus_stop name=Stop" + i);
+            stop.setCoor(new LatLon(52.50005, -1.499 + i * 0.002)); // north of a road that goes east: on the left
+            testDs.addPrimitive(stop);
+            route.addMember(new RelationMember("platform", stop));
+        }
+        for (int i = 0; i < 3; i++) {
+            Way way = TestUtils.newWay("highway=residential", nodes.get(i), nodes.get(i + 1));
+            testDs.addPrimitiveRecursive(way);
+            route.addMember(new RelationMember("", way));
+        }
+        testDs.addPrimitive(route);
+        var question = SortPTRouteMembersAction.stopQuestion;
+        boolean zooming = SortPTRouteMembersAction.zooming;
+        List<String> asked = new ArrayList<>();
+        try {
+            SortPTRouteMembersAction.zooming = true;
+            SortPTRouteMembersAction.stopQuestion = number -> {
+                asked.add(number);
+                return UnservedStops.Answer.REMOVE;
+            };
+            SortPTRouteMembersAction.sortPTRouteMembers(route);
+        } finally {
+            SortPTRouteMembersAction.stopQuestion = question;
+            SortPTRouteMembersAction.zooming = zooming;
+        }
+        assertEquals(List.of(), asked);
+        assertEquals(List.of("Stop0", "Stop1", "Stop2"), route.getMembers().stream().filter(RelationMember::isNode)
+            .map(m -> m.getNode().getName()).collect(Collectors.toList()));
     }
 }
