@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
+import org.openstreetmap.josm.plugins.pt_assistant.TestEditors;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.PublicTransportMendRelationAction;
 import org.openstreetmap.josm.testutils.annotations.BasicPreferences;
 
@@ -48,15 +49,8 @@ class RoutingActionTest {
         }
     }
 
-    /** Makes an object without its constructor, as a relation editor cannot be made without a screen. */
-    private static <T> T make(Class<T> type) throws ReflectiveOperationException {
-        Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        f.setAccessible(true);
-        return type.cast(((sun.misc.Unsafe) f.get(null)).allocateInstance(type));
-    }
-
     private static Helper helper(String name) throws ReflectiveOperationException {
-        Helper helper = make(Helper.class);
+        Helper helper = TestEditors.withoutConstructor(Helper.class);
         helper.name = name;
         return helper;
     }
@@ -64,7 +58,7 @@ class RoutingActionTest {
     @Test
     void aSecondClickStopsTheHelperBefore() throws ReflectiveOperationException {
         LOG.clear();
-        Button button = make(Button.class);
+        Button button = TestEditors.withoutConstructor(Button.class);
         button.start(helper("first"));
         button.start(helper("second"));
         assertEquals(List.of("first starts", "first stops", "second starts"), LOG);
@@ -74,8 +68,8 @@ class RoutingActionTest {
     @Test
     void aHelperIsNotStartedWhenTheEditorWasClosedDuringTheDownload() throws ReflectiveOperationException {
         LOG.clear();
-        Button button = make(Button.class);
-        button.editor = make(GenericRelationEditor.class);
+        Button button = TestEditors.withoutConstructor(Button.class);
+        button.editor = TestEditors.withoutConstructor(GenericRelationEditor.class);
         button.startIfOpen();
         assertEquals(List.of(), LOG);
         Field relation = RelationEditor.class.getDeclaredField("relation");

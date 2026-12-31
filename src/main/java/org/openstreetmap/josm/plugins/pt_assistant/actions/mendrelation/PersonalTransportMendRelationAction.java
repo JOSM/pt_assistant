@@ -10,7 +10,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -29,9 +28,7 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.NodePair;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
-import org.openstreetmap.josm.data.osm.TagMap;
 import org.openstreetmap.josm.data.osm.Way;
-import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
@@ -106,10 +103,6 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     int row(int index) {
         return IntStream.range(0, super.memberTableModel.getRowCount())
             .filter(i -> super.memberTableModel.getValue(i).isWay()).skip(index).findFirst().orElseThrow();
-    }
-
-    private int[] rows(List<Integer> indices) {
-        return indices.stream().mapToInt(this::row).toArray();
     }
 
     @Override
@@ -643,8 +636,14 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     }
 
     @Override
-    void keepOnlyPart(Way keep, Collection<Way> parts) {
-        super.keepOnlyPart(keep, parts);
+    void removeMembers(Collection<Integer> indexes) {
+        super.removeMembers(indexes);
+        links = connectionTypeCalculator.updateLinks(super.members);
+    }
+
+    @Override
+    void insertMembers(List<RelationMember> added, int index) {
+        super.insertMembers(added, index);
         links = connectionTypeCalculator.updateLinks(super.members);
     }
 
@@ -733,9 +732,10 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
                     if (w1 != null && !brk) {
                         int others = otherRelationsOf(w1);
-                        SplitWayCommand result = SplitWayCommand.split(w1, breakNode, Collections.emptyList());
+                        final Way whole = w1;
+                        final List<Node> at = breakNode;
+                        SplitWayCommand result = splitMember(() -> SplitWayCommand.split(whole, at, Collections.emptyList()));
                         if (result != null) {
-                            UndoRedoHandler.getInstance().add(result);
                             noteSplit(w1, others, () -> tr("the route uses only the part of this way that you chose"));
                             if (result.getOriginalWay().getNodes().contains(w.firstNode())
                                     && result.getOriginalWay().getNodes().contains(w.lastNode()))
@@ -800,12 +800,12 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
     @Override
     void addNewWays(List<Way> ways, int i) {
+        if (ways.isEmpty()) {
+            return;
+        }
         try {
-            List<RelationMember> c = new ArrayList<>();
-            String s = "";
             Way w = ways.get(0);
             for (int k = 0; k < ways.size(); k++) {
-                c.add(new RelationMember(s, ways.get(k)));
                 // check if the way that is getting added is already present or not
                 if (!super.waysAlreadyPresent.containsKey(ways.get(k)) && isWaythere.get(ways.get(k)) == null) {
                     super.waysAlreadyPresent.put(ways.get(k), 1);
@@ -821,14 +821,10 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                     deleteWayAfterIndex(ways.get(k), i);
                 }
             }
-            int row = row(i);
-            super.memberTableModel.addMembersAfterIdx(ways, row);
-            super.memberTableModel.updateRole(new int[] {row + 1}, s);
-            super.members.addAll(i + 1, c);
+            insertMembers(withoutRole(ways), i);
             noteAdded(ways);
             save();
             super.currentNode = getOtherNode(w, super.currentNode);
-            links = connectionTypeCalculator.updateLinks(super.members);
         } catch (Exception e) {
             Logging.error(e);
         }
@@ -901,15 +897,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     }
 
     @Override
-    void deleteWayAfterIndex(Way way, int index) {
-        super.deleteWayAfterIndex(way, index);
-        links = connectionTypeCalculator.updateLinks(super.members);
-    }
-
-    @Override
     void removeCurrentEdge() {
-        List<Integer> lst = new ArrayList<>();
-        lst.add(super.currentIndex);
         int j = super.currentIndex;
         Way curr = super.currentWay;
         Node n = null;
@@ -922,12 +910,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
         int prevInd = getPreviousWayIndex(j);
 
-        Collections.reverse(lst);
-        int[] ind = lst.stream().mapToInt(Integer::intValue).toArray();
-        super.memberTableModel.remove(rows(lst));
-        for (int i = 0; i < ind.length; i++) {
-            super.members.remove(ind[i] - i);
-        }
+        removeMembers(List.of(j));
 
         save();
 
@@ -955,96 +938,29 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         }
     }
 
+    /** Also forgets that the walk passed the ways and their nodes: they can be offered again. */
     @Override
-    void RemoveWayAfterSelection(List<Integer> wayIndices, Character chr) {
-        if (chr == 'A' || chr == '1') {
-            // remove all the ways
-            int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
-            for (int i = 0; i < lst.length; i++) {
-                Way way = super.members.get(lst[i]).getWay();
-                if (isWaythere.get(way) != null) {
-                    isWaythere.put(way, null);
-                }
-                for (Node node : way.getNodes()) {
-                    if (isThere.get(node) != null) {
-                        isThere.put(node, isThere.get(node) - 1);
-                    }
-                }
-            }
-            noteRemoved(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()),
-                HelperJournal.BY_MAPPER);
-            super.memberTableModel.remove(rows(wayIndices));
-            for (int i = 0; i < lst.length; i++) {
-                super.members.remove(lst[i] - i);
-            }
-            // OK.actionPerformed(null);
-            save();
-            if (super.currentIndex < super.members.size() - 1) {
-                super.notice = null;
-                callNextWay(super.currentIndex);
-            } else {
-                super.notice = null;
-                deleteExtraWays();
-            }
-        } else if (chr == 'B' || chr == '2') {
-            if (super.currentIndex < super.members.size() - 1) {
-                super.notice = null;
-                super.currentIndex = wayIndices.get(wayIndices.size() - 1);
-                callNextWay(super.currentIndex);
-            } else {
-                super.notice = null;
-                deleteExtraWays();
-            }
-        } else if (chr == 'C' || chr == '4') {
-            List<Command> cmdlst = new ArrayList<>();
-            int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
-            for (int i = 0; i < lst.length; i++) {
-                Way w = super.members.get(lst[i]).getWay();
-                TagMap newKeys = w.getKeys();
-                newKeys.put("oneway:bicycle", "no");
-                cmdlst.add(new ChangePropertyCommand(Collections.singleton(w), newKeys));
-            }
-            UndoRedoHandler.getInstance().add(new SequenceCommand("Add tags", cmdlst));
-            journal().changed(HelperJournal.Kind.TAGS, lst.length, tr("Set oneway:bicycle=no on {0}",
-                names(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()))),
-                HelperJournal.BY_MAPPER);
-            // OK.actionPerformed(null);
-            save();
-            if (super.currentIndex < super.members.size() - 1) {
-                super.notice = null;
-                callNextWay(super.currentIndex);
-            } else {
-                super.notice = null;
-                deleteExtraWays();
+    void removeByMapper(List<Integer> wayIndices) {
+        for (int i : wayIndices) {
+            Way way = super.members.get(i).getWay();
+            isWaythere.put(way, null);
+            for (Node node : way.getNodes()) {
+                isThere.computeIfPresent(node, (n, times) -> times - 1);
             }
         }
-        if (chr == 'R' || chr == '3') {
-            // calculate the previous index
-            int prevIndex = -1;
-            for (int i = super.currentIndex - 1; i >= 0; i--) {
-                if (isRouteWayMember(super.members.get(i))) {
-                    prevIndex = i;
-                    break;
-                }
-            }
-            // remove all the ways
-            int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
-            noteRemoved(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()),
-                HelperJournal.BY_MAPPER);
-            super.memberTableModel.remove(rows(wayIndices));
-            for (int i = 0; i < lst.length; i++) {
-                super.members.remove(lst[i] - i);
-            }
-            // OK.actionPerformed(null);
-            save();
-            if (prevIndex != -1) {
-                super.notice = null;
-                callNextWay(prevIndex);
-            } else {
-                super.notice = null;
-                deleteExtraWays();
-            }
+        super.removeByMapper(wayIndices);
+    }
+
+    @Override
+    boolean addOnewayException(List<Way> ways) {
+        List<Command> commands = new ArrayList<>();
+        for (Way w : ways) {
+            commands.add(new ChangePropertyCommand(List.of(w), "oneway:bicycle", "no"));
         }
+        UndoRedoHandler.getInstance().add(new SequenceCommand(tr("Add tags"), commands));
+        journal().changed(HelperJournal.Kind.TAGS, ways.size(), tr("Set oneway:bicycle=no on {0}", names(ways)),
+            HelperJournal.BY_MAPPER);
+        return true;
     }
 
     public void updateStates() {

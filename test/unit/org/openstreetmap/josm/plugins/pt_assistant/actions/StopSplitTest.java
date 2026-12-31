@@ -4,7 +4,6 @@ package org.openstreetmap.josm.plugins.pt_assistant.actions;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -15,10 +14,9 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
-import org.openstreetmap.josm.data.osm.Tag;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
-import org.openstreetmap.josm.gui.tagging.presets.TaggingPresetHandler;
+import org.openstreetmap.josm.plugins.pt_assistant.TestEditors;
 import org.openstreetmap.josm.testutils.annotations.BasicPreferences;
 import org.openstreetmap.josm.testutils.annotations.Projection;
 
@@ -83,17 +81,7 @@ class StopSplitTest {
 
     /** An open editor in which the route has these members. */
     private OpenRelationEditors.Editor editor(OsmPrimitive... members) {
-        model = new MemberTableModel(route, null, new TaggingPresetHandler() {
-            @Override
-            public Collection<OsmPrimitive> getSelection() {
-                return List.of(route);
-            }
-
-            @Override
-            public void updateTags(List<Tag> tags) {
-                // only the members matter here
-            }
-        });
+        model = TestEditors.memberTable(route);
         Relation shown = new Relation();
         shown.setMembers(java.util.Arrays.stream(members).map(StopSplitTest::member).toList());
         model.populate(shown);

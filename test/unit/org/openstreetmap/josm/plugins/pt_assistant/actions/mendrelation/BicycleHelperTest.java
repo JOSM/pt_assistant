@@ -6,11 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTimeout;
 
-import java.lang.reflect.Field;
 import java.time.Duration;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.stream.IntStream;
@@ -24,11 +23,11 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
-import org.openstreetmap.josm.data.osm.Tag;
 import org.openstreetmap.josm.data.osm.Way;
-import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
-import org.openstreetmap.josm.gui.tagging.presets.TaggingPresetHandler;
+import org.openstreetmap.josm.plugins.pt_assistant.TestEditors;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry;
 import org.openstreetmap.josm.testutils.annotations.BasicPreferences;
 import org.openstreetmap.josm.testutils.annotations.Projection;
 
@@ -110,23 +109,11 @@ class BicycleHelperTest {
             route.addMember(new RelationMember(member instanceof Node ? "guidepost" : "", member));
         }
         ds.addPrimitive(route);
-        Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        f.setAccessible(true);
-        h = (Helper) ((sun.misc.Unsafe) f.get(null)).allocateInstance(Helper.class);
+        h = TestEditors.withoutConstructor(Helper.class);
         h.relation = route;
         h.members = route.getMembers();
         h.members.removeIf(m -> !m.isWay());
-        h.memberTableModel = new MemberTableModel(route, null, new TaggingPresetHandler() {
-            @Override
-            public Collection<OsmPrimitive> getSelection() {
-                return List.of(route);
-            }
-
-            @Override
-            public void updateTags(List<Tag> tags) {
-                // only the members are changed
-            }
-        });
+        h.memberTableModel = TestEditors.memberTable(route);
         h.memberTableModel.populate(route);
         h.waysAlreadyPresent = new HashMap<>();
         h.extraWaysToBeDeleted = new ArrayList<>();
@@ -219,5 +206,90 @@ class BicycleHelperTest {
         assertTimeout(Duration.ofSeconds(2), () -> h.getNextWayAfterSelection(List.of(second)));
 
         assertEquals(List.of(first, second, third), listed());
+    }
+
+    @Test
+    void theFirstWayOfTheRouteIsSplit() throws Exception {
+        Way whole = way(6, b, c, d);
+        helperOn(whole, post, fourth);
+        Way part = way(7, c, d);
+
+        h.keepOnlyPart(part, List.of(whole, part));
+
+        assertEquals(List.of(post, part, fourth), listed());
+        assertEquals(List.of(part, fourth), ways());
+        assertEquals(2, h.links.size());
+    }
+
+    @Test
+    void theOnlyWayOfTheRouteIsSplit() throws Exception {
+        Way whole = way(6, b, c, d);
+        helperOn(post, whole);
+        Way part = way(7, c, d);
+
+        h.keepOnlyPart(part, List.of(whole, part));
+
+        assertEquals(List.of(post, part), listed());
+        assertEquals(List.of(part), ways());
+    }
+
+    @Test
+    void theWayThatLeavesTheTrackIsRemovedNotItsNeighbour() throws Exception {
+        Node far = node(8, 4.002);
+        far.setCoor(new LatLon(50.01, 4.002));
+        Way detour = way(6, b, far, d);
+        helperOn(post, first, detour, fourth);
+        h.wayToReachAfterGap = fourth;
+        followTrack();
+
+        h.alignMembersWithTrack();
+
+        assertEquals(List.of(post, first, fourth), listed());
+        assertEquals(List.of(first, fourth), ways());
+        assertEquals(2, h.links.size());
+    }
+
+    @Test
+    void waysListedBackwardsAreTurnedAroundBehindTheGuidepost() throws Exception {
+        helperOn(post, fourth, third, second, first);
+        followTrack();
+
+        h.alignMembersWithTrack();
+
+        assertEquals(List.of(post, first, second, third, fourth), listed());
+        assertEquals(List.of(first, second, third, fourth), ways());
+    }
+
+    /** A choice that lies on a longer way splits it, also when the route has that way already. */
+    @Test
+    void theEditorKeepsItsRowsWhenAChosenWayIsSplit() throws Exception {
+        Way whole = way(6, b, c, d);
+        helperOn(first, post, third, whole, fourth);
+        h.currentWay = first;
+        h.currentNode = b;
+        h.wayToReachAfterGap = third;
+        Way piece = new Way();
+        piece.setNodes(List.of(b, c));
+        // the relation editor reads the relation again when the split changes it
+        UndoRedoHandler.CommandQueueListener editor = (undo, redo) -> h.memberTableModel.populate(h.relation);
+        UndoRedoHandler.getInstance().addCommandQueueListener(editor);
+        try {
+            h.getNextWayAfterSelection(List.of(piece));
+        } finally {
+            UndoRedoHandler.getInstance().removeCommandQueueListener(editor);
+        }
+
+        assertEquals(ways(), listed().stream().filter(p -> p != post).toList());
+        assertEquals(List.of(b, c), ((Way) ways().get(1)).getNodes());
+    }
+
+    private void followTrack() throws Exception {
+        RoutingHelperHarness.set(h, "gpxGuide", new GpxGuide(new TrackEntry("gpx",
+            List.of(a.getCoor(), b.getCoor(), c.getCoor(), d.getCoor(), e.getCoor()))));
+        RoutingHelperHarness.set(h, "autoFillAfter", new HashSet<Way>());
+    }
+
+    private List<OsmPrimitive> ways() {
+        return h.members.stream().map(RelationMember::getMember).toList();
     }
 }
