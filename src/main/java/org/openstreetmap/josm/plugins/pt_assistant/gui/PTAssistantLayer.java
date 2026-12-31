@@ -26,7 +26,6 @@ import org.openstreetmap.josm.gui.layer.LayerManager.LayerRemoveEvent;
 import org.openstreetmap.josm.gui.layer.LayerPositionStrategy;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
-import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper;
 import org.openstreetmap.josm.tools.I18n;
 import org.openstreetmap.josm.tools.ImageProvider;
@@ -192,7 +191,6 @@ public final class PTAssistantLayer extends Layer implements LayerChangeListener
 
         if (event.getRemovedLayer() == this) {
             PTAssistantLayerManager.PTLM.resetLayer();
-            PTAssistantPlugin.clearHighlightedRelations();
         }
     }
 

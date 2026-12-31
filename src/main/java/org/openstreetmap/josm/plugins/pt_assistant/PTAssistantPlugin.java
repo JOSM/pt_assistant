@@ -52,7 +52,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsBrowserAction;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceLookup;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceSession;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RouteExplorer;
-import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.TransportNameFormat;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTViewMode;
@@ -73,15 +72,6 @@ import org.openstreetmap.josm.plugins.ptl.PublicTransportLayer;
  *
  */
 public class PTAssistantPlugin extends Plugin {
-
-    /**
-     * last fix that was can be re-applied to all similar route segments, can be
-     * null if unavailable
-     */
-    private static PTRouteSegment lastFix;
-
-    /** list of relation currently highlighted by the layer */
-    private static List<Relation> highlightedRelations = new ArrayList<>();
 
     private final RouteExplorer routeExplorer = new RouteExplorer();
 
@@ -134,9 +124,7 @@ public class PTAssistantPlugin extends Plugin {
             newFrame.addMapMode(new IconToggleButton(new EdgeSelectionAction()));
             newFrame.addMapMode(new IconToggleButton(new DoubleSplitAction()));
             org.openstreetmap.josm.plugins.pt_assistant.wizard.PTWizard.offerOnce();
-        } else if (newFrame == null) {
-            clearHighlightedRelations();
-        }
+                }
     }
 
     /**
@@ -145,42 +133,6 @@ public class PTAssistantPlugin extends Plugin {
     @Override
     public PreferenceSetting getPreferenceSetting() {
         return new PTAssistantPluginPreferences();
-    }
-
-    public static PTRouteSegment getLastFix() {
-        return lastFix;
-    }
-
-    /**
-     * Remembers the last fix and enables/disables the Repeat last fix menu
-     *
-     * @param segment
-     *            The last fix, call be null to disable the Repeat last fix menu
-     */
-    public static void setLastFix(PTRouteSegment segment) {
-        lastFix = segment;
-    }
-
-    /**
-     * Used in unit tests
-     *
-     * @param segment
-     *            route segment
-     */
-    public static void setLastFixNoGui(PTRouteSegment segment) {
-        lastFix = segment;
-    }
-
-    public static List<Relation> getHighlightedRelations() {
-        return new ArrayList<>(highlightedRelations);
-    }
-
-    public static void addHighlightedRelation(Relation highlightedRelation) {
-        highlightedRelations.add(highlightedRelation);
-    }
-
-    public static void clearHighlightedRelations() {
-        highlightedRelations.clear();
     }
 
     static void addToMenu(JMenu menu) {

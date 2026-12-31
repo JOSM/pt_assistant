@@ -10,7 +10,6 @@ import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
-import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.PtRouteEditorDialog;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
@@ -53,10 +52,6 @@ public class PTAssistantLayerManager
 
         if (!routes.isEmpty()) {
             getLayer().setPrimitives(routes);
-            PTAssistantPlugin.clearHighlightedRelations();
-            for (OsmPrimitive primitive : routes) {
-                PTAssistantPlugin.addHighlightedRelation((Relation) primitive);
-            }
         }
     }
 
