@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.stream.IntStream;
 
 import javax.swing.JLabel;
+import javax.swing.SwingConstants;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.DataSet;
@@ -73,6 +74,18 @@ class ThereAndBackTabTest {
         assertEquals("\u2195 Veert", tab.text(part + 8, 0));
         assertEquals(96, rows.get(part + 8).member(1), "the last way goes over both columns");
         assertEquals(part + 9, rows.size());
+    }
+
+    @Test
+    void theWaysThatGoBothWaysAreInTheMiddle() {
+        ThereAndBackTab tab = tabOf(TestFiles.F18_AFTER());
+        for (int row = 0; row < tab.rows().size(); row++) {
+            for (int column = 0; column < 2; column++) {
+                JLabel cell = (JLabel) tab.table().prepareRenderer(tab.table().getCellRenderer(row, column), row, column);
+                assertEquals(tab.rows().get(row).isWhole() ? SwingConstants.CENTER : SwingConstants.LEADING,
+                    cell.getHorizontalAlignment(), cell.getText());
+            }
+        }
     }
 
     @Test
