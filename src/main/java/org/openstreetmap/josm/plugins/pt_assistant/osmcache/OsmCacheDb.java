@@ -27,6 +27,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.Node;
@@ -84,6 +86,11 @@ public final class OsmCacheDb {
     private static Set<Long> cachedKeys;
     /** What was ingested in this session: key to (version {@code << 1} | fresh). Avoids re-writing unchanged objects. */
     private static final Map<Long, Long> SEEN = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * What turned out in this session to be deleted or retagged on the server: key to the last version known before
+     * that. An older copy, of an open layer or a server that lags, does not bring it back.
+     */
+    private static final Map<Long, Integer> GONE = new java.util.concurrent.ConcurrentHashMap<>();
 
     private OsmCacheDb() {
     }
@@ -105,6 +112,7 @@ public final class OsmCacheDb {
             schemaReady = false;
             cachedKeys = null;
             SEEN.clear();
+            GONE.clear();
         }
     }
 
@@ -483,6 +491,9 @@ public final class OsmCacheDb {
      * already ingested in this session. Cheap; meant for filtering under the data set's read lock.
      */
     public static boolean needsIngest(OsmPrimitive p, boolean fresh) {
+        if (isGone(key(p), p.getVersion())) {
+            return false;
+        }
         Long seen = SEEN.get(key(typeCode(p), p.getUniqueId()));
         if (seen == null) {
             return true;
@@ -490,6 +501,11 @@ public final class OsmCacheDb {
         long version = seen >> 1;
         boolean seenFresh = (seen & 1) == 1;
         return version != contentVersion(p) || (fresh && !seenFresh);
+    }
+
+    private static boolean isGone(long key, int version) {
+        Integer last = GONE.get(key);
+        return last != null && version <= last;
     }
 
     /**
@@ -585,7 +601,8 @@ public final class OsmCacheDb {
 
     /**
      * Stores snapshots. A row is only replaced by a newer version, or by the same version seen more recently; so
-     * opening an old file never overwrites newer cached data or makes it look fresh.
+     * opening an old file never overwrites newer cached data or makes it look fresh. An object that is gone from the
+     * server ({@link #removeGone}) is only stored again in a newer version.
      *
      * @param fetchedAt when the data was known to be current on the server
      * @param fresh whether {@code fetchedAt} is "now" (downloaded in this session)
@@ -606,8 +623,9 @@ public final class OsmCacheDb {
 
     private static final int INGEST_CHUNK = 5000;
 
-    private static IngestResult ingestChunk(List<Snapshot> snaps, Instant fetchedAt, boolean fresh)
+    private static IngestResult ingestChunk(List<Snapshot> all, Instant fetchedAt, boolean fresh)
         throws SQLException {
+        List<Snapshot> snaps = all.stream().filter(s -> !isGone(s.key(), s.version())).toList();
         if (snaps.isEmpty()) {
             return new IngestResult(0, 0, 0, 0);
         }
@@ -654,31 +672,83 @@ public final class OsmCacheDb {
         };
     }
 
-    /** Removes objects from the cache, e.g. because they were deleted on the server or no longer are PT objects. */
+    /**
+     * Removes objects from the cache of which these copies are deleted on the server or no longer are PT objects. What
+     * the cache has in a newer version than the copy is kept: the copy may be from an old file.
+     */
     public static int remove(Collection<? extends OsmPrimitive> primitives) throws SQLException {
-        List<ObjRef> refs = new ArrayList<>(primitives.size());
+        Map<ObjRef, Integer> versions = new HashMap<>();
         for (OsmPrimitive p : primitives) {
-            refs.add(new ObjRef(typeCode(p), p.getUniqueId()));
+            versions.put(new ObjRef(typeCode(p), p.getUniqueId()), p.getVersion());
         }
-        return removeRefs(refs);
+        return removeRefs(versions, false);
     }
 
     /** Removes objects from the cache by type and id. */
     public static int removeRefs(Collection<ObjRef> refs) throws SQLException {
+        return removeRefs(anyVersion(refs), false);
+    }
+
+    /**
+     * Removes objects that the server is known to have deleted or retagged. Copies in the version that the cache had
+     * are not stored again in this session.
+     */
+    static int removeGone(Collection<ObjRef> refs) throws SQLException {
+        return removeRefs(anyVersion(refs), true);
+    }
+
+    private static Map<ObjRef, Integer> anyVersion(Collection<ObjRef> refs) {
+        return refs.stream().collect(Collectors.toMap(r -> r, r -> Integer.MAX_VALUE, (a, b) -> a));
+    }
+
+    /**
+     * Removes objects from the cache.
+     *
+     * @param refs the objects, each with the newest version of it that may be removed
+     * @param gone whether they are gone from the server, so that older copies are not to be stored again
+     * @return how many were removed; those that the cache did not have count too
+     */
+    private static int removeRefs(Map<ObjRef, Integer> refs, boolean gone) throws SQLException {
         if (refs.isEmpty()) {
             return 0;
         }
+        Set<ObjRef> removed = new HashSet<>(refs.keySet());
+        Map<Long, Integer> versions = new HashMap<>();
         synchronized (LOCK) {
             withTransaction(conn -> {
                 try (Statement st = conn.createStatement()) {
-                    st.execute("CREATE OR REPLACE TEMP TABLE rm (osm_type VARCHAR, osm_id BIGINT)");
-                    try (PreparedStatement ps = conn.prepareStatement("INSERT INTO rm VALUES (?, ?)")) {
-                        for (ObjRef r : refs) {
-                            ps.setString(1, r.type());
-                            ps.setLong(2, r.id());
+                    st.execute("CREATE OR REPLACE TEMP TABLE rm (osm_type VARCHAR, osm_id BIGINT, version INTEGER)");
+                    try (PreparedStatement ps = conn.prepareStatement("INSERT INTO rm VALUES (?, ?, ?)")) {
+                        for (Map.Entry<ObjRef, Integer> r : refs.entrySet()) {
+                            ps.setString(1, r.getKey().type());
+                            ps.setLong(2, r.getKey().id());
+                            ps.setInt(3, r.getValue());
                             ps.addBatch();
                         }
                         ps.executeBatch();
+                    }
+                    try (ResultSet rs = st.executeQuery("SELECT rm.osm_type, rm.osm_id, o.version, o.version > rm.version "
+                            + "FROM rm JOIN (SELECT osm_type, osm_id, version FROM osm_stop "
+                            + Stream.of(RELATION_TABLES).map(t -> "UNION ALL SELECT 'r', osm_id, version FROM " + t + " ")
+                                .collect(Collectors.joining())
+                            + ") o ON o.osm_type = rm.osm_type AND o.osm_id = rm.osm_id")) {
+                        while (rs.next()) {
+                            ObjRef ref = new ObjRef(rs.getString(1), rs.getLong(2));
+                            versions.put(ref.key(), rs.getInt(3));
+                            if (rs.getBoolean(4)) {
+                                removed.remove(ref);
+                            }
+                        }
+                    }
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "DELETE FROM rm WHERE osm_type = ? AND osm_id = ?")) {
+                        for (ObjRef r : refs.keySet()) {
+                            if (!removed.contains(r)) {
+                                ps.setString(1, r.type());
+                                ps.setLong(2, r.id());
+                                ps.executeUpdate();
+                            }
+                        }
                     }
                     st.execute("DELETE FROM osm_stop USING rm WHERE osm_stop.osm_type = rm.osm_type "
                         + "AND osm_stop.osm_id = rm.osm_id");
@@ -700,14 +770,17 @@ public final class OsmCacheDb {
                     dropOutdatedTrips(st);
                 }
             });
-            for (ObjRef r : refs) {
+            for (ObjRef r : removed) {
                 if (cachedKeys != null) {
                     cachedKeys.remove(r.key());
                 }
                 SEEN.remove(r.key());
+                if (gone && versions.containsKey(r.key())) {
+                    GONE.merge(r.key(), versions.get(r.key()), Math::max);
+                }
             }
         }
-        return refs.size();
+        return removed.size();
     }
 
     /**

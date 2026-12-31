@@ -808,7 +808,7 @@ public final class OsmCacheUpdater {
                 gone.add(r);
             }
         }
-        return OsmCacheDb.removeRefs(gone);
+        return OsmCacheDb.removeGone(gone);
     }
 
     /** Builds an Overpass query for objects by id (no bounding box: an object may have moved). */

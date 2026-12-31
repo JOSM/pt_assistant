@@ -291,6 +291,41 @@ class OsmCacheDbTest {
         assertTrue(rows("v_osm_stop_not_current").isEmpty());
     }
 
+    /** An open file from before a stop was in use again does not take the newer stop out of the cache. */
+    @Test
+    void anOldCopyDoesNotRemoveANewerObject() throws Exception {
+        DataSet now = new DataSet();
+        Node current = stop(now, 4, 4, 51, 4);
+        OsmCacheDb.ingest(now.allPrimitives());
+        Node old = new Node(4, 3);
+        old.setCoor(new LatLon(51, 4));
+        old.put("disused:highway", "bus_stop");
+        assertEquals(0, OsmCacheDb.remove(List.of(old)));
+        assertTrue(OsmCacheDb.cachedKeysCopy(true).contains(OsmCacheDb.key(current)));
+
+        Node retagged = new Node(4, 5);
+        retagged.setCoor(new LatLon(51, 4));
+        assertEquals(1, OsmCacheDb.remove(List.of(retagged)));
+        assertFalse(OsmCacheDb.cachedKeysCopy(true).contains(OsmCacheDb.key(current)));
+    }
+
+    /** What was deleted on the server does not come back from a layer or from a server that lags. */
+    @Test
+    void whatIsGoneOnlyComesBackInANewerVersion() throws Exception {
+        DataSet before = new DataSet();
+        Node deleted = stop(before, 4, 4, 51, 4);
+        OsmCacheDb.ingest(before.allPrimitives());
+        assertEquals(1, OsmCacheUpdater.applyRefresh(List.of(new OsmCacheDb.ObjRef("n", 4)), new DataSet()));
+        assertFalse(OsmCacheDb.needsIngest(deleted, true));
+        assertEquals(0, OsmCacheDb.ingest(before.allPrimitives()).stops());
+        assertFalse(OsmCacheDb.cachedKeysCopy(true).contains(OsmCacheDb.key(deleted)));
+
+        DataSet undeleted = new DataSet();
+        stop(undeleted, 4, 6, 51, 4);
+        assertEquals(1, OsmCacheDb.ingest(undeleted.allPrimitives()).stops());
+        assertTrue(OsmCacheDb.cachedKeysCopy(true).contains(OsmCacheDb.key(deleted)));
+    }
+
     @Test
     void fetchAttemptsAreRememberedPerFeed() throws Exception {
         syncFeed();
