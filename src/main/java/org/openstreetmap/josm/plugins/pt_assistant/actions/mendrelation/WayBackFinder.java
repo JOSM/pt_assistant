@@ -169,15 +169,18 @@ final class WayBackFinder {
             if (path.isEmpty()) {
                 break;
             }
-            double length = length(path);
-            double fresh = path.stream().filter(p -> !used.contains(p.way())).mapToDouble(Piece::length).sum();
-            if (found.isEmpty() || fresh > NEW_PART * length) {
+            if (found.isEmpty() || isOther(path, used)) {
                 found.add(path);
             }
             path.forEach(p -> used.add(p.way()));
         }
         found.sort(Comparator.comparingDouble(WayBackFinder::length));
         return found;
+    }
+
+    /** Returns whether a good part of a path is on other ways than those. */
+    static boolean isOther(List<Piece> path, Set<Way> used) {
+        return path.stream().filter(p -> !used.contains(p.way())).mapToDouble(Piece::length).sum() > NEW_PART * length(path);
     }
 
     /** Returns the nodes of a path. */

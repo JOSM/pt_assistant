@@ -14,6 +14,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -26,6 +27,7 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.WayBackFinder.Piece;
+import org.openstreetmap.josm.plugins.pt_assistant.data.DirectionSorter;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
@@ -41,9 +43,7 @@ final class WayBack {
     /** How many ways back are proposed. */
     private static final int PROPOSALS = 3;
     /** How many times more roads are downloaded for one search. */
-    private static final int MOST_DOWNLOADS = 5;
-    /** For how many places at once the roads are downloaded, the nearest ones first. */
-    private static final int MOST_PLACES = 300;
+    static final int MOST_DOWNLOADS = 5;
     /** How many choices there are at a junction. */
     private static final int MOST_CHOICES = 5;
     /** The key for {@link Stretch the way back}; also with number keys, as those can all be taken. */
@@ -111,9 +111,7 @@ final class WayBack {
         this.helper = helper;
         this.there = there;
         this.cancelled = cancelled;
-        Set<Way> elsewhere = IntStream.range(0, helper.members.size())
-            .filter(i -> i < there.first() || i >= there.first() + there.steps().size())
-            .mapToObj(i -> helper.members.get(i).getWay()).collect(Collectors.toSet());
+        Set<Way> elsewhere = usedElsewhere(helper.members, there);
         Set<Node> targets = there.targets();
         // a way that the route uses in another place as well is not split
         there.steps().stream().map(Step::way).filter(w -> elsewhere.contains(w) && !isRing(w))
@@ -123,6 +121,17 @@ final class WayBack {
             there.steps().forEach(s -> elsewhere.add(s.way()));
         }
         finder = new WayBackFinder(helper.relation, elsewhere, targets);
+    }
+
+    /**
+     * Returns the ways that the route has outside a stretch. Those that lie loose, where they do not belong, are not among
+     * them: they can be what the mapper is looking for.
+     */
+    static Set<Way> usedElsewhere(List<RelationMember> members, Stretch stretch) {
+        List<Integer> loose = DirectionSorter.loose(members);
+        return IntStream.range(0, members.size())
+            .filter(i -> i < stretch.first() || i >= stretch.first() + stretch.steps().size())
+            .filter(i -> !loose.contains(i)).mapToObj(i -> members.get(i).getWay()).collect(Collectors.toSet());
     }
 
     /**
@@ -191,12 +200,8 @@ final class WayBack {
     /** Searches for ways back, and shows them. */
     void propose() {
         List<List<Piece>> found = finder.find(there.end(), PROPOSALS);
-        List<Node> unknown = downloads < MOST_DOWNLOADS ? helper.notDownloaded(finder.passed(), asked)
-            .stream().limit(MOST_PLACES).toList() : List.of();
-        if (!unknown.isEmpty()) {
+        if (downloads < MOST_DOWNLOADS && helper.downloadsFirst(finder.passed(), asked, this::propose)) {
             downloads++;
-            asked.addAll(unknown);
-            helper.downloadRoadsFor(unknown, this::propose);
             return;
         }
         List<ChoiceOption> actions = new ArrayList<>();
@@ -232,10 +237,7 @@ final class WayBack {
             finish(path);
             return;
         }
-        List<Node> unknown = helper.notDownloaded(List.of(at), asked);
-        if (!unknown.isEmpty()) {
-            asked.addAll(unknown);
-            helper.downloadRoadsFor(unknown, this::draw);
+        if (helper.downloadsFirst(List.of(at), asked, this::draw)) {
             return;
         }
         List<Piece> choices = finder.goOn(at, last);
@@ -286,12 +288,12 @@ final class WayBack {
         // as they are before a split
         List<Piece> wholeThere = there.steps().stream().map(WayBack::whole).toList();
         Node end = there.end();
-        Map<Way, List<Way>> parts = split(back);
+        Map<Way, Set<Node>> places = new LinkedHashMap<>();
+        back.forEach(p -> addPlaces(places, p));
+        there.steps().forEach(s -> addPlace(places, s.way(), back.get(back.size() - 1).to()));
+        Map<Way, List<Way>> parts = split(helper, places, () -> tr("the way back only uses a part of it"));
         if (parts == null) {
-            helper.undoSplits(before);
-            helper.ask(tr("A way could not be split where the way back leaves it."), lastWay(), List.of(),
-                number -> { }, List.of(
-                new ChoiceOption('\u238B', tr("Cancel"), null, cancelled)));
+            undoFailedSplit(helper, before, there.lastWay(), cancelled);
             return;
         }
         List<Step> stepsThere = new ArrayList<>();
@@ -329,17 +331,15 @@ final class WayBack {
         return new Piece(step.way(), nodes);
     }
 
-    /** Splits the ways that are only used for a part; returns their parts, or null if that did not work. */
-    private Map<Way, List<Way>> split(List<Piece> back) {
-        Map<Way, Set<Node>> places = new LinkedHashMap<>();
-        for (Piece piece : back) {
-            for (Node node : List.of(piece.from(), piece.to())) {
-                addPlace(places, piece.way(), node);
-            }
-        }
-        for (Step step : there.steps()) {
-            addPlace(places, step.way(), back.get(back.size() - 1).to());
-        }
+    /** Takes back the splits that did work after one that did not, and tells it. */
+    static void undoFailedSplit(PersonalTransportMendRelationAction helper, Command before, Way white, Runnable cancelled) {
+        helper.undoSplits(before);
+        helper.ask(tr("A way could not be split where the other direction leaves it."), List.of(white), List.of(), number -> { },
+            List.of(new ChoiceOption('\u238B', tr("Cancel"), null, cancelled)));
+    }
+
+    /** Splits ways at the given places; returns their parts, or null if that did not work. */
+    static Map<Way, List<Way>> split(PersonalTransportMendRelationAction helper, Map<Way, Set<Node>> places, Supplier<String> why) {
         Map<Way, List<Way>> parts = new HashMap<>();
         for (Map.Entry<Way, Set<Node>> place : places.entrySet()) {
             Way way = place.getKey();
@@ -348,12 +348,18 @@ final class WayBack {
             if (command == null) {
                 return null;
             }
-            helper.noteSplit(way, others, () -> tr("the way back only uses a part of it"));
+            helper.noteSplit(way, others, why);
             List<Way> all = new ArrayList<>(command.getNewWays());
             all.add(command.getOriginalWay());
             parts.put(way, all);
         }
         return parts;
+    }
+
+    /** Notes that a way has to be split where a piece of it starts and ends. */
+    static void addPlaces(Map<Way, Set<Node>> places, Piece piece) {
+        addPlace(places, piece.way(), piece.from());
+        addPlace(places, piece.way(), piece.to());
     }
 
     private static void addPlace(Map<Way, Set<Node>> places, Way way, Node node) {
@@ -363,7 +369,7 @@ final class WayBack {
     }
 
     /** Returns the parts of a way that lie on a path along it, in the order of the path. */
-    private static List<Step> steps(Piece piece, Map<Way, List<Way>> parts) {
+    static List<Step> steps(Piece piece, Map<Way, List<Way>> parts) {
         if (isRing(piece.way())) {
             return List.of(new Step(piece.way(), piece.from(), piece.to()));
         }

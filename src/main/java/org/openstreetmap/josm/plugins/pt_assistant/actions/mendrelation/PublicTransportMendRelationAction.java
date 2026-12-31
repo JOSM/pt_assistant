@@ -5928,6 +5928,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         );
     }
 
+    /** Shows the ways that a question is about: close up, and then one step out. */
+    static void zoomCloseTo(Collection<? extends OsmPrimitive> ways) {
+        if (GuidedZoom.enabled() && !ways.isEmpty()) {
+            GuidedZoom.start(ways, 1);
+        } else {
+            AutoScaleAction.zoomTo(ways);
+        }
+    }
+
     void displayWaysToRemove(List<Integer> wayIndices) {
 
         // find the letters of the fix variants:
@@ -5968,11 +5977,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             waysToZoom.add(members.get(i).getWay());
         }
 
-        if (GuidedZoom.enabled() && !waysToZoom.isEmpty()) {
-            GuidedZoom.start(waysToZoom, 1); // the ways to remove, and one step out
-        } else {
-            AutoScaleAction.zoomTo(waysToZoom);
-        }
+        zoomCloseTo(waysToZoom);
 
         // display the fix variants:
         temporaryLayer = MendRelationOverlay.removeLayer(removal, () -> currentWay, CURRENT_WAY_COLOR);

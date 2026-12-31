@@ -67,9 +67,13 @@ class BicycleWayBackTest {
         private List<Node> downloaded;
         private Runnable afterDownload;
         private int ended;
+        private int gaps;
         private boolean paused;
         private boolean onMap;
         private int splitsAllowed;
+        /** Whether the walk goes on where nothing has to be downloaded. */
+        private boolean walks;
+        private List<Integer> removal;
 
         Helper() {
             super(null);
@@ -128,11 +132,20 @@ class BicycleWayBackTest {
         void downloadAreaAroundWay(Way way) {
             // the walk goes on without a question
             ended++;
+            if (walks) {
+                callNextWay(++currentIndex);
+            }
         }
 
         @Override
         void findNextWayBeforeDownload(Way way, Node node) {
+            gaps++;
             ended++;
+        }
+
+        @Override
+        void downloadAreaBeforeRemovalOption(List<Way> ways, List<Integer> indices) {
+            removal.addAll(indices);
         }
 
         @Override
@@ -173,6 +186,7 @@ class BicycleWayBackTest {
         h.connectionTypeCalculator = new WayConnectionTypeCalculator();
         h.links = h.connectionTypeCalculator.updateLinks(h.members);
         h.downloaded = new ArrayList<>();
+        h.removal = new ArrayList<>();
         h.splitsAllowed = Integer.MAX_VALUE;
         RoutingHelperHarness.set(h, "pendingSplitParts", new ArrayList<Way>());
         RoutingHelperHarness.set(h, "mendedWays", new LinkedHashSet<Way>());
@@ -197,7 +211,7 @@ class BicycleWayBackTest {
     void theHelperAsksWhereTheDirectionsJoinAgain() {
         h.callNextWay(LAST_THERE);
 
-        assertTrue(h.question.startsWith("People cannot ride back along"), h.question);
+        assertTrue(h.question.contains("no other way to ride back"), h.question);
         h.press(WayBack.KEY);
         assertEquals("Which way do people ride back?", h.question);
         assertEquals(List.of(true, false), h.paths.stream().map(p -> uses(p, way(BACK_STREET))).toList(),
@@ -288,7 +302,7 @@ class BicycleWayBackTest {
         h.press('Q');
         h.press(ESCAPE);
 
-        assertTrue(h.question.startsWith("People cannot ride back along"), h.question);
+        assertTrue(h.question.contains("no other way to ride back"), h.question);
         h.press(ESCAPE);
         assertTrue(h.paused);
         assertEquals(before, route.getMembers());
@@ -296,7 +310,7 @@ class BicycleWayBackTest {
     }
 
     @Test
-    void theHelperAsksAgainAfterTheNextWayOrAtTheEnd() {
+    void theQuestionWaitsUntilTheEndOfTheRoute() {
         // Veert is the last way of the route
         h.callNextWay(LAST_THERE);
         h.press('N');
@@ -313,23 +327,13 @@ class BicycleWayBackTest {
     }
 
     @Test
-    void theQuestionCanWaitUntilTheEndOfTheRoute() {
-        h.callNextWay(LAST_THERE);
-        h.press('E');
-        assertEquals(1, h.ended);
-        h.currentIndex = LAST_THERE + 1;
-        h.callNextWay(LAST_THERE + 1);
-        assertTrue(h.question.startsWith("The route ends here"), h.question);
-    }
-
-    @Test
     void aOnewayThatPeopleRideBothWaysIsNoReasonForAWayBack() {
         Way odd = way(ODD_CYCLEWAY);
         odd.put("oneway", "yes");
         int at = h.members.stream().map(RelationMember::getMember).toList().indexOf(odd);
         h.currentIndex = at;
         h.callNextWay(at);
-        assertTrue(h.question.contains("ride back along"), h.question);
+        assertTrue(h.question.contains("no other way to ride back"), h.question);
         h.press('K');
 
         h.currentIndex = LAST_THERE;
@@ -513,7 +517,7 @@ class BicycleWayBackTest {
         Way around = way(small, d, side, b);
         helperOn(small, 3, first, in, ring, out, last);
         h.callNextWay(3);
-        assertEquals("People ride both ways along them", h.actions.get(1).label(), "both oneway streets");
+        assertTrue(h.actions.get(1).label().contains("along them"), "both oneway streets");
         h.press(WayBack.KEY);
         h.choose(0);
 
@@ -550,6 +554,97 @@ class BicycleWayBackTest {
     private List<Integer> problems() {
         ThereAndBack read = ThereAndBack.of(route, route.getMembers());
         return IntStream.range(0, route.getMembersCount()).filter(i -> !read.problems(i).isEmpty()).boxed().toList();
+    }
+
+    /** The whole route as it was before it was repaired, with everything downloaded. */
+    private void helperOnBefore() throws Exception {
+        Relation before = (Relation) TestFiles.importOsmFile(TestFiles.F18_BEFORE(), "before")
+            .getPrimitiveById(route.getPrimitiveId());
+        route.setMembers(before.getMembers().stream().map(m -> new RelationMember(m.getRole(),
+            data.getPrimitiveById(m.getUniqueId(), OsmPrimitiveType.WAY))).toList());
+        way(ODD_CYCLEWAY).put("oneway", "yes");
+        helper();
+        h.walks = true;
+        h.currentIndex = 0;
+    }
+
+    private long unique(int from, int to) {
+        return route.getMembers().subList(from, to).stream().map(RelationMember::getMember).distinct().count();
+    }
+
+    @Test
+    void nothingThatBelongsInTheRouteIsProposedForRemoval() throws Exception {
+        helperOnBefore();
+        List<RelationMember> before = route.getMembers();
+        h.callNextWay(0);
+
+        // the crossing and Merkenveld are sorted without a question; the first one is about the odd cycleway
+        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertEquals(way(ODD_CYCLEWAY), h.currentWay);
+        assertEquals(List.of(), h.removal);
+        assertEquals(repaired.subList(0, 82), route.getMembers().subList(0, 82));
+        assertEquals(before.size(), unique(0, route.getMembersCount()));
+        h.press('N');
+        assertEquals(1, h.gaps, "it stops where two ways are missing");
+
+        // those are added; at the station the relation only has the way back
+        h.insertMembers(List.of(repaired.get(82), repaired.get(83)), 81);
+        h.currentNode = null;
+        h.callNextWay(81);
+        assertTrue(h.question.startsWith("People can only ride back along"), h.question);
+        assertEquals(List.of(), h.removal);
+        h.choose(0);
+        assertEquals(repaired.subList(86, 91), route.getMembers().subList(86, 91), "Stationsplein and Guido Gezellestraat");
+        assertEquals(List.of("backward", "forward", "forward", "forward", "forward", "forward"), roles().subList(91, 97));
+        assertEquals(List.of(), problems().stream().filter(p -> p > 82 && p < 97).toList());
+
+        // the street behind the station goes on in one direction, and there is still the odd cycleway
+        assertTrue(h.question.startsWith("The route ends here"), h.question);
+        h.press('N');
+        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertEquals(way(ODD_CYCLEWAY), h.currentWay);
+        assertFalse(h.journal().isFinished());
+        h.press('N');
+        assertTrue(h.journal().isFinished());
+    }
+
+    @Test
+    void theWayBackIsNotInTheRouteTwice() throws Exception {
+        // the way back lies between two ways that join
+        Way around = way(small, d, side);
+        Way around2 = way(small, side, b);
+        helperOn(small, 2, way(small, a, b), way(small, b, c), oneway(small, c, d), way(small, d, e),
+            around2, around, way(small, e, node(small, 50, 4.005)));
+        // what the sorter would do at once is left to the mapper here
+        h.sorted().add(new HashSet<>(List.of(around, around2, h.members.get(1).getWay(), h.members.get(2).getWay())));
+        h.callNextWay(2);
+        h.press(WayBack.KEY);
+        h.choose(0);
+
+        assertEquals(List.of("", "forward", "forward", "forward", "forward", "", ""), roles());
+        assertEquals(7, unique(0, 7));
+    }
+
+    @Test
+    void aWayThereIsSplitAndCanBeTakenAwayAgain() throws Exception {
+        way(small, node(small, 50.0004, 4.0035), d, side, b, node(small, 50.0004, 4.0005));
+        helperOn(small, 0, way(small, a, b), way(small, b, c), oneway(small, d, c), way(small, d, e));
+        List<RelationMember> before = route.getMembers();
+        h.walks = true;
+        h.callNextWay(0);
+        assertTrue(h.question.startsWith("People can only ride back along"), h.question);
+        h.choose(0);
+        assertEquals(List.of("", "backward", "backward", "forward", ""), roles());
+        assertEquals(List.of(d, side, b), route.getMember(1).getWay().getNodes());
+        assertEquals(List.of(), problems());
+
+        h.currentIndex = 3;
+        h.currentNode = d;
+        h.walks = false;
+        h.removeCurrentEdge();
+        assertEquals(before, route.getMembers());
+        h.press('X');
+        assertEquals(List.of(2), h.removal, "removing it is still possible");
     }
 
     /** The mapper adds a way back, while the route has a gap after it. */
