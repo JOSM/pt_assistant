@@ -6,6 +6,7 @@ import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -29,6 +30,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.data.EndStopRoles;
+import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsLine;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsRoute;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
@@ -52,6 +54,8 @@ public final class GtfsOsmIntegrator {
         "colour", "colour:text"
     };
     private static final double MAX_REF_MATCH_METERS = 500.0;
+    /** How far a stop of an OSM line may be from a stop of a GTFS line for them to be in the same place. */
+    private static final double SAME_PLACE_METERS = 500.0;
 
     /** The key of the tags that note the shorter variants of a route, before their number: gtfs:shape_id:1, gtfs:shape_id:2. */
     public static final String SUB_VARIANT_KEY = "gtfs:shape_id:";
@@ -865,6 +869,22 @@ public final class GtfsOsmIntegrator {
         Set<Relation> matchedRouteRelations,
         GtfsOperatorProfile profile
     ) {
+        return selectRouteMaster(dataSet, line, matchedRouteRelations, profile, List.of());
+    }
+
+    /**
+     * As the other one, but a relation that has only the number of the line in common with it must be in the same
+     * place too: many towns have a line 1.
+     *
+     * @param lineStops where the line stops; empty if that is not known
+     */
+    static Relation selectRouteMaster(
+        DataSet dataSet,
+        GtfsLine line,
+        Set<Relation> matchedRouteRelations,
+        GtfsOperatorProfile profile,
+        Collection<LatLon> lineStops
+    ) {
         if (dataSet == null || line == null) {
             return null;
         }
@@ -894,7 +914,7 @@ public final class GtfsOsmIntegrator {
                 && (expectedMode.isEmpty() || r.get("route_master") == null || expectedMode.equals(r.get("route_master")))
                 && (expectedNet.isEmpty() || r.get("network") == null || expectedNet.equals(r.get("network")))
                 && (expectedOp.isEmpty() || r.get("operator") == null || expectedOp.equals(r.get("operator")));
-            if (exactLine || shared > 0 || refMatch) {
+            if (exactLine || shared > 0 || (refMatch && isInSamePlace(r, lineStops, expectedOp, expectedNet))) {
                 candidates.add(r);
             }
         }
@@ -908,6 +928,23 @@ public final class GtfsOsmIntegrator {
             .thenComparing(r -> !activeProfile.getLinePrefixes().isLine(r.get("ref"), expectedRef))
             .thenComparingLong(Relation::getUniqueId));
         return candidates.get(0);
+    }
+
+    /**
+     * Tells whether a route_master with the number of the line can be that line, judging by the stops of its routes.
+     * If they are not loaded, its operator or network must be the one of the line, or it must have neither.
+     */
+    private static boolean isInSamePlace(Relation master, Collection<LatLon> lineStops, String operator, String network) {
+        List<LatLon> stops = master.getMembers().stream().filter(RelationMember::isRelation)
+            .flatMap(m -> m.getRelation().getMembers().stream()).filter(StopRoles::isStopLike)
+            .map(m -> m.getMember().getBBox()).filter(BBox::isValid).map(BBox::getCenter).toList();
+        if (!stops.isEmpty() && !lineStops.isEmpty()) {
+            return stops.stream().anyMatch(s -> lineStops.stream()
+                .anyMatch(l -> s.greatCircleDistance(l) <= SAME_PLACE_METERS));
+        }
+        return (master.get("operator") == null && master.get("network") == null)
+            || (!operator.isEmpty() && operator.equals(master.get("operator")))
+            || (!network.isEmpty() && network.equals(master.get("network")));
     }
 
     private static int countSharedRouteMembers(Relation master, Set<Relation> routeRelations) {
@@ -977,7 +1014,10 @@ public final class GtfsOsmIntegrator {
                 existingMatchedRoutes.add(spec.getExistingMatch());
             }
         }
-        Relation existingMaster = selectRouteMaster(dataSet, line, existingMatchedRoutes, activeProfile);
+        List<LatLon> lineStops = specs.stream().flatMap(s -> s.getVariant().getStopIds().stream()).distinct()
+            .map(stops::get).filter(s -> s != null && s.hasValidCoords())
+            .map(s -> new LatLon(s.getLat(), s.getLon())).toList();
+        Relation existingMaster = selectRouteMaster(dataSet, line, existingMatchedRoutes, activeProfile, lineStops);
 
         // Collect inherited shared tags from existing route_master or matched route relations.
         String lineOperator = activeProfile.forLine(line).getOperatorTag();
