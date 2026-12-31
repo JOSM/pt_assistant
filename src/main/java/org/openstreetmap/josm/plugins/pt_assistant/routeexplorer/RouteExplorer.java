@@ -1,6 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.routeexplorer;
 
+import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -15,6 +16,7 @@ import java.util.stream.Collectors;
 import javax.swing.JOptionPane;
 
 import com.drew.lang.annotations.NotNull;
+import org.openstreetmap.josm.actions.relation.AbstractRelationAction;
 import org.openstreetmap.josm.data.osm.AbstractPrimitive;
 import org.openstreetmap.josm.data.osm.DataSelectionListener;
 import org.openstreetmap.josm.data.osm.Node;
@@ -34,6 +36,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.transportmode.ITransportMode;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.transportmode.TransportModes;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.DialogUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.tools.I18n;
@@ -75,19 +78,52 @@ public class RouteExplorer implements DataSelectionListener {
                 .map(selection -> selection.iterator().next())
                 .map(selectedPrimitive -> selectedPrimitive instanceof Relation r ? r : null)
                 .filter(RouteUtils::isRoute);
-            this.currentRelation = singleRelationSelection;
-            this.currentMember = Optional.empty();
-            this.currentWayIndex = -1;
-            this.currentSegmentIndex = -1;
-            this.currentLegIndex = -1;
-            this.activeTransportMode = currentRelation.flatMap(relation -> TransportModes.ALL.stream().filter(it -> it.canBeUsedForRelation(relation)).findFirst());
-            if (singleRelationSelection.isPresent()) {
-                routingHelperPanel.onRelationChange(singleRelationSelection.get(), activeTransportMode);
-                if (mapframe.getTopPanel(RouteExplorerPanel.class) == null) {
-                    mapframe.addTopPanel(routingHelperPanel);
-                }
-            } else {
-                mapframe.removeTopPanel(RouteExplorerPanel.class);
+            show(mapframe, singleRelationSelection, PTProperties.SHOW_WAY_TRAVERSAL.get());
+        }
+    }
+
+    /** Makes a route the one to step along. The panel is there only for a route, and only if {@code visible}. */
+    private void show(MapFrame mapframe, Optional<Relation> route, boolean visible) {
+        this.currentRelation = route;
+        this.currentMember = Optional.empty();
+        this.currentWayIndex = -1;
+        this.currentSegmentIndex = -1;
+        this.currentLegIndex = -1;
+        this.activeTransportMode = currentRelation.flatMap(relation -> TransportModes.ALL.stream().filter(it -> it.canBeUsedForRelation(relation)).findFirst());
+        // also when it stays hidden, so that nothing of the previous route stays highlighted
+        routingHelperPanel.onRelationChange(route.orElse(null), activeTransportMode);
+        if (route.isEmpty() || !visible) {
+            mapframe.removeTopPanel(RouteExplorerPanel.class);
+        } else if (mapframe.getTopPanel(RouteExplorerPanel.class) == null) {
+            mapframe.addTopPanel(routingHelperPanel);
+        }
+    }
+
+    /** "Way traversal" for the route selected in the relation list: shows the panel, also if it is switched off. */
+    public final class ShowAction extends AbstractRelationAction {
+        private static final long serialVersionUID = 1L;
+
+        public ShowAction() {
+            putValue(NAME, I18n.tr("Way traversal"));
+            putValue(SHORT_DESCRIPTION, I18n.tr("Show the panel above the map for stepping along the ways, segments and stops "
+                + "of the selected route"));
+        }
+
+        private Optional<Relation> route() {
+            return relations.size() == 1 && relations.iterator().next() instanceof Relation r && RouteUtils.isRoute(r)
+                ? Optional.of(r) : Optional.empty();
+        }
+
+        @Override
+        protected void updateEnabledState() {
+            setEnabled(route().isPresent());
+        }
+
+        @Override
+        public void actionPerformed(ActionEvent e) {
+            MapFrame map = MainApplication.getMap();
+            if (map != null && route().isPresent()) {
+                show(map, route(), true);
             }
         }
     }

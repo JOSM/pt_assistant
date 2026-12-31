@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.swing.JButton;
+import javax.swing.UIManager;
 import javax.swing.JLabel;
 
 import org.junit.jupiter.api.Test;
@@ -98,6 +99,21 @@ class RoutingHelperChoicePanelTest {
             ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND
         );
         assertEquals(ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND, stopWayWithJournal.getBackground());
+    }
+
+    /** JOSM ticket 25196: in a dark look and feel the text is light, and could not be read on the orange. */
+    @Test
+    void testThePanelIsDarkInADarkLookAndFeel() {
+        Object before = UIManager.get("Panel.background");
+        try {
+            UIManager.put("Panel.background", new Color(0x3C3F41));
+            for (Color usual : List.of(ColorPalette.ROUTING_HELPER_BACKGROUND, ColorPalette.ROUTING_HELPER_STOP_WAY_BACKGROUND)) {
+                Color dark = new RoutingHelperChoicePanel(null, List.of(), List.of(), null, usual).getBackground();
+                assertTrue(dark.getRed() + dark.getGreen() + dark.getBlue() < 3 * 80, dark.toString());
+            }
+        } finally {
+            UIManager.put("Panel.background", before);
+        }
     }
 
     @Test

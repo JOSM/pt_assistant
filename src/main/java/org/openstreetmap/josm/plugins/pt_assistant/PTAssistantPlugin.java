@@ -83,6 +83,8 @@ public class PTAssistantPlugin extends Plugin {
     /** list of relation currently highlighted by the layer */
     private static List<Relation> highlightedRelations = new ArrayList<>();
 
+    private final RouteExplorer routeExplorer = new RouteExplorer();
+
     /**
      * Main constructor.
      *
@@ -104,7 +106,7 @@ public class PTAssistantPlugin extends Plugin {
             .addMenu("Public Transport", trc("menu", "Public Transport"), KeyEvent.VK_P, 5, ht("/Menu/Public Transport"));
         addToMenu(PublicTransportMenu);
 
-        SelectionEventManager.getInstance().addSelectionListener(new RouteExplorer());
+        SelectionEventManager.getInstance().addSelectionListener(routeExplorer);
         SelectionEventManager.getInstance().addSelectionListener(PTAssistantLayerManager.PTLM);
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addPropertyChangeListener("focusedWindow", PTAssistantLayerManager.PTLM);
         MainApplication.getLayerManager().addLayerChangeListener(new OnewayValidationReevaluator());
@@ -127,6 +129,7 @@ public class PTAssistantPlugin extends Plugin {
             GpxLayerContextActions.installOnPropertiesDialog(newFrame.propertiesDialog);
             newFrame.relationListDialog.getPopupMenuHandler().addAction(
                 new org.openstreetmap.josm.plugins.pt_assistant.editor.MemberLoader.OpenSelectedAction());
+            newFrame.relationListDialog.getPopupMenuHandler().addAction(routeExplorer.new ShowAction());
             newFrame.addMapMode(new IconToggleButton(new AddStopPositionAction()));
             newFrame.addMapMode(new IconToggleButton(new EdgeSelectionAction()));
             newFrame.addMapMode(new IconToggleButton(new DoubleSplitAction()));

@@ -5,6 +5,7 @@ import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Cursor;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.event.ActionEvent;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -19,6 +20,7 @@ import javax.swing.AbstractAction;
 import javax.swing.BoxLayout;
 import javax.swing.Icon;
 import javax.swing.JButton;
+import javax.swing.JCheckBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.border.EmptyBorder;
@@ -43,6 +45,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.BoundsUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GuiUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTIcons;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.tools.I18n;
 import org.openstreetmap.josm.tools.ImageProvider;
 
@@ -61,6 +64,7 @@ public class RouteExplorerPanel extends JPanel {
     private final JLabel nextWayConnectionLabel = GuiUtils.createJLabel();
     private final JButton openRelationEditorButton = new JButton();
     private final JPanel lineBadges = LineBadges.panel();
+    private final JCheckBox showOnSelection = new JCheckBox(I18n.tr("Show when a route is selected"));
 
     private final JPanel containerPanel = GuiUtils.createJPanel(new BorderLayout());
 
@@ -79,12 +83,20 @@ public class RouteExplorerPanel extends JPanel {
             openRelationEditorButton
         );
 
-        JButton closeButton = new JButton(ImageProvider.get("misc", "black_x"));
+        showOnSelection.setOpaque(false);
+        showOnSelection.setFocusable(false);
+        showOnSelection.setToolTipText(I18n.tr("Without this, the panel only appears with \"Way traversal\" in the "
+            + "context menu of the relation list. The preferences of PT Assistant have this setting too."));
+        showOnSelection.addActionListener(e -> PTProperties.SHOW_WAY_TRAVERSAL.put(showOnSelection.isSelected()));
+
+        // text, so that it has the text colour of the look and feel
+        JButton closeButton = new JButton("\u00d7");
+        closeButton.setFont(closeButton.getFont().deriveFont(Font.BOLD, closeButton.getFont().getSize2D() * 1.5f));
         closeButton.setContentAreaFilled(false);
         closeButton.setRolloverEnabled(true);
         closeButton.setBorderPainted(false);
         closeButton.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        closeButton.setToolTipText(I18n.tr("Close the routing helper"));
+        closeButton.setToolTipText(I18n.tr("Close this panel"));
         closeButton.addActionListener(__ ->
             Optional.ofNullable(MainApplication.getMap())
                 .ifPresent(map -> map.removeTopPanel(RouteExplorerPanel.class))
@@ -93,16 +105,17 @@ public class RouteExplorerPanel extends JPanel {
         final JPanel mainPanel = GuiUtils.createJPanel(new BorderLayout());
         relationLabel.setBorder(new EmptyBorder(10, 10, 10, 10));
         mainPanel.add(relationLabel, BorderLayout.CENTER);
-        mainPanel.add(closeButton, BorderLayout.EAST);
+        mainPanel.add(GuiUtils.createJPanel(new FlowLayout(FlowLayout.RIGHT), showOnSelection, closeButton), BorderLayout.EAST);
 
         // put everything together
-        setBackground(ColorPalette.ROUTING_HELPER_BACKGROUND);
+        setBackground(ColorPalette.forLookAndFeel(ColorPalette.ROUTING_HELPER_BACKGROUND));
         setLayout(new BorderLayout());
         add(mainPanel, BorderLayout.CENTER);
         add(containerPanel, BorderLayout.SOUTH);
     }
 
     public void onRelationChange(@Nullable final Relation relation, @NotNull Optional<ITransportMode> activeTransportMode) {
+        showOnSelection.setSelected(PTProperties.SHOW_WAY_TRAVERSAL.get());
         relationLabel.setIcon(activeTransportMode.map(it -> it.getIcon().setSize(ImageProvider.ImageSizes.SMALLICON).get()).orElse(null));
         relationLabel.setText(relation == null ? "‹no relation selected›" : "Relation #" + relation.getId());
         onCurrentWayCleared();
