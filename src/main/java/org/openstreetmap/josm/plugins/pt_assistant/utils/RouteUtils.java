@@ -29,6 +29,9 @@ public final class RouteUtils {
 
     private static final String PT_VERSION_TAG = "public_transport:version";
     public static final String TAG_ROUTE = "route";
+    /** The values of {@code route} for public transport, which are also the keys that say what stops at a stop. */
+    public static final List<String> PT_MODES = List.of("bus", "coach", "trolleybus", "share_taxi", "tram", "light_rail",
+        "subway", "train", "monorail", "ferry", "funicular", "aerialway");
 
     private RouteUtils() {
         // private constructor for util classes

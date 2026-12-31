@@ -5,12 +5,14 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -28,6 +30,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.SimplePrimitiveId;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.io.IllegalDataException;
 import org.openstreetmap.josm.io.OsmReader;
 import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
@@ -358,6 +361,25 @@ class SortPTRouteMembersActionTest {
             CompletableFuture<Boolean> done = new CompletableFuture<>();
             SortPTRouteMembersAction.downloadIncompleteAndContinue(relation, () -> done.complete(true));
             assertTrue(done.get(20, TimeUnit.SECONDS));
+        } finally {
+            SortPTRouteMembersAction.memberDownload = original;
+        }
+    }
+
+    @Test
+    void testCancelledDownloadDoesNotStartAgain() throws Exception {
+        DataSet testDs = new DataSet();
+        Node stop = new Node(1003L);
+        testDs.addPrimitive(stop);
+        Relation relation = TestUtils.newRelation("type=route route=bus", new RelationMember("platform", stop));
+        testDs.addPrimitive(relation);
+        var original = SortPTRouteMembersAction.memberDownload;
+        AtomicInteger downloads = new AtomicInteger();
+        try {
+            SortPTRouteMembersAction.memberDownload = (parents, incomplete) -> downloads::incrementAndGet;
+            SortPTRouteMembersAction.downloadIncompleteAndContinue(relation, () -> fail("the stop is still missing"));
+            MainApplication.worker.submit(() -> { }).get(20, TimeUnit.SECONDS);
+            assertEquals(1, downloads.get());
         } finally {
             SortPTRouteMembersAction.memberDownload = original;
         }

@@ -120,6 +120,11 @@ class CreatePlatformNodeActionTest {
         Node simple = node("public_transport=stop_position tram=yes name=Kerk");
         transfer(node(""), simple, null).executeCommand();
         assertEquals(Map.of("railway", "tram_stop"), simple.getKeys());
+
+        // there is no tag instead of public_transport=stop_position for the other modes
+        Node ferry = node("public_transport=stop_position ferry=yes bus=no name=Pier");
+        transfer(node(""), ferry, null).executeCommand();
+        assertEquals(Map.of("public_transport", "stop_position", "ferry", "yes", "bus", "no"), ferry.getKeys());
     }
 
     @Test

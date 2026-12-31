@@ -7,7 +7,6 @@ import static org.openstreetmap.josm.tools.I18n.trn;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.Set;
 
 import org.openstreetmap.josm.data.osm.DefaultNameFormatter;
 import org.openstreetmap.josm.data.osm.INode;
@@ -17,6 +16,7 @@ import org.openstreetmap.josm.data.osm.IWay;
 import org.openstreetmap.josm.data.osm.NameFormatterHook;
 import org.openstreetmap.josm.data.preferences.StringProperty;
 import org.openstreetmap.josm.gui.tagging.presets.TaggingPresetNameTemplateList;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /**
  * Shows public transport routes in JOSM by the name that follows from their tags, as the profile of their feed says, and
@@ -24,8 +24,6 @@ import org.openstreetmap.josm.gui.tagging.presets.TaggingPresetNameTemplateList;
  */
 public final class TransportNameFormat implements NameFormatterHook {
 
-    private static final Set<String> MODES = Set.of("bus", "coach", "trolleybus", "share_taxi", "tram", "light_rail",
-        "subway", "train", "monorail", "ferry", "funicular", "aerialway");
     /** How the platform number is written behind the name of a stop. */
     static final StringProperty PLATFORM_FORMAT = new StringProperty("pt_assistant.stop-name.platform-format", "({0})");
     private static volatile Known known;
@@ -99,7 +97,8 @@ public final class TransportNameFormat implements NameFormatterHook {
 
     /** Returns the name to show instead of what JOSM shows, or null. */
     private static String composed(IRelation<?> route) {
-        if (route.isIncomplete() || !"route".equals(route.get("type")) || !MODES.contains(String.valueOf(route.get("route")))) {
+        if (route.isIncomplete() || !"route".equals(route.get("type"))
+                || !RouteUtils.PT_MODES.contains(String.valueOf(route.get("route")))) {
             return null;
         }
         RouteNames names = setting(route);

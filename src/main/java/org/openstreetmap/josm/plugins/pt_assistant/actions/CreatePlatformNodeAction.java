@@ -42,6 +42,7 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.conflict.tags.CombinePrimitiveResolverDialog;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.tools.Logging;
 import org.openstreetmap.josm.tools.UserCancelException;
@@ -54,10 +55,6 @@ import org.openstreetmap.josm.tools.Utils;
  *
  */
 public class CreatePlatformNodeAction extends JosmAction {
-
-    /** The keys that tell for which vehicles a stop_position is. */
-    private static final Set<String> MODES = Set.of("bus", "coach", "trolleybus", "share_taxi", "tram", "light_rail", "subway",
-        "train", "monorail", "ferry", "funicular", "aerialway");
 
     private JCheckBox transferDetails;
 
@@ -171,14 +168,7 @@ public class CreatePlatformNodeAction extends JosmAction {
             tagsForNode.replace("public_transport", "platform");
         } else {
             tagsForNode.remove("public_transport", "platform");
-            if (tagsForNode.containsKey("bus")) {
-                tagsForNode.remove("bus", "yes");
-                tagsForNode.put("highway", "bus_stop");
-            }
-            if (tagsForNode.containsKey("tram")) {
-                tagsForNode.remove("tram", "yes");
-                tagsForNode.put("railway", "tram_stop");
-            }
+            useStopTags(tagsForNode);
         }
 
         tagsForNode.remove("amenity", "shelter");
@@ -205,22 +195,36 @@ public class CreatePlatformNodeAction extends JosmAction {
     /** Returns the tags that say it is a stop_position, and of which mode; without a mode it is one for buses. */
     private static Map<String, String> tagsLeftOnStopPosition(Node stopPosition) {
         Map<String, String> tags = new HashMap<>(stopPosition.getKeys());
-        tags.keySet().retainAll(MODES);
+        tags.keySet().retainAll(RouteUtils.PT_MODES);
         if (tags.isEmpty()) {
             tags.put(stopPosition.hasTag("railway", "tram_stop") ? "tram" : "bus", "yes");
         }
         tags.put("public_transport", "stop_position");
 
-        if (PTAssistantPluginPreferences.ADD_MODE_OF_TRANSPORT.get()) {
+        if (PTAssistantPluginPreferences.ADD_MODE_OF_TRANSPORT.get() && useStopTags(tags)) {
             tags.remove("public_transport");
-            if (tags.remove("bus") != null) {
-                tags.put("highway", "bus_stop");
-            }
-            if (tags.remove("tram") != null) {
-                tags.put("railway", "tram_stop");
-            }
         }
         return tags;
+    }
+
+    /**
+     * Says with highway=bus_stop and railway=tram_stop that buses and trams stop there, instead of with bus=yes and
+     * tram=yes. There are no such tags for the other modes.
+     *
+     * @return whether there is such a tag now
+     */
+    private static boolean useStopTags(Map<String, String> tags) {
+        boolean bus = !"no".equals(tags.getOrDefault("bus", "no"));
+        boolean tram = !"no".equals(tags.getOrDefault("tram", "no"));
+        if (bus) {
+            tags.remove("bus", "yes");
+            tags.put("highway", "bus_stop");
+        }
+        if (tram) {
+            tags.remove("tram", "yes");
+            tags.put("railway", "tram_stop");
+        }
+        return bus || tram;
     }
 
     /** Returns the tags of the platform with those of the stop_position. Works on copies, so that cancelling is possible. */

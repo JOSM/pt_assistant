@@ -147,13 +147,16 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
 
     static void downloadIncompleteAndContinue(Relation rel, Runnable onComplete) {
         MainApplication.worker.submit(() -> {
+            Set<OsmPrimitive> before = Set.of();
             for (int pass = 0; pass < 3; pass++) {
                 Set<OsmPrimitive> incomplete = new LinkedHashSet<>();
                 Set<Relation> parents = new LinkedHashSet<>();
                 collectIncompletePrimitives(rel, new LinkedHashSet<>(), incomplete, parents);
-                if (incomplete.isEmpty()) {
+                if (incomplete.isEmpty() || incomplete.equals(before)) {
+                    // all is there, or nothing came: the mapper cancelled, or the download failed
                     break;
                 }
+                before = incomplete;
                 // right here: the worker has one thread, so a task submitted to it would wait for this one to end
                 memberDownload.apply(new ArrayList<>(parents), incomplete).run();
             }
