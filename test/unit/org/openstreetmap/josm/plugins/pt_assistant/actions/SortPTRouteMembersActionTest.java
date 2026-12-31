@@ -9,6 +9,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -19,6 +21,7 @@ import org.openstreetmap.josm.TestUtils;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.NodeData;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -334,5 +337,28 @@ class SortPTRouteMembersActionTest {
         platformWayWithIncompleteNodes.setNodes(List.of(completeNode));
         platformMultipolygon.setMembers(List.of(new RelationMember("outer", completeOuterWay)));
         assertTrue(SortPTRouteMembersAction.collectIncompletePrimitives(route).isEmpty());
+    }
+
+    /** The download runs on the only thread of the worker: it must not wait for another task there. */
+    @Test
+    void testDownloadOfIncompleteMembersEnds() throws Exception {
+        DataSet testDs = new DataSet();
+        Node stop = new Node(1002L);
+        testDs.addPrimitive(stop);
+        Relation relation = TestUtils.newRelation("type=route route=bus", new RelationMember("platform", stop));
+        testDs.addPrimitive(relation);
+        var original = SortPTRouteMembersAction.memberDownload;
+        try {
+            SortPTRouteMembersAction.memberDownload = (parents, incomplete) -> () -> {
+                NodeData data = new NodeData(1002L);
+                data.setCoor(new LatLon(50.0, 4.0));
+                stop.load(data);
+            };
+            CompletableFuture<Boolean> done = new CompletableFuture<>();
+            SortPTRouteMembersAction.downloadIncompleteAndContinue(relation, () -> done.complete(true));
+            assertTrue(done.get(20, TimeUnit.SECONDS));
+        } finally {
+            SortPTRouteMembersAction.memberDownload = original;
+        }
     }
 }

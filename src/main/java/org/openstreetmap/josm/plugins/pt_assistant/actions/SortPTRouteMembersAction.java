@@ -13,8 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.Future;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 
 import javax.swing.JOptionPane;
@@ -70,6 +69,9 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
 
     private final GenericRelationEditor editor;
     public static boolean zooming = true;
+    /** Creates the task that downloads incomplete members of the relations. */
+    static BiFunction<List<Relation>, Set<OsmPrimitive>, Runnable> memberDownload = (parents, incomplete) ->
+        new DownloadRelationMemberTask(parents, incomplete, MainApplication.getLayerManager().getEditLayer());
     /** Asks about a stop that the route cannot serve; it gets the number of the stop. */
     static Function<String, UnservedStops.Answer> stopQuestion = UnservedStops::ask;
     public static HashMap<Long, String> stopOrderMap = new HashMap<>();
@@ -148,34 +150,26 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
 
     static void downloadIncompleteAndContinue(Relation rel, Runnable onComplete) {
         MainApplication.worker.submit(() -> {
-            try {
-                for (int pass = 0; pass < 3; pass++) {
-                    Set<OsmPrimitive> incomplete = new LinkedHashSet<>();
-                    Set<Relation> parents = new LinkedHashSet<>();
-                    collectIncompletePrimitives(rel, new LinkedHashSet<>(), incomplete, parents);
-                    if (incomplete.isEmpty()) {
-                        break;
-                    }
-                    Future<?> future = MainApplication.worker.submit(new DownloadRelationMemberTask(
-                        new ArrayList<>(parents),
-                        incomplete,
-                        MainApplication.getLayerManager().getEditLayer()
-                    ));
-                    future.get();
+            for (int pass = 0; pass < 3; pass++) {
+                Set<OsmPrimitive> incomplete = new LinkedHashSet<>();
+                Set<Relation> parents = new LinkedHashSet<>();
+                collectIncompletePrimitives(rel, new LinkedHashSet<>(), incomplete, parents);
+                if (incomplete.isEmpty()) {
+                    break;
                 }
-                if (!collectIncompletePrimitives(rel).isEmpty()) {
-                    GuiHelper.runInEDT(() -> JOptionPane.showMessageDialog(
-                        MainApplication.getMainFrame(),
-                        tr("Some members (such as platform ways or multipolygon relations) remain incomplete. Nothing was changed."),
-                        tr("Incomplete Members"),
-                        JOptionPane.WARNING_MESSAGE
-                    ));
-                    return;
-                }
-                GuiHelper.runInEDT(onComplete);
-            } catch (InterruptedException | ExecutionException e1) {
-                Logging.error(e1);
+                // right here: the worker has one thread, so a task submitted to it would wait for this one to end
+                memberDownload.apply(new ArrayList<>(parents), incomplete).run();
             }
+            if (!collectIncompletePrimitives(rel).isEmpty()) {
+                GuiHelper.runInEDT(() -> JOptionPane.showMessageDialog(
+                    MainApplication.getMainFrame(),
+                    tr("Some members (such as platform ways or multipolygon relations) remain incomplete. Nothing was changed."),
+                    tr("Incomplete Members"),
+                    JOptionPane.WARNING_MESSAGE
+                ));
+                return;
+            }
+            GuiHelper.runInEDT(onComplete);
         });
     }
 
