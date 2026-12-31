@@ -22,7 +22,6 @@ class FeedTagsPanel extends JPanel {
     /** In the order of the texts below. */
     private static final List<GtfsFeedTags.Style> STYLES = List.of(GtfsFeedTags.Style.values());
 
-
     private static final long serialVersionUID = 1L;
 
     private final JComboBox<String> style = new JComboBox<>(new String[] {tr("only the ids, without the feed"),

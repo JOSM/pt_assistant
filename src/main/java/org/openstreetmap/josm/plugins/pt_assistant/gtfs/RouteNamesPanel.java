@@ -21,7 +21,6 @@ class RouteNamesPanel extends JPanel {
     private static final List<RouteNames.NameTag> NAME_TAGS = List.of(RouteNames.NameTag.values());
     private static final List<RouteNames.Layout> LAYOUTS = List.of(RouteNames.Layout.values());
 
-
     private static final long serialVersionUID = 1L;
 
     private final JComboBox<String> nameTag = new JComboBox<>(new String[] {

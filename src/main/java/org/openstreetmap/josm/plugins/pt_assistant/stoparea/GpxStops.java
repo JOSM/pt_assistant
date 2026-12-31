@@ -71,7 +71,7 @@ final class GpxStops {
     /** How far from the track a waypoint can be to have its direction. */
     private static final double TRACK_METRES = 50;
 
-    /** A direction on the ground, as a vector of length 1. */
+    /** A direction on the ground, as a vector: of length 1 for the direction of travel, in metres for a piece of road. */
     record Heading(double east, double north) {
         /** Returns how far one gets in this direction with the other vector; less than 0 if that leads back. */
         private double along(Heading other) {

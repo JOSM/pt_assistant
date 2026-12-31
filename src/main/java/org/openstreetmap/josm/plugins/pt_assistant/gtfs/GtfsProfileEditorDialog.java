@@ -59,8 +59,9 @@ import org.openstreetmap.josm.tools.GBC;
  */
 public class GtfsProfileEditorDialog extends JDialog {
 
-    /** The choices of the stop members field, in the order of its labels. */
+    /** The choices of the line prefix field, in the order of its labels. */
     private static final List<LinePrefixes.Style> LINE_PREFIX_STYLES = List.of(LinePrefixes.Style.values());
+    /** The choices of the stop members field, in the order of its labels. */
     private static final List<GtfsOperatorProfile.StopMembers> STOP_MEMBERS = List.of(
         GtfsOperatorProfile.StopMembers.PLATFORMS, GtfsOperatorProfile.StopMembers.BOTH,
         GtfsOperatorProfile.StopMembers.STOP_POSITIONS);
