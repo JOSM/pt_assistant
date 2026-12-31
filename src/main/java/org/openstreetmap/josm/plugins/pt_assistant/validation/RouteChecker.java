@@ -503,18 +503,24 @@ public class RouteChecker extends Checker {
         Way before = (Way) primitives.get(1);
         Way fix = (Way) primitives.get(2);
 
-        int index;
+        Way after = (Way) primitives.get(3);
+
+        // the route can have the way before the gap more than once: only where the way after the gap follows is the gap
+        int previous = -1;
         List<RelationMember> members = originalRelation.getMembers();
-        for (index = 0; index < members.size(); index++) {
-            if (members.get(index).getMember().equals(before)) {
-                break;
+        for (int index = 0; index < members.size(); index++) {
+            RelationMember member = members.get(index);
+            if (!RouteUtils.isPTWay(member) || !member.isWay()) {
+                continue;
             }
+            if (previous >= 0 && members.get(previous).getMember().equals(before) && member.getMember().equals(after)) {
+                Relation fixedRelation = new Relation(originalRelation);
+                fixedRelation.addMember(previous + 1, new RelationMember(null, fix));
+                return new ChangeCommand(originalRelation, fixedRelation);
+            }
+            previous = index;
         }
-
-        Relation fixedRelation = new Relation(originalRelation);
-        fixedRelation.addMember(index + 1, new RelationMember(null, fix));
-
-        return new ChangeCommand(originalRelation, fixedRelation);
+        return null; // the route was changed since: do not guess
     }
 
     /**
