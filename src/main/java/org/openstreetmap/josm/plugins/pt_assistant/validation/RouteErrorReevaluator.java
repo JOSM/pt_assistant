@@ -68,7 +68,7 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
     }
 
     /** The groups of errors that are checked again. */
-    private static final List<Rule> RULES = List.of(
+    static final List<Rule> RULES = List.of(
         // a stop that no way serves, told by its platform and stop position
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_NOT_SERVED),
             error -> new HashSet<Object>(error.getHighlighted()), RouteErrorReevaluator::unservedStops),
@@ -104,6 +104,9 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         // a member whose role does not match its tags, told by the member
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_RELATION_MEMBER_ROLES),
             error -> new HashSet<Object>(error.getHighlighted()), RouteErrorReevaluator::roleErrors),
+        // the stops with the role of the other kind: one error for the route
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_ROLES), TestError::getCode,
+            route -> canCheck(route) ? PTAssistantValidatorTest.stopRoleErrors(new PTAssistantValidatorTest(), route) : null),
         // the from and to tags and the first and last stop and way, told by their code and primitives
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_FROM_TO_ROUTE_TAG,
                 PTAssistantValidatorTest.ERROR_CODE_FIRST_LAST_STOP_WAY_TAG),
