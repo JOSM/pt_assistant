@@ -2,12 +2,15 @@
 package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Graphics2D;
+import java.awt.event.KeyAdapter;
+import java.awt.event.KeyListener;
 import java.util.List;
 
 import org.junit.jupiter.api.AfterEach;
@@ -123,6 +126,36 @@ class RoutingHelperEditorClosedTest {
         RoutingHelperChoicePanel.showLogOnly(new HelperJournal().withRoute(h.relation));
         close(h);
         assertNull(panel());
+    }
+
+    @Test
+    void onlyTheLastQuestionListensToTheKeys() throws Exception {
+        RoutingHelperHarness h = helper();
+        KeyListener earlier = new KeyAdapter() { };
+        KeyListener last = new KeyAdapter() { };
+        h.listenForChoice(earlier);
+        h.listenForChoice(last);
+        List<KeyListener> listening = List.of(MainApplication.getMap().mapView.getKeyListeners());
+        assertFalse(listening.contains(earlier));
+        assertTrue(listening.contains(last));
+    }
+
+    @Test
+    void aStoppedHelperDoesNotListenToTheKeys() throws Exception {
+        RoutingHelperHarness h = helper();
+        KeyListener keys = new KeyAdapter() { };
+        h.listenForChoice(keys);
+        h.stop();
+        assertFalse(List.of(MainApplication.getMap().mapView.getKeyListeners()).contains(keys));
+    }
+
+    @Test
+    void withoutDownloadsTheRemovalIsAskedOnce() throws Exception {
+        RoutingHelperHarness h = helper();
+        h.asksBeforeRemoval = true;
+        h.downloadAreaBeforeRemovalOption(List.of(h.members.get(0).getWay()), List.of(0));
+        assertEquals(1, h.removalsShown);
+        assertEquals(List.of(), h.journal().entries(), "no download was noted");
     }
 
     @Test

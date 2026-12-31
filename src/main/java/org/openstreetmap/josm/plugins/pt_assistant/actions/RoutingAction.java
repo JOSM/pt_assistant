@@ -12,6 +12,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 
 import javax.swing.JOptionPane;
+import javax.swing.SwingUtilities;
 
 import org.openstreetmap.josm.actions.relation.DownloadSelectedIncompleteMembersAction;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
@@ -34,6 +35,8 @@ import org.openstreetmap.josm.tools.Utils;
 
 public class RoutingAction extends AbstractRelationEditorAction {
     GenericRelationEditor editor;
+    /** The helper that was started last. */
+    private PublicTransportMendRelationAction helper;
 
     public RoutingAction(IRelationEditorActionAccess editorAccess) {
         super(editorAccess, IRelationEditorUpdateOn.MEMBER_TABLE_SELECTION, EditorTags.EACH_CHANGE);
@@ -57,13 +60,24 @@ public class RoutingAction extends AbstractRelationEditorAction {
         );
     }
 
-    private void callAction() {
-        if (EditorTags.of(editorAccess).hasTag("route", "bicycle")) {
-            PersonalTransportMendRelationAction bike = new PersonalTransportMendRelationAction(editorAccess);
-            bike.initialise();
-        } else {
-            PublicTransportMendRelationAction pt_transport = new PublicTransportMendRelationAction(editorAccess);
-            pt_transport.initialise();
+    void callAction() {
+        start(EditorTags.of(editorAccess).hasTag("route", "bicycle")
+            ? new PersonalTransportMendRelationAction(editorAccess) : new PublicTransportMendRelationAction(editorAccess));
+    }
+
+    /** Starts this helper; the one before it stops, so that it does not listen to the keys any more. */
+    void start(PublicTransportMendRelationAction next) {
+        if (helper != null) {
+            helper.stop();
+        }
+        helper = next;
+        helper.initialise();
+    }
+
+    /** Starts the helper after a download, unless the editor was closed: applying that would make a new relation. */
+    void startIfOpen() {
+        if (editor.getRelation() != null) {
+            callAction();
         }
     }
 
@@ -92,7 +106,7 @@ public class RoutingAction extends AbstractRelationEditorAction {
         MainApplication.worker.submit(() -> {
             try {
                 NotificationUtils.downloadWithNotifications(future, tr("Incomplete relations"));
-                callAction();
+                SwingUtilities.invokeLater(this::startIfOpen);
             } catch (InterruptedException | ExecutionException e1) {
                 Logging.error(e1);
             }

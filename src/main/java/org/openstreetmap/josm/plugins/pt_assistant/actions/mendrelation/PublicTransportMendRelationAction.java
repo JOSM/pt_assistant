@@ -63,7 +63,6 @@ import javax.swing.SwingUtilities;
 import org.openstreetmap.josm.actions.AutoScaleAction;
 import org.openstreetmap.josm.actions.downloadtasks.DownloadOsmTask;
 import org.openstreetmap.josm.actions.downloadtasks.DownloadParams;
-import org.openstreetmap.josm.actions.relation.DownloadSelectedIncompleteMembersAction;
 import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SplitWayCommand;
@@ -85,7 +84,6 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.MapView;
 import org.openstreetmap.josm.gui.Notification;
-import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
@@ -382,14 +380,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     @Override
     public void actionPerformed(ActionEvent e) {
-        turnByTurn = false;
-        if (relation.hasIncompleteMembers()) {
-            downloadIncompleteRelations();
-            new Notification(tr("Downloading incomplete relation members. Please wait until the download has finished."))
-                    .setIcon(JOptionPane.INFORMATION_MESSAGE).setDuration(3600).show();
-        } else {
-            initialise();
-        }
+        initialise();
     }
 
     public void initialise() {
@@ -658,8 +649,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         int place = ++placesShown;
         SwingUtilities.invokeLater(() -> {
-            if (place == placesShown && !editorClosed) {
-                StopsBesideWaysTab.showPlace(editorAccess, member);
+            // a member can be gone from the editor by now
+            if (place == placesShown && !editorClosed && member >= 0 && member < editorMembers().size()) {
+                StopsBesideWaysTab.showPlace(editorAccess, row(member));
             }
         });
     }
@@ -2194,10 +2186,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
         }
         RelationMember current = currentIndex >= 0 && currentIndex < members.size() ? members.get(currentIndex) : null;
-        List<RelationMember> now = new ArrayList<>();
-        for (int i = 0; i < memberTableModel.getRowCount(); i++) {
-            now.add(memberTableModel.getValue(i));
-        }
+        List<RelationMember> now = editorMembers();
         members = now;
         waysAlreadyPresent.clear();
         getListOfAllWays();
@@ -2404,8 +2393,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     private void removeMember(int index) {
         waysAlreadyPresent.remove(members.get(index).getWay());
-        memberTableModel.remove(index);
-        members.remove(index);
+        removeMembers(List.of(index));
     }
 
     /**
@@ -2477,16 +2465,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 List<Way> ways = new ArrayList<>();
                 for (int i = last; i >= first; i--) {
                     ways.add(members.get(i).getWay());
-                    memberTableModel.remove(i);
-                    members.remove(i);
                 }
-                List<RelationMember> inOrder = ways.stream().map(way -> new RelationMember("", way))
-                        .collect(Collectors.toList());
+                removeMembers(IntStream.rangeClosed(first, last).boxed().toList());
                 journal().changed(HelperJournal.Kind.REORDERED, ways.size(), tr("Turned around the order of {0}",
                     names(ways)), () -> tr("these connected ways were listed against the direction the track is "
                     + "driven in, going back {0} m along it; their roles were cleared", Math.round(back)));
-                memberTableModel.addMembersAfterIdx(ways, first - 1);
-                members.addAll(first, inOrder);
+                insertMembers(withoutRole(ways), first - 1);
                 turned += ways.size();
             }
             first = last + 1;
@@ -2971,13 +2955,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         journal().changed(HelperJournal.Kind.REORDERED, run.size(), trn("Moved {1} up from member {2}, to right after {3}",
             "Moved {0} ways ({1}) up from member {2}, to right after {3}", run.size(), run.size(), names(move.ways()),
             from, names(Collections.singletonList(white))), HelperJournal.BY_MAPPER);
-        memberTableModel.remove(IntStream.rangeClosed(move.first(), move.last()).toArray());
-        memberTableModel.addMembersAfterIdx(move.ways(), index);
-        for (int k = 0; k < run.size(); k++) {
-            memberTableModel.setValue(index + 1 + k, run.get(k));
-            members.remove(move.first());
-        }
-        members.addAll(index + 1, run);
+        removeMembers(IntStream.rangeClosed(move.first(), move.last()).boxed().toList());
+        insertMembers(run, index);
         save();
     }
 
@@ -3305,29 +3284,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         memberTableModel.fireTableDataChanged();
     }
 
-    private void downloadIncompleteRelations() {
-        List<Relation> parents = Collections.singletonList(relation);
-
-        Future<?> future = MainApplication.worker
-                .submit(new DownloadRelationMemberTask(parents,
-                        Utils.filteredCollection(DownloadSelectedIncompleteMembersAction
-                                .buildSetOfIncompleteMembers(new ArrayList<>(parents)), OsmPrimitive.class),
-                        MainApplication.getLayerManager().getEditLayer()));
-
-        MainApplication.worker.submit(() -> {
-            try {
-                NotificationUtils.downloadWithNotifications(future, tr("Incomplete relations"));
-                SwingUtilities.invokeLater(() -> {
-                    if (!abort) {
-                        initialise();
-                    }
-                });
-            } catch (InterruptedException | ExecutionException e1) {
-                Logging.error(e1);
-            }
-        });
-    }
-
     int findNumberOfCommonNodes(Way way, Way previousWay) {
         int count = 0;
         for (Node n1 : way.getNodes()) {
@@ -3341,9 +3297,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     void addNewWays(List<Way> ways, int i) {
         try {
-            List<RelationMember> c = new ArrayList<>();
             for (int k = 0; k < ways.size(); k++) {
-                c.add(new RelationMember("", ways.get(k)));
                 // check if the way that is getting added is already present or not
                 if (!waysAlreadyPresent.containsKey(ways.get(k)))
                     waysAlreadyPresent.put(ways.get(k), 1);
@@ -3352,8 +3306,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 }
             }
             // the walk counts on the new ways sitting right after index i: they are not moved past stops that follow
-            memberTableModel.addMembersAfterIdx(ways, i);
-            members.addAll(i + 1, c);
+            insertMembers(withoutRole(ways), i);
             noteAdded(ways);
         } catch (Exception e) {
             Logging.error(e);
@@ -3374,14 +3327,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 // and next way then don't delete it in that index
                 if (prev != null && next != null) {
                     if (WayUtils.findNumberOfCommonFirstLastNodes(prev, way) != 0
-                            && WayUtils.findNumberOfCommonFirstLastNodes(way, wayToReachAfterGap) != 0) {
+                            && WayUtils.findNumberOfCommonFirstLastNodes(way, next) != 0) {
                         del = false;
                     }
                 }
                 if (del) {
-                    int[] x = { i };
-                    memberTableModel.remove(x);
-                    members.remove(i);
+                    removeMembers(List.of(i));
                     int position = i + 1;
                     journal().changed(HelperJournal.Kind.REMOVED, 1, tr("Removed the later occurrence of {0} (member {1})",
                         names(Collections.singletonList(way)), position), () -> tr("the way is added earlier in the "
@@ -3643,12 +3594,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         Set<Way> before = new HashSet<>(StopLegConnector.routeWays(members));
         List<Way> replaced = between.stream().map(i -> members.get(i).getWay()).filter(w -> !stretch.ways().contains(w))
             .toList();
-        memberTableModel.remove(between.stream().mapToInt(Integer::intValue).toArray());
-        for (int k = between.size() - 1; k >= 0; k--) {
-            members.remove(between.get(k).intValue());
-        }
-        memberTableModel.addMembersAfterIdx(stretch.ways(), index);
-        members.addAll(index + 1, stretch.ways().stream().map(w -> new RelationMember("", w)).toList());
+        removeMembers(between);
+        insertMembers(withoutRole(stretch.ways()), index);
         because(HelperJournal.BY_MAPPER);
         noteAdded(stretch.ways().stream().filter(w -> !before.contains(w)).distinct().toList());
         because(null);
@@ -4680,6 +4627,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         if (!onFly) {
             displayWaysToRemove(Int);
+            return;
         }
 
         downloadCounter = 0;
@@ -5103,8 +5051,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         for (int i = members.size() - 1; i >= 0; i--) {
             RelationMember m = members.get(i);
             if (isRouteWayMember(m) && m.getWay() != keep && parts.contains(m.getWay())) {
-                memberTableModel.remove(i);
-                members.remove(i);
+                removeMembers(List.of(i));
                 waysAlreadyPresent.remove(m.getWay());
                 if (i < first) {
                     first--;
@@ -5436,8 +5383,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         for (int k = target - 1; k > index; k--) {
             if (isRouteWayMember(members.get(k))) {
                 dropped.add(0, members.get(k).getWay());
-                memberTableModel.remove(k);
-                members.remove(k);
+                removeMembers(List.of(k));
             }
         }
         noteRemoved(dropped, () -> tr("the turn you chose is taken earlier, at {0}; these ways came after that turn",
@@ -5513,7 +5459,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
-    private void listenForChoice(KeyListener keyListener) {
+    void listenForChoice(KeyListener keyListener) {
+        // one question at a time: a key that answers this one must not answer an earlier one as well
+        MainApplication.getMap().mapView.removeKeyListener(choiceKeys);
         choiceKeys = keyListener;
         MainApplication.getMap().mapView.addKeyListener(keyListener);
     }
@@ -5825,8 +5773,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         for (int k = doubles.size() - 1; k >= 0; k--) {
             int index = doubles.get(k);
             ways.add(0, members.get(index).getWay());
-            memberTableModel.remove(new int[] {index});
-            members.remove(index);
+            removeMembers(List.of(index));
             if (index <= currentIndex) {
                 currentIndex--;
             }
@@ -6145,71 +6092,56 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         List<Integer> wayIndices = offered.stream().map(moved::get).toList();
         if (chr == 'A' || chr == '1') {
-            // remove all the ways
-            int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
-            noteRemoved(wayIndices.stream().map(i -> members.get(i).getWay()).collect(Collectors.toList()),
-                HelperJournal.BY_MAPPER);
-            memberTableModel.remove(lst);
-            for (int i = 0; i < lst.length; i++) {
-                members.remove(lst[i] - i);
-            }
-            // OK.actionPerformed(null);
+            removeByMapper(wayIndices);
             save();
-            if (currentIndex < members.size() - 1) {
-                notice = null;
-                callNextWay(currentIndex);
-            } else {
-                notice = null;
-                deleteExtraWays();
-            }
+            goOnAfterRemoval(currentIndex);
         } else if (chr == 'B' || chr == '2') {
-            if (currentIndex < members.size() - 1) {
-                notice = null;
-                currentIndex = wayIndices.get(wayIndices.size() - 1);
-                callNextWay(currentIndex);
-            } else {
-                notice = null;
-                deleteExtraWays();
-            }
-        } else if ((chr == 'C' || chr == '4') && canAddBusOnewayException(relation, notice)) {
-            List<Way> ways = wayIndices.stream().map(index -> members.get(index).getWay()).collect(Collectors.toList());
-            UndoRedoHandler.getInstance().add(createOnewayExceptionCommand(relation, ways));
-            noteOnewayException(ways);
-            if (currentIndex < members.size() - 1) {
-                notice = null;
-                callNextWay(currentIndex);
-            } else {
-                notice = null;
-                deleteExtraWays();
-            }
-        }
-        if (chr == 'R' || chr == '3') {
-            // calculate the previous index
-            int prevIndex = -1;
-            for (int i = currentIndex - 1; i >= 0; i--) {
-                if (isRouteWayMember(members.get(i))) {
-                    prevIndex = i;
-                    break;
-                }
-            }
-            // remove all the ways
-            int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
-            noteRemoved(wayIndices.stream().map(i -> members.get(i).getWay()).collect(Collectors.toList()),
-                HelperJournal.BY_MAPPER);
-            memberTableModel.remove(lst);
-            for (int i = 0; i < lst.length; i++) {
-                members.remove(lst[i] - i);
-            }
-            // OK.actionPerformed(null);
+            goOnAfterRemoval(currentIndex < members.size() - 1 ? wayIndices.get(wayIndices.size() - 1) : currentIndex);
+        } else if ((chr == 'C' || chr == '4')
+                && addOnewayException(wayIndices.stream().map(i -> members.get(i).getWay()).toList())) {
+            goOnAfterRemoval(currentIndex);
+        } else if (chr == 'R' || chr == '3') {
+            int previous = getPreviousWayIndex(currentIndex);
+            removeByMapper(wayIndices);
             save();
-            if (prevIndex != -1) {
-                notice = null;
-                callNextWay(prevIndex);
-            } else {
-                notice = null;
+            notice = null;
+            if (previous == -1) {
                 deleteExtraWays();
+            } else {
+                callNextWay(previous);
             }
         }
+    }
+
+    /** Goes on from the member at {@code index} after the question about the ways that do not fit was answered. */
+    private void goOnAfterRemoval(int index) {
+        notice = null;
+        if (currentIndex < members.size() - 1) {
+            currentIndex = index;
+            callNextWay(currentIndex);
+        } else {
+            deleteExtraWays();
+        }
+    }
+
+    /** Takes the ways that the mapper does not want out of the route. */
+    void removeByMapper(List<Integer> wayIndices) {
+        noteRemoved(wayIndices.stream().map(i -> members.get(i).getWay()).toList(), HelperJournal.BY_MAPPER);
+        removeMembers(wayIndices);
+    }
+
+    /**
+     * Tags the ways as open to this route against the oneway.
+     *
+     * @return false if that cannot be done here: nothing was changed
+     */
+    boolean addOnewayException(List<Way> ways) {
+        if (!canAddBusOnewayException(relation, notice)) {
+            return false;
+        }
+        UndoRedoHandler.getInstance().add(createOnewayExceptionCommand(relation, ways));
+        noteOnewayException(ways);
+        return true;
     }
 
     /**
@@ -6391,6 +6323,53 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /**
+     * Adds the way that a piece from a proposal lies on, right after member {@code index}. Where the piece is only a part
+     * of it, the way is split.
+     *
+     * @param piece a part of a way next to {@code previous} or to the way to reach, which is not in the data itself
+     * @param previous the way before it; can be null
+     * @return the way that was added; null if there is none
+     */
+    final Way addPiece(Way piece, Way previous, int index) {
+        List<Way> around = new ArrayList<>();
+        if (previous != null) {
+            around.addAll(previous.firstNode().getParentWays());
+            around.addAll(previous.lastNode().getParentWays());
+        }
+        for (Way way : around) {
+            List<Node> at = Stream.of(piece.firstNode(), piece.lastNode()).filter(n -> !way.isFirstLastNode(n)).toList();
+            if (way.getNodes().containsAll(piece.getNodes()) && (way.equals(piece) || !at.isEmpty())) {
+                return addPartOf(way, at, piece, index);
+            }
+        }
+        for (Node reach : List.of(wayToReachAfterGap.firstNode(), wayToReachAfterGap.lastNode())) {
+            for (Way way : reach.getParentWays()) {
+                if (way.getNodes().containsAll(piece.getNodes()) && (way.equals(piece) || !way.isFirstLastNode(reach))) {
+                    return addPartOf(way, List.of(reach), piece, index);
+                }
+            }
+        }
+        return null;
+    }
+
+    private Way addPartOf(Way way, List<Node> at, Way piece, int index) {
+        Way part = way;
+        if (!way.equals(piece)) {
+            int others = otherRelationsOf(way);
+            SplitWayCommand split = splitMember(() -> SplitWayCommand.split(way, at, Collections.emptyList()));
+            if (split == null) {
+                return null;
+            }
+            noteSplit(way, others, () -> tr("the route uses only the part of this way that you chose"));
+            Way original = split.getOriginalWay();
+            part = original.containsNode(piece.firstNode()) && original.containsNode(piece.lastNode()) ? original
+                : split.getNewWays().get(0);
+        }
+        addNewWays(Collections.singletonList(part), index);
+        return part;
+    }
+
+    /**
      * Splits a way that may be in the route. JOSM then adds all parts to the relation, and an editor without unsaved
      * changes reads the relation again; the helper goes on with the members it had, and then keeps one part of them.
      * So the editor is made to list those members again: otherwise a part that is not kept stays in its list, or the
@@ -6400,14 +6379,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * @param split makes the command, once the members are saved; it can be null
      * @return the command, which was carried out
      */
-    private SplitWayCommand splitMember(Supplier<SplitWayCommand> split) {
+    final SplitWayCommand splitMember(Supplier<SplitWayCommand> split) {
         save();
         boolean inStep = inStepWithEditor();
+        List<RelationMember> rows = editorRows();
         SplitWayCommand command = split.get();
         if (command != null) {
             UndoRedoHandler.getInstance().add(command);
             if (inStep && !inStepWithEditor()) {
-                listInEditor(members);
+                listInEditor(rows);
             }
         }
         return command;
@@ -6526,15 +6506,52 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * drops members whose object was deleted in the meantime.
      */
     boolean inStepWithEditor() {
-        if (memberTableModel.getRowCount() != members.size()) {
-            return false;
+        List<RelationMember> listed = editorMembers();
+        return listed.size() == members.size() && IntStream.range(0, listed.size())
+            .allMatch(i -> listed.get(i).getMember() == members.get(i).getMember());
+    }
+
+    /** Returns all rows of the member table of the relation editor. */
+    final List<RelationMember> editorRows() {
+        return IntStream.range(0, memberTableModel.getRowCount())
+            .mapToObj(memberTableModel::getValue).collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    /** Returns the members of the relation editor that the helper walks: all of them, unless a subclass leaves some out. */
+    List<RelationMember> editorMembers() {
+        return editorRows();
+    }
+
+    /** Returns the row of the editor's member table that has the member at {@code index} of {@link #members}. */
+    int row(int index) {
+        return index;
+    }
+
+    /** Takes members out of the route, both here and in the editor. */
+    void removeMembers(Collection<Integer> indexes) {
+        int[] sorted = indexes.stream().mapToInt(Integer::intValue).sorted().toArray();
+        memberTableModel.remove(IntStream.of(sorted).map(this::row).toArray());
+        for (int k = sorted.length - 1; k >= 0; k--) {
+            members.remove(sorted[k]);
         }
-        for (int i = 0; i < members.size(); i++) {
-            if (memberTableModel.getValue(i).getMember() != members.get(i).getMember()) {
-                return false;
+    }
+
+    /** Puts members right after the one at {@code index}, both here and in the editor; -1 for before the first one. */
+    void insertMembers(List<RelationMember> added, int index) {
+        int after = index >= 0 ? row(index) : (members.isEmpty() ? memberTableModel.getRowCount() : row(0)) - 1;
+        memberTableModel.addMembersAfterIdx(added.stream().map(RelationMember::getMember).toList(), after);
+        for (int k = 0; k < added.size(); k++) {
+            int row = after + 1 + k;
+            // the editor may have given it a role from a preset
+            if (!memberTableModel.getValue(row).getRole().equals(added.get(k).getRole())) {
+                memberTableModel.setValue(row, added.get(k));
             }
         }
-        return true;
+        members.addAll(index + 1, added);
+    }
+
+    static List<RelationMember> withoutRole(List<Way> ways) {
+        return ways.stream().map(way -> new RelationMember("", way)).toList();
     }
 
     /**
@@ -6545,8 +6562,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * @return for the index that each way had, the index it has now; null if the ways are not the same any more
      */
     private Map<Integer, Integer> followStopChanges() {
-        List<RelationMember> now = IntStream.range(0, memberTableModel.getRowCount())
-            .mapToObj(memberTableModel::getValue).collect(Collectors.toCollection(ArrayList::new));
+        List<RelationMember> now = editorMembers();
         int[] from = wayIndexes(members);
         int[] to = wayIndexes(now);
         if (from.length != to.length || IntStream.range(0, from.length)
@@ -6682,8 +6698,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 noteRemoved(Collections.singletonList(members.get(bypassed).getWay()),
                     () -> tr("the path you chose joins the route after this way, so the route no longer passes it"));
                 wayToReachAfterGap = members.get(getNextWayIndex(bypassed)).getWay();
-                memberTableModel.remove(bypassed);
-                members.remove(bypassed.intValue());
+                removeMembers(List.of(bypassed));
                 waysAlreadyPresent.clear();
                 getListOfAllWays();
             }
@@ -6691,10 +6706,6 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             Way prev = currentWay;
             for (int i = 0; i < ways.size(); i++) {
                 Way w = ways.get(i);
-                Way w1 = null;
-                List<Node> breakNode = null;
-                boolean brk = false;
-
                 SplitSelection selection = selections.get(w);
                 if (selection != null) {
                     Way selected = selection.selected();
@@ -6708,88 +6719,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     prev = selected;
                     ind++;
                 } else if (w.isNew()) {
-                    if (prev != null) {
-                        List<Way> par = new ArrayList<>(prev.firstNode().getParentWays());
-                        par.addAll(prev.lastNode().getParentWays());
-                        for (Way v : par) {
-                            if (v.getNodes().containsAll(w.getNodes())) {
-                                if (w.equals(v)) {
-                                    addNewWays(Collections.singletonList(v), ind);
-                                    prev = v;
-                                    ind++;
-                                    brk = true;
-                                    break;
-                                } else {
-                                    List<Node> temp = new ArrayList<>();
-                                    if (!v.isFirstLastNode(w.firstNode()))
-                                        temp.add(w.firstNode());
-                                    if (!v.isFirstLastNode(w.lastNode()))
-                                        temp.add(w.lastNode());
-                                    if (temp.size() != 0) {
-                                        w1 = v;
-                                        breakNode = new ArrayList<>(temp);
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // check if the new way is part of one of the parentWay of the nextWay's first
-                    // node
-                    for (Way v : wayToReachAfterGap.firstNode().getParentWays()) {
-                        if (v.getNodes().containsAll(w.getNodes()) && w1 == null) {
-                            if (!w.equals(v) && !v.isFirstLastNode(wayToReachAfterGap.firstNode())) {
-                                w1 = v;
-                                breakNode = Collections.singletonList(wayToReachAfterGap.firstNode());
-                                break;
-                            } else if (w.equals(v)) {
-                                addNewWays(Collections.singletonList(v), ind);
-                                prev = v;
-                                ind++;
-                                brk = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    // check if the new way is part of one of the parentWay of the nextWay's first
-                    for (Way v : wayToReachAfterGap.lastNode().getParentWays()) {
-                        if (v.getNodes().containsAll(w.getNodes()) && w1 == null) {
-                            if (!w.equals(v) && !v.isFirstLastNode(wayToReachAfterGap.lastNode())) {
-                                w1 = v;
-                                breakNode = Collections.singletonList(wayToReachAfterGap.lastNode());
-                                break;
-                            } else if (w.equals(v)) {
-                                addNewWays(Collections.singletonList(v), ind);
-                                ind++;
-                                prev = v;
-                                brk = true;
-                                break;
-                            }
-                        }
-                    }
-
-                    if (w1 != null && !brk) {
-                        int others = otherRelationsOf(w1);
-                        Way whole = w1;
-                        List<Node> at = breakNode;
-                        SplitWayCommand result = splitMember(() -> SplitWayCommand.split(whole, at, Collections.emptyList()));
-                        if (result != null) {
-                            noteSplit(w1, others, () -> tr("the route uses only the part of this way that you chose"));
-                            if (result.getOriginalWay().getNodes().contains(w.firstNode())
-                                    && result.getOriginalWay().getNodes().contains(w.lastNode()))
-                                w = result.getOriginalWay();
-                            else
-                                w = result.getNewWays().get(0);
-
-                            addNewWays(Collections.singletonList(w), ind);
-                            prev = w;
-                            ind++;
-                        }
-
-                    } else if (!brk) {
-                        Logging.debug("none");
+                    Way added = addPiece(w, prev, ind);
+                    if (added != null) {
+                        prev = added;
+                        ind++;
                     }
                 } else {
                     if (w.isInnerNode(currentNode) && !w.firstNode().equals(w.lastNode())) {
@@ -6952,13 +6885,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         int prevInd = getPreviousWayIndex(j);
 
         Collections.reverse(lst);
-        int[] ind = lst.stream().mapToInt(Integer::intValue).toArray();
-        noteRemoved(lst.stream().map(i -> members.get(i).getWay()).collect(Collectors.toList()),
-            HelperJournal.BY_MAPPER);
-        memberTableModel.remove(ind);
-        for (int i = 0; i < ind.length; i++) {
-            members.remove(ind[i] - i);
-        }
+        removeByMapper(lst);
 
         save();
 
@@ -7046,6 +6973,10 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         defaultStates();
         nextIndex = false;
         abort = true;
+        if (MainApplication.getMap() != null) {
+            MainApplication.getMap().mapView.removeKeyListener(choiceKeys);
+        }
+        choiceKeys = null;
         removeTemporarylayers();
         finishJournal(tr("it was stopped before the end of the route"));
     }

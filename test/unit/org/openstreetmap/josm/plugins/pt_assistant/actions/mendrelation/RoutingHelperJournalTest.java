@@ -145,6 +145,22 @@ class RoutingHelperJournalTest {
     }
 
     @Test
+    void theWayBackOverTheSameStreetsStays() throws Exception {
+        Way first = way("First", a, b);
+        Way white = way("White", b, c);
+        Way grey = way("Grey", c, d);
+        Way far = way("Far", d, z);
+        Relation route = RoutingHelperHarness.busRoute(ds, first, far, far, grey, white, first);
+        RoutingHelperHarness h = RoutingHelperHarness.on(route);
+        h.wayToReachAfterGap = far;
+
+        h.addNewWays(List.of(white, grey), 0);
+
+        assertEquals(List.of(first, white, grey, far, far, grey, white, first), StopLegConnector.routeWays(h.members));
+        assertEquals(0, h.journal().total(Kind.REMOVED));
+    }
+
+    @Test
     void detailedSaysWhyARoadIsNotOffered() throws Exception {
         Way white = way("White", a, b);
         Way wrongWay = way("Wrong way", c, b);

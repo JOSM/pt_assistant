@@ -17,15 +17,12 @@ import java.util.Set;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
-import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
-import org.openstreetmap.josm.data.osm.Tag;
 import org.openstreetmap.josm.data.osm.Way;
-import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
-import org.openstreetmap.josm.gui.tagging.presets.TaggingPresetHandler;
 import org.openstreetmap.josm.io.OsmReader;
+import org.openstreetmap.josm.plugins.pt_assistant.TestEditors;
 
 /**
  * Drives {@link PublicTransportMendRelationAction} without a relation editor or map view.
@@ -138,10 +135,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
 
     /** Builds a helper for {@code route}, ready for {@link #callNextWay(int)}. */
     static RoutingHelperHarness on(Relation route) throws Exception {
-        Field f = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
-        f.setAccessible(true);
-        sun.misc.Unsafe unsafe = (sun.misc.Unsafe) f.get(null);
-        RoutingHelperHarness h = (RoutingHelperHarness) unsafe.allocateInstance(RoutingHelperHarness.class);
+        RoutingHelperHarness h = TestEditors.withoutConstructor(RoutingHelperHarness.class);
         h.relation = route;
         h.members = new ArrayList<>(route.getMembers());
         h.extraWaysToBeDeleted = new ArrayList<>();
@@ -156,17 +150,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         h.offeredRemovals = new ArrayList<>();
         h.noLinkToPreviousWay = true;
         h.downloadBetweenStops = true; // allocateInstance skips the field initialisers
-        h.memberTableModel = new MemberTableModel(route, null, new TaggingPresetHandler() {
-            @Override
-            public Collection<OsmPrimitive> getSelection() {
-                return List.of(route);
-            }
-
-            @Override
-            public void updateTags(List<Tag> tags) {
-                // This headless editor only applies member changes.
-            }
-        });
+        h.memberTableModel = TestEditors.memberTable(route);
         h.reloadEditor();
         open = h;
         h.getListOfAllWays();
@@ -191,7 +175,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         return h;
     }
 
-    private static void set(Object o, String name, Object value) throws Exception {
+    static void set(Object o, String name, Object value) throws Exception {
         Class<?> c = o.getClass();
         while (c != null) {
             try {
@@ -238,10 +222,23 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
 
     /** The member indices the helper last proposed to remove. */
     List<Integer> removalProposed = List.of();
+    /** Whether the question is then shown, after the download if there is one. */
+    boolean asksBeforeRemoval;
 
     @Override
     void downloadAreaBeforeRemovalOption(List<Way> wayList, List<Integer> indices) {
         removalProposed = List.copyOf(indices);
+        if (asksBeforeRemoval) {
+            super.downloadAreaBeforeRemovalOption(wayList, indices);
+        }
+    }
+
+    /** How often the question whether to remove ways was shown. */
+    int removalsShown;
+
+    @Override
+    void displayWaysToRemove(List<Integer> wayIndices) {
+        removalsShown++;
     }
 
     /** The answer to the question whether the whole route is to follow the selected part. */

@@ -9,7 +9,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -23,10 +22,9 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
-import org.openstreetmap.josm.data.osm.Tag;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
-import org.openstreetmap.josm.gui.tagging.presets.TaggingPresetHandler;
+import org.openstreetmap.josm.plugins.pt_assistant.TestEditors;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.TransferToPlatformWayAction.Pair;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsFixmeTodo;
 import org.openstreetmap.josm.testutils.annotations.BasicPreferences;
@@ -189,17 +187,7 @@ class TransferToPlatformWayActionTest {
     @Test
     void theEditorGetsThePlatformToo() {
         Relation route = route(m("platform", other));
-        MemberTableModel model = new MemberTableModel(route, null, new TaggingPresetHandler() {
-            @Override
-            public Collection<OsmPrimitive> getSelection() {
-                return List.of(route);
-            }
-
-            @Override
-            public void updateTags(List<Tag> tags) {
-                // only the members matter here
-            }
-        });
+        MemberTableModel model = TestEditors.memberTable(route);
         Relation shown = new Relation();
         shown.setMembers(List.of(m("platform", other), m("platform", node)));
         model.populate(shown);
