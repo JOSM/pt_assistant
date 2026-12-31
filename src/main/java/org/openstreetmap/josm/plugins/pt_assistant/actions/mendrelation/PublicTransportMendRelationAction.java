@@ -4680,6 +4680,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         if (!onFly) {
             displayWaysToRemove(Int);
+            return;
         }
 
         downloadCounter = 0;
@@ -5513,7 +5514,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
-    private void listenForChoice(KeyListener keyListener) {
+    void listenForChoice(KeyListener keyListener) {
+        // one question at a time: a key that answers this one must not answer an earlier one as well
+        MainApplication.getMap().mapView.removeKeyListener(choiceKeys);
         choiceKeys = keyListener;
         MainApplication.getMap().mapView.addKeyListener(keyListener);
     }

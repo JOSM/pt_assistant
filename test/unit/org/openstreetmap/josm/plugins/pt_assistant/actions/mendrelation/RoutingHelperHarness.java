@@ -238,10 +238,23 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
 
     /** The member indices the helper last proposed to remove. */
     List<Integer> removalProposed = List.of();
+    /** Whether the question is then shown, after the download if there is one. */
+    boolean asksBeforeRemoval;
 
     @Override
     void downloadAreaBeforeRemovalOption(List<Way> wayList, List<Integer> indices) {
         removalProposed = List.copyOf(indices);
+        if (asksBeforeRemoval) {
+            super.downloadAreaBeforeRemovalOption(wayList, indices);
+        }
+    }
+
+    /** How often the question whether to remove ways was shown. */
+    int removalsShown;
+
+    @Override
+    void displayWaysToRemove(List<Integer> wayIndices) {
+        removalsShown++;
     }
 
     /** The answer to the question whether the whole route is to follow the selected part. */
