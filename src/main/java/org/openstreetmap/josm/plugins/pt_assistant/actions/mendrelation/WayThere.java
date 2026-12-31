@@ -13,6 +13,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.data.UndoRedoHandler;
@@ -30,11 +31,11 @@ import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperCh
  */
 final class WayThere {
     private static final int PROPOSALS = 3;
-    /** How far before the way back the way there can start, in ways. */
-    private static final int MOST_BEFORE = 10;
+    /** How far before and after the way back the way there can start and end, in ways that the route has already. */
+    private static final int MOST_AROUND = 10;
 
-    /** A way there, from the start of one of the steps. */
-    private record Proposal(int from, List<Piece> path, double cost) {
+    /** A way there, from the start of one of the steps to the end of the last one. */
+    private record Proposal(int from, WayBack.Stretch stretch, List<Piece> path, double cost) {
     }
 
     private final PersonalTransportMendRelationAction helper;
@@ -58,8 +59,8 @@ final class WayThere {
         this.stretch = stretch;
         this.run = run;
         this.remove = remove;
-        this.excluded = WayBack.usedElsewhere(helper.members, stretch);
-        stretch.steps().forEach(s -> excluded.add(s.way()));
+        this.excluded = WayBack.usedElsewhere(helper, stretch);
+        helper.longer(stretch, MOST_AROUND).forEach(s -> s.steps().forEach(step -> excluded.add(step.way())));
     }
 
     /** Searches for ways there, and shows them; proposes to remove the way back if there are none. */
@@ -83,24 +84,25 @@ final class WayThere {
                 new ChoiceOption('\u238B', tr("Cancel"), null, helper::pause)));
     }
 
-    /** The directions can also part before the first way that people can only take back. */
+    /** The directions can also part before the first way that people can only take back, and join after the last one. */
     private List<Proposal> find(Set<Node> passed) {
-        WayBackFinder finder = new WayBackFinder(helper.relation, excluded, List.of(stretch.end()));
+        List<WayBack.Stretch> longer = helper.longer(stretch, MOST_AROUND);
+        List<Node> ends = longer.stream().map(WayBack.Stretch::end).toList();
+        WayBackFinder finder = new WayBackFinder(helper.relation, excluded, helper.strays(), ends);
         List<Proposal> all = new ArrayList<>();
-        double shared = 0;
-        for (int i = run; i >= Math.max(0, run - MOST_BEFORE); i--) {
-            if (i < run) {
-                Step step = stretch.steps().get(i);
-                if (ThereAndBack.isAgainstOneway(new Step(step.way(), step.to(), step.from()))) {
-                    break;
-                }
-                // what people have to ride less over the ways of the route, when the way there starts before them
-                shared += step.way().getLength();
+        for (int i = run; i >= Math.max(0, run - MOST_AROUND); i--) {
+            if (i < run && stretch.isOneDirection(stretch.steps().get(i))) {
+                break;
             }
             List<List<Piece>> paths = finder.find(stretch.steps().get(i).from(), 1);
             passed.addAll(finder.passed());
             if (!paths.isEmpty()) {
-                all.add(new Proposal(i, paths.get(0), WayBackFinder.length(paths.get(0)) - shared));
+                List<Piece> path = paths.get(0);
+                WayBack.Stretch until = longer.get(ends.indexOf(path.get(path.size() - 1).to()));
+                // what people have to ride less over ways that they can take in both directions
+                double shared = Stream.concat(stretch.steps().subList(i, run).stream(),
+                    until.steps().stream().skip(stretch.steps().size())).mapToDouble(s -> s.way().getLength()).sum();
+                all.add(new Proposal(i, until, path, finder.cost(path) - shared));
             }
         }
         all.sort(Comparator.comparingDouble(Proposal::cost));
@@ -126,12 +128,13 @@ final class WayThere {
         }
         List<Step> there = new ArrayList<>();
         chosen.path().forEach(p -> there.addAll(WayBack.steps(p, parts)));
-        List<Step> back = new ArrayList<>(stretch.steps().subList(chosen.from(), stretch.steps().size()).stream()
+        List<Step> listed = chosen.stretch().steps();
+        List<Step> back = new ArrayList<>(listed.subList(chosen.from(), listed.size()).stream()
             .map(s -> new Step(s.way(), s.to(), s.from())).toList());
         Collections.reverse(back);
-        List<RelationMember> members = new ArrayList<>(stretch.steps().subList(0, chosen.from()).stream()
+        List<RelationMember> members = new ArrayList<>(listed.subList(0, chosen.from()).stream()
             .map(s -> new RelationMember("", s.way())).toList());
         members.addAll(ThereAndBack.arrange(there, back));
-        helper.replaceStretch(stretch, members, stretch.end(), stretch.steps().stream().map(Step::way).toList());
+        helper.replaceStretch(chosen.stretch(), members, chosen.stretch().end(), listed.stream().map(Step::way).toList());
     }
 }

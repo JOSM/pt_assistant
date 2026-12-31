@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -59,6 +61,12 @@ public final class DirectionSorter {
             return node.equals(from) ? to : from;
         }
     }
+
+    /** How many ways on a row can be out of place; with more of them it is not clear which ones are. */
+    private static final int MOST_STRAYS = 10;
+    /** What is wrong with a stretch of which the other direction is not complete. */
+    private static final Set<ThereAndBack.Problem> OPEN = EnumSet.of(ThereAndBack.Problem.NO_WAY_BACK,
+        ThereAndBack.Problem.NOT_JOINED, ThereAndBack.Problem.NOT_CONNECTED);
 
     private final Relation route;
     private final List<RelationMember> members;
@@ -319,24 +327,261 @@ public final class DirectionSorter {
     }
 
     /**
-     * Finds the members that interrupt the route: they do not join what is before and after them, while that would join
-     * without them.
+     * The ways of the route that are not on its line, and may be a part of the other direction somewhere.
      *
-     * @param members the members
-     * @return their indices
+     * @param between the indices of members that interrupt the route: what is before and after them joins without them
+     * @param atEnd how many members at the end of the list lead away from a place that the route passes
+     * @param apart the ways at the end of the list that touch nothing: the route can also go on there after a gap
      */
-    public static List<Integer> loose(List<RelationMember> members) {
-        List<Integer> found = new ArrayList<>();
-        int from = 0;
-        for (int i = 1; i < members.size(); i++) {
-            if (!isJoined(members, i - 1, i)) {
-                if (from > 0 && isJoined(members, from - 1, i)) {
-                    IntStream.range(from, i).forEach(found::add);
-                }
-                from = i;
+    public record Strays(List<Integer> between, int atEnd, Set<Way> apart) {
+    }
+
+    /**
+     * Finds the ways of the route that are not on its line.
+     *
+     * @param route the route, of which only the tags are used
+     * @param members its members
+     * @return these ways
+     */
+    public static Strays strays(Relation route, List<RelationMember> members) {
+        return new DirectionSorter(route, members).strays();
+    }
+
+    private Strays strays() {
+        Set<Way> deadEnds = deadEnds();
+        TreeSet<Integer> off = new TreeSet<>();
+        Set<Integer> tail = new HashSet<>();
+        List<Integer> line = new ArrayList<>(IntStream.range(0, members.size()).boxed().toList());
+        for (List<Integer> run = interruption(line, deadEnds); !run.isEmpty(); run = interruption(line, deadEnds)) {
+            if (run.get(run.size() - 1).equals(line.get(line.size() - 1))) {
+                tail.addAll(run);
+            }
+            off.addAll(run);
+            line.removeAll(run);
+        }
+        int atEnd = 0;
+        while (tail.contains(members.size() - 1 - atEnd)) {
+            atEnd++;
+            off.remove(members.size() - atEnd);
+        }
+        Set<Way> apart = new LinkedHashSet<>();
+        List<Integer> breaks = breaks(line);
+        if (!breaks.isEmpty()) {
+            int last = breaks.get(breaks.size() - 1);
+            List<Integer> piece = line.subList(last, line.size());
+            if (piece.size() <= MOST_STRAYS && piece.stream().allMatch(i -> isAway(i, deadEnds))
+                    && line.subList(0, last).stream().noneMatch(i -> known(i) != null
+                        && piece.stream().anyMatch(p -> touch(known(i), known(p))))) {
+                piece.forEach(p -> apart.add(known(p)));
             }
         }
-        return found;
+        return new Strays(List.copyOf(off), atEnd, apart);
+    }
+
+    /**
+     * Returns how many of the breaks are left without the pieces at the end of the line that start at a place that the route
+     * passed before.
+     */
+    private int breaksBeforeTail(List<Integer> line, List<Integer> breaks, Set<Way> deadEnds) {
+        int left = breaks.size();
+        for (int k = breaks.size() - 1; k >= 0 && line.size() - breaks.get(k) <= MOST_STRAYS; k--) {
+            int first = breaks.get(k);
+            boolean isTail = IntStream.range(k, breaks.size()).allMatch(p -> leadsAway(line, first,
+                line.subList(breaks.get(p), p + 1 < breaks.size() ? breaks.get(p + 1) : line.size()), deadEnds));
+            if (isTail && endsBefore(line, first)) {
+                left = k;
+            }
+        }
+        return left;
+    }
+
+    /** Returns whether a piece starts at a place that the first members of the line pass. */
+    private boolean leadsAway(List<Integer> line, int count, List<Integer> piece, Set<Way> deadEnds) {
+        return piece.stream().allMatch(i -> isAway(i, deadEnds)) && IntStream.range(1, count)
+            .anyMatch(i -> piece.stream().anyMatch(p -> isPassed(line.get(i - 1), line.get(i), known(p))));
+    }
+
+    /** Returns whether the first members of the line end somewhere: not in a place where they were, as at the end of a circle. */
+    private boolean endsBefore(List<Integer> line, int count) {
+        Way end = known(line.get(count - 1));
+        Way before = count > 1 ? known(line.get(count - 2)) : null;
+        return end != null && !end.isClosed() && Stream.of(end.firstNode(), end.lastNode())
+            .filter(n -> before == null || !before.isFirstLastNode(n))
+            .anyMatch(n -> line.subList(0, count - 1).stream().noneMatch(touching.get(place(n))::contains));
+    }
+
+    /** A way without a role can also close a circle for which it is not clear which side goes there. */
+    private boolean isAway(int i, Set<Way> deadEnds) {
+        return known(i) != null && (deadEnds.contains(known(i)) || members.get(i).getRole().isEmpty());
+    }
+
+    /** Returns whether the route goes from a member to the next one at a place that the way touches. */
+    private boolean isPassed(int one, int next, Way way) {
+        return known(one) != null && known(next) != null && Stream.of(way.firstNode(), way.lastNode()).map(this::place)
+            .anyMatch(n -> touching.get(n).contains(one) && touching.get(n).contains(next));
+    }
+
+    /**
+     * Finds members that interrupt the line: those before and after them join, or they are the last ones and start at a place
+     * before them. There are the fewest interruptions without them. If that can be said of ways in the middle as well as of the last
+     * ones, the route is what goes farthest: a part of the other direction leads back.
+     */
+    private List<Integer> interruption(List<Integer> line, Set<Way> deadEnds) {
+        List<Integer> best = List.of();
+        int fewest = breaks(line).size();
+        List<Integer> breaks = breaks(line);
+        for (int broken : breaks) {
+            for (int count = 1; count <= MOST_STRAYS; count++) {
+                for (int from = Math.max(1, broken - count); from <= broken && from + count < line.size(); from++) {
+                    List<Integer> run = line.subList(from, from + count);
+                    if (!isJoined(members, line.get(from - 1), line.get(from + count)) || known(line.get(from - 1)) == null
+                            || known(line.get(from + count)) == null || !isOff(line, from, count, deadEnds)) {
+                        continue;
+                    }
+                    List<Integer> without = new ArrayList<>(line);
+                    without.subList(from, from + count).clear();
+                    int left = breaks(without).size();
+                    if (left < fewest || (left == fewest && count < best.size())) {
+                        fewest = left;
+                        best = List.copyOf(run);
+                    }
+                }
+            }
+        }
+        int left = breaksBeforeTail(line, breaks, deadEnds);
+        if (left == breaks.size() || fewest < left) {
+            return best;
+        }
+        int tail = breaks.get(left);
+        return fewest == left && !best.isEmpty() && farthest(line, line.size() - 1) > farthest(line, tail - 1)
+            ? best : List.copyOf(line.subList(tail, line.size()));
+    }
+
+    /** Returns how far the end of a member of the line is from the first one. */
+    private double farthest(List<Integer> line, int i) {
+        Way first = known(line.get(0));
+        Way way = known(line.get(i));
+        return first == null || way == null ? 0 : Stream.of(way.firstNode(), way.lastNode())
+            .mapToDouble(n -> n.greatCircleDistance(first.firstNode())).max().orElse(0);
+    }
+
+    /** Returns whether members can be off the line: they are no part of a circle, or do not join what is around them. */
+    private boolean isOff(List<Integer> line, int from, int count, Set<Way> deadEnds) {
+        List<Integer> run = line.subList(from, from + count);
+        boolean isLoose = !isJoined(members, line.get(from - 1), run.get(0))
+            && !isJoined(members, run.get(count - 1), line.get(from + count));
+        return run.stream().allMatch(i -> known(i) != null && (isLoose || deadEnds.contains(known(i))));
+    }
+
+    /** Returns where in the line one cannot go on from what is before: the places in the line. */
+    private List<Integer> breaks(List<Integer> line) {
+        List<Integer> breaks = new ArrayList<>();
+        Set<Node> at = null;
+        for (int i = 0; i < line.size(); i++) {
+            Way way = known(line.get(i));
+            if (way == null) {
+                at = null;
+                continue;
+            }
+            Set<Node> ends = new HashSet<>(way.isClosed() ? way.getNodes() : List.of(way.firstNode(), way.lastNode()));
+            Set<Node> on = new HashSet<>(ends);
+            if (at != null && Collections.disjoint(at, ends)) {
+                breaks.add(i);
+            } else if (at != null && !way.isClosed()) {
+                on.removeAll(at);
+            }
+            at = on.isEmpty() ? ends : on;
+        }
+        return breaks;
+    }
+
+    /**
+     * Finds members whose way the route has in another place as well, and that interrupt the route: it hardly ever uses a way
+     * twice.
+     *
+     * @param route the route, of which only the tags are used
+     * @param members its members
+     * @return their indices
+     */
+    public static List<Integer> copies(Relation route, List<RelationMember> members) {
+        return new DirectionSorter(route, members).copies();
+    }
+
+    private List<Integer> copies() {
+        Map<Way, Integer> times = new HashMap<>();
+        members.stream().filter(DirectionSorter::isKnown).forEach(m -> times.merge(m.getWay(), 1, Integer::sum));
+        List<Integer> line = new ArrayList<>(IntStream.range(0, members.size()).boxed().toList());
+        List<Integer> copies = new ArrayList<>();
+        // the last ones first: ways that are added go to the end of the list
+        for (int end = members.size(); end > 0; end--) {
+            int from = end;
+            while (from > 0 && known(from - 1) != null && times.get(known(from - 1)) > 1
+                    && members.subList(from, end).stream().noneMatch(sameWay(from - 1))) {
+                from--;
+            }
+            if (end > 1 && known(end - 1) != null && known(end - 1).equals(known(end - 2))) {
+                line.remove(Integer.valueOf(end - 1));
+                copies.add(end - 1);
+                times.merge(known(end - 1), -1, Integer::sum);
+                continue;
+            }
+            for (int first : new int[] {from, end - 1}) {
+                List<Integer> run = IntStream.range(first, end).boxed().toList();
+                List<Integer> without = new ArrayList<>(line);
+                without.removeAll(run);
+                if (!run.isEmpty() && from < end && breaks(without).size() < breaks(line).size()) {
+                    line.removeAll(run);
+                    copies.addAll(run);
+                    run.forEach(i -> times.merge(known(i), -1, Integer::sum));
+                    end = first + 1;
+                    break;
+                }
+            }
+        }
+        return copies.stream().sorted().toList();
+    }
+
+    private Predicate<RelationMember> sameWay(int i) {
+        return m -> m.isWay() && m.getWay().equals(known(i));
+    }
+
+    /** Returns the ways that do not lie on a circle or between two of them. */
+    private Set<Way> deadEnds() {
+        Map<Node, Set<Edge>> left = new HashMap<>();
+        edges.forEach((node, all) -> left.put(node, new HashSet<>(all)));
+        Set<Way> dead = new HashSet<>();
+        Deque<Node> check = new ArrayDeque<>(left.keySet());
+        while (!check.isEmpty()) {
+            Node node = check.pop();
+            if (left.get(node).size() == 1) {
+                Edge edge = left.get(node).iterator().next();
+                left.get(node).clear();
+                left.get(edge.other(node)).remove(edge);
+                dead.add(edge.way());
+                check.push(edge.other(node));
+            }
+        }
+        return dead;
+    }
+
+    /**
+     * Finds the ways with a role of which the other direction is missing, or only there for a part.
+     *
+     * @param route the route, of which only the tags are used
+     * @param members its members
+     * @return these ways, each with the node where people enter it according to its role
+     */
+    public static Map<Way, Node> open(Relation route, List<RelationMember> members) {
+        ThereAndBack read = ThereAndBack.of(route, members);
+        Map<Way, Node> open = new HashMap<>();
+        for (ThereAndBack.Split split : read.splits()) {
+            List<Integer> all = Stream.concat(split.there().stream(), split.back().stream()).toList();
+            if (all.stream().flatMap(i -> read.problems(i).stream()).anyMatch(OPEN::contains)) {
+                all.stream().map(members::get).forEach(m -> open.put(m.getWay(),
+                    m.hasRole(ThereAndBack.BACKWARD) ? m.getWay().lastNode() : m.getWay().firstNode()));
+            }
+        }
+        return open;
     }
 
     /**
@@ -369,8 +614,10 @@ public final class DirectionSorter {
         if (!isKnown(members.get(one)) || !isKnown(members.get(next))) {
             return true;
         }
-        Way way = members.get(one).getWay();
-        Way other = members.get(next).getWay();
+        return touch(members.get(one).getWay(), members.get(next).getWay());
+    }
+
+    private static boolean touch(Way way, Way other) {
         if (way.isClosed() || other.isClosed()) {
             return way.getNodes().stream().anyMatch(other::containsNode);
         }

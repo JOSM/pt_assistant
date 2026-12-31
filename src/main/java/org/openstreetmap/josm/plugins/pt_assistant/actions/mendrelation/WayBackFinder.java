@@ -27,6 +27,8 @@ final class WayBackFinder {
     private static final double USED_BEFORE = 4;
     /** How much a way counts that is made for bicycles: a somewhat longer way over it is still better. */
     private static final double CYCLEWAY = 0.8;
+    /** How much a way counts that the route has already, in a place where it does not belong. */
+    private static final double IN_ROUTE = 0.2;
     /** Which part of a proposal has to be on other ways than those before it. */
     private static final double NEW_PART = 0.3;
 
@@ -61,6 +63,8 @@ final class WayBackFinder {
 
     private final Relation route;
     private final Set<Way> excluded;
+    /** Ways that the route has already, but that are not on its line. */
+    private final Set<Way> strays;
     private final Set<Node> targets;
     private final Set<Node> passed = new LinkedHashSet<>();
 
@@ -69,11 +73,13 @@ final class WayBackFinder {
      *
      * @param route the route
      * @param excluded ways that cannot be used, as the route has them somewhere else
+     * @param strays ways that the route has already, but that are not on its line: they are used if possible
      * @param targets the places where the way back can end
      */
-    WayBackFinder(Relation route, Collection<Way> excluded, Collection<Node> targets) {
+    WayBackFinder(Relation route, Collection<Way> excluded, Collection<Way> strays, Collection<Node> targets) {
         this.route = route;
         this.excluded = new HashSet<>(excluded);
+        this.strays = new HashSet<>(strays);
         this.targets = new HashSet<>(targets);
     }
 
@@ -174,7 +180,7 @@ final class WayBackFinder {
             }
             path.forEach(p -> used.add(p.way()));
         }
-        found.sort(Comparator.comparingDouble(WayBackFinder::length));
+        found.sort(Comparator.comparingDouble(this::cost));
         return found;
     }
 
@@ -188,6 +194,11 @@ final class WayBackFinder {
         List<Node> nodes = new ArrayList<>();
         path.forEach(p -> nodes.addAll(nodes.isEmpty() ? p.nodes() : p.nodes().subList(1, p.nodes().size())));
         return nodes;
+    }
+
+    /** Returns the length of a path, in which the ways that the route has already count for less. */
+    double cost(List<Piece> path) {
+        return path.stream().mapToDouble(p -> p.length() * (strays.contains(p.way()) ? IN_ROUTE : 1)).sum();
     }
 
     static double length(List<Piece> path) {
@@ -217,7 +228,8 @@ final class WayBackFinder {
     private void addNext(PriorityQueue<Reached> queue, Node from, Reached before, Set<Way> used) {
         for (Piece piece : goOn(from, before == null ? null : before.piece())) {
             if (isProposable(piece.way())) {
-                double weight = (used.contains(piece.way()) ? USED_BEFORE : 1) * (isCycleway(piece.way()) ? CYCLEWAY : 1);
+                double weight = (used.contains(piece.way()) ? USED_BEFORE : 1) * (isCycleway(piece.way()) ? CYCLEWAY : 1)
+                    * (strays.contains(piece.way()) ? IN_ROUTE : 1);
                 queue.add(new Reached(piece, before, (before == null ? 0 : before.cost()) + piece.length() * weight));
             }
         }
