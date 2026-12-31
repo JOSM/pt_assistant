@@ -649,7 +649,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         int place = ++placesShown;
         SwingUtilities.invokeLater(() -> {
-            if (place == placesShown && !editorClosed) {
+            // a member can be gone from the editor by now
+            if (place == placesShown && !editorClosed && member >= 0 && member < editorMembers().size()) {
                 StopsBesideWaysTab.showPlace(editorAccess, row(member));
             }
         });
