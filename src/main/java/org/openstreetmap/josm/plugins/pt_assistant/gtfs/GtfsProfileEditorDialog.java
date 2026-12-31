@@ -692,21 +692,17 @@ public class GtfsProfileEditorDialog extends JDialog {
             }
             String oldId = initialProfile.getId();
             if (!built.getId().equals(oldId)) {
-                boolean exists = GtfsOperatorProfile.loadAllProfiles().stream()
-                    .anyMatch(p -> p.getId().equals(built.getId()));
-                if (exists) {
+                String inTheWay = GtfsOperatorProfile.idInTheWay(built.getId(), oldId);
+                if (inTheWay != null) {
                     int confirm = JOptionPane.showConfirmDialog(this,
-                        tr("A profile with ID ''{0}'' already exists. Overwrite it?", built.getId()),
+                        tr("A profile with ID ''{0}'' already exists. Overwrite it?", inTheWay),
                         tr("Overwrite Profile?"), JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
                     if (confirm != JOptionPane.YES_OPTION) {
                         return;
                     }
                 }
             }
-            GtfsOperatorProfile.saveToUserDirectory(built);
-            if (!built.getId().equals(oldId) && !oldId.isEmpty()) {
-                GtfsOperatorProfile.deleteUserOverride(oldId);
-            }
+            GtfsOperatorProfile.replaceInUserDirectory(oldId, built);
             selectedProfileId = built.getId();
             savedOrReset = true;
             dispose();
@@ -741,11 +737,10 @@ public class GtfsProfileEditorDialog extends JDialog {
         }
         try {
             GtfsOperatorProfile imported = GtfsOperatorProfile.readProfileFile(chooser.getSelectedFile().toPath());
-            boolean exists = GtfsOperatorProfile.loadAllProfiles().stream()
-                .anyMatch(p -> p.getId().equals(imported.getId()));
-            String question = exists
+            String inTheWay = GtfsOperatorProfile.idInTheWay(imported.getId(), null);
+            String question = inTheWay != null
                 ? tr("Replace the profile ''{0}'' with the imported ''{1}''? Your own edits of it are lost; "
-                    + "\"Reset to Built-in Default\" brings back the built-in one.", imported.getId(), imported.getName())
+                    + "\"Reset to Built-in Default\" brings back the built-in one.", inTheWay, imported.getName())
                 : tr("Add the imported profile ''{0}'' ({1})?", imported.getName(), imported.getId());
             if (JOptionPane.showConfirmDialog(this, question, tr("Import Profile"), JOptionPane.OK_CANCEL_OPTION)
                 != JOptionPane.OK_OPTION) {

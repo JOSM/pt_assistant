@@ -600,6 +600,9 @@ public class GtfsRawTablesPanel extends JPanel {
             SwingUtilities.getWindowAncestor(this), profile, samples,
             GtfsOperatorProfile.GENERIC.getId().equals(profile.getId()) ? Map.of() : agencies);
         editor.setVisible(true);
+        if (editor.isSavedOrReset() && SwingUtilities.getWindowAncestor(this) instanceof GtfsBrowserDialog browser) {
+            browser.reloadProfiles(editor.getSelectedProfileId());
+        }
     }
 
     private void matchAndZoomStop(int modelRow) {

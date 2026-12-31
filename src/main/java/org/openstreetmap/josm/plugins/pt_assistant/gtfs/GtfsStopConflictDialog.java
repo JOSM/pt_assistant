@@ -166,18 +166,10 @@ public class GtfsStopConflictDialog extends JDialog {
         if (replacement == null) {
             return;
         }
-        List<GtfsNameConverter.Rule> updatedRules = new ArrayList<>(profile.getNameConverter().getRules());
-        updatedRules.add(0, new GtfsNameConverter.Rule(100, true, false, false, pattern.trim(), replacement.trim()));
-        GtfsNameConverter oldConv = profile.getNameConverter();
-        java.util.regex.Pattern leavePat = oldConv.getLeaveCityNameRegex().isEmpty() ? null
-            : java.util.regex.Pattern.compile(oldConv.getLeaveCityNameRegex(),
-                java.util.regex.Pattern.CASE_INSENSITIVE | java.util.regex.Pattern.UNICODE_CASE);
-        GtfsNameConverter newConv = new GtfsNameConverter(
-            updatedRules, leavePat, oldConv.getKeepCityZones(),
-            oldConv.getKeepCitySubstrings(), oldConv.getCityOmissions());
-        GtfsOperatorProfile updatedProfile = profile.withNameConverter(newConv);
         try {
-            GtfsOperatorProfile.saveToUserDirectory(updatedProfile);
+            GtfsOperatorProfile.saveWithRule(profile,
+                new GtfsNameConverter.Rule(100, true, false, false, pattern.trim(), replacement.trim()));
+            GtfsNameRuleAction.profileSaved(profile.getId(), profile.getId(), List.of());
             JOptionPane.showMessageDialog(owner,
                 tr("Saved rule ''{0}'' -> ''{1}'' to profile ''{2}''.",
                     pattern.trim(), replacement.trim(), profile.getName()));

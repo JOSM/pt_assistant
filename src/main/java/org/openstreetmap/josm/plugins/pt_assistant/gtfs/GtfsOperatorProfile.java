@@ -8,6 +8,7 @@ import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -1526,9 +1527,66 @@ public final class GtfsOperatorProfile implements Cloneable {
     public static Path saveToUserDirectory(GtfsOperatorProfile profile) throws IOException {
         Path file = userOverrideFile(profile.getId());
         Files.createDirectories(file.getParent());
-        Files.writeString(file, profile.toJsonString() + "\n", StandardCharsets.UTF_8);
+        // not straight over the old one: a full disk would leave neither
+        Path written = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.writeString(written, profile.toJsonString() + "\n", StandardCharsets.UTF_8);
+        Files.move(written, file, StandardCopyOption.REPLACE_EXISTING);
         TransportNameFormat.profilesChanged();
         return file;
+    }
+
+    /**
+     * Saves an edited profile, in place of the one with the id it had.
+     *
+     * @param oldId the id it had; may be empty
+     * @param profile the profile
+     * @throws IOException if the file cannot be written
+     */
+    static void replaceInUserDirectory(String oldId, GtfsOperatorProfile profile) throws IOException {
+        saveToUserDirectory(profile);
+        if (!oldId.isEmpty() && !haveSameFile(oldId, profile.getId())) {
+            deleteUserOverride(oldId);
+        }
+    }
+
+    /**
+     * Saves a profile with one more name rule, before the ones it has.
+     *
+     * @param profile the profile; what was saved for it since it was read is kept
+     * @param rule the rule
+     * @throws IOException if the file cannot be written
+     */
+    static void saveWithRule(GtfsOperatorProfile profile, Rule rule) throws IOException {
+        GtfsOperatorProfile saved = loadAllProfiles().stream().filter(p -> p.getId().equals(profile.getId()))
+            .findFirst().orElse(profile);
+        List<Rule> rules = new ArrayList<>(saved.getNameConverter().getRules());
+        rules.add(0, rule);
+        saveToUserDirectory(saved.withNameConverter(saved.getNameConverter().withRules(rules)));
+    }
+
+    /**
+     * Returns the id of the profile that would be lost if one with this id were saved.
+     *
+     * @param id the id to save a profile with
+     * @param oldId the id of the profile that is edited, which does not count
+     * @return the id; null if there is no such profile
+     */
+    static String idInTheWay(String id, String oldId) {
+        return loadAllProfiles().stream().map(GtfsOperatorProfile::getId)
+            .filter(other -> !other.equals(oldId) && haveSameFile(other, id)).findFirst().orElse(null);
+    }
+
+    /** Tells whether profiles with these ids are kept in the same file: not all characters go in a file name. */
+    private static boolean haveSameFile(String id, String otherId) {
+        Path file = userOverrideFile(id);
+        Path other = userOverrideFile(otherId);
+        try {
+            // on some disks also when only the case differs
+            return file.equals(other) || (Files.exists(file) && Files.exists(other) && Files.isSameFile(file, other));
+        } catch (IOException e) {
+            Logging.warn(e);
+            return true;
+        }
     }
 
     /**
