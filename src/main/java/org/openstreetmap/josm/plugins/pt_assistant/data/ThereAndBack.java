@@ -231,7 +231,7 @@ public final class ThereAndBack {
         // what comes next is not known if it is not downloaded, and there is nothing to join at the end of the route
         boolean goesOn = i < members.size() && isKnownWay(members.get(i));
         boolean joined = joined(there, back, thereEnd, backStart)
-            || goesOn && !there.isEmpty() && !back.isEmpty() && joinOnRing(members.get(i), thereEnd, backStart);
+            || (goesOn && !there.isEmpty() && !back.isEmpty() && joinOnRing(members.get(i), thereEnd, backStart));
         if (!joined && goesOn && back.isEmpty()) {
             // a route can go around in a circle and come back where it was
             if (before != null && (part == null || !touch(thereEnd, part))) {
