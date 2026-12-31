@@ -43,7 +43,9 @@ class OsmStopBboxFetcherTest {
         assertTrue(q.contains("nw[\"public_transport\"=\"platform\"]"));
         assertTrue(q.contains("nw[\"highway\"=\"bus_stop\"]"));
         assertTrue(q.contains("node(w.stops)"));
-        assertTrue(q.contains("50.800000,4.600000,50.900000,4.800000"));
+        // the box limits the stops only: a global [bbox] would drop the nodes outside it of a platform on its edge
+        assertFalse(q.contains("[bbox:"), q);
+        assertTrue(q.contains("nw[\"highway\"=\"platform\"](50.800000,4.600000,50.900000,4.800000);"), q);
     }
 
     @Test
@@ -51,10 +53,10 @@ class OsmStopBboxFetcherTest {
         OsmCacheDb.BBox bbox = new OsmCacheDb.BBox(50.8000006, 4.0, 51.5, 5.9000004);
         String q = OsmStopBboxFetcher.buildStopsBboxQuery(bbox);
         // rounded outwards: a stop on the edge is inside the query
-        assertTrue(q.contains("[bbox:50.800000,4.000000,51.500000,5.900001]"), q);
+        assertTrue(q.contains("(50.800000,4.000000,51.500000,5.900001)"), q);
         // values that are exact at 6 decimals stay as they are
         assertTrue(OsmStopBboxFetcher.buildStopsBboxQuery(new OsmCacheDb.BBox(50.9, 4.3, 50.9, 4.3))
-            .contains("[bbox:50.900000,4.300000,50.900000,4.300000]"));
+            .contains("(50.900000,4.300000,50.900000,4.300000)"));
         assertEquals(OsmStopBboxFetcher.QUERY_TIMEOUT_SECONDS, OsmCacheUpdater.queryTimeoutSeconds(q));
         assertEquals(0, OsmCacheUpdater.queryTimeoutSeconds("[out:xml];node(1);out;"));
         assertTrue(OsmStopBboxFetcher.estimateAreaKm2(bbox) > 10_000.0);

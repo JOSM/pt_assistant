@@ -22,10 +22,14 @@ class OsmCacheUpdaterTest {
     void queryIsLimitedToTheFeedBox() {
         String q = OsmCacheUpdater.buildQuery(BOX, java.util.Map.of("ref:De_Lijn", Set.of("101", "102"),
             "gtfs:stop_id", Set.of("101", "102")), Set.of("R1"), List.of("12"), false);
-        assertTrue(q.startsWith("[out:xml][timeout:180][bbox:50.500000,2.500000,51.500000,6.000000];"), q);
-        assertTrue(q.contains("nwr[\"ref:De_Lijn\"~\"^(101|102)$\"];"), q);
-        assertTrue(q.contains("nwr[\"gtfs:stop_id\"~\"^(101|102)$\"];"), q);
-        assertTrue(q.contains("rel[\"type\"=\"route\"][\"gtfs:route_id\"~\"^(R1)$\"];"), q);
+        String box = "(50.500000,2.500000,51.500000,6.000000);";
+        // the box limits the searches by tag only: a global [bbox] would drop the route_masters
+        assertTrue(q.startsWith("[out:xml][timeout:180];"), q);
+        assertTrue(q.contains("rel(br.routes)[\"type\"=\"route_master\"]->.masters;"), q);
+        assertTrue(q.contains("node(w.allways);"), q);
+        assertTrue(q.contains("nwr[\"ref:De_Lijn\"~\"^(101|102)$\"]" + box), q);
+        assertTrue(q.contains("nwr[\"gtfs:stop_id\"~\"^(101|102)$\"]" + box), q);
+        assertTrue(q.contains("rel[\"type\"=\"route\"][\"gtfs:route_id\"~\"^(R1)$\"]" + box), q);
         // OSM routes rarely have gtfs:route_id: also the routes through the stops with the line number
         assertTrue(q.contains("way(r.routes)->.routeways;"), q);
         assertTrue(q.contains("rel(bn.stops)[\"type\"=\"route\"][\"ref\"~\"(^|;) *(12) *(;|$)\",i];"), q);
@@ -34,7 +38,7 @@ class OsmCacheUpdaterTest {
     @Test
     void manyStopsAreFetchedByKey() {
         String q = OsmCacheUpdater.buildQuery(BOX, java.util.Map.of("ref:De_Lijn", Set.of("1")), Set.of(), List.of(), true);
-        assertTrue(q.contains("nwr[\"ref:De_Lijn\"];"), q);
+        assertTrue(q.contains("nwr[\"ref:De_Lijn\"](50.500000,2.500000,51.500000,6.000000);"), q);
         assertFalse(q.contains("\"ref:De_Lijn\"~"), q);
         assertFalse(q.contains(".routes"), q);
         // the roads and stop_positions next to the stops come along
@@ -141,9 +145,8 @@ class OsmCacheUpdaterTest {
 
         String q = OsmCacheUpdater.buildQuery(box, java.util.Map.of("gtfs:stop_id", Set.of("101")), Set.of("R1"),
             List.of("12"), false, "De \"Lijn\"");
-        assertTrue(q.startsWith("[out:xml][timeout:180][bbox:50.900000,4.200000,51.100000,4.500000];"), q);
         assertTrue(q.contains("rel[\"type\"=\"route\"][\"operator\"=\"De \\\"Lijn\\\"\"]"
-            + "[\"ref\"~\"(^|;) *(12) *(;|$)\",i];"), q);
+            + "[\"ref\"~\"(^|;) *(12) *(;|$)\",i](50.900000,4.200000,51.100000,4.500000);"), q);
         // without an operator the query is as before
         assertFalse(OsmCacheUpdater.buildQuery(box, java.util.Map.of("gtfs:stop_id", Set.of("101")), Set.of("R1"),
             List.of("12"), false).contains("operator"));
@@ -153,7 +156,7 @@ class OsmCacheUpdaterTest {
     void platformsWithoutAReferenceAreAskedForByPlace() {
         String q = OsmCacheUpdater.buildQuery(BOX, java.util.Map.of("gtfs:stop_id", Set.of("101")), Set.of("R1"),
             List.of("12"), false, "De Lijn", List.of(new double[] {51.0, 4.2}, new double[] {51.1, 4.25}), 50);
-        assertTrue(q.contains("nwr[\"highway\"=\"bus_stop\"]; "), q);
+        assertTrue(q.contains("nwr[\"highway\"=\"bus_stop\"](50.500000,2.500000,51.500000,6.000000); "), q);
         assertTrue(q.contains("  nwr.platforms(around:50,51.000000,4.200000);\n"
             + "  nwr.platforms(around:50,51.100000,4.250000);\n)->.stops;"), q);
         // so that the routes of any operator with that number are found through them
@@ -161,6 +164,22 @@ class OsmCacheUpdaterTest {
         // also if no stop has a reference to look for
         assertTrue(OsmCacheUpdater.buildQuery(BOX, java.util.Map.of(), Set.of("R1"), List.of("12"), false, "De Lijn",
             List.of(new double[] {51.0, 4.2}), 50).contains(")->.stops;"));
+    }
+
+    @Test
+    void everySearchByTagIsLimitedToTheBox() {
+        for (String operator : new String[] {null, "", "De Lijn"}) {
+            for (boolean allStops : new boolean[] {true, false}) {
+                String q = OsmCacheUpdater.buildQuery(BOX, java.util.Map.of("gtfs:stop_id", Set.of("101")),
+                    Set.of("R1"), List.of("12"), allStops, operator, List.of(new double[] {51.0, 4.2}), 50);
+                for (String statement : q.split(";\\s")) {
+                    // one that starts with a tag filter searches the whole world without a box
+                    if (statement.strip().matches("\\(?(node|way|rel|nwr)\\[.*")) {
+                        assertTrue(statement.contains("](50.500000,2.500000,51.500000,6.000000)"), statement + " in " + q);
+                    }
+                }
+            }
+        }
     }
 
     @Test

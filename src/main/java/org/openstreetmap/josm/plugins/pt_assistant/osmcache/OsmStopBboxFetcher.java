@@ -43,24 +43,25 @@ public final class OsmStopBboxFetcher {
      * Builds an Overpass QL query fetching all {@code stop_position} nodes and {@code platform} nodes/ways
      * (including {@code highway=bus_stop|platform}, {@code railway=tram_stop|platform|halt|stop}, and
      * lifecycle-prefixed stops) plus the nodes of platform ways so geometry and {@code osm_way_node} are complete.
-     * The box is rounded outwards to the 6 decimals of the query, so that it covers all of {@code bbox}.
+     * The box is rounded outwards to the 6 decimals of the query, so that it covers all of {@code bbox}. It goes for
+     * the stops only: a global {@code [bbox]} would drop the nodes outside it of a platform way on its edge.
      */
     public static String buildStopsBboxQuery(OsmCacheDb.BBox bbox) {
         return String.format(Locale.ROOT, """
-            [out:xml][timeout:%d][bbox:%.6f,%.6f,%.6f,%.6f];
+            [out:xml][timeout:%d];
             (
             %s)->.stops;
             (.stops; node(w.stops););
             out meta qt;
             """,
-            QUERY_TIMEOUT_SECONDS, down(bbox.minLat()), down(bbox.minLon()), up(bbox.maxLat()), up(bbox.maxLon()),
-            stopSelectors(""));
+            QUERY_TIMEOUT_SECONDS, stopSelectors(String.format(Locale.ROOT, "(%.6f,%.6f,%.6f,%.6f)",
+                down(bbox.minLat()), down(bbox.minLon()), up(bbox.maxLat()), up(bbox.maxLon()))));
     }
 
     /**
      * Returns the Overpass QL statements that select all stops.
      *
-     * @param box the box of each statement, {@code (south,west,north,east)}; empty if the query has one
+     * @param box the box of each statement, {@code (south,west,north,east)}
      * @return the statements, one per line
      */
     static String stopSelectors(String box) {

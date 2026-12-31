@@ -981,30 +981,35 @@ public final class OsmCacheUpdater {
 
     /**
      * As the other ones, also for the platforms around some places, whatever references they have.
+     * <p>
+     * The box is given to each statement that searches by tag, not to the whole query: a {@code route_master} has no
+     * members with a position, so it is never in a box, and the ways of a route and the nodes of a way may lie partly
+     * outside it.
      *
      * @param places {lat, lon} of the places
      * @param metres how far from them
      */
     static String buildQuery(OsmCacheDb.BBox bbox, Map<String, Set<String>> stopKeyValues, Collection<String> routeIds,
         Collection<String> lineRefs, boolean allStops, String operator, List<double[]> places, double metres) {
-        StringBuilder q = new StringBuilder(String.format(Locale.ROOT,
-            "[out:xml][timeout:180][bbox:%.6f,%.6f,%.6f,%.6f];%n",
-            bbox.minLat(), bbox.minLon(), bbox.maxLat(), bbox.maxLon()));
+        String box = String.format(Locale.ROOT, "(%.6f,%.6f,%.6f,%.6f)",
+            bbox.minLat(), bbox.minLon(), bbox.maxLat(), bbox.maxLon());
+        StringBuilder q = new StringBuilder("[out:xml][timeout:180];\n");
         List<String> sets = new ArrayList<>();
         boolean anyStop = !places.isEmpty() || stopKeyValues.values().stream().anyMatch(v -> !v.isEmpty());
         if (!places.isEmpty()) {
-            q.append("(nwr[\"public_transport\"=\"platform\"]; nwr[\"highway\"=\"bus_stop\"]; "
-                + "nwr[\"railway\"~\"^(tram_stop|platform)$\"];)->.platforms;\n");
+            q.append("(nwr[\"public_transport\"=\"platform\"]" + box + "; nwr[\"highway\"=\"bus_stop\"]" + box + "; "
+                + "nwr[\"railway\"~\"^(tram_stop|platform)$\"]" + box + ";)->.platforms;\n");
         }
         if (anyStop) {
             q.append("(\n");
             for (Map.Entry<String, Set<String>> e : stopKeyValues.entrySet()) {
                 String k = escapeForOverpassString(e.getKey());
                 if (allStops) {
-                    q.append("  nwr[\"").append(k).append("\"];\n");
+                    q.append("  nwr[\"").append(k).append("\"]").append(box).append(";\n");
                 } else {
                     for (String re : regexChunks(e.getValue())) {
-                        q.append("  nwr[\"").append(k).append("\"~\"^(").append(re).append(")$\"];\n");
+                        q.append("  nwr[\"").append(k).append("\"~\"^(").append(re).append(")$\"]").append(box)
+                            .append(";\n");
                     }
                 }
             }
@@ -1020,7 +1025,8 @@ public final class OsmCacheUpdater {
         if (!routeIds.isEmpty()) {
             q.append("(\n");
             for (String re : regexChunks(routeIds)) {
-                q.append("  rel[\"type\"=\"route\"][\"gtfs:route_id\"~\"^(").append(re).append(")$\"];\n");
+                q.append("  rel[\"type\"=\"route\"][\"gtfs:route_id\"~\"^(").append(re).append(")$\"]").append(box)
+                    .append(";\n");
             }
             // routes through the stops with the line's public number ("12" or "12;12a")
             List<String> refs = lineRefs.stream().filter(r -> r != null && !r.isBlank()).map(String::trim).toList();
@@ -1035,13 +1041,13 @@ public final class OsmCacheUpdater {
                 // also where the stops of the route are not found by their ids: the operator's line of that number
                 for (String re : regexChunks(refs)) {
                     q.append("  rel[\"type\"=\"route\"][\"operator\"=\"").append(escapeForOverpassString(operator))
-                        .append("\"][\"ref\"~\"(^|;) *(").append(re).append(") *(;|$)\",i];\n");
+                        .append("\"][\"ref\"~\"(^|;) *(").append(re).append(") *(;|$)\",i]").append(box).append(";\n");
                 }
             } else if (operator != null) {
                 // the operator is not known, and maybe no stop has an id of the feed: any line of that number here
                 for (String re : regexChunks(refs)) {
                     q.append("  rel[\"type\"=\"route\"][\"route\"~\"^(").append(PT_MODES).append(")$\"][\"ref\"~\"(^|;) *(")
-                        .append(re).append(") *(;|$)\",i];\n");
+                        .append(re).append(") *(;|$)\",i]").append(box).append(";\n");
                 }
             }
             q.append(")->.routes;\n");
@@ -1049,6 +1055,9 @@ public final class OsmCacheUpdater {
             q.append("node(r.routes)->.routenodes;\n");
             // all ways of the routes, so that their shape can be stored
             q.append("way(r.routes)->.routeways;\n");
+            if (anyStop) {
+                q.append("way.routeways[~\"^(public_transport|highway|railway)$\"~\"^(platform|bus_stop)$\"]->.routeplatforms;\n");
+            }
             sets.add(".routes;");
             sets.add(".masters;");
             sets.add(".routenodes;");
@@ -1056,7 +1065,7 @@ public final class OsmCacheUpdater {
         }
         if (anyStop) {
             // what lies next to the stops: the roads and rails vehicles stop on, and the stop_positions
-            q.append(routeIds.isEmpty() ? "(.stops;)->.near;\n" : "(.stops; .routenodes;)->.near;\n");
+            q.append(routeIds.isEmpty() ? "(.stops;)->.near;\n" : "(.stops; .routenodes; .routeplatforms;)->.near;\n");
             q.append(String.format(Locale.ROOT, "way(around.near:%.0f)[highway][highway!~\"^(%s)$\"]->.nearways;%n",
                 StopAdjacency.WAY_RADIUS_METRES, NOT_FOR_VEHICLES));
             q.append(String.format(Locale.ROOT,

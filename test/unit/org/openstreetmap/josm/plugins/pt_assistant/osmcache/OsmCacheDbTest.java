@@ -481,7 +481,7 @@ class OsmCacheDbTest {
     void theQueryForALineOfAnUnknownOperatorAsksForItsNumber() {
         OsmCacheDb.BBox box = new OsmCacheDb.BBox(48, 16, 49, 17);
         java.util.Map<String, Set<String>> stops = java.util.Map.of("gtfs:stop_id", Set.of("1"));
-        String byNumber = "][\"ref\"~\"(^|;) *(205) *(;|$)\",i];";
+        String byNumber = "][\"ref\"~\"(^|;) *(205) *(;|$)\",i](";
         String unknown = OsmCacheUpdater.buildQuery(box, stops, List.of("L205D2"), List.of("205"), false, "");
         assertTrue(unknown.contains("[\"route\"~\"^(bus|") && unknown.contains(")$\"" + byNumber), unknown);
         String known = OsmCacheUpdater.buildQuery(box, stops, List.of("L205D2"), List.of("205"), false, "ARRIVA");
