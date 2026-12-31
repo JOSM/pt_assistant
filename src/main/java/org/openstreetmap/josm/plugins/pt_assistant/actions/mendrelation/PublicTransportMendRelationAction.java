@@ -2175,9 +2175,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         loop.way().getDataSet().setSelected(loop.way());
         AutoScaleAction.zoomTo(List.of(loop.way()));
         int routes = loop.routes().size();
-        String message = tr("{0} has a turning loop at its end, and both are one way.\n"
-            + "Split it into the road and two halves of the loop? Then the route can go up the road, around the loop\n"
-            + "and back over the road.", names(List.of(loop.way())))
+        String message = tr("{0} has a turning loop at its end, and both are one way.", names(List.of(loop.way())))
+            + "\n" + tr("Split it into the road and two halves of the loop?")
+            + "\n" + tr("Then the route can go up the road, around the loop and back over the road.")
             + "\n" + trn("{0} route has this way: it gets the parts in the order in which they are driven.",
                 "{0} routes have this way: they get the parts in the order in which they are driven.", routes, routes)
             + loop.stopWithoutPosition().map(stop -> "\n" + tr("The loop is split at the stop {0}, which gets a stop_position.",
@@ -3595,7 +3595,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      */
     private boolean addIfOther(List<List<Way>> variants, List<Way> choice) {
         List<Node> road = roadOf(choice);
-        if (variants.stream().anyMatch(other -> other.equals(choice) || road.size() >= 2 && road.equals(roadOf(other)))) {
+        if (variants.stream().anyMatch(other -> other.equals(choice) || (road.size() >= 2 && road.equals(roadOf(other))))) {
             return false;
         }
         variants.add(choice);
@@ -3753,7 +3753,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
 
         List<List<Way>> directRoute = getDirectRouteBetweenWaysByLookingAtOtherRouteRelations(currentWay, wayToReachAfterGap);
-        showOption0 = longer || directRoute != null && !directRoute.isEmpty();
+        showOption0 = longer || (directRoute != null && !directRoute.isEmpty());
 
         List<Way> bridge = findTurnBeforeNextMember(way, node1, node2, parentWays);
         if (!bridge.isEmpty() && gpxGuide != null && bypassedMembers.containsKey(bridge)
@@ -3803,7 +3803,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             }
             sortAlongGpxFirst(variants);
             // in turn by turn mode the way back to the longer proposals stays on offer
-            showOption0 = turnByTurn && (longer || directRoute != null && !directRoute.isEmpty());
+            showOption0 = turnByTurn && (longer || (directRoute != null && !directRoute.isEmpty()));
             nextIndex = false;
             displayFixVariantsWithOverlappingWays(variants);
             return;
@@ -6563,8 +6563,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (!moved.containsKey(currentIndex) || !extraWaysToBeDeleted.isEmpty()
                 || !moved.keySet().containsAll(lookBackAnchors.values())
                 || !moved.keySet().containsAll(bypassedMembers.values())
-                || pullUpOffer != null && !(moved.containsKey(pullUpOffer.first()) && moved.containsKey(pullUpOffer.last()))
-                || stretchOffer != null && !moved.containsKey(stretchOffer.target())) {
+                || (pullUpOffer != null && !(moved.containsKey(pullUpOffer.first()) && moved.containsKey(pullUpOffer.last())))
+                || (stretchOffer != null && !moved.containsKey(stretchOffer.target()))) {
             return null;
         }
         currentIndex = moved.get(currentIndex);

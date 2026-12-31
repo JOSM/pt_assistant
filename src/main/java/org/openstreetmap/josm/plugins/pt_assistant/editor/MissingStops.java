@@ -211,8 +211,8 @@ public final class MissingStops {
     }
 
     private boolean isForVehicles(Way way) {
-        return routeWays.contains(way) || StopWayFinder.isWaySuitableForMode(route, way)
-            && !way.hasTag("highway", "platform") && !way.hasTag("public_transport", "platform");
+        return routeWays.contains(way) || (StopWayFinder.isWaySuitableForMode(route, way)
+            && !way.hasTag("highway", "platform") && !way.hasTag("public_transport", "platform"));
     }
 
     /** Whether the tags of a stop say that it is for the mode of the route, or do not say what it is for. */
@@ -224,7 +224,7 @@ public final class MissingStops {
         boolean bus = BUS_MODES.contains(own);
         List<String> said = MODES.stream().filter(m -> p.hasTag(m, "yes", "designated")).toList();
         boolean busStop = p.hasTag("highway", "bus_stop");
-        if (said.contains(own) || (bus || "trolleybus".equals(own)) && (busStop || said.stream().anyMatch(BUS_MODES::contains))) {
+        if (said.contains(own) || ((bus || "trolleybus".equals(own)) && (busStop || said.stream().anyMatch(BUS_MODES::contains)))) {
             return true;
         }
         if (!said.isEmpty() || busStop) {
@@ -265,7 +265,7 @@ public final class MissingStops {
     }
 
     private boolean isWhereOneGetsOn(StopOrder.Place place) {
-        return bothSides || place.side() > 0 || place.side() == 0 && place.metres() < ON_THE_LINE_METRES;
+        return bothSides || place.side() > 0 || (place.side() == 0 && place.metres() < ON_THE_LINE_METRES);
     }
 
     private boolean isNearerToAnotherWay(OsmPrimitive platform, StopOrder.Place place) {
@@ -282,8 +282,8 @@ public final class MissingStops {
     private boolean isEndOfRoute(OsmPrimitive platform, StopOrder.Place place) {
         String name = platform.getName();
         return name != null
-            && (name.equalsIgnoreCase(route.get("to")) && hasStopsOnlyOnOneSide(at -> at <= place.at())
-                || name.equalsIgnoreCase(route.get("from")) && hasStopsOnlyOnOneSide(at -> at >= place.at()));
+            && ((name.equalsIgnoreCase(route.get("to")) && hasStopsOnlyOnOneSide(at -> at <= place.at()))
+                || (name.equalsIgnoreCase(route.get("from")) && hasStopsOnlyOnOneSide(at -> at >= place.at())));
     }
 
     /** Whether the route passes each of its stops at least once where the condition holds. */
@@ -318,7 +318,7 @@ public final class MissingStops {
             return false;
         }
         String name = a.getName();
-        return name != null && name.equalsIgnoreCase(b.getName()) || shareArea(a, b) || metres(a, b) <= SAME_PLACE_METRES;
+        return (name != null && name.equalsIgnoreCase(b.getName())) || shareArea(a, b) || metres(a, b) <= SAME_PLACE_METRES;
     }
 
     // ------------------------------------------------------------------ stop_positions
@@ -334,7 +334,7 @@ public final class MissingStops {
                 double metres = metres(position, platform);
                 boolean inArea = shareArea(position, platform);
                 boolean apart = !inArea && !areas(position).isEmpty() && !areas(platform).isEmpty();
-                if (inArea && metres <= SAME_STOP_METRES || !apart && metres <= StopRoles.SAME_STOP_METRES) {
+                if ((inArea && metres <= SAME_STOP_METRES) || (!apart && metres <= StopRoles.SAME_STOP_METRES)) {
                     pairs.add(new Pair(platform, position, inArea, metres));
                 }
             }

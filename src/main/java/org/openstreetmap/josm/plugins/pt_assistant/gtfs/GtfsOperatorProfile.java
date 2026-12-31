@@ -959,7 +959,7 @@ public final class GtfsOperatorProfile implements Cloneable {
     /** Returns whether an object has the operator, or a reference, of one of the operators of this profile. */
     public boolean knows(OsmPrimitive p) {
         String operator = p.get("operator");
-        return operator != null && Arrays.stream(operator.split(";")).map(String::trim).anyMatch(getOperatorTags()::contains)
+        return (operator != null && Arrays.stream(operator.split(";")).map(String::trim).anyMatch(getOperatorTags()::contains))
             || getOperatorRefKeys().stream().anyMatch(k -> !"ref".equals(k) && p.hasKey(k));
     }
 

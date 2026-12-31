@@ -10,13 +10,10 @@ enum Topic {
     HIKING;
 
     String getLabel() {
-        switch (this) {
-        case CYCLING:
-            return tr("Cycling routes and node networks");
-        case HIKING:
-            return tr("Hiking and walking routes and node networks");
-        default:
-            return tr("Public transport: stops and routes");
-        }
+        return switch (this) {
+            case CYCLING -> tr("Cycling routes and node networks");
+            case HIKING -> tr("Hiking and walking routes and node networks");
+            case PUBLIC_TRANSPORT -> tr("Public transport: stops and routes");
+        };
     }
 }

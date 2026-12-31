@@ -160,7 +160,7 @@ final class AreaSettingsDialog extends JPanel {
             return false;
         }
         boolean fresh = area.bounds() == null;
-        if (fresh && !(new MappingArea("", shown, null, List.of(), "").contains(place))) {
+        if (fresh && !new MappingArea("", shown, null, List.of(), "").contains(place)) {
             JOptionPane.showMessageDialog(MainApplication.getMainFrame(), tr("Show the area you are mapping on the map "
                 + "first: a new area is the part of the map that is shown."));
             return false;

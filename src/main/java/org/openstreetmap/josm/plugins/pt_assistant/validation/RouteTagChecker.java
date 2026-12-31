@@ -137,8 +137,8 @@ final class RouteTagChecker {
         String x = words(a);
         String y = words(b);
         return x.isBlank() || y.isBlank() || x.contains(y) || y.contains(x)
-            || (a + b).matches(".*\\p{L}\\..*")
-                && Arrays.stream(x.trim().split(" ")).anyMatch(word -> word.length() > 3 && y.contains(" " + word + " "));
+            || ((a + b).matches(".*\\p{L}\\..*")
+                && Arrays.stream(x.trim().split(" ")).anyMatch(word -> word.length() > 3 && y.contains(" " + word + " ")));
     }
 
     private static String words(String text) {

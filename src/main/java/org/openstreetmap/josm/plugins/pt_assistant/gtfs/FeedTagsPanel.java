@@ -4,6 +4,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.awt.GridBagLayout;
+import java.util.List;
 import java.util.function.Consumer;
 
 import javax.swing.JButton;
@@ -18,6 +19,8 @@ import org.openstreetmap.josm.tools.GBC;
 
 /** The choices for {@link GtfsFeedTags}, with an example. */
 class FeedTagsPanel extends JPanel {
+    /** In the order of the texts below. */
+    private static final List<GtfsFeedTags.Style> STYLES = List.of(GtfsFeedTags.Style.values());
 
     private static final long serialVersionUID = 1L;
 
@@ -34,7 +37,7 @@ class FeedTagsPanel extends JPanel {
      */
     FeedTagsPanel(GtfsFeedTags tags, Consumer<GtfsFeedTags> changed) {
         super(new GridBagLayout());
-        style.setSelectedIndex(tags.style().ordinal());
+        style.setSelectedIndex(STYLES.indexOf(tags.style()));
         code.setText(tags.feedCode());
         code.setToolTipText(tr("The code that PTNA has for this feed: the country, a hyphen and a name"));
         example.putClientProperty("html.disable", true);
@@ -80,7 +83,7 @@ class FeedTagsPanel extends JPanel {
 
     /** Returns what is chosen. */
     GtfsFeedTags get() {
-        return new GtfsFeedTags(GtfsFeedTags.Style.values()[style.getSelectedIndex()], code.getText());
+        return new GtfsFeedTags(STYLES.get(style.getSelectedIndex()), code.getText());
     }
 
     /** Returns what this is about, for a page or a tooltip. */

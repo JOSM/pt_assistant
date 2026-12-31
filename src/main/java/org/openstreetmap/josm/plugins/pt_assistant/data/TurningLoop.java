@@ -200,8 +200,8 @@ public final class TurningLoop {
         LatLon at = GeometryUtils.primitiveCenter(stop);
         List<Node> inner = loop.subList(1, loop.size() - 1);
         Comparator<Node> nearest = Comparator.comparingDouble(n -> metres(n.getCoor(), at));
-        return inner.stream().filter(n -> n == stop || StopUtils.isStopPosition(n) && metres(n.getCoor(), at) <= BESIDE
-                && (!n.hasKey("name") || !stop.hasKey("name") || n.get("name").equals(stop.get("name")))).min(nearest)
+        return inner.stream().filter(n -> n == stop || (StopUtils.isStopPosition(n) && metres(n.getCoor(), at) <= BESIDE
+                && (!n.hasKey("name") || !stop.hasKey("name") || n.get("name").equals(stop.get("name"))))).min(nearest)
             .orElseGet(() -> inner.stream().min(nearest).orElseThrow());
     }
 
@@ -329,11 +329,11 @@ public final class TurningLoop {
             boolean twice = i + 1 < before.size() && before.get(i + 1).refersTo(way);
             int next = i + (twice ? 2 : 1);
             boolean more = next < before.size() && before.get(next).refersTo(way);
-            if (more || member.hasRole() || twice && before.get(i + 1).hasRole()) {
+            if (more || member.hasRole() || (twice && before.get(i + 1).hasRole())) {
                 return null;
             }
-            boolean leaves = twice || next < before.size() && joins(before.get(next));
-            boolean arrives = twice || !leaves || i > 0 && joins(before.get(i - 1));
+            boolean leaves = twice || (next < before.size() && joins(before.get(next)));
+            boolean arrives = twice || !leaves || (i > 0 && joins(before.get(i - 1)));
             boolean starts = !arrives && isEnd(route, true);
             boolean ends = !leaves && isEnd(route, false);
             int side = starts || ends ? sideAtRoad(route, starts) : 0;

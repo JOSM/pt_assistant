@@ -71,7 +71,7 @@ final class RoadStretch {
         }
 
         boolean isOn(Node n1, Node n2) {
-            return isNew() && (a == n1 && b == n2 || a == n2 && b == n1);
+            return isNew() && ((a == n1 && b == n2) || (a == n2 && b == n1));
         }
 
         private boolean isStillThere() {
@@ -318,7 +318,7 @@ final class RoadStretch {
         near.addAll(ds.searchWays(box));
         for (OsmPrimitive p : near) {
             LatLon at = GeometryUtils.primitiveCenter(p);
-            if (at == null || !p.isUsable() || !StopUtils.verifyStopAreaPlatform(p) && !StopUtils.isStopPosition(p)) {
+            if (at == null || !p.isUsable() || (!StopUtils.verifyStopAreaPlatform(p) && !StopUtils.isStopPosition(p))) {
                 continue;
             }
             double nearest = STOP_METRES;

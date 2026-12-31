@@ -183,10 +183,6 @@ public final class OsmCacheUpdater {
         OsmCacheDb.storeStopAdjacency(adjacency(answer, stop -> true));
     }
 
-    private static OsmCacheDb.ObjRef ref(OsmPrimitive p) {
-        return new OsmCacheDb.ObjRef(OsmCacheDb.typeCode(p), p.getUniqueId());
-    }
-
     private static List<StopAdjacency.Result> adjacency(DataSet answer,
         java.util.function.Predicate<OsmPrimitive> which) {
         answer.getReadLock().lock();

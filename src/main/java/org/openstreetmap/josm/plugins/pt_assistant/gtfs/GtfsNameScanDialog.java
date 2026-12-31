@@ -87,25 +87,25 @@ class GtfsNameScanDialog extends JDialog {
         @Override
         Object value(Proposal p, int column) {
             Suggestion r = p.rule();
-            switch (column) {
-            case 1: return r.from();
-            case 3: return where(r.scope());
-            case 4: return p.example().getStopName();
-            case 5: return p.fullName();
-            case 6: return p.changes();
-            default: return evidence(p);
-            }
+            return switch (column) {
+                case 1 -> r.from();
+                case 3 -> where(r.scope());
+                case 4 -> p.example().getStopName();
+                case 5 -> p.fullName();
+                case 6 -> p.changes();
+                default -> evidence(p);
+            };
         }
     };
     private final Rows<Rename> renames = new Rows<>(new String[] {"", tr("Name in OSM"), tr("Full name"),
         tr("According to"), tr("Objects")}, () -> { }) {
         @Override
         Object value(Rename r, int column) {
-            switch (column) {
-            case 1: return r.oldName();
-            case 3: return r.fromFeed() ? tr("the GTFS feed") : tr("a street at the stop");
-            default: return r.stops().size();
-            }
+            return switch (column) {
+                case 1 -> r.oldName();
+                case 3 -> r.fromFeed() ? tr("the GTFS feed") : tr("a street at the stop");
+                default -> r.stops().size();
+            };
         }
     };
     private final JLabel status = new JLabel(" ");
@@ -254,7 +254,7 @@ class GtfsNameScanDialog extends JDialog {
     private static <T> JTable table(Rows<T> model, int[] widths, Consumer<T> show) {
         JTable table = new JTable(model);
         table.setAutoCreateRowSorter(true);
-        table.putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+        table.putClientProperty("terminateEditOnFocusLost", true);
         table.setToolTipText(tr("Double-click a row to see an example on the map. The full name can be changed."));
         for (int i = 0; i < widths.length; i++) {
             table.getColumnModel().getColumn(i).setPreferredWidth(widths[i]);
@@ -274,12 +274,12 @@ class GtfsNameScanDialog extends JDialog {
     }
 
     private static String where(Scope scope) {
-        switch (scope) {
-        case THIS_NAME: return tr("this name only");
-        case PHRASE: return tr("these words in any name");
-        case WORD: return tr("a word in any name");
-        default: return tr("the end of any word");
-        }
+        return switch (scope) {
+            case THIS_NAME -> tr("this name only");
+            case PHRASE -> tr("these words in any name");
+            case WORD -> tr("a word in any name");
+            default -> tr("the end of any word");
+        };
     }
 
     private static String evidence(Proposal p) {

@@ -89,7 +89,7 @@ public final class GtfsRouteMatcher {
         if (PLATFORM_ROLES.contains(role)) {
             return true;
         }
-        if (!role.isEmpty() && !role.startsWith("stop") || !GtfsOsmIntegrator.isOsmPlatform(member.getMember())) {
+        if ((!role.isEmpty() && !role.startsWith("stop")) || !GtfsOsmIntegrator.isOsmPlatform(member.getMember())) {
             return false;
         }
         RelationMember next = index + 1 < members.size() ? members.get(index + 1) : null;

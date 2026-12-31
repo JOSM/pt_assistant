@@ -59,6 +59,8 @@ import org.openstreetmap.josm.tools.GBC;
  */
 public class GtfsProfileEditorDialog extends JDialog {
 
+    /** The choices of the line prefix field, in the order of its labels. */
+    private static final List<LinePrefixes.Style> LINE_PREFIX_STYLES = List.of(LinePrefixes.Style.values());
     /** The choices of the stop members field, in the order of its labels. */
     private static final List<GtfsOperatorProfile.StopMembers> STOP_MEMBERS = List.of(
         GtfsOperatorProfile.StopMembers.PLATFORMS, GtfsOperatorProfile.StopMembers.BOTH,
@@ -193,7 +195,7 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.lineAbbreviationField.setToolTipText(tr("What mappers put before the line numbers of this operator, such as UL "
             + "in UL806. For a feed with several agencies, each can have its own in the tab with the agencies."));
         this.linePrefixStyleField = new JComboBox<>(LinePrefixes.Style.texts().toArray(new String[0]));
-        this.linePrefixStyleField.setSelectedIndex(profile.getLinePrefixes().style().ordinal());
+        this.linePrefixStyleField.setSelectedIndex(LINE_PREFIX_STYLES.indexOf(profile.getLinePrefixes().style()));
         this.linePrefixStyleField.setToolTipText("<html><body width='400'>" + LinePrefixes.Style.help() + "</body></html>");
         this.busStopTagOnlyBox = new JCheckBox(busStopTagOnlyText(), profile.hasBusStopTagOnly());
         this.busStopTagOnlyBox.setToolTipText(GtfsFeedSetup.busStopTagHelp());
@@ -667,7 +669,7 @@ public class GtfsProfileEditorDialog extends JDialog {
             .withEndStopRoles(endStopRolesBox.isSelected())
             .withBusStopTagOnly(busStopTagOnlyBox.isSelected())
             .withLinePrefixes(new LinePrefixes(lineAbbreviationField.getText(),
-                LinePrefixes.Style.values()[linePrefixStyleField.getSelectedIndex()]))
+                LINE_PREFIX_STYLES.get(linePrefixStyleField.getSelectedIndex())))
             .withStopUpdateTarget(STOP_UPDATE_TARGETS.get(stopUpdateTargetField.getSelectedIndex()))
             .withStopOperatorNameKey(stopOperatorNameKeyField.getText())
             .withDisappearedFixme(disappearedFixmeField.getText())

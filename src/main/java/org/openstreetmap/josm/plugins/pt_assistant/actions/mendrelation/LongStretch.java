@@ -178,8 +178,8 @@ record LongStretch(List<Way> ways, int toNext, int target, Set<String> lines, Li
         Way previous = white;
         for (long id : ids) {
             Way way = data.getPrimitiveById(id, OsmPrimitiveType.WAY) instanceof Way w && !w.isIncomplete() ? w : null;
-            if (way == null ? !unloaded || id <= 0 || data.getPrimitiveById(id, OsmPrimitiveType.WAY) instanceof Way w && w.isDeleted()
-                    : !isUsable(route, previous, way, guide) || usable == 0 && !leaves(white, exit, way)) {
+            if (way == null ? !unloaded || id <= 0 || (data.getPrimitiveById(id, OsmPrimitiveType.WAY) instanceof Way w && w.isDeleted())
+                    : !isUsable(route, previous, way, guide) || (usable == 0 && !leaves(white, exit, way))) {
                 break;
             }
             ways.add(way);

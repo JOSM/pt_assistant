@@ -131,7 +131,7 @@ final class GtfsVia {
                     continue;
                 }
                 long told = left.stream().filter(other -> !other.contains(call.name())).count();
-                if (told > bestTold || told > 0 && told == bestTold && better(trail, i, best)) {
+                if (told > bestTold || (told > 0 && told == bestTold && better(trail, i, best))) {
                     best = i;
                     bestTold = told;
                 }
@@ -159,7 +159,7 @@ final class GtfsVia {
             byUse = Integer.compare(one.use().trips(), other.use().trips());
         }
         int middle = trail.calls().size() - 1;
-        return byUse > 0 || byUse == 0 && Math.abs(2 * index - middle) < Math.abs(2 * than - middle);
+        return byUse > 0 || (byUse == 0 && Math.abs(2 * index - middle) < Math.abs(2 * than - middle));
     }
 
     /**

@@ -285,8 +285,8 @@ class GtfsFeedSetup {
     }
 
     private static boolean sameRule(GtfsStopRefRule a, GtfsStopRefRule b) {
-        return a == b || a != null && b != null && Objects.equals(a.getPattern(), b.getPattern())
-            && Objects.equals(a.getReplacement(), b.getReplacement());
+        return a == b || (a != null && b != null && Objects.equals(a.getPattern(), b.getPattern())
+            && Objects.equals(a.getReplacement(), b.getReplacement()));
     }
 
     private static String shown(String value) {

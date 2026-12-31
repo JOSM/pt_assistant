@@ -5,6 +5,7 @@ import static org.openstreetmap.josm.tools.I18n.marktr;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -110,13 +111,10 @@ final class OverpassQueries {
     }
 
     private static String describe(Topic topic) {
-        switch (topic) {
-        case CYCLING:
-        case HIKING:
-            return tr("The routes, the networks, and the numbered nodes.");
-        default:
-            return tr("The stops, the platforms, and the routes.");
-        }
+        return switch (topic) {
+            case CYCLING, HIKING -> tr("The routes, the networks, and the numbered nodes.");
+            case PUBLIC_TRANSPORT -> tr("The stops, the platforms, and the routes.");
+        };
     }
 
     /** Returns whether the wizard of earlier versions wrote the query: it lost the line breaks. */
@@ -137,7 +135,7 @@ final class OverpassQueries {
         Map<String, String> entry = new HashMap<>();
         entry.put("key", q.label());
         entry.put("query", q.text());
-        entry.put("lastEdit", LocalDateTime.now().format(LAST_EDIT));
+        entry.put("lastEdit", LocalDateTime.now(ZoneId.systemDefault()).format(LAST_EDIT));
         List<Map<String, String>> all = new ArrayList<>(Config.getPref().getListOfMaps(PREF, Collections.emptyList()));
         all.removeIf(m -> isCalled(m, q));
         all.add(entry);

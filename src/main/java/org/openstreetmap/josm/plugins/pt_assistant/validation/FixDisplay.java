@@ -91,7 +91,7 @@ public final class FixDisplay {
                     }
                     i++;
                     k++;
-                } else if (k >= m || i < n && same[i + 1][k] >= same[i][k + 1]) {
+                } else if (k >= m || (i < n && same[i + 1][k] >= same[i][k + 1])) {
                     gone.merge(before.get(start + i++).getMember(), 1, Integer::sum);
                 } else {
                     fresh.add(start + k++);

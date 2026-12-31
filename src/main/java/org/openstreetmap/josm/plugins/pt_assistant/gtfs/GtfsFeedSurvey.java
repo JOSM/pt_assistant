@@ -38,7 +38,7 @@ import org.openstreetmap.josm.tools.RightAndLefthandTraffic;
  * @param platforms how many OSM stops were looked at
  * @param keys for each identifier tag of those, how often it holds a stop of the feed; the best one first
  * @param rule how a tag follows from a part of the stop_id; null if that was not found
- * @param operators the values of {@code operator} in OSM, and how often each was seen
+ * @param operators the values of the operator tag in OSM, and how often each was seen
  * @param refKeys the {@code ref:*} tags of the OSM stops, and how often each was seen
  * @param linePrefixes the capitals before line numbers in route_ref, and how often each was seen
  * @param leftHand whether vehicles drive on the left there; null if not known

@@ -159,14 +159,14 @@ final class StopForm {
                 || selection.stream().anyMatch(p -> !p.isUsable() || GeometryUtils.primitiveCenter(p) == null)) {
             return false;
         }
-        return selection.stream().allMatch(p -> kindOf(p) != null) || selection.size() == 1 && canBecomeStop(selection.iterator().next());
+        return selection.stream().allMatch(p -> kindOf(p) != null) || (selection.size() == 1 && canBecomeStop(selection.iterator().next()));
     }
 
     /** Returns whether it has no tags, so that it can be a platform, or a stop_position if it is a node of a road. */
     private static boolean canBecomeStop(OsmPrimitive p) {
-        return !p.isTagged() && (p instanceof Way w && w.getNodesCount() > 1 && areasOrOutlines(w).isEmpty()
-            || p instanceof Node n && n.getParentWays().stream()
-                .allMatch(w -> MODES.stream().anyMatch(m -> StopWayFinder.isWaySuitableForMode(m, w))));
+        return !p.isTagged() && ((p instanceof Way w && w.getNodesCount() > 1 && areasOrOutlines(w).isEmpty())
+            || (p instanceof Node n && n.getParentWays().stream()
+                .allMatch(w -> MODES.stream().anyMatch(m -> StopWayFinder.isWaySuitableForMode(m, w)))));
     }
 
     /** Returns the multipolygons and the like that an untagged way is a part of. */

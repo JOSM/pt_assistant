@@ -46,7 +46,6 @@ public final class PTWizard {
         // JOSM looks for null in the list, which that of List.of does not allow
         new ArrayList<>(List.of(Topic.PUBLIC_TRANSPORT.name())));
 
-    private static final String STYLE_URL = "https://josm.openstreetmap.de/josmfile?page=Styles/%s&zip=1";
     private static final Set<Topic> ALL = EnumSet.allOf(Topic.class);
     private static final Set<Topic> PT = Set.of(Topic.PUBLIC_TRANSPORT);
 
@@ -210,7 +209,8 @@ public final class PTWizard {
      * @param title how it is called in JOSM
      */
     public static void addStyle(String page, String title) {
-        MapPaintStyles.addStyle(new SourceEntry(SourceType.MAP_PAINT_STYLE, String.format(STYLE_URL, page), null, title,
+        MapPaintStyles.addStyle(new SourceEntry(SourceType.MAP_PAINT_STYLE,
+            "https://josm.openstreetmap.de/josmfile?page=Styles/" + page + "&zip=1", null, title,
             true));
     }
 

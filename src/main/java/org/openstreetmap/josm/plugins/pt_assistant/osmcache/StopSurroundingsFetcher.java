@@ -59,7 +59,7 @@ public final class StopSurroundingsFetcher {
         // stops that are not uploaded yet, or multipolygons: around where they are
         for (OsmPrimitive p : stops) {
             LatLon at = GeometryUtils.primitiveCenter(p);
-            if (at != null && (p.isNew() || !(p instanceof Node) && !(p instanceof Way))) {
+            if (at != null && (p.isNew() || (!(p instanceof Node) && !(p instanceof Way)))) {
                 String around = String.format(Locale.ROOT, "(around:%.0f,%.7f,%.7f)", stopMetres, at.lat(), at.lon());
                 q.append("  nwr").append(around).append("[public_transport~\"^(platform|stop_position)$\"];\n")
                     .append("  node").append(around).append("[highway=bus_stop];\n");

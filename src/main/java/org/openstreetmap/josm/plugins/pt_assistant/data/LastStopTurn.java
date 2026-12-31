@@ -216,14 +216,14 @@ public record LastStopTurn(OsmPrimitive platform, Node position, List<Way> missi
             for (Way way : new HashSet<>(path.at().getParentWays())) {
                 if (way.equals(path.last()) || !isDrawn(way) || !StopWayFinder.isWaySuitableForMode(route, way)
                         || way.hasTag("service", "driveway", "parking_aisle", "drive-through")
-                        || !way.isClosed() && !way.isFirstLastNode(path.at())) {
+                        || (!way.isClosed() && !way.isFirstLastNode(path.at()))) {
                     continue;
                 }
                 // a ring is one way in the route, whichever way around: there is nothing to choose
                 Pass pass = new Pass(way, path.at(), way.isClosed() ? path.at() : other(way, path.at()));
                 int oneway = way.isClosed() ? 0 : RouteUtils.isOnewayForPublicTransport(way, route);
                 double metres = path.metres() + pass.metres();
-                if (oneway != 0 && oneway > 0 != way.firstNode().equals(path.at()) || path.passes().contains(pass)
+                if ((oneway != 0 && oneway > 0 != way.firstNode().equals(path.at())) || path.passes().contains(pass)
                         || metres + pass.to().greatCircleDistance(position) > MAX_METRES) {
                     continue;
                 }

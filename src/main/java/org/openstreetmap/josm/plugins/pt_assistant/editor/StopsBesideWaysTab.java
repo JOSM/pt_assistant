@@ -31,7 +31,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.function.IntSupplier;
 import java.util.stream.IntStream;
 
 import javax.swing.AbstractAction;
@@ -524,7 +523,7 @@ public final class StopsBesideWaysTab extends JPanel {
     /** An action of the first tab that is not always possible here. */
     private class ColumnAction extends AbstractAction {
         private static final long serialVersionUID = 1L;
-        protected final transient Action wrapped;
+        final transient Action wrapped;
         private final boolean needsSelection;
         private final transient java.util.function.BooleanSupplier possible;
 
@@ -817,8 +816,8 @@ public final class StopsBesideWaysTab extends JPanel {
             List<OsmPrimitive> newStops = new ArrayList<>();
             try {
                 for (OsmPrimitive p : access.getSelectionTableModel().getSelection()) {
-                    if (p == access.getEditor().getRelation() || members.hasMembersReferringTo(Set.of(p))
-                            && !GenericRelationEditor.confirmAddingPrimitive(p)) {
+                    if (p == access.getEditor().getRelation() || (members.hasMembersReferringTo(Set.of(p))
+                            && !GenericRelationEditor.confirmAddingPrimitive(p))) {
                         continue;
                     }
                     (StopsBesideWays.isStop(p) ? newStops : newWays).add(p);
@@ -987,7 +986,7 @@ public final class StopsBesideWaysTab extends JPanel {
             setRowHeight(memberTable.getRowHeight());
             setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
             getTableHeader().setReorderingAllowed(false);
-            putClientProperty("terminateEditOnFocusLost", Boolean.TRUE);
+            putClientProperty("terminateEditOnFocusLost", true);
             getColumnModel().getColumn(roleColumn()).setCellEditor(new MemberRoleCellEditor(
                 AutoCompletionManager.of(access.getEditor().getLayer().getDataSet()), access.getEditor().getRelation()));
             // ways hardly ever have a role, those of stops can be long
@@ -1077,7 +1076,7 @@ public final class StopsBesideWaysTab extends JPanel {
             }
             int member = memberAt(row);
             Row r = layout.rows().get(row);
-            boolean blank = member < 0 || !ofStops && !r.first();
+            boolean blank = member < 0 || (!ofStops && !r.first());
             // all rows of a way are shown as selected
             boolean isSelected = member >= 0 && members.getSelectionModel().isSelectedIndex(member);
             TableCellRenderer used = !blank && column == (ofStops ? 2 : 1) ? memberRenderer : renderer;
@@ -1254,7 +1253,6 @@ public final class StopsBesideWaysTab extends JPanel {
     private final class Cells extends AbstractTableModel {
         private static final long serialVersionUID = 1L;
         private final boolean ofStops;
-        private final transient IntSupplier rows = () -> layout.rows().size();
 
         Cells(boolean ofStops) {
             this.ofStops = ofStops;
@@ -1267,7 +1265,7 @@ public final class StopsBesideWaysTab extends JPanel {
 
         @Override
         public int getRowCount() {
-            return rows.getAsInt();
+            return layout.rows().size();
         }
 
         @Override

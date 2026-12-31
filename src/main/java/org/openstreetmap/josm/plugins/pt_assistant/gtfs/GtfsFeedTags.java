@@ -73,15 +73,15 @@ public record GtfsFeedTags(Style style, String feedCode) {
      * @return the value, or an empty string
      */
     public String get(Tagged tagged, String key) {
-        return get(key, tagged.get(key), feedCode.isEmpty() ? null : tagged.get(key + ":" + feedCode), tagged.get(FEED));
+        return get(tagged.get(key), feedCode.isEmpty() ? null : tagged.get(key + ":" + feedCode), tagged.get(FEED));
     }
 
     /** As {@link #get(Tagged, String)}, for tags that are not on an object. */
     String get(Map<String, String> tags, String key) {
-        return get(key, tags.get(key), tags.get(key + ":" + feedCode), tags.get(FEED));
+        return get(tags.get(key), tags.get(key + ":" + feedCode), tags.get(FEED));
     }
 
-    private String get(String key, String plain, String own, String feed) {
+    private String get(String plain, String own, String feed) {
         String ownValue = GtfsModels.safe(own);
         if (!feedCode.isEmpty() && !ownValue.isEmpty()) {
             return ownValue;
@@ -188,7 +188,7 @@ public record GtfsFeedTags(Style style, String feedCode) {
      */
     private String suffix(Map<String, String> tags) {
         String feed = GtfsModels.safe(tags.get(FEED));
-        return style == Style.SUFFIX || !feed.isEmpty() && !feed.equals(feedCode) ? ":" + feedCode : "";
+        return style == Style.SUFFIX || (!feed.isEmpty() && !feed.equals(feedCode)) ? ":" + feedCode : "";
     }
 
     /** Returns the tags with those about this feed in the keys of this style. Those of another feed stay. */

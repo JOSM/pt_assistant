@@ -71,17 +71,25 @@ final class GpxStops {
     /** How far from the track a waypoint can be to have its direction. */
     private static final double TRACK_METRES = 50;
 
+    /** A direction on the ground, as a vector: of length 1 for the direction of travel, in metres for a piece of road. */
+    record Heading(double east, double north) {
+        /** Returns how far one gets in this direction with the other vector; less than 0 if that leads back. */
+        private double along(Heading other) {
+            return east * other.east + north * other.north;
+        }
+    }
+
     /**
      * A place where one or more waypoints are.
      *
      * @param at where it is, the middle if there are more
      * @param recorded the name as it was recorded
      * @param name the name that the stop would get; empty if none was recorded
-     * @param heading the direction of travel, as an east/north vector of length 1, or null if it is not known
+     * @param heading the direction of travel, or null if it is not known
      * @param stop whether it was recorded as a stop
      * @param times how many waypoints it has
      */
-    record Place(LatLon at, String recorded, String name, double[] heading, boolean stop, int times) {
+    record Place(LatLon at, String recorded, String name, Heading heading, boolean stop, int times) {
 
         /** Returns whether both are the same, seen from vehicles that go the same way. */
         private boolean isSame(Place other) {
@@ -90,7 +98,7 @@ final class GpxStops {
             // the first test is there because it is quick
             return limit > 0 && Math.abs(at.lat() - other.at.lat()) <= GeometryUtils.latDeltaDegrees(limit)
                 && at.greatCircleDistance(other.at) <= limit
-                && (heading == null || other.heading == null || dot(heading, other.heading) > 0);
+                && (heading == null || other.heading == null || heading.along(other.heading) > 0);
         }
 
         private Place with(Place other) {
@@ -162,12 +170,12 @@ final class GpxStops {
         if (NO_NAME.matcher(name).matches()) {
             name = "";
         }
-        return !w.isLatLonKnown() || !stop && (name.isEmpty() || GTFS_END.matcher(name).matches()) ? null
+        return !w.isLatLonKnown() || (!stop && (name.isEmpty() || GTFS_END.matcher(name).matches())) ? null
             : new Place(w.getCoor(), recorded, name, heading(w, track), stop, 1);
     }
 
     /** Returns the direction of travel at a waypoint: at the time it was made, or else where the track is closest. */
-    static double[] heading(WayPoint w, List<List<WayPoint>> track) {
+    static Heading heading(WayPoint w, List<List<WayPoint>> track) {
         List<WayPoint> segment = null;
         int at = -1;
         double best = Double.MAX_VALUE;
@@ -175,7 +183,7 @@ final class GpxStops {
         for (List<WayPoint> points : track) {
             for (int i = 0; i < points.size(); i++) {
                 WayPoint p = points.get(i);
-                if (timed && !p.hasDate() || metres(w, p) > TRACK_METRES) {
+                if ((timed && !p.hasDate()) || metres(w, p) > TRACK_METRES) {
                     continue;
                 }
                 double off = timed ? Math.abs(p.getInstant().toEpochMilli() - w.getInstant().toEpochMilli()) : metres(w, p);
@@ -186,7 +194,7 @@ final class GpxStops {
                 }
             }
         }
-        double[] heading = segment == null ? null : headingAt(segment, at);
+        Heading heading = segment == null ? null : headingAt(segment, at);
         if (timed || heading == null) {
             return heading;
         }
@@ -194,8 +202,8 @@ final class GpxStops {
         for (List<WayPoint> points : track) {
             for (int i = 0; i < points.size(); i++) {
                 if (metres(w, points.get(i)) <= SAME_NAME_METRES) {
-                    double[] other = headingAt(points, i);
-                    if (other != null && dot(heading, other) < 0) {
+                    Heading other = headingAt(points, i);
+                    if (other != null && heading.along(other) < 0) {
                         return null;
                     }
                 }
@@ -204,7 +212,7 @@ final class GpxStops {
         return heading;
     }
 
-    private static double[] headingAt(List<WayPoint> points, int at) {
+    private static Heading headingAt(List<WayPoint> points, int at) {
         int from = at;
         while (from > 0 && metres(points.get(from), points.get(at)) < HEADING_METRES) {
             from--;
@@ -216,7 +224,7 @@ final class GpxStops {
         double[] v = GeometryUtils.eastNorthMetres(points.get(from), points.get(to));
         double length = Math.hypot(v[0], v[1]);
         // hardly any distance: the vehicle stood still, or it turned back
-        return length < HEADING_METRES / 2 ? null : new double[] {v[0] / length, v[1] / length};
+        return length < HEADING_METRES / 2 ? null : new Heading(v[0] / length, v[1] / length);
     }
 
     private static double metres(WayPoint a, WayPoint b) {
@@ -246,7 +254,7 @@ final class GpxStops {
         double metres = p instanceof Way w && !w.hasIncompleteNodes() ? StopWayFinder.distanceMetres(place.at(), w)
             : center.greatCircleDistance(place.at());
         boolean otherSide = place.heading() != null
-            && TrafficSide.of(place.at(), moved(place.at(), place.heading()[0], place.heading()[1]), center,
+            && TrafficSide.of(place.at(), moved(place.at(), place.heading().east(), place.heading().north()), center,
                 TrafficSide.isRightHand(place.at())) < 0;
         return new Mapped(p, metres, otherSide);
     }
@@ -256,7 +264,7 @@ final class GpxStops {
      * it, on the side where one gets on. If the direction of travel is not known it stays where the waypoint is.
      */
     static LatLon platformPlace(DataSet ds, Place place) {
-        double[] h = place.heading();
+        Heading h = place.heading();
         LatLon at = place.at();
         if (h == null) {
             return at;
@@ -265,11 +273,11 @@ final class GpxStops {
         double[] line = nearestLine(ds, at, h);
         if (line != null) {
             // how far the waypoint is from the road, to the side where one gets on
-            double beside = -side * (line[0] * h[1] - line[1] * h[0]);
+            double beside = -side * (line[0] * h.north() - line[1] * h.east());
             double out = beside >= BESIDE_METRES ? 0 : BESIDE_METRES - beside;
-            return moved(at, side * h[1] * out, -side * h[0] * out);
+            return moved(at, side * h.north() * out, -side * h.east() * out);
         }
-        return moved(at, side * h[1] * BESIDE_METRES, -side * h[0] * BESIDE_METRES);
+        return moved(at, side * h.north() * BESIDE_METRES, -side * h.east() * BESIDE_METRES);
     }
 
     private static LatLon moved(LatLon at, double east, double north) {
@@ -277,7 +285,7 @@ final class GpxStops {
     }
 
     /** Returns the vector in metres from the waypoint to the closest road that goes the same way, or null. */
-    private static double[] nearestLine(DataSet ds, LatLon at, double[] heading) {
+    private static double[] nearestLine(DataSet ds, LatLon at, Heading heading) {
         double[] best = null;
         for (Way w : ds.searchWays(GeometryUtils.bboxAround(at, ROAD_METRES))) {
             if (!w.isUsable() || w.hasIncompleteNodes() || !StopWayFinder.isWaySuitableForMode("bus", w)) {
@@ -288,7 +296,7 @@ final class GpxStops {
                 double[] b = GeometryUtils.eastNorthMetres(at, w.getNode(i + 1));
                 double[] d = {b[0] - a[0], b[1] - a[1]};
                 double length = Math.hypot(d[0], d[1]);
-                if (length == 0 || Math.abs(dot(d, heading)) < 0.7 * length) {
+                if (length == 0 || Math.abs(heading.along(new Heading(d[0], d[1]))) < 0.7 * length) {
                     continue;
                 }
                 double t = Math.max(0, Math.min(1, -dot(a, d) / (length * length)));

@@ -724,7 +724,7 @@ public class GtfsBrowserDialog extends JFrame {
             }
             final OsmCacheDb.BBox area = stops == null ? null : OsmCacheSeeder.area(stops);
             final java.time.Instant last = area == null ? null : OsmCacheDb.latestAreaFetch(area, modes);
-            final List<GtfsAreaChoice.Operator> operators = area == null || !requested && last != null ? List.of()
+            final List<GtfsAreaChoice.Operator> operators = area == null || (!requested && last != null) ? List.of()
                 : areaOperators(feed, stopAgencies, agencies, view);
             SwingUtilities.invokeLater(() -> {
                 if (generation != feedGeneration || !isShowing() || (!requested && last != null)) {
@@ -802,7 +802,7 @@ public class GtfsBrowserDialog extends JFrame {
         String agencies = String.join("; ", currentAgencies);
         List<String> offered = Config.getPref().getList(PREF_SETUP_OFFERED);
         if (!isGeneric(selectedProfile()) || !DuckDbBridge.isAvailable() || offered.contains(currentFeedId)
-                || offered.contains(currentFeedSource.toString()) || !agencies.isEmpty() && offered.contains(agencies)) {
+                || offered.contains(currentFeedSource.toString()) || (!agencies.isEmpty() && offered.contains(agencies))) {
             return false;
         }
         String yes = tr("Set up feed...");
@@ -1631,7 +1631,7 @@ public class GtfsBrowserDialog extends JFrame {
             return GtfsVia.trail(line == null ? r.variant.getRouteId() : line.getRouteIds().get(0), r.variant, stops, profile,
                 use, r.schedule != null && r.schedule.isShortLived(temporaryMaxDays));
         }).toList());
-        Map<GtfsVariant, List<String>> result = new IdentityHashMap<>();
+        IdentityHashMap<GtfsVariant, List<String>> result = new IdentityHashMap<>();
         for (int i = 0; i < via.size(); i++) {
             if (!via.get(i).isEmpty()) {
                 result.put(rows.get(i).variant, via.get(i));
@@ -2244,7 +2244,7 @@ public class GtfsBrowserDialog extends JFrame {
         List<VariantRow> without = rows.stream().filter(r -> r.matchedRelation == null && r.route != null)
             .collect(Collectors.toList());
         Map<String, GtfsRoute> routes = new HashMap<>();
-        Map<GtfsVariant, String> labels = new IdentityHashMap<>();
+        IdentityHashMap<GtfsVariant, String> labels = new IdentityHashMap<>();
         for (VariantRow r : without) {
             routes.put(r.variant.getRouteId(), r.route);
             labels.put(r.variant, label(r));

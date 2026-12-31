@@ -128,8 +128,8 @@ class GpxStopsTest {
         assertEquals(List.of("+Marché", "+Marché"), names(places));
         assertEquals(3, places.get(0).times());
         assertEquals(1, places.get(1).times());
-        assertEquals(1, places.get(0).heading()[0], 1e-6);
-        assertEquals(-1, places.get(1).heading()[0], 1e-6);
+        assertEquals(1, places.get(0).heading().east(), 1e-6);
+        assertEquals(-1, places.get(1).heading().east(), 1e-6);
         assertTrue(at(12, 1).greatCircleDistance(places.get(0).at()) < 1.5, "the middle");
     }
 

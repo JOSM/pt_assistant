@@ -51,8 +51,8 @@ public final class EndStopRoles {
         Set<OsmPrimitive> oldLast = primitives(before, end(before, false));
         for (int i = 0; i < out.size(); i++) {
             RelationMember m = out.get(i);
-            if (m.getRole().endsWith(ENTRY_ONLY) && oldFirst.contains(m.getMember())
-                    || m.getRole().endsWith(EXIT_ONLY) && oldLast.contains(m.getMember())) {
+            if ((m.getRole().endsWith(ENTRY_ONLY) && oldFirst.contains(m.getMember()))
+                    || (m.getRole().endsWith(EXIT_ONLY) && oldLast.contains(m.getMember()))) {
                 setRole(out, i, "");
             }
         }

@@ -50,7 +50,7 @@ final class PlatformAssignment {
     private final double maxDistance;
     private final Map<String, List<GtfsStop>> stopsByName = new HashMap<>();
     private final Map<String, Integer> stopsWithRef = new HashMap<>();
-    private final Map<Way, Node> nodeOfWay = new IdentityHashMap<>();
+    private final IdentityHashMap<Way, Node> nodeOfWay = new IdentityHashMap<>();
     private final Map<String, OsmPrimitive> result = new HashMap<>();
 
     private PlatformAssignment(Map<String, List<OsmPrimitive>> platformsByRef, DataSet dataSet,
@@ -180,7 +180,7 @@ final class PlatformAssignment {
         for (Node n : dataSet.searchNodes(GeometryUtils.bboxAround(center, reach))) {
             if (GtfsOsmIntegrator.isOsmPlatform(n) && n.isLatLonKnown()
                 && (StopWayFinder.distanceMetres(n.getCoor(), way) <= SAME_PLATFORM_METRES
-                    || way.isClosed() && Geometry.nodeInsidePolygon(n, way.getNodes()))) {
+                    || (way.isClosed() && Geometry.nodeInsidePolygon(n, way.getNodes())))) {
                 return n;
             }
         }
@@ -189,7 +189,7 @@ final class PlatformAssignment {
 
     /** Gives stops the platform right beside them, if they are also the nearest stop to it. */
     private void assignSure(Map<GtfsStop, Map<OsmPrimitive, Double>> options) {
-        Map<OsmPrimitive, GtfsStop> nearestStop = new IdentityHashMap<>();
+        IdentityHashMap<OsmPrimitive, GtfsStop> nearestStop = new IdentityHashMap<>();
         options.forEach((stop, own) -> own.forEach((p, cost) -> nearestStop.merge(p, stop,
             (a, b) -> options.get(a).get(p) <= options.get(b).get(p) ? a : b)));
         Set<OsmPrimitive> given = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -207,7 +207,7 @@ final class PlatformAssignment {
 
     /** Returns the stops in groups that have platforms in common, directly or through other stops of the group. */
     private static List<List<GtfsStop>> rivals(Map<GtfsStop, Map<OsmPrimitive, Double>> options) {
-        Map<OsmPrimitive, List<GtfsStop>> stopsOf = new IdentityHashMap<>();
+        IdentityHashMap<OsmPrimitive, List<GtfsStop>> stopsOf = new IdentityHashMap<>();
         options.forEach((stop, own) -> own.keySet()
             .forEach(p -> stopsOf.computeIfAbsent(p, k -> new ArrayList<>()).add(stop)));
         List<List<GtfsStop>> groups = new ArrayList<>();

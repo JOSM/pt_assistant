@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -98,7 +99,7 @@ public final class GtfsTripChangeAnalyzer {
 
         /** Returns whether the two are one route: they differ at most in the bay of a terminus. */
         boolean sameRouteAs(GtfsVariantInput other) {
-            return this == other || !bayGroup.isEmpty() && bayGroup.equals(other.bayGroup);
+            return this == other || (!bayGroup.isEmpty() && bayGroup.equals(other.bayGroup));
         }
 
         public String fromName() {
@@ -224,14 +225,14 @@ public final class GtfsTripChangeAnalyzer {
             stopIds.addAll(cv.variant().getStopIds());
         }
         Map<String, GtfsStop> stopsById = feed.loadStops(stopIds);
-        Map<GtfsVariant, String> bayGroups = new java.util.IdentityHashMap<>();
+        IdentityHashMap<GtfsVariant, String> bayGroups = new IdentityHashMap<>();
         for (GtfsVariant folded : GtfsTerminusBays.fold(
             variants.stream().map(GtfsTripVariantCache.CachedVariant::variant).toList(), stopsById)) {
             String group = folded.getRouteId() + '\u001f' + String.join("\u001f", folded.getStopIds());
             folded.getBayVariants().forEach(v -> bayGroups.put(v, group));
         }
         int tempMaxDays = active.getScheduleOptions().temporaryMaxDays();
-        Map<GtfsVariant, List<String>> viaByVariant = new java.util.IdentityHashMap<>();
+        IdentityHashMap<GtfsVariant, List<String>> viaByVariant = new IdentityHashMap<>();
         if (active.getRouteNames().via()) {
             Map<String, GtfsVia.Use> use = feed.loadStationUse();
             Map<String, String> lines = new HashMap<>();
@@ -246,7 +247,7 @@ public final class GtfsTripChangeAnalyzer {
         }
 
         List<GtfsVariantInput> inputs = new ArrayList<>(variants.size());
-        Set<GtfsVariantInput> outsideBox = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        Set<GtfsVariantInput> outsideBox = Collections.newSetFromMap(new IdentityHashMap<>());
         for (GtfsTripVariantCache.CachedVariant cv : variants) {
             GtfsVariant v = cv.variant();
             GtfsRoute route = routesById.get(v.getRouteId());
@@ -345,8 +346,8 @@ public final class GtfsTripChangeAnalyzer {
         Map<Long, GtfsVariantInput> primaryByOsm = new LinkedHashMap<>();
         Map<Long, List<GtfsVariantInput>> coveredByOsm = new HashMap<>();
         Map<Long, Double> matchRatioByOsm = new HashMap<>();
-        Set<GtfsVariantInput> claimedVariants = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
-        java.util.IdentityHashMap<GtfsVariantInput, CachedRouteRow> ownerByVariant = new java.util.IdentityHashMap<>();
+        Set<GtfsVariantInput> claimedVariants = Collections.newSetFromMap(new IdentityHashMap<>());
+        IdentityHashMap<GtfsVariantInput, CachedRouteRow> ownerByVariant = new IdentityHashMap<>();
 
         // Pass 1: Exact ordered stop-sequence match (including dedicated shorter OSM relations)
         // Sort active variants longest & most frequent first so the primary variant is chosen deterministically
