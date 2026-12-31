@@ -103,6 +103,10 @@ public final class PTProperties {
         new BooleanProperty("pt_assistant.stop-area-tests", false);
     public static final BooleanProperty PROCEED_WITHOUT_FIX =
         new BooleanProperty("pt_assistant.proceed-without-fix", true);
+    /**
+     * Whether the validator checks bicycle, foot and horse routes too, and the layer with all routes of the data has them.
+     * The layer of the selected route always shows them.
+     */
     public static final BooleanProperty INCLUDE_NON_PT_ROUTES =
         new BooleanProperty("pt_assistant.include-non-pt-routes", false);
 

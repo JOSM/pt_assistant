@@ -298,6 +298,11 @@ public final class RouteUtils {
             "chair_lift", "drag_lift", "t-bar", "j-bar", "platter", "rope_tow", "magic_carpet");
     }
 
+    /** Returns whether this is a route for cycling, walking or riding, which has no stops. */
+    public static boolean isBicycleFootOrHorseRoute(Relation r) {
+        return isBicycleRoute(r) || isFootRoute(r) || isHorseRoute(r);
+    }
+
     public static boolean isBicycleRoute(Relation r) {
         if (r == null) {
             return false;

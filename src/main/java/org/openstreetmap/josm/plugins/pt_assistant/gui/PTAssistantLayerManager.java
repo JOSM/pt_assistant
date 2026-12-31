@@ -12,7 +12,6 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.PtRouteEditorDialog;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsGpxLayerHelper;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /**
@@ -79,13 +78,6 @@ public class PTAssistantLayerManager
 
     static boolean isHighlightableRoute(Relation relation) {
         return relation != null
-            && (RouteUtils.isVersionTwoPTRoute(relation)
-                || (PTProperties.INCLUDE_NON_PT_ROUTES.get() && isNonPTRoute(relation)));
-    }
-
-    private static boolean isNonPTRoute(Relation relation) {
-        return RouteUtils.isBicycleRoute(relation)
-                || RouteUtils.isFootRoute(relation)
-                || RouteUtils.isHorseRoute(relation);
+            && (RouteUtils.isVersionTwoPTRoute(relation) || RouteUtils.isBicycleFootOrHorseRoute(relation));
     }
 }

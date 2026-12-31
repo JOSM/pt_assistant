@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.Color;
 import java.awt.Point;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
@@ -16,6 +18,8 @@ import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.BBox;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 
@@ -60,6 +64,42 @@ class PTAssistantPaintVisitorTest {
         visitor.requestAllStopRefLabels();
         visitor.visitPrimitives(java.util.Set.of());
         assertFalse(visitor.takeAllStopRefLabelsDue(), "the pass drew them");
+    }
+
+    /** Whatever the view for public transport is, and also when the validator does not check them. */
+    @Test
+    void aBicycleRouteIsDrawnInEveryView() {
+        DataSet data = new DataSet();
+        Node a = new Node(new LatLon(50.6, 4.5));
+        Node b = new Node(new LatLon(50.6, 4.51));
+        Way way = new Way();
+        way.put("highway", "cycleway");
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bicycle");
+        List.of(a, b).forEach(data::addPrimitive);
+        way.setNodes(List.of(a, b));
+        data.addPrimitive(way);
+        route.addMember(new RelationMember("", way));
+        data.addPrimitive(route);
+        List<Node> drawn = new ArrayList<>();
+        PTAssistantPaintVisitor visitor = new PTAssistantPaintVisitor(null, null) {
+            @Override
+            protected void drawSegment(Node n1, Node n2, Color color, int oneway, boolean revisit) {
+                drawn.addAll(List.of(n1, n2));
+            }
+        };
+        PTViewMode before = PTProperties.getPaintViewMode();
+        try {
+            for (PTViewMode mode : PTViewMode.values()) {
+                PTProperties.setPaintViewMode(mode);
+                drawn.clear();
+                visitor.visitPrimitives(List.of(route));
+                assertEquals(List.of(a, b), drawn, mode.name());
+            }
+        } finally {
+            PTProperties.setPaintViewMode(before);
+        }
     }
 
     @Test
