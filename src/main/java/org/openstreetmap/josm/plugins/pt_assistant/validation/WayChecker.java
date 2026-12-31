@@ -4,13 +4,10 @@ package org.openstreetmap.josm.plugins.pt_assistant.validation;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
-import org.openstreetmap.josm.command.ChangeCommand;
-import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
@@ -20,7 +17,6 @@ import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
-import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
@@ -70,34 +66,6 @@ public class WayChecker extends Checker {
                         isCorrectRoadType = false;
                     }
                     if (way.hasTag("highway", "construction")) {
-                        isUnderConstruction = true;
-                    }
-                } else if (relation.hasTag(RouteUtils.TAG_ROUTE, "tram")) {
-                    if (!way.hasTag("railway", "tram")) {
-                        isCorrectRoadType = false;
-                    }
-                    if (way.hasTag("railway", "construction")) {
-                        isUnderConstruction = true;
-                    }
-                } else if (relation.hasTag(RouteUtils.TAG_ROUTE, "subway", "light_rail")) {
-                    if (!way.hasTag("railway", "subway")) {
-                        isCorrectRoadType = false;
-                    }
-                    if (way.hasTag("railway", "construction")) {
-                        isUnderConstruction = true;
-                    }
-                } else if (relation.hasTag(RouteUtils.TAG_ROUTE, "light_rail")) {
-                    if (!way.hasTag("railway", "light_rail")) {
-                        isCorrectRoadType = false;
-                    }
-                    if (way.hasTag("railway", "construction")) {
-                        isUnderConstruction = true;
-                    }
-                } else if (relation.hasTag(RouteUtils.TAG_ROUTE, "train")) {
-                    if (!way.hasTag("railway", "rail", "narrow_gauge")) {
-                        isCorrectRoadType = false;
-                    }
-                    if (way.hasTag("railway", "construction")) {
                         isUnderConstruction = true;
                     }
                 }
@@ -380,61 +348,5 @@ public class WayChecker extends Checker {
 
         return false;
 
-    }
-
-    protected static Command fixErrorByRemovingWay(TestError testError) {
-
-        if (testError.getCode() != PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE
-                && testError.getCode() != PTAssistantValidatorTest.ERROR_CODE_DIRECTION) {
-            return null;
-        }
-
-        Collection<? extends OsmPrimitive> primitives = testError.getPrimitives();
-        Relation originalRelation = (Relation) primitives.iterator().next();
-        Collection<?> highlighted = testError.getHighlighted();
-        Way wayToRemove = (Way) highlighted.iterator().next();
-
-        Relation modifiedRelation = new Relation(originalRelation);
-        List<RelationMember> modifiedRelationMembers = new ArrayList<>(originalRelation.getMembersCount() - 1);
-
-        // copy PT stops first, PT ways last:
-        for (RelationMember rm : originalRelation.getMembers()) {
-            if (PTStop.isPTStop(rm)) {
-
-                if (rm.getRole().equals("stop_position")) {
-                    if (rm.getType().equals(OsmPrimitiveType.NODE)) {
-                        RelationMember newMember = new RelationMember("stop", rm.getNode());
-                        modifiedRelationMembers.add(newMember);
-                    } else { // if it is a way:
-                        RelationMember newMember = new RelationMember("stop", rm.getWay());
-                        modifiedRelationMembers.add(newMember);
-                    }
-                } else {
-                    // if the relation member does not have the role
-                    // "stop_position":
-                    modifiedRelationMembers.add(rm);
-                }
-
-            }
-        }
-
-        // now copy PT ways:
-        for (RelationMember rm : originalRelation.getMembers()) {
-            if (RouteUtils.isPTWay(rm)) {
-                Way wayToCheck = rm.getWay();
-                if (wayToCheck != wayToRemove) {
-                    if (rm.getRole().equals("forward") || rm.getRole().equals("backward")) {
-                        RelationMember modifiedMember = new RelationMember("", wayToCheck);
-                        modifiedRelationMembers.add(modifiedMember);
-                    } else {
-                        modifiedRelationMembers.add(rm);
-                    }
-                }
-            }
-        }
-
-        modifiedRelation.setMembers(modifiedRelationMembers);
-
-        return new ChangeCommand(originalRelation, modifiedRelation);
     }
 }
