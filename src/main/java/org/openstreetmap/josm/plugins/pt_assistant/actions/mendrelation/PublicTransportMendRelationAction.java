@@ -659,7 +659,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         int place = ++placesShown;
         SwingUtilities.invokeLater(() -> {
             if (place == placesShown && !editorClosed) {
-                StopsBesideWaysTab.showPlace(editorAccess, member);
+                StopsBesideWaysTab.showPlace(editorAccess, row(member));
             }
         });
     }
@@ -2194,10 +2194,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             return;
         }
         RelationMember current = currentIndex >= 0 && currentIndex < members.size() ? members.get(currentIndex) : null;
-        List<RelationMember> now = new ArrayList<>();
-        for (int i = 0; i < memberTableModel.getRowCount(); i++) {
-            now.add(memberTableModel.getValue(i));
-        }
+        List<RelationMember> now = editorMembers();
         members = now;
         waysAlreadyPresent.clear();
         getListOfAllWays();
@@ -3379,8 +3376,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     }
                 }
                 if (del) {
-                    int[] x = { i };
-                    memberTableModel.remove(x);
+                    memberTableModel.remove(row(i));
                     members.remove(i);
                     int position = i + 1;
                     journal().changed(HelperJournal.Kind.REMOVED, 1, tr("Removed the later occurrence of {0} (member {1})",
@@ -5107,7 +5103,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         for (int i = members.size() - 1; i >= 0; i--) {
             RelationMember m = members.get(i);
             if (isRouteWayMember(m) && m.getWay() != keep && parts.contains(m.getWay())) {
-                memberTableModel.remove(i);
+                memberTableModel.remove(row(i));
                 members.remove(i);
                 waysAlreadyPresent.remove(m.getWay());
                 if (i < first) {
@@ -5829,7 +5825,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         for (int k = doubles.size() - 1; k >= 0; k--) {
             int index = doubles.get(k);
             ways.add(0, members.get(index).getWay());
-            memberTableModel.remove(new int[] {index});
+            memberTableModel.remove(row(index));
             members.remove(index);
             if (index <= currentIndex) {
                 currentIndex--;
@@ -6407,11 +6403,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     private SplitWayCommand splitMember(Supplier<SplitWayCommand> split) {
         save();
         boolean inStep = inStepWithEditor();
+        List<RelationMember> rows = editorRows();
         SplitWayCommand command = split.get();
         if (command != null) {
             UndoRedoHandler.getInstance().add(command);
             if (inStep && !inStepWithEditor()) {
-                listInEditor(members);
+                listInEditor(rows);
             }
         }
         return command;
@@ -6530,15 +6527,25 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * drops members whose object was deleted in the meantime.
      */
     boolean inStepWithEditor() {
-        if (memberTableModel.getRowCount() != members.size()) {
-            return false;
-        }
-        for (int i = 0; i < members.size(); i++) {
-            if (memberTableModel.getValue(i).getMember() != members.get(i).getMember()) {
-                return false;
-            }
-        }
-        return true;
+        List<RelationMember> listed = editorMembers();
+        return listed.size() == members.size() && IntStream.range(0, listed.size())
+            .allMatch(i -> listed.get(i).getMember() == members.get(i).getMember());
+    }
+
+    /** Returns all rows of the member table of the relation editor. */
+    final List<RelationMember> editorRows() {
+        return IntStream.range(0, memberTableModel.getRowCount())
+            .mapToObj(memberTableModel::getValue).collect(Collectors.toCollection(ArrayList::new));
+    }
+
+    /** Returns the members of the relation editor that the helper walks: all of them, unless a subclass leaves some out. */
+    List<RelationMember> editorMembers() {
+        return editorRows();
+    }
+
+    /** Returns the row of the editor's member table that has the member at {@code index} of {@link #members}. */
+    int row(int index) {
+        return index;
     }
 
     /**
@@ -6549,8 +6556,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * @return for the index that each way had, the index it has now; null if the ways are not the same any more
      */
     private Map<Integer, Integer> followStopChanges() {
-        List<RelationMember> now = IntStream.range(0, memberTableModel.getRowCount())
-            .mapToObj(memberTableModel::getValue).collect(Collectors.toCollection(ArrayList::new));
+        List<RelationMember> now = editorMembers();
         int[] from = wayIndexes(members);
         int[] to = wayIndexes(now);
         if (from.length != to.length || IntStream.range(0, from.length)

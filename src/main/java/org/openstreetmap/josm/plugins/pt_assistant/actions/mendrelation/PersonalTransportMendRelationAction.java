@@ -10,7 +10,6 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -93,6 +92,24 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             super.halt = false;
             callNextWay(super.currentIndex);
         }
+    }
+
+    @Override
+    List<RelationMember> editorMembers() {
+        List<RelationMember> ways = editorRows();
+        ways.removeIf(m -> !m.isWay());
+        return ways;
+    }
+
+    /** The editor also lists the nodes of the route, such as guideposts, which are not in {@link #members}. */
+    @Override
+    int row(int index) {
+        return IntStream.range(0, super.memberTableModel.getRowCount())
+            .filter(i -> super.memberTableModel.getValue(i).isWay()).skip(index).findFirst().orElseThrow();
+    }
+
+    private int[] rows(List<Integer> indices) {
+        return indices.stream().mapToInt(this::row).toArray();
     }
 
     @Override
@@ -626,34 +643,9 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     }
 
     @Override
-    void getNextWayAfterBackTrackSelection(Way way) {
-        save();
-        List<Integer> lst = new ArrayList<>();
-        lst.add(super.currentIndex + 1);
-        int[] ind = lst.stream().mapToInt(Integer::intValue).toArray();
-        Way temp = super.members.get(ind[0]).getWay();
-        super.memberTableModel.remove(ind);
-        for (int i = 0; i < ind.length; i++) {
-            super.members.remove(ind[i] - i);
-        }
-        List<RelationMember> c = new ArrayList<>();
-        List<Way> ways = new ArrayList<>();
-        ways.add(temp);
-        int p = super.currentIndex;
-        c.add(new RelationMember("", ways.get(0)));
-        super.members.addAll(p + 1, c);
-        save();
-        int indx = super.currentIndex;
-        addNewWays(Collections.singletonList(way), indx);
-        save();
-        super.memberTableModel.fireTableDataChanged();
-        super.currentNode = getOtherNode(way, super.currentNode);
-        if (super.currentIndex < super.members.size() - 1) {
-            callNextWay(++super.currentIndex);
-            return;
-        } else {
-            deleteExtraWays();
-        }
+    void keepOnlyPart(Way keep, Collection<Way> parts) {
+        super.keepOnlyPart(keep, parts);
+        links = connectionTypeCalculator.updateLinks(super.members);
     }
 
     @Override
@@ -791,11 +783,6 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                 }
             }
             save();
-            try {
-                TimeUnit.SECONDS.sleep(3);
-            } catch (InterruptedException e) {
-                Logging.error(e);
-            }
         } else {
             super.currentNode = null;
         }
@@ -816,8 +803,6 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         try {
             List<RelationMember> c = new ArrayList<>();
             String s = "";
-            int[] idx = new int[1];
-            idx[0] = i + 1;
             Way w = ways.get(0);
             for (int k = 0; k < ways.size(); k++) {
                 c.add(new RelationMember(s, ways.get(k)));
@@ -836,8 +821,9 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                     deleteWayAfterIndex(ways.get(k), i);
                 }
             }
-            super.memberTableModel.addMembersAfterIdx(ways, i);
-            super.memberTableModel.updateRole(idx, s);
+            int row = row(i);
+            super.memberTableModel.addMembersAfterIdx(ways, row);
+            super.memberTableModel.updateRole(new int[] {row + 1}, s);
             super.members.addAll(i + 1, c);
             noteAdded(ways);
             save();
@@ -862,7 +848,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             s = FORWARD;
             node = w.firstNode();
         }
-        idxlst[0] = idx;
+        idxlst[0] = row(idx);
         idx--;
         double minLength = WayUtils.calcDistanceSqToFirstOrLastWayNode(getOtherNode(w, jointNode), super.wayToReachAfterGap);
         super.memberTableModel.updateRole(idxlst, s);
@@ -879,7 +865,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                 s = FORWARD;
                 // roles[idx]=s;
             }
-            idxlst[0] = idx;
+            idxlst[0] = row(idx);
             double length = WayUtils.calcDistanceSqToFirstOrLastWayNode(getOtherNode(w, node1), super.wayToReachAfterGap);
             if (minLength > length) {
                 minLength = length;
@@ -964,7 +950,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
         Collections.reverse(lst);
         int[] ind = lst.stream().mapToInt(Integer::intValue).toArray();
-        super.memberTableModel.remove(ind);
+        super.memberTableModel.remove(rows(lst));
         for (int i = 0; i < ind.length; i++) {
             super.members.remove(ind[i] - i);
         }
@@ -1001,7 +987,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             // remove all the ways
             int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
             for (int i = 0; i < lst.length; i++) {
-                Way way = super.members.get(i).getWay();
+                Way way = super.members.get(lst[i]).getWay();
                 if (isWaythere.get(way) != null) {
                     isWaythere.put(way, null);
                 }
@@ -1013,7 +999,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             }
             noteRemoved(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()),
                 HelperJournal.BY_MAPPER);
-            super.memberTableModel.remove(lst);
+            super.memberTableModel.remove(rows(wayIndices));
             for (int i = 0; i < lst.length; i++) {
                 super.members.remove(lst[i] - i);
             }
@@ -1071,7 +1057,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             int[] lst = wayIndices.stream().mapToInt(Integer::intValue).toArray();
             noteRemoved(wayIndices.stream().map(i -> super.members.get(i).getWay()).collect(Collectors.toList()),
                 HelperJournal.BY_MAPPER);
-            super.memberTableModel.remove(lst);
+            super.memberTableModel.remove(rows(wayIndices));
             for (int i = 0; i < lst.length; i++) {
                 super.members.remove(lst[i] - i);
             }
@@ -1120,9 +1106,11 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         if (i == JOptionPane.OK_OPTION) {
             if (button1.isSelected()) {
                 super.aroundStops = true;
-            } else if (button2.isSelected()) {
+            }
+            if (button2.isSelected()) {
                 super.aroundGaps = true;
-            } else if (button3.isSelected()) {
+            }
+            if (button3.isSelected()) {
                 super.onFly = true;
             }
             downloadEntireArea();

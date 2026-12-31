@@ -191,7 +191,7 @@ final class RoutingHelperHarness extends PublicTransportMendRelationAction {
         return h;
     }
 
-    private static void set(Object o, String name, Object value) throws Exception {
+    static void set(Object o, String name, Object value) throws Exception {
         Class<?> c = o.getClass();
         while (c != null) {
             try {
