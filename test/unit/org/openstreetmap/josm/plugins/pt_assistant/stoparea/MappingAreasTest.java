@@ -4,11 +4,15 @@ package org.openstreetmap.josm.plugins.pt_assistant.stoparea;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -16,6 +20,7 @@ import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.openstreetmap.josm.data.Preferences;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
@@ -27,6 +32,7 @@ import org.openstreetmap.josm.data.projection.Projections;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.OsmCacheDb.BBox;
 import org.openstreetmap.josm.spi.preferences.Config;
+import org.openstreetmap.josm.spi.preferences.IBaseDirectories;
 
 /** Tests {@link MappingAreas} and {@link MapStyleProposal}. */
 class MappingAreasTest {
@@ -58,6 +64,48 @@ class MappingAreasTest {
         MappingArea open = new MappingArea("Not asked", new BBox(-1, -2, 3, 4), null, List.of("a", "b"), "");
         List<MappingArea> all = List.of(COUNTRY, CITY, open);
         assertEquals(all, MappingAreas.fromJson(MappingAreas.toJson(all)));
+    }
+
+    @Test
+    void aFileThatCannotBeReadIsNotWrittenOver(@TempDir File dir) throws IOException {
+        IBaseDirectories before = Config.getDirs();
+        Config.setBaseDirectoriesProvider(new IBaseDirectories() {
+            @Override
+            public File getPreferencesDirectory(boolean create) {
+                return dir;
+            }
+
+            @Override
+            public File getUserDataDirectory(boolean create) {
+                return dir;
+            }
+
+            @Override
+            public File getCacheDirectory(boolean create) {
+                return dir;
+            }
+        });
+        try {
+            MappingAreas.use(null);
+            MappingAreas.save(null, COUNTRY);
+            Path file = dir.toPath().resolve("plugins/pt_assistant/mapping-areas.json");
+            // as another JOSM does, after this one read the file
+            Files.writeString(file, MappingAreas.toJson(List.of(COUNTRY, CITY)));
+            MappingArea open = new MappingArea("Not asked", new BBox(-1, -2, 3, 4), null, List.of("a", "b"), "");
+            MappingAreas.save(null, open);
+            assertEquals(List.of(COUNTRY, CITY, open), MappingAreas.fromJson(Files.readString(file)));
+            assertEquals(List.of(COUNTRY, CITY, open), MappingAreas.all());
+
+            String broken = Files.readString(file).substring(0, 100);
+            Files.writeString(file, broken);
+            MappingAreas.use(null);
+            assertEquals(List.of(), MappingAreas.all());
+            assertThrows(IOException.class, () -> MappingAreas.save(null, CITY));
+            assertThrows(IOException.class, () -> MappingAreas.remove(CITY.name()));
+            assertEquals(broken, Files.readString(file));
+        } finally {
+            Config.setBaseDirectoriesProvider(before);
+        }
     }
 
     @Test

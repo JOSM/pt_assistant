@@ -1,12 +1,15 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.stoparea;
 
+import static org.openstreetmap.josm.tools.I18n.tr;
+
 import java.io.IOException;
 import java.io.StringReader;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -64,10 +67,10 @@ public final class MappingAreas {
      *
      * @param oldName the name of the area that it replaces; null if there is none
      * @param area the area
-     * @throws IOException if the file cannot be written
+     * @throws IOException if the file cannot be written, or if what it has cannot be read
      */
     public static synchronized void save(String oldName, MappingArea area) throws IOException {
-        List<MappingArea> changed = new ArrayList<>(all());
+        List<MappingArea> changed = readForChange();
         changed.removeIf(a -> a.name().equals(oldName) || a.name().equals(area.name()));
         changed.add(area);
         store(changed);
@@ -77,10 +80,10 @@ public final class MappingAreas {
      * Forgets an area.
      *
      * @param name its name
-     * @throws IOException if the file cannot be written
+     * @throws IOException if the file cannot be written, or if what it has cannot be read
      */
     public static synchronized void remove(String name) throws IOException {
-        List<MappingArea> changed = new ArrayList<>(all());
+        List<MappingArea> changed = readForChange();
         changed.removeIf(a -> a.name().equals(name));
         store(changed);
     }
@@ -180,8 +183,7 @@ public final class MappingAreas {
 
     private static List<MappingArea> load() {
         try {
-            Path file = file();
-            return Files.isRegularFile(file) ? fromJson(Files.readString(file, StandardCharsets.UTF_8)) : new ArrayList<>();
+            return read();
         } catch (IOException | RuntimeException e) {
             // there is no such directory in some tests; a file that cannot be read must not stop the plugin
             Logging.warn("Cannot read the settings of the mapping areas: " + e.getMessage());
@@ -189,10 +191,28 @@ public final class MappingAreas {
         }
     }
 
+    private static List<MappingArea> read() throws IOException {
+        Path file = file();
+        return Files.exists(file) ? fromJson(Files.readString(file, StandardCharsets.UTF_8)) : new ArrayList<>();
+    }
+
+    /** Reads the file again: another JOSM may have changed it. One that cannot be read must not be written over. */
+    private static List<MappingArea> readForChange() throws IOException {
+        try {
+            return read();
+        } catch (IOException | RuntimeException e) {
+            throw new IOException(tr("The file {0} with the settings of all areas cannot be read, so it was left as it is. "
+                + "Repair the file, or move it away to start again without areas.", file()), e);
+        }
+    }
+
     private static void store(List<MappingArea> changed) throws IOException {
         Path file = file();
         Files.createDirectories(file.getParent());
-        Files.writeString(file, toJson(changed) + "\n", StandardCharsets.UTF_8);
+        // not straight into the file: if that is broken off, all areas are lost
+        Path written = file.resolveSibling(file.getFileName() + ".tmp");
+        Files.writeString(written, toJson(changed) + "\n", StandardCharsets.UTF_8);
+        Files.move(written, file, StandardCopyOption.REPLACE_EXISTING);
         areas = changed;
     }
 
