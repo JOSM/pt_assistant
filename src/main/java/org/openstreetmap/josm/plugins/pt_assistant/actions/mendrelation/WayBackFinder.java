@@ -1,0 +1,243 @@
+// License: GPL. For details, see LICENSE file.
+package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
+
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.PriorityQueue;
+import java.util.Set;
+
+import org.openstreetmap.josm.data.osm.Node;
+import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
+
+/**
+ * Searches for the way back of a bicycle route: from where both directions use the same street again to a place on the
+ * way there from which people can ride back to the start of the route.
+ */
+final class WayBackFinder {
+    /** How many junctions a search looks at, so that it ends when there is no way back in a large area. */
+    private static final int MOST_STEPS = 50_000;
+    /** How much longer the ways that were proposed already count, so that the next proposal is another one. */
+    private static final double USED_BEFORE = 4;
+    /** How much a way counts that is made for bicycles: a somewhat longer way over it is still better. */
+    private static final double CYCLEWAY = 0.8;
+    /** Which part of a proposal has to be on other ways than those before it. */
+    private static final double NEW_PART = 0.3;
+
+    /**
+     * A part of a way that is taken in one direction.
+     *
+     * @param way the way
+     * @param nodes the nodes of the way that are passed, in the order in which they are passed
+     */
+    record Piece(Way way, List<Node> nodes) {
+        Node from() {
+            return nodes.get(0);
+        }
+
+        Node to() {
+            return nodes.get(nodes.size() - 1);
+        }
+
+        double length() {
+            double sum = 0;
+            for (int i = 1; i < nodes.size(); i++) {
+                sum += nodes.get(i - 1).greatCircleDistance(nodes.get(i));
+            }
+            return sum;
+        }
+
+        private boolean goesOnIn(Piece next) {
+            return way.equals(next.way) && nodes.size() > 1 && next.nodes.size() > 1 && to().equals(next.from())
+                && !nodes.get(nodes.size() - 2).equals(next.nodes.get(1));
+        }
+    }
+
+    /** A piece is reached from the one before it. */
+    private record Reached(Piece piece, Reached before, double cost) {
+    }
+
+    private final Relation route;
+    private final Set<Way> excluded;
+    private final Set<Node> targets;
+    private final Set<Node> passed = new LinkedHashSet<>();
+
+    /**
+     * Prepares a search.
+     *
+     * @param route the route
+     * @param excluded ways that cannot be used, as the route has them somewhere else
+     * @param targets the places where the way back can end
+     */
+    WayBackFinder(Relation route, Collection<Way> excluded, Collection<Node> targets) {
+        this.route = route;
+        this.excluded = new HashSet<>(excluded);
+        this.targets = new HashSet<>(targets);
+    }
+
+    /** Returns whether a way back can end here. */
+    boolean isTarget(Node node) {
+        return targets.contains(node);
+    }
+
+    /** Returns the nodes that the last search came by, where other roads may be missing in the data. */
+    Set<Node> passed() {
+        return passed;
+    }
+
+    /**
+     * Returns where one can ride from a node: each piece goes up to the next junction, or to a place where the way back
+     * can end.
+     *
+     * @param from the node
+     * @param before the piece by which it is reached; null if any direction can be taken
+     */
+    List<Piece> goOn(Node from, Piece before) {
+        List<Piece> pieces = new ArrayList<>();
+        for (Way way : from.getParentWays()) {
+            if (!isUsable(way) || (before != null && !way.equals(before.way())
+                    && PublicTransportMendRelationAction.violatedRestriction(route, way, before.way(), from) != null)) {
+                continue;
+            }
+            int oneway = RouteUtils.isOnewayForBicycles(way);
+            int at = way.getNodes().indexOf(from);
+            for (int step : new int[] {1, -1}) {
+                Piece piece = oneway == -step ? null : follow(way, at, step);
+                if (piece != null && (before == null || !piece.nodes().get(1).equals(before.nodes().get(before.nodes().size() - 2)))) {
+                    pieces.add(piece);
+                }
+            }
+        }
+        return pieces;
+    }
+
+    private Piece follow(Way way, int from, int step) {
+        List<Node> all = way.getNodes();
+        // the first node of a ring is also its last one
+        int count = way.isClosed() ? all.size() - 1 : all.size();
+        List<Node> nodes = new ArrayList<>(List.of(all.get(from)));
+        int at = from;
+        while (nodes.size() <= count) {
+            at += step;
+            if (way.isClosed()) {
+                at = Math.floorMod(at, count);
+            } else if (at < 0 || at >= count) {
+                break;
+            }
+            Node node = all.get(at);
+            nodes.add(node);
+            if (targets.contains(node) || node.getParentWays().stream().anyMatch(w -> !w.equals(way) && isUsable(w))) {
+                break;
+            }
+        }
+        return nodes.size() < 2 || nodes.get(0).equals(nodes.get(nodes.size() - 1)) ? null : new Piece(way, nodes);
+    }
+
+    private boolean isUsable(Way way) {
+        return way.isUsable() && way.getNodesCount() > 1 && !excluded.contains(way) && WayUtils.isSuitableForBicycle(way);
+    }
+
+    private static boolean isCycleway(Way way) {
+        return way.hasTag("highway", "cycleway") || way.hasTag("bicycle", "designated");
+    }
+
+    /** Returns whether a way can be proposed: the mapper can still choose others. */
+    private static boolean isProposable(Way way) {
+        if (way.hasTag("bicycle", "no", "use_sidepath", "dismount", "private")) {
+            return false;
+        }
+        boolean allowed = way.hasTag("bicycle", "yes", "designated", "permissive");
+        return allowed || !(way.hasTag("access", "no", "private")
+            || way.hasTag("highway", "footway", "pedestrian", "trunk", "trunk_link"));
+    }
+
+    /**
+     * Searches for ways back.
+     *
+     * @param from where the way back starts
+     * @param most how many to return at most
+     * @return the ways back, the shortest first; each next one goes another way for a good part
+     */
+    List<List<Piece>> find(Node from, int most) {
+        passed.clear();
+        List<List<Piece>> found = new ArrayList<>();
+        Set<Way> used = new HashSet<>();
+        for (int attempt = 0; attempt < 2 * most && found.size() < most; attempt++) {
+            List<Piece> path = search(from, used);
+            if (path.isEmpty()) {
+                break;
+            }
+            double length = length(path);
+            double fresh = path.stream().filter(p -> !used.contains(p.way())).mapToDouble(Piece::length).sum();
+            if (found.isEmpty() || fresh > NEW_PART * length) {
+                found.add(path);
+            }
+            path.forEach(p -> used.add(p.way()));
+        }
+        found.sort(Comparator.comparingDouble(WayBackFinder::length));
+        return found;
+    }
+
+    static double length(List<Piece> path) {
+        return path.stream().mapToDouble(Piece::length).sum();
+    }
+
+    private List<Piece> search(Node from, Set<Way> used) {
+        PriorityQueue<Reached> queue = new PriorityQueue<>(Comparator.comparingDouble(Reached::cost));
+        // where one can go on from a node depends on the way by which it is reached
+        Set<List<Object>> done = new HashSet<>();
+        addNext(queue, from, null, used);
+        for (int steps = 0; !queue.isEmpty() && steps < MOST_STEPS; steps++) {
+            Reached reached = queue.poll();
+            List<Node> nodes = reached.piece().nodes();
+            if (!done.add(List.of(reached.piece().way(), nodes.get(nodes.size() - 2), reached.piece().to()))) {
+                continue;
+            }
+            passed.addAll(nodes);
+            if (targets.contains(reached.piece().to())) {
+                return path(reached);
+            }
+            addNext(queue, reached.piece().to(), reached, used);
+        }
+        return List.of();
+    }
+
+    private void addNext(PriorityQueue<Reached> queue, Node from, Reached before, Set<Way> used) {
+        for (Piece piece : goOn(from, before == null ? null : before.piece())) {
+            if (isProposable(piece.way())) {
+                double weight = (used.contains(piece.way()) ? USED_BEFORE : 1) * (isCycleway(piece.way()) ? CYCLEWAY : 1);
+                queue.add(new Reached(piece, before, (before == null ? 0 : before.cost()) + piece.length() * weight));
+            }
+        }
+    }
+
+    private static List<Piece> path(Reached last) {
+        List<Piece> pieces = new ArrayList<>();
+        for (Reached r = last; r != null; r = r.before()) {
+            pieces.add(0, r.piece());
+        }
+        return joined(pieces);
+    }
+
+    /** Joins pieces of the same way that follow on each other. */
+    static List<Piece> joined(List<Piece> pieces) {
+        List<Piece> out = new ArrayList<>();
+        for (Piece piece : pieces) {
+            Piece last = out.isEmpty() ? null : out.get(out.size() - 1);
+            if (last != null && last.goesOnIn(piece)) {
+                List<Node> nodes = new ArrayList<>(last.nodes());
+                nodes.addAll(piece.nodes().subList(1, piece.nodes().size()));
+                out.set(out.size() - 1, new Piece(piece.way(), nodes));
+            } else {
+                out.add(piece);
+            }
+        }
+        return out;
+    }
+}
