@@ -3371,7 +3371,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 // and next way then don't delete it in that index
                 if (prev != null && next != null) {
                     if (WayUtils.findNumberOfCommonFirstLastNodes(prev, way) != 0
-                            && WayUtils.findNumberOfCommonFirstLastNodes(way, wayToReachAfterGap) != 0) {
+                            && WayUtils.findNumberOfCommonFirstLastNodes(way, next) != 0) {
                         del = false;
                     }
                 }

@@ -902,33 +902,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
     @Override
     void deleteWayAfterIndex(Way way, int index) {
-        for (int i = index + 1; i < super.members.size(); i++) {
-            if (isRouteWayMember(super.members.get(i)) && super.members.get(i).getWay().equals(way)) {
-                Way prev = null;
-                Way next = null;
-                boolean del = true;
-                if (i > 0 && isRouteWayMember(super.members.get(i - 1)))
-                    prev = super.members.get(i - 1).getWay();
-                if (i < super.members.size() - 1 && isRouteWayMember(super.members.get(i + 1)))
-                    next = super.members.get(i + 1).getWay();
-                // if the next index where the same way comes is well connected with its prev
-                // and next way then don't delete it in that index
-                if (prev != null && next != null) {
-                    if (WayUtils.findNumberOfCommonFirstLastNodes(prev, way) != 0
-                            && WayUtils.findNumberOfCommonFirstLastNodes(way, super.wayToReachAfterGap) != 0) {
-                        del = false;
-                    }
-                }
-                if (del) {
-                    int[] x = { i };
-                    super.memberTableModel.remove(x);
-                    super.members.remove(i);
-                    noteRemoved(Collections.singletonList(way), () -> tr("the way is added earlier in the route now, "
-                        + "and where it was listed it did not join both its neighbours"));
-                    break;
-                }
-            }
-        }
+        super.deleteWayAfterIndex(way, index);
         links = connectionTypeCalculator.updateLinks(super.members);
     }
 
