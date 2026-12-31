@@ -1,12 +1,14 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant;
 
+import java.io.File;
 import java.io.InputStream;
 
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.gui.io.importexport.OsmImporter;
 import org.openstreetmap.josm.gui.progress.NullProgressMonitor;
 import org.openstreetmap.josm.io.IllegalDataException;
+import org.openstreetmap.josm.spi.preferences.IBaseDirectories;
 
 public final class TestFiles {
 
@@ -68,6 +70,26 @@ public final class TestFiles {
     public static InputStream BICYCLE_LOOP_BACK_TEST() { return TestFiles.class.getResourceAsStream("/map4.osm"); }
 
     public static InputStream F74_F75() { return TestFiles.class.getResourceAsStream("/F74_F75.osm"); }
+
+    /** Returns base directories for JOSM that are all this one. */
+    public static IBaseDirectories directories(File dir) {
+        return new IBaseDirectories() {
+            @Override
+            public File getPreferencesDirectory(boolean create) {
+                return dir;
+            }
+
+            @Override
+            public File getUserDataDirectory(boolean create) {
+                return dir;
+            }
+
+            @Override
+            public File getCacheDirectory(boolean create) {
+                return dir;
+            }
+        };
+    }
 
     public static DataSet importOsmFile(final InputStream fileContent, String layerName) {
         try {

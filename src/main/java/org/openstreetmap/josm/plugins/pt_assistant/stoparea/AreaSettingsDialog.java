@@ -139,9 +139,8 @@ final class AreaSettingsDialog extends JPanel {
         if (typed.isEmpty()) {
             return tr("Give the area a name first.");
         }
-        boolean taken = MappingAreas.all().stream().anyMatch(a -> a.name().equals(typed))
-            && (before == null || !before.name().equals(typed));
-        return taken ? tr("There is an area with the name ''{0}'' already.", typed) : null;
+        boolean taken = MappingAreas.isTaken(typed) && (before == null || !before.name().equals(typed));
+        return taken ? MappingAreas.nameTaken(typed) : null;
     }
 
     /**
@@ -155,6 +154,7 @@ final class AreaSettingsDialog extends JPanel {
         Bounds b = view.getRealBounds();
         BBox shown = new BBox(b.getMinLat(), b.getMinLon(), b.getMaxLat(), b.getMaxLon());
         ILatLon place = at == null ? b.getCenter() : at;
+        MappingAreas.reload();
         MappingArea area = choose(MappingAreas.at(place));
         if (area == null) {
             return false;
@@ -184,7 +184,7 @@ final class AreaSettingsDialog extends JPanel {
                 }
                 String problem = panel.problem();
                 if (problem == null) {
-                    MappingAreas.save(fresh ? null : area.name(), panel.result());
+                    MappingAreas.save(panel.before, panel.result());
                     panel.stopAreas.styleChanges().forEach(c -> c.apply().run());
                     return true;
                 }

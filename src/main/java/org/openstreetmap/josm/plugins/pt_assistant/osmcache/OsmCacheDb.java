@@ -27,6 +27,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.Node;
@@ -84,6 +86,11 @@ public final class OsmCacheDb {
     private static Set<Long> cachedKeys;
     /** What was ingested in this session: key to (version {@code << 1} | fresh). Avoids re-writing unchanged objects. */
     private static final Map<Long, Long> SEEN = new java.util.concurrent.ConcurrentHashMap<>();
+    /**
+     * What turned out in this session to be deleted or retagged on the server: key to the last version known before
+     * that. An older copy, of an open layer or a server that lags, does not bring it back.
+     */
+    private static final Map<Long, Integer> GONE = new java.util.concurrent.ConcurrentHashMap<>();
 
     private OsmCacheDb() {
     }
@@ -105,6 +112,7 @@ public final class OsmCacheDb {
             schemaReady = false;
             cachedKeys = null;
             SEEN.clear();
+            GONE.clear();
         }
     }
 
@@ -483,6 +491,9 @@ public final class OsmCacheDb {
      * already ingested in this session. Cheap; meant for filtering under the data set's read lock.
      */
     public static boolean needsIngest(OsmPrimitive p, boolean fresh) {
+        if (isGone(key(p), p.getVersion())) {
+            return false;
+        }
         Long seen = SEEN.get(key(typeCode(p), p.getUniqueId()));
         if (seen == null) {
             return true;
@@ -490,6 +501,11 @@ public final class OsmCacheDb {
         long version = seen >> 1;
         boolean seenFresh = (seen & 1) == 1;
         return version != contentVersion(p) || (fresh && !seenFresh);
+    }
+
+    private static boolean isGone(long key, int version) {
+        Integer last = GONE.get(key);
+        return last != null && version <= last;
     }
 
     /**
@@ -585,7 +601,8 @@ public final class OsmCacheDb {
 
     /**
      * Stores snapshots. A row is only replaced by a newer version, or by the same version seen more recently; so
-     * opening an old file never overwrites newer cached data or makes it look fresh.
+     * opening an old file never overwrites newer cached data or makes it look fresh. An object that is gone from the
+     * server ({@link #removeGone}) is only stored again in a newer version.
      *
      * @param fetchedAt when the data was known to be current on the server
      * @param fresh whether {@code fetchedAt} is "now" (downloaded in this session)
@@ -606,19 +623,21 @@ public final class OsmCacheDb {
 
     private static final int INGEST_CHUNK = 5000;
 
-    private static IngestResult ingestChunk(List<Snapshot> snaps, Instant fetchedAt, boolean fresh)
+    private static IngestResult ingestChunk(List<Snapshot> all, Instant fetchedAt, boolean fresh)
         throws SQLException {
-        if (snaps.isEmpty()) {
-            return new IngestResult(0, 0, 0, 0);
-        }
-        Map<Kind, List<Snapshot>> byKind = new HashMap<>();
-        for (Snapshot s : snaps) {
-            byKind.computeIfAbsent(s.kind(), k -> new ArrayList<>()).add(s);
-        }
-        Timestamp ts = Timestamp.from(fetchedAt);
         // stops, routes, route masters, stop areas: in the order of IngestResult
         int[] written = new int[4];
+        // what is gone is looked up in the lock too: a download that ends meanwhile may find more of it
         synchronized (LOCK) {
+            List<Snapshot> snaps = all.stream().filter(s -> !isGone(s.key(), s.version())).toList();
+            if (snaps.isEmpty()) {
+                return new IngestResult(0, 0, 0, 0);
+            }
+            Map<Kind, List<Snapshot>> byKind = new HashMap<>();
+            for (Snapshot s : snaps) {
+                byKind.computeIfAbsent(s.kind(), k -> new ArrayList<>()).add(s);
+            }
+            Timestamp ts = Timestamp.from(fetchedAt);
             withTransaction(conn -> {
                 written[0] = writeStops(conn, byKind.getOrDefault(Kind.STOP, List.of()), ts);
                 written[1] = writeRoutes(conn, byKind.getOrDefault(Kind.ROUTE, List.of()), ts);
@@ -654,31 +673,83 @@ public final class OsmCacheDb {
         };
     }
 
-    /** Removes objects from the cache, e.g. because they were deleted on the server or no longer are PT objects. */
+    /**
+     * Removes objects from the cache of which these copies are deleted on the server or no longer are PT objects. What
+     * the cache has in a newer version than the copy is kept: the copy may be from an old file.
+     */
     public static int remove(Collection<? extends OsmPrimitive> primitives) throws SQLException {
-        List<ObjRef> refs = new ArrayList<>(primitives.size());
+        Map<ObjRef, Integer> versions = new HashMap<>();
         for (OsmPrimitive p : primitives) {
-            refs.add(new ObjRef(typeCode(p), p.getUniqueId()));
+            versions.put(new ObjRef(typeCode(p), p.getUniqueId()), p.getVersion());
         }
-        return removeRefs(refs);
+        return removeRefs(versions, false);
     }
 
     /** Removes objects from the cache by type and id. */
     public static int removeRefs(Collection<ObjRef> refs) throws SQLException {
+        return removeRefs(anyVersion(refs), false);
+    }
+
+    /**
+     * Removes objects that the server is known to have deleted or retagged. Copies in the version that the cache had
+     * are not stored again in this session.
+     */
+    static int removeGone(Collection<ObjRef> refs) throws SQLException {
+        return removeRefs(anyVersion(refs), true);
+    }
+
+    private static Map<ObjRef, Integer> anyVersion(Collection<ObjRef> refs) {
+        return refs.stream().collect(Collectors.toMap(r -> r, r -> Integer.MAX_VALUE, (a, b) -> a));
+    }
+
+    /**
+     * Removes objects from the cache.
+     *
+     * @param refs the objects, each with the newest version of it that may be removed
+     * @param gone whether they are gone from the server, so that older copies are not to be stored again
+     * @return how many were removed; those that the cache did not have count too
+     */
+    private static int removeRefs(Map<ObjRef, Integer> refs, boolean gone) throws SQLException {
         if (refs.isEmpty()) {
             return 0;
         }
+        Set<ObjRef> removed = new HashSet<>(refs.keySet());
+        Map<Long, Integer> versions = new HashMap<>();
         synchronized (LOCK) {
             withTransaction(conn -> {
                 try (Statement st = conn.createStatement()) {
-                    st.execute("CREATE OR REPLACE TEMP TABLE rm (osm_type VARCHAR, osm_id BIGINT)");
-                    try (PreparedStatement ps = conn.prepareStatement("INSERT INTO rm VALUES (?, ?)")) {
-                        for (ObjRef r : refs) {
-                            ps.setString(1, r.type());
-                            ps.setLong(2, r.id());
+                    st.execute("CREATE OR REPLACE TEMP TABLE rm (osm_type VARCHAR, osm_id BIGINT, version INTEGER)");
+                    try (PreparedStatement ps = conn.prepareStatement("INSERT INTO rm VALUES (?, ?, ?)")) {
+                        for (Map.Entry<ObjRef, Integer> r : refs.entrySet()) {
+                            ps.setString(1, r.getKey().type());
+                            ps.setLong(2, r.getKey().id());
+                            ps.setInt(3, r.getValue());
                             ps.addBatch();
                         }
                         ps.executeBatch();
+                    }
+                    try (ResultSet rs = st.executeQuery("SELECT rm.osm_type, rm.osm_id, o.version, o.version > rm.version "
+                            + "FROM rm JOIN (SELECT osm_type, osm_id, version FROM osm_stop "
+                            + Stream.of(RELATION_TABLES).map(t -> "UNION ALL SELECT 'r', osm_id, version FROM " + t + " ")
+                                .collect(Collectors.joining())
+                            + ") o ON o.osm_type = rm.osm_type AND o.osm_id = rm.osm_id")) {
+                        while (rs.next()) {
+                            ObjRef ref = new ObjRef(rs.getString(1), rs.getLong(2));
+                            versions.put(ref.key(), rs.getInt(3));
+                            if (rs.getBoolean(4)) {
+                                removed.remove(ref);
+                            }
+                        }
+                    }
+                    try (PreparedStatement ps = conn.prepareStatement(
+                            "DELETE FROM rm WHERE osm_type = ? AND osm_id = ?")) {
+                        for (ObjRef r : refs.keySet()) {
+                            if (!removed.contains(r)) {
+                                ps.setString(1, r.type());
+                                ps.setLong(2, r.id());
+                                ps.executeUpdate();
+                            }
+                        }
                     }
                     st.execute("DELETE FROM osm_stop USING rm WHERE osm_stop.osm_type = rm.osm_type "
                         + "AND osm_stop.osm_id = rm.osm_id");
@@ -700,14 +771,17 @@ public final class OsmCacheDb {
                     dropOutdatedTrips(st);
                 }
             });
-            for (ObjRef r : refs) {
+            for (ObjRef r : removed) {
                 if (cachedKeys != null) {
                     cachedKeys.remove(r.key());
                 }
                 SEEN.remove(r.key());
+                if (gone && versions.containsKey(r.key())) {
+                    GONE.merge(r.key(), versions.get(r.key()), Math::max);
+                }
             }
         }
-        return refs.size();
+        return removed.size();
     }
 
     /**
@@ -1320,6 +1394,14 @@ public final class OsmCacheDb {
         public BBox grow(double deg) {
             return new BBox(Math.max(-90, minLat - deg), Math.max(-180, minLon - deg),
                 Math.min(90, maxLat + deg), Math.min(180, maxLon + deg));
+        }
+
+        /** Sets the four parameters for {@code lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?}, from number {@code first} on. */
+        public void bind(PreparedStatement ps, int first) throws SQLException {
+            ps.setDouble(first, minLat);
+            ps.setDouble(first + 1, maxLat);
+            ps.setDouble(first + 2, minLon);
+            ps.setDouble(first + 3, maxLon);
         }
     }
 
@@ -2251,10 +2333,7 @@ public final class OsmCacheDb {
             + "WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? AND fetched_at < ?";
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setDouble(1, bbox.minLat());
-                ps.setDouble(2, bbox.maxLat());
-                ps.setDouble(3, bbox.minLon());
-                ps.setDouble(4, bbox.maxLon());
+                bbox.bind(ps, 1);
                 ps.setTimestamp(5, Timestamp.from(storedBefore));
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -2266,7 +2345,7 @@ public final class OsmCacheDb {
                 }
             }
         }
-        return removeRefs(stale);
+        return removeGone(stale);
     }
 
     /** Returns GTFS stop ids inside {@code bbox} that do not yet have metadata for {@code (feedId, profileId)}. */
@@ -2279,10 +2358,7 @@ public final class OsmCacheDb {
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setString(1, feedId);
-                ps.setDouble(2, bbox.minLat());
-                ps.setDouble(3, bbox.maxLat());
-                ps.setDouble(4, bbox.minLon());
-                ps.setDouble(5, bbox.maxLon());
+                bbox.bind(ps, 2);
                 ps.setString(6, profileId);
                 List<String> out = new ArrayList<>();
                 try (ResultSet rs = ps.executeQuery()) {
@@ -2377,10 +2453,7 @@ public final class OsmCacheDb {
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setString(1, feedId);
-                ps.setDouble(2, bbox.minLat());
-                ps.setDouble(3, bbox.maxLat());
-                ps.setDouble(4, bbox.minLon());
-                ps.setDouble(5, bbox.maxLon());
+                bbox.bind(ps, 2);
                 Set<String> out = new LinkedHashSet<>();
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -2556,10 +2629,7 @@ public final class OsmCacheDb {
             + "FROM osm_stop WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?";
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setDouble(1, bbox.minLat());
-                ps.setDouble(2, bbox.maxLat());
-                ps.setDouble(3, bbox.minLon());
-                ps.setDouble(4, bbox.maxLon());
+                bbox.bind(ps, 1);
                 List<CachedStopRow> out = new ArrayList<>();
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -2597,10 +2667,7 @@ public final class OsmCacheDb {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setString(1, profileId);
                 ps.setString(2, feedId);
-                ps.setDouble(3, bbox.minLat());
-                ps.setDouble(4, bbox.maxLat());
-                ps.setDouble(5, bbox.minLon());
-                ps.setDouble(6, bbox.maxLon());
+                bbox.bind(ps, 3);
                 List<GtfsStopRow> out = new ArrayList<>();
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -2649,10 +2716,7 @@ public final class OsmCacheDb {
         Map<ObjRef, double[]> sumSinCos = new HashMap<>();
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setDouble(1, bbox.minLat());
-                ps.setDouble(2, bbox.maxLat());
-                ps.setDouble(3, bbox.minLon());
-                ps.setDouble(4, bbox.maxLon());
+                bbox.bind(ps, 1);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         ObjRef ref = new ObjRef(rs.getString(1), rs.getLong(2));
@@ -2712,10 +2776,7 @@ public final class OsmCacheDb {
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setString(1, feedId);
-                ps.setDouble(2, bbox.minLat());
-                ps.setDouble(3, bbox.maxLat());
-                ps.setDouble(4, bbox.minLon());
-                ps.setDouble(5, bbox.maxLon());
+                bbox.bind(ps, 2);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         out.computeIfAbsent(new ObjRef(rs.getString(1), rs.getLong(2)), k -> new HashSet<>())
@@ -2748,10 +2809,7 @@ public final class OsmCacheDb {
         Map<ObjRef, Set<String>> out = new HashMap<>();
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setDouble(1, bbox.minLat());
-                ps.setDouble(2, bbox.maxLat());
-                ps.setDouble(3, bbox.minLon());
-                ps.setDouble(4, bbox.maxLon());
+                bbox.bind(ps, 1);
                 ps.setString(5, op);
                 ps.setString(6, op);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -2804,10 +2862,7 @@ public final class OsmCacheDb {
             + "(SELECT unnest(string_split(?, chr(31))) AS op) WHERE r.operator LIKE '%' || op || '%')";
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setDouble(1, bbox.minLat());
-                ps.setDouble(2, bbox.maxLat());
-                ps.setDouble(3, bbox.minLon());
-                ps.setDouble(4, bbox.maxLon());
+                bbox.bind(ps, 1);
                 ps.setString(5, op);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -3064,16 +3119,7 @@ public final class OsmCacheDb {
      * kept: the answer may predate them.
      *
      * @param storedBefore only routes stored before this may be removed; see {@link #OVERPASS_LAG}
-     */
-    public static int reconcileRoutesInBbox(BBox bbox, Collection<ObjRef> presentRoutes, Instant storedBefore)
-        throws SQLException {
-        return reconcileRoutesInBbox(bbox, presentRoutes, storedBefore, null);
-    }
-
-    /**
-     * Does the same after a download of the routes of some modes only.
-     *
-     * @param modes the {@code route} values that were downloaded: other routes are kept; null for all
+     * @param modes the {@code route} values that were downloaded: other routes are kept
      */
     static int reconcileRoutesInBbox(BBox bbox, Collection<ObjRef> presentRoutes, Instant storedBefore,
         Set<String> modes) throws SQLException {
@@ -3092,26 +3138,20 @@ public final class OsmCacheDb {
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setTimestamp(1, Timestamp.from(storedBefore));
-                ps.setDouble(2, bbox.minLat());
-                ps.setDouble(3, bbox.maxLat());
-                ps.setDouble(4, bbox.minLon());
-                ps.setDouble(5, bbox.maxLon());
-                ps.setDouble(6, bbox.minLat());
-                ps.setDouble(7, bbox.maxLat());
-                ps.setDouble(8, bbox.minLon());
-                ps.setDouble(9, bbox.maxLon());
+                bbox.bind(ps, 2);
+                bbox.bind(ps, 6);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         ObjRef ref = new ObjRef("r", rs.getLong(1));
                         String mode = rs.getString(2);
-                        if (!present.contains(ref) && (modes == null || (mode != null && modes.contains(mode)))) {
+                        if (!present.contains(ref) && mode != null && modes.contains(mode)) {
                             stale.add(ref);
                         }
                     }
                 }
             }
         }
-        return removeRefs(stale);
+        return removeGone(stale);
     }
 
     /**
@@ -3146,10 +3186,7 @@ public final class OsmCacheDb {
             try (Connection conn = open()) {
                 Map<Long, List<CachedRouteStopMember>> membersByRoute = new HashMap<>();
                 try (PreparedStatement ps = conn.prepareStatement(membersSql)) {
-                    ps.setDouble(1, bbox.minLat());
-                    ps.setDouble(2, bbox.maxLat());
-                    ps.setDouble(3, bbox.minLon());
-                    ps.setDouble(4, bbox.maxLon());
+                    bbox.bind(ps, 1);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             long relId = rs.getLong(1);
@@ -3169,10 +3206,7 @@ public final class OsmCacheDb {
                 }
                 List<CachedRouteRow> out = new ArrayList<>();
                 try (PreparedStatement ps = conn.prepareStatement(routeSql)) {
-                    ps.setDouble(1, bbox.minLat());
-                    ps.setDouble(2, bbox.maxLat());
-                    ps.setDouble(3, bbox.minLon());
-                    ps.setDouble(4, bbox.maxLon());
+                    bbox.bind(ps, 1);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             long osmId = rs.getLong(1);

@@ -40,6 +40,17 @@ public record MappingArea(String name, BBox bounds, StopAreaStyle stopAreas, Lis
         return new MappingArea(name, bounds, style, feeds, profile);
     }
 
+    /** Returns a copy with everything that is different between the other two: the rest stays as it is here. */
+    MappingArea withChange(MappingArea before, MappingArea after) {
+        List<String> all = new ArrayList<>(feeds);
+        all.removeIf(f -> before.feeds.contains(f) && !after.feeds.contains(f));
+        after.feeds.stream().filter(f -> !before.feeds.contains(f) && !all.contains(f)).forEach(all::add);
+        return new MappingArea(after.name.equals(before.name) ? name : after.name,
+            after.bounds.equals(before.bounds) ? bounds : after.bounds,
+            after.stopAreas == before.stopAreas ? stopAreas : after.stopAreas, all,
+            after.profile.equals(before.profile) ? profile : after.profile);
+    }
+
     /** Returns a copy for which the feed with this profile is used too. */
     public MappingArea withFeed(String profileId) {
         if (feeds.contains(profileId)) {

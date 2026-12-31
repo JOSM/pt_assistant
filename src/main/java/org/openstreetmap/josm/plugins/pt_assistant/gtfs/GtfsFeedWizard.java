@@ -9,7 +9,6 @@ import java.awt.Dimension;
 import java.awt.GridBagLayout;
 import java.awt.Window;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -21,6 +20,7 @@ import javax.swing.JButton;
 import javax.swing.JCheckBox;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
+import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.JRadioButton;
 import javax.swing.JScrollPane;
@@ -32,6 +32,7 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.DefaultTableModel;
 
 import org.openstreetmap.josm.data.coor.LatLon;
+import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsFeedSetup.Source;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.stoparea.MappingArea;
@@ -40,6 +41,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.stoparea.StopAreaPanel;
 import org.openstreetmap.josm.plugins.pt_assistant.wizard.WizardDialog;
 import org.openstreetmap.josm.plugins.pt_assistant.wizard.WizardPage;
 import org.openstreetmap.josm.tools.GBC;
+import org.openstreetmap.josm.tools.Logging;
 
 /**
  * Sets up a GTFS feed: who runs it, what the reference of a stop is and in which tag it goes, and some more. What is
@@ -313,11 +315,13 @@ final class GtfsFeedWizard {
     /** Asks which stop_area relations the mapper wants. The answer goes for the place, so other feeds there share it. */
     private Optional<WizardPage> stopAreaPage() {
         String id = setup.base.getId();
+        MappingAreas.reload();
         MappingArea area = MappingAreas.ofFeed(id, setup.name, setup.survey.stops().stream().filter(GtfsStop::hasValidCoords)
             .map(s -> new LatLon(s.getLat(), s.getLon())).toList());
         if (area == null) {
             return Optional.empty();
         }
+        MappingArea before = MappingAreas.all().contains(area) ? area : null;
         StopAreaPanel panel = new StopAreaPanel(area.stopAreas() == null
             ? tr("This goes for the area of this feed, ''{0}'', also for other feeds there and for stops that no feed has.",
                 area.name())
@@ -328,18 +332,20 @@ final class GtfsFeedWizard {
             MappingArea chosen = area.withStopAreas(panel.chosen()).withFeed(id);
             if (chosen.stopAreas() != area.stopAreas() || !area.feeds().contains(id)) {
                 changes.add(new WizardPage.Change(tr("In the area ''{0}'': {1}", area.name(), chosen.stopAreas().describe()),
-                    () -> saveArea(chosen)));
+                    () -> saveArea(before, chosen)));
             }
             changes.addAll(panel.styleChanges());
             return changes;
         }));
     }
 
-    private static void saveArea(MappingArea area) {
+    private static void saveArea(MappingArea before, MappingArea area) {
         try {
-            MappingAreas.save(area.name(), area);
+            MappingAreas.save(before, area);
         } catch (IOException e) {
-            throw new UncheckedIOException(e);
+            Logging.warn(e);
+            JOptionPane.showMessageDialog(MainApplication.getMainFrame(),
+                tr("Could not save the settings of the area:\n{0}", e.getMessage()));
         }
     }
 
