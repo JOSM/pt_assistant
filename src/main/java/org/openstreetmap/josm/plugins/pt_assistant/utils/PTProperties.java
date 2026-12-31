@@ -30,6 +30,10 @@ public final class PTProperties {
     public static final BooleanProperty SHOW_GPX_OF_EDITOR =
         new BooleanProperty("pt_assistant.gpx.show-track-of-editor", true);
 
+    /** Whether the panel for stepping along a route appears above the map when a route is selected. */
+    public static final BooleanProperty SHOW_WAY_TRAVERSAL =
+        new BooleanProperty("pt_assistant.way-traversal.show-on-selection", true);
+
     public static void addViewChangeListener(Runnable listener) {
         if (listener != null) {
             VIEW_LISTENERS.add(listener);

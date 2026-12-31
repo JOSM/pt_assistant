@@ -95,7 +95,7 @@ public class RoutingHelperChoicePanel extends JPanel {
         this(journal == null ? infoText : null, journal == null ? variantOptions : Collections.emptyList(),
             journal == null ? actionOptions : Collections.emptyList());
         if (background != null) {
-            setBackground(background);
+            setBackground(ColorPalette.forLookAndFeel(background));
         }
         if (journal == null) {
             return;
@@ -219,7 +219,7 @@ public class RoutingHelperChoicePanel extends JPanel {
 
     public RoutingHelperChoicePanel(String infoText, List<ChoiceOption> variantOptions, List<ChoiceOption> actionOptions) {
         journalListener = this::journalChanged;
-        setBackground(ColorPalette.ROUTING_HELPER_BACKGROUND);
+        setBackground(ColorPalette.forLookAndFeel(ColorPalette.ROUTING_HELPER_BACKGROUND));
 
         if (infoText != null && !infoText.isBlank()) {
             setLayout(new BoxLayout(this, BoxLayout.Y_AXIS));
