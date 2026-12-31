@@ -6,9 +6,11 @@ import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -31,7 +33,6 @@ import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.gui.progress.ProgressMonitor;
 import org.openstreetmap.josm.gui.util.GuiHelper;
-import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPlugin;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.IncompleteMembersDownloadRunnable;
 import org.openstreetmap.josm.plugins.pt_assistant.data.BothDirections;
 import org.openstreetmap.josm.plugins.pt_assistant.data.LastStopTurn;
@@ -418,11 +419,13 @@ public class PTAssistantValidatorTest extends Test {
         SegmentChecker.modifyStopByStopErrorMessages();
 
         // add the stop-by-stop errors with modified messages:
+        Map<TestError, PTRouteSegment> found = new HashMap<>();
         for (Entry<TestError.Builder, PTRouteSegment> entry : SegmentChecker.wrongSegmentBuilders.entrySet()) {
             TestError error = entry.getKey().build();
-            SegmentChecker.wrongSegments.put(error, entry.getValue());
+            found.put(error, entry.getValue());
             this.errors.add(error);
         }
+        SegmentChecker.keepForFixes(found);
 
         loadedGpxTracks = List.of();
         loadedGtfsReferences = List.of();
@@ -494,9 +497,6 @@ public class PTAssistantValidatorTest extends Test {
             Relation relationToBeFixed = (Relation) testError.getPrimitives().iterator().next();
             PTAssistantLayerManager.PTLM.getLayer().repaint(relationToBeFixed);
         }
-
-        // reset the last fix:
-        PTAssistantPlugin.setLastFix(null);
 
         List<Command> commands = new ArrayList<>();
 
