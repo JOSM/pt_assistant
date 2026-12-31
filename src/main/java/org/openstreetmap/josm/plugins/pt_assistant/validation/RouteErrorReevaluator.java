@@ -94,6 +94,9 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
                 PTAssistantValidatorTest.ERROR_CODE_END_STOP_WAY),
             error -> List.of(error.getCode(), new HashSet<Object>(error.getHighlighted())),
             RouteErrorReevaluator::endStopErrors),
+        // a last stop that the route passes on the other side of the road
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_LAST_STOP_TURN), TestError::getCode,
+            route -> PTAssistantValidatorTest.lastStopTurnErrors(new PTAssistantValidatorTest(), route)),
         // a way that does not suit the route type, or is under construction, told by the way
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE, PTAssistantValidatorTest.ERROR_CODE_CONSTRUCTION),
             error -> List.of(error.getCode(), new HashSet<Object>(error.getHighlighted())),

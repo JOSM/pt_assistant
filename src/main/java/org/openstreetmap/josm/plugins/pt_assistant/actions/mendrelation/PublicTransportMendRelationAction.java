@@ -103,6 +103,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.ConvertToV2Action;
 import org.openstreetmap.josm.plugins.pt_assistant.data.BothDirections;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
+import org.openstreetmap.josm.plugins.pt_assistant.data.LastStopTurn;
 import org.openstreetmap.josm.plugins.pt_assistant.data.TurningLoop;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWaysTab;
@@ -425,6 +426,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             currentIndex = 0;
             downloadedFrontiers.clear();
             loopsAsked.clear();
+            turnOffer = null;
+            turnDownloaded = false;
             mendedWays.clear();
             mendedWays.addAll(repairedBefore);
             previewSources.clear();
@@ -2696,6 +2699,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     void callNextWay(int i) {
+        turnOffer = null;
         Logging.debug("callNextWay(" + i + ")");
         showInEditor(i);
         downloadCounter++;
@@ -2721,7 +2725,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             // find the next index in members which is a way
             int j = getNextWayIndex(i);
             if (j >= members.size()) {
-                deleteExtraWays();
+                turnForLastStop(i, this::deleteExtraWays);
                 return;
             }
 
@@ -2730,8 +2734,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             RelationMember lastStop = lastStopReached(i, j);
             if (lastStop != null) {
                 List<Way> left = StopLegConnector.routeWays(members.subList(j, members.size()));
-                finish(tr("it reached the last stop, {0}. Further down the list, not connected to it: {1}",
-                    stopName(lastStop), names(left)));
+                turnForLastStop(i, () -> finish(tr("it reached the last stop, {0}. Further down the list, not connected "
+                    + "to it: {1}", stopName(lastStop), names(left))));
                 return;
             }
 
@@ -2740,7 +2744,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 way = members.get(i).getWay();
                 j = getNextWayIndex(i);
                 if (j >= members.size()) {
-                    deleteExtraWays();
+                    turnForLastStop(i, this::deleteExtraWays);
                     return;
                 }
                 this.wayToReachAfterGap = members.get(j).getWay();
@@ -3082,6 +3086,67 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         StopAdjacency.Result beside = StopAdjacency.of(last.getMember());
         return beside != null && beside.chosen().contains(white) ? last : null;
+    }
+
+    /**
+     * The ways offered to turn around for the last stop.
+     *
+     * @param ways the ways
+     * @param end what ends the run
+     */
+    private record TurnOffer(List<Way> ways, Runnable end) {
+    }
+
+    /** The ways to turn around for the last stop that are offered now, or null. */
+    private TurnOffer turnOffer;
+    /** Whether the roads around the last stop were downloaded to find a way to turn. */
+    private boolean turnDownloaded;
+
+    /**
+     * Offers the ways to turn around when the route has come to its last stop on the other side of the road, and ends
+     * the run if it does not have to turn, or no way to do so is loaded.
+     *
+     * @param i the index of the last way of the route
+     * @param end what ends the run
+     */
+    private void turnForLastStop(int i, Runnable end) {
+        LastStopTurn turn = abort || partTo != null || relation.getDataSet() == null ? null
+            : LastStopTurn.of(relation, members, StopLegConnector.routeWays(members.subList(0, i + 1))).orElse(null);
+        if (turn != null && turn.missing().isEmpty() && onFly && !turnDownloaded) {
+            turnDownloaded = true;
+            String label = tr("Roads around the last stop");
+            noteDownload(label, 1, false, () -> tr("the route passes this stop on the other side of the road, and no way "
+                + "to turn around is loaded"));
+            downloadBounds(boxesAround(List.of(turn.position()), LastStopTurn.MAX_METRES / 2), label,
+                () -> turnForLastStop(i, end));
+            return;
+        }
+        if (turn == null || turn.missing().isEmpty()) {
+            end.run();
+            return;
+        }
+        currentIndex = i;
+        currentWay = members.get(i).getWay();
+        if (wayToReachAfterGap == null) {
+            wayToReachAfterGap = currentWay; // a route of one way: going back along it asks for the next one
+        }
+        turnOffer = new TurnOffer(turn.missing(), end);
+        journal().reasonedOnce(HelperJournal.Kind.DECISION, () -> tr("The last stop, {0}, is on the other side of the road: "
+            + "the route has to turn around to get to it", turn.platform().getDisplayName(DefaultNameFormatter.getInstance())));
+        displayFixVariantsWithOverlappingWays(List.of(turn.missing()));
+    }
+
+    /** Adds the ways to turn around for the last stop if the mapper chose them, and ends the run. */
+    private void takeTurn(TurnOffer offer, boolean taken) {
+        if (taken) {
+            because(HelperJournal.BY_MAPPER);
+            addNewWays(offer.ways(), currentIndex);
+            because(null);
+            mendedWays.add(currentWay);
+            mendedWays.addAll(offer.ways());
+            save();
+        }
+        offer.end().run();
     }
 
     void deleteExtraWays() {
@@ -3560,10 +3625,15 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return label == null ? donorBadge(choice) : " \u00b7 " + label;
     }
 
+    /** Returns the way of the route that the proposals lead to; null at the end of the route. */
+    private Way greyWay() {
+        return turnOffer == null ? wayToReachAfterGap : null;
+    }
+
     /** Returns the way that a choice leads to: the next way of the route, or the one the long stretch ends at. */
     private Way endOf(List<Way> choice) {
         return stretchOffer != null && choice.equals(stretchOffer.ways()) ? members.get(stretchOffer.target()).getWay()
-            : wayToReachAfterGap;
+            : greyWay();
     }
 
     /** Puts the ways of the stretch after the white way, in place of the route's ways up to where it ends. */
@@ -4253,7 +4323,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
         Way white = currentWay != null ? currentWay
             : currentIndex >= 0 && currentIndex < members.size() ? members.get(currentIndex).getWay() : null;
-        Bounds view = proposalView(white, wayToReachAfterGap, currentNode, variants);
+        Bounds view = proposalView(white, greyWay(), currentNode, variants);
         if (view != null && MainApplication.isDisplayingMapView() && MainApplication.getMap() != null) {
             MainApplication.getMap().mapView.zoomTo(view);
         } else {
@@ -4928,6 +4998,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     void backtrackCurrentEdge() {
         stretchOffer = null;
+        turnOffer = null;
         // going back along the way means looking at the roads that leave it: all of them have to be loaded
         if (parentsDownloaded == null) {
             parentsDownloaded = new HashSet<>();
@@ -5881,7 +5952,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         // display the fix variants:
         temporaryLayer = MendRelationOverlay.proposalsLayer(proposals, DrivingSide.isLeftHand(relation),
-            this::findCurrentEdge, () -> wayToReachAfterGap, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
+            this::findCurrentEdge, this::greyWay, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
         MainApplication.getMap().mapView.addTemporaryLayer(temporaryLayer);
 
         List<List<Way>> candidates = fixVariants.stream().limit(5).toList();
@@ -6534,6 +6605,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     void getNextWayAfterSelection(List<Way> ways) {
         if (followStopChanges() == null && ways != null) {
             stopOutOfStepWithEditor();
+            return;
+        }
+        TurnOffer turn = turnOffer;
+        turnOffer = null;
+        if (turn != null && (ways == null || ways.equals(turn.ways()))) {
+            takeTurn(turn, ways != null);
             return;
         }
         PullUp move = pullUpOffer;
