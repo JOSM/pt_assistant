@@ -187,7 +187,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     Node previousCurrentNode = null;
     AbstractMapViewPaintable temporaryLayer = null;
     /** The listener for the keys of the choices that are shown, or that were shown last. */
-    private KeyListener choiceKeys;
+    KeyListener choiceKeys;
     /** Whether the relation editor was closed: from then on the helper shows nothing any more. */
     private boolean editorClosed;
     String notice = null;
@@ -6399,7 +6399,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
      * @param split makes the command, once the members are saved; it can be null
      * @return the command, which was carried out
      */
-    final SplitWayCommand splitMember(Supplier<SplitWayCommand> split) {
+    SplitWayCommand splitMember(Supplier<SplitWayCommand> split) {
         save();
         boolean inStep = inStepWithEditor();
         List<RelationMember> rows = editorRows();

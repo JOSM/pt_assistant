@@ -46,11 +46,7 @@ final class WayBackFinder {
         }
 
         double length() {
-            double sum = 0;
-            for (int i = 1; i < nodes.size(); i++) {
-                sum += nodes.get(i - 1).greatCircleDistance(nodes.get(i));
-            }
-            return sum;
+            return ProposalLines.length(nodes);
         }
 
         private boolean goesOnIn(Piece next) {
@@ -182,6 +178,13 @@ final class WayBackFinder {
         }
         found.sort(Comparator.comparingDouble(WayBackFinder::length));
         return found;
+    }
+
+    /** Returns the nodes of a path. */
+    static List<Node> nodes(List<Piece> path) {
+        List<Node> nodes = new ArrayList<>();
+        path.forEach(p -> nodes.addAll(nodes.isEmpty() ? p.nodes() : p.nodes().subList(1, p.nodes().size())));
+        return nodes;
     }
 
     static double length(List<Piece> path) {

@@ -4,6 +4,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.event.KeyEvent;
@@ -14,10 +15,13 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.function.IntConsumer;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.command.ChangeMembersCommand;
+import org.openstreetmap.josm.command.SplitWayCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
@@ -65,17 +69,17 @@ class BicycleWayBackTest {
         private int ended;
         private boolean paused;
         private boolean onMap;
+        private int splitsAllowed;
 
         Helper() {
             super(null);
         }
 
         @Override
-        void ask(String text, List<Way> white, List<List<Piece>> offered, List<String> labels, IntConsumer onChoice,
+        void ask(String text, List<Way> white, List<List<Piece>> offered, IntConsumer onChoice,
                 List<ChoiceOption> others) {
-            assertEquals(offered.size(), labels.size());
             if (onMap) {
-                super.ask(text, white, offered, labels, onChoice, others);
+                super.ask(text, white, offered, onChoice, others);
             }
             question = text;
             paths = offered;
@@ -96,7 +100,22 @@ class BicycleWayBackTest {
 
         @Override
         public void save() {
-            memberTableModel.applyToRelation(relation);
+            Relation edited = new Relation(relation);
+            memberTableModel.applyToRelation(edited);
+            if (!edited.getMembers().equals(relation.getMembers())) {
+                UndoRedoHandler.getInstance().add(new ChangeMembersCommand(relation, edited.getMembers()));
+            }
+            edited.setMembers(null);
+        }
+
+        @Override
+        void reloadEditor() {
+            memberTableModel.populate(relation);
+        }
+
+        @Override
+        SplitWayCommand splitMember(Supplier<SplitWayCommand> split) {
+            return splitsAllowed-- > 0 ? super.splitMember(split) : null;
         }
 
         @Override
@@ -154,6 +173,7 @@ class BicycleWayBackTest {
         h.connectionTypeCalculator = new WayConnectionTypeCalculator();
         h.links = h.connectionTypeCalculator.updateLinks(h.members);
         h.downloaded = new ArrayList<>();
+        h.splitsAllowed = Integer.MAX_VALUE;
         RoutingHelperHarness.set(h, "pendingSplitParts", new ArrayList<Way>());
         RoutingHelperHarness.set(h, "mendedWays", new LinkedHashSet<Way>());
         RoutingHelperHarness.set(h, "previewSources", new HashMap<Way, Way>());
@@ -276,12 +296,30 @@ class BicycleWayBackTest {
     }
 
     @Test
-    void theMapperIsNotAskedAgain() {
+    void theHelperAsksAgainAfterTheNextWayOrAtTheEnd() {
+        // Veert is the last way of the route
         h.callNextWay(LAST_THERE);
         h.press('N');
+        assertEquals(1, h.ended, "the walk goes on");
+        h.callNextWay(LAST_THERE);
+        assertEquals(2, h.ended, "it does not ask at the same place again");
+        h.currentIndex = LAST_THERE + 1;
+        h.callNextWay(LAST_THERE + 1);
+
+        assertTrue(h.question.startsWith("The route ends here"), h.question);
+        assertFalse(h.journal().isFinished());
+        h.press('N');
+        assertTrue(h.journal().isFinished());
+    }
+
+    @Test
+    void theQuestionCanWaitUntilTheEndOfTheRoute() {
+        h.callNextWay(LAST_THERE);
+        h.press('E');
         assertEquals(1, h.ended);
-        h.callNextWay(h.currentIndex);
-        assertEquals(2, h.ended);
+        h.currentIndex = LAST_THERE + 1;
+        h.callNextWay(LAST_THERE + 1);
+        assertTrue(h.question.startsWith("The route ends here"), h.question);
     }
 
     @Test
@@ -309,18 +347,24 @@ class BicycleWayBackTest {
     }
 
     @Test
-    void roadsAreDownloadedWhereTheyMayBeMissing() throws Exception {
+    void aRoadThatWasMissingIsDownloadedAndProposed() throws Exception {
         h.onFly = true;
         RoutingHelperHarness.set(data, "dataSources", new java.util.concurrent.CopyOnWriteArrayList<>());
+        Way street = way(BACK_STREET);
+        List<Node> nodes = street.getNodes();
+        data.removePrimitive(street);
         h.callNextWay(LAST_THERE);
         h.press(WayBack.KEY);
 
-        assertFalse(h.downloaded.isEmpty());
-        assertEquals(new HashSet<>(h.downloaded).size(), h.downloaded.size());
+        assertNull(h.question, "it downloads first");
+        assertTrue(h.downloaded.contains(nodes.get(0)), "at the end of the missing street");
+        street.setNodes(nodes);
+        data.addPrimitive(street);
         for (int i = 0; i < 20 && h.question == null; i++) {
             h.afterDownload.run();
         }
-        assertEquals("Which way do people ride back?", h.question);
+        h.choose(withStreet());
+        assertEquals(repaired, route.getMembers());
         assertEquals(new HashSet<>(h.downloaded).size(), h.downloaded.size(), "no place is asked for twice");
     }
 
@@ -340,47 +384,208 @@ class BicycleWayBackTest {
         assertEquals(repaired, route.getMembers());
     }
 
-    @Test
-    void aWayThatIsOnlyTakenForAPartIsSplit() throws Exception {
-        // the last way there and the street after it are one way, and people ride back through it for a part
-        Relation loop = new Relation();
-        loop.put("type", "route");
-        loop.put("route", "bicycle");
-        DataSet ds = new DataSet();
-        Node a = node(ds, 50, 4);
-        Node b = node(ds, 50, 4.001);
-        Node c = node(ds, 50, 4.002);
-        Node d = node(ds, 50, 4.003);
-        Node side = node(ds, 50.0005, 4.002);
-        Node e = node(ds, 50, 4.004);
-        Way first = way(ds, a, b, c);
-        Way oneway = way(ds, c, d);
-        oneway.put("oneway", "yes");
-        Way last = way(ds, d, e);
-        Way around = way(ds, d, side, b);
-        List.of(first, oneway, last).forEach(w -> loop.addMember(new RelationMember("", w)));
-        ds.addPrimitive(loop);
+    /** Starts the helper on another route, whose members have no role; {@code last} is the last way of the way there. */
+    private void helperOn(DataSet ds, int last, Way... ways) throws Exception {
+        Relation other = new Relation();
+        other.put("type", "route");
+        other.put("route", "bicycle");
+        List.of(ways).forEach(w -> other.addMember(new RelationMember("", w)));
+        ds.addPrimitive(other);
         data = ds;
-        route = loop;
+        route = other;
         helper();
-        h.currentIndex = 1;
+        h.currentIndex = last;
+    }
+
+    private static Way oneway(DataSet ds, Node... nodes) {
+        Way way = way(ds, nodes);
+        way.put("oneway", "yes");
+        return way;
+    }
+
+    /** What the relation editor does when the relation changes: it reads the members again. */
+    private void whileTheEditorFollows(Runnable work) {
         UndoRedoHandler.CommandQueueListener editor = (undo, redo) -> h.memberTableModel.populate(route);
         UndoRedoHandler.getInstance().addCommandQueueListener(editor);
         try {
+            work.run();
+        } finally {
+            UndoRedoHandler.getInstance().removeCommandQueueListener(editor);
+        }
+    }
+
+    private List<List<Node>> nodesOfRoute() {
+        return route.getMembers().stream().map(m -> m.getWay().getNodes()).toList();
+    }
+
+    private List<String> roles() {
+        return route.getMembers().stream().map(RelationMember::getRole).toList();
+    }
+
+    private final DataSet small = new DataSet();
+    private final Node a = node(small, 50, 4);
+    private final Node b = node(small, 50, 4.001);
+    private final Node c = node(small, 50, 4.002);
+    private final Node d = node(small, 50, 4.003);
+    private final Node e = node(small, 50, 4.004);
+    private final Node side = node(small, 50.0005, 4.002);
+
+    @Test
+    void aWayThatIsOnlyTakenForAPartIsSplit() throws Exception {
+        Way around = way(small, d, side, b);
+        helperOn(small, 1, way(small, a, b, c), oneway(small, c, d), way(small, d, e));
+        whileTheEditorFollows(() -> {
             h.callNextWay(1);
             h.press(WayBack.KEY);
             assertEquals(1, h.paths.size());
             h.choose(0);
-        } finally {
-            UndoRedoHandler.getInstance().removeCommandQueueListener(editor);
-        }
+        });
 
-        List<RelationMember> now = route.getMembers();
-        assertEquals(List.of(List.of(a, b), List.of(b, c), List.of(c, d), List.of(d, side, b), List.of(d, e)),
-            now.stream().map(m -> m.getWay().getNodes()).toList());
-        assertEquals(List.of("", "forward", "forward", "forward", ""), now.stream().map(RelationMember::getRole).toList());
-        assertEquals(around, now.get(3).getWay());
-        assertEquals(now, h.members);
+        assertEquals(List.of(List.of(a, b), List.of(b, c), List.of(c, d), List.of(d, side, b), List.of(d, e)), nodesOfRoute());
+        assertEquals(List.of("", "forward", "forward", "forward", ""), roles());
+        assertEquals(around, route.getMember(3).getWay());
+        assertEquals(route.getMembers(), h.members);
+    }
+
+    @Test
+    void theWayBackIsUndone() throws Exception {
+        way(small, d, side, b);
+        helperOn(small, 1, way(small, a, b, c), oneway(small, c, d), way(small, d, e));
+        List<RelationMember> before = route.getMembers();
+        int ways = small.getWays().size();
+        whileTheEditorFollows(() -> {
+            h.callNextWay(1);
+            h.press(WayBack.KEY);
+            h.choose(0);
+            assertEquals(5, route.getMembersCount());
+            UndoRedoHandler.getInstance().undo(UndoRedoHandler.getInstance().getUndoCommands().size());
+        });
+
+        assertEquals(before, route.getMembers());
+        assertEquals(List.of(List.of(a, b, c), List.of(c, d), List.of(d, e)), nodesOfRoute());
+        assertEquals(ways, small.getWays().stream().filter(w -> !w.isDeleted()).count());
+    }
+
+    @Test
+    void nothingChangesWhenAWayCannotBeSplit() throws Exception {
+        // the street of the way back goes on behind both places where it meets the route
+        way(small, node(small, 50.0004, 4.0035), d, side, b, node(small, 50.0004, 4.0005));
+        helperOn(small, 1, way(small, a, b, c), oneway(small, c, d), way(small, d, e));
+        List<RelationMember> before = route.getMembers();
+        h.splitsAllowed = 1;
+        whileTheEditorFollows(() -> {
+            h.callNextWay(1);
+            h.press(WayBack.KEY);
+            h.choose(0);
+        });
+
+        assertTrue(h.question.startsWith("A way could not be split"), h.question);
+        assertEquals(before, route.getMembers());
+        assertEquals(List.of(List.of(a, b, c), List.of(c, d), List.of(d, e)), nodesOfRoute());
+        assertEquals(before, h.members);
+    }
+
+    @Test
+    void aWayThatTheRouteUsesTwiceIsNotSplit() throws Exception {
+        way(small, d, side, b);
+        Way twice = way(small, a, b, c);
+        Way last = way(small, d, e);
+        helperOn(small, 1, twice, oneway(small, c, d), last, way(small, e, node(small, 50.002, 4.002), a), twice);
+        way(small, side, a);
+        h.callNextWay(1);
+        h.press(WayBack.KEY);
+        h.choose(0);
+
+        assertEquals(2, route.getMembers().stream().filter(m -> m.getMember().equals(twice)).count());
+        assertEquals(List.of(a, b, c), twice.getNodes());
+    }
+
+    @Test
+    void theDirectionsPartBeforeARoundabout() throws Exception {
+        Node east = node(small, 50, 4.0025);
+        Node south = node(small, 49.9998, 4.0022);
+        Way ring = way(small, c, south, east, node(small, 50.0002, 4.0022), c);
+        ring.put("junction", "roundabout");
+        Way first = way(small, a, b);
+        Way in = oneway(small, b, c);
+        Way out = oneway(small, east, d);
+        Way last = way(small, d, e);
+        Way around = way(small, d, side, b);
+        helperOn(small, 3, first, in, ring, out, last);
+        h.callNextWay(3);
+        assertEquals("People ride both ways along them", h.actions.get(1).label(), "both oneway streets");
+        h.press(WayBack.KEY);
+        h.choose(0);
+
+        assertEquals(List.of(new RelationMember("", first), new RelationMember("forward", in), new RelationMember("forward", ring),
+            new RelationMember("forward", out), new RelationMember("forward", around), new RelationMember("", last)), route.getMembers());
+        assertEquals(List.of(), problems());
+    }
+
+    @Test
+    void bothDirectionsUseTheRoundabout() throws Exception {
+        Node east = node(small, 50, 4.0025);
+        Node south = node(small, 49.9998, 4.0022);
+        Node north = node(small, 50.0002, 4.0022);
+        Way ring = way(small, c, south, east, north, c);
+        ring.put("junction", "roundabout");
+        Way first = way(small, a, b);
+        Way in = oneway(small, b, c);
+        Way out = oneway(small, east, d);
+        Way last = way(small, d, e);
+        Way backIn = oneway(small, d, north);
+        Way backOut = oneway(small, south, b);
+        helperOn(small, 3, first, in, ring, out, last);
+        h.callNextWay(3);
+        h.press(WayBack.KEY);
+        h.choose(0);
+
+        assertEquals(List.of(new RelationMember("", first), new RelationMember("forward", in), new RelationMember("forward", backOut),
+            new RelationMember("", ring), new RelationMember("forward", out), new RelationMember("forward", backIn),
+            new RelationMember("", last)), route.getMembers());
+        assertEquals(List.of(), problems());
+        assertEquals(5, ring.getNodesCount(), "the ring is not split");
+    }
+
+    private List<Integer> problems() {
+        ThereAndBack read = ThereAndBack.of(route, route.getMembers());
+        return IntStream.range(0, route.getMembersCount()).filter(i -> !read.problems(i).isEmpty()).boxed().toList();
+    }
+
+    /** The mapper adds a way back, while the route has a gap after it. */
+    private List<RelationMember> wayBackBeforeAGap() throws Exception {
+        way(small, d, side, b);
+        Way far = way(small, node(small, 50, 4.01), node(small, 50, 4.011));
+        helperOn(small, 2, way(small, a, b), way(small, b, c), oneway(small, c, d), far);
+        List<RelationMember> before = route.getMembers();
+        h.callNextWay(0);
+        h.currentIndex = 2;
+        h.currentNode = d;
+        h.choicesOfMode().get(0).onSelect().run();
+        h.choose(0);
+        assertEquals(List.of("", "forward", "forward", "forward", ""), roles());
+        assertEquals(h.members.get(h.currentIndex).getWay(), h.currentWay, "the white way is the current member");
+        assertTrue(h.currentWay.isFirstLastNode(d), "it touches the place where the route goes on");
+        return before;
+    }
+
+    @Test
+    void removeTakesTheWholeWayBackAway() throws Exception {
+        List<RelationMember> before = wayBackBeforeAGap();
+        h.removeCurrentEdge();
+        assertEquals(before, route.getMembers());
+        assertEquals(2, h.currentIndex);
+
+        // and then the last way of the way there, as before
+        h.removeCurrentEdge();
+        assertEquals(before.size() - 1, route.getMembersCount());
+    }
+
+    @Test
+    void backtrackTakesTheWholeWayBackAway() throws Exception {
+        List<RelationMember> before = wayBackBeforeAGap();
+        h.backtrackCurrentEdge();
+        assertEquals(before, route.getMembers());
     }
 
     private static Node node(DataSet ds, double lat, double lon) {
@@ -395,5 +600,19 @@ class BicycleWayBackTest {
         way.put("highway", "residential");
         ds.addPrimitive(way);
         return way;
+    }
+
+    @Test
+    void aCircleOfARouteThatIsRiddenOneWayRoundKeepsItsOrder() throws Exception {
+        Way closing = way(small, d, side, b);
+        helperOn(small, 0, way(small, a, b), way(small, b, c), way(small, c, d), closing, way(small, d, e));
+        route.put("roundtrip", "yes");
+        List<RelationMember> before = route.getMembers();
+        assertFalse(h.closeCircle(3, b));
+        assertEquals(before, route.getMembers());
+
+        route.remove("roundtrip");
+        assertTrue(h.closeCircle(3, b));
+        assertEquals(List.of("", "forward", "forward", "forward", ""), roles());
     }
 }

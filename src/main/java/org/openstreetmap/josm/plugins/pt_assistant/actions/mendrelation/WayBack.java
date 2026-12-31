@@ -30,6 +30,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /**
  * Adds the way back to a bicycle route, from the place where both directions use the same street again. The mapper
@@ -63,6 +64,10 @@ final class WayBack {
 
         private boolean isOneDirection(Step step) {
             return !bothWays.contains(step.way()) && ThereAndBack.isAgainstOneway(new Step(step.way(), step.to()));
+        }
+
+        Way lastWay() {
+            return steps.get(steps.size() - 1).way();
         }
 
         /** Returns the last place. */
@@ -110,6 +115,9 @@ final class WayBack {
             .filter(i -> i < there.first() || i >= there.first() + there.steps().size())
             .mapToObj(i -> helper.members.get(i).getWay()).collect(Collectors.toSet());
         Set<Node> targets = there.targets();
+        // a way that the route uses in another place as well is not split
+        there.steps().stream().map(Step::way).filter(w -> elsewhere.contains(w) && !isRing(w))
+            .forEach(w -> targets.removeIf(n -> w.containsNode(n) && !w.isFirstLastNode(n)));
         if (there.oneDirection().isEmpty()) {
             // another way back than the way there
             there.steps().forEach(s -> elsewhere.add(s.way()));
@@ -132,23 +140,42 @@ final class WayBack {
         }
         Way way = members.get(last).getWay();
         Way previous = last > 0 && isPlain(members.get(last - 1)) ? members.get(last - 1).getWay() : null;
-        boolean first = previous != null && previous.isFirstLastNode(way.firstNode());
-        boolean second = previous != null && previous.isFirstLastNode(way.lastNode());
-        Node to = first != second ? first ? way.lastNode() : way.firstNode()
-            : end != null && way.isFirstLastNode(end) ? end : endThatGoesOn(members, last, way);
+        boolean first = previous != null && touches(previous, way.firstNode());
+        boolean second = previous != null && touches(previous, way.lastNode());
+        Node to = !isRing(way) && first != second ? first ? way.lastNode() : way.firstNode()
+            : end != null && touches(way, end) ? end : endThatGoesOn(members, last, way);
         List<Step> steps = new ArrayList<>();
         int i = last;
-        while (i >= 0 && isPlain(members.get(i)) && members.get(i).getWay().isFirstLastNode(to)) {
+        while (i >= 0 && isPlain(members.get(i)) && touches(members.get(i).getWay(), to)) {
             Way w = members.get(i).getWay();
-            Node from = to.equals(w.firstNode()) ? w.lastNode() : w.firstNode();
-            steps.add(0, new Step(w, from));
+            Node from = isRing(w) ? entryOfRing(members, i, to) : WayUtils.getOtherNode(w, to);
+            steps.add(0, new Step(w, from, to));
             to = from;
             i--;
         }
         return new Stretch(i + 1, steps, bothWays);
     }
 
+    private static boolean isRing(Way way) {
+        return WayUtils.isNonSplitRoundAbout(way);
+    }
+
+    /** Returns whether a way can be left or entered at a node. */
+    private static boolean touches(Way way, Node node) {
+        return isRing(way) ? way.containsNode(node) : way.isFirstLastNode(node);
+    }
+
+    /** Returns where the way before a ring reaches it; the place where the ring is left if there is none. */
+    private static Node entryOfRing(List<RelationMember> members, int ring, Node exit) {
+        return ring == 0 || !isPlain(members.get(ring - 1)) ? exit : members.get(ring).getWay().getNodes().stream()
+            .filter(n -> touches(members.get(ring - 1).getWay(), n)).findFirst().orElse(exit);
+    }
+
     private static Node endThatGoesOn(List<RelationMember> members, int last, Way way) {
+        if (isRing(way)) {
+            return last + 1 == members.size() ? way.firstNode() : way.getNodes().stream()
+                .filter(n -> touches(members.get(last + 1).getWay(), n)).findFirst().orElse(way.firstNode());
+        }
         boolean atFirst = last + 1 < members.size() && members.get(last + 1).getWay().isFirstLastNode(way.firstNode())
             && !members.get(last + 1).getWay().isFirstLastNode(way.lastNode());
         return atFirst ? way.firstNode() : way.lastNode();
@@ -156,7 +183,7 @@ final class WayBack {
 
     private static boolean isPlain(RelationMember member) {
         return member.isWay() && member.getRole().isEmpty() && member.getWay().isUsable() && member.getWay().getNodesCount() > 1
-            && !member.getWay().isClosed();
+            && (!member.getWay().isClosed() || isRing(member.getWay()));
     }
 
     // ------------------------------------------------------------------ the proposals
@@ -177,18 +204,19 @@ final class WayBack {
         actions.add(new ChoiceOption('\u238B', tr("Cancel"), null, cancelled));
         helper.ask(found.isEmpty() ? tr("No way back was found that respects the oneway streets.")
                 : tr("Which way do people ride back?"), lastWay(),
-            found, found.stream().map(WayBack::label).toList(), number -> finish(found.get(number)), actions);
+            found, number -> finish(found.get(number)), actions);
     }
 
     private List<Way> lastWay() {
-        return List.of(there.steps().get(there.steps().size() - 1).way());
+        return List.of(there.lastWay());
     }
 
     private static boolean isNumeric() {
         return PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
     }
 
-    private static String label(List<Piece> path) {
+    /** Returns the text for a path that can be chosen. */
+    static String label(List<Piece> path) {
         return RoutingHelperChoicePanel.describeWays(path.stream().map(Piece::way).distinct().toList()) + " \u00b7 "
             + SystemOfMeasurement.getSystemOfMeasurement().getDistText(WayBackFinder.length(path));
     }
@@ -235,7 +263,7 @@ final class WayBack {
         helper.ask(offered.isEmpty() ? tr("People cannot ride on from here. Undo the last choice.")
                 : tr("Draw the way back in the direction in which people ride. It is ready when it meets the way there."),
             path.isEmpty() ? lastWay() : path.stream().map(Piece::way).toList(),
-            offered.stream().map(List::of).toList(), offered.stream().map(p -> label(List.of(p))).toList(), number -> {
+            offered.stream().map(List::of).toList(), number -> {
                 drawn.add(new ArrayList<>(List.of(offered.get(number))));
                 draw();
             }, actions);
@@ -261,7 +289,7 @@ final class WayBack {
         Map<Way, List<Way>> parts = split(back);
         if (parts == null) {
             helper.undoSplits(before);
-            helper.ask(tr("A way could not be split where the way back leaves it."), lastWay(), List.of(), List.of(),
+            helper.ask(tr("A way could not be split where the way back leaves it."), lastWay(), List.of(),
                 number -> { }, List.of(
                 new ChoiceOption('\u238B', tr("Cancel"), null, cancelled)));
             return;
@@ -273,16 +301,27 @@ final class WayBack {
         // the ways before the place where the directions part stay as they are
         Node part = back.get(back.size() - 1).to();
         int same = 0;
-        while (!stepsThere.get(same).from().equals(part)) {
+        while (!stepsThere.get(same).from().equals(part) && !isOnRing(stepsThere.get(same), part)) {
+            same++;
+        }
+        if (isOnRing(stepsThere.get(same), part)) {
+            // both directions use the ring where they part
             same++;
         }
         List<RelationMember> stretch = new ArrayList<>(stepsThere.subList(0, same).stream()
             .map(s -> new RelationMember("", s.way())).toList());
         stretch.addAll(ThereAndBack.arrange(stepsThere.subList(same, stepsThere.size()), stepsBack));
-        helper.replaceStretch(there, stretch, end);
+        helper.replaceStretch(there, stretch, end, stepsThere.stream().map(Step::way).toList());
+    }
+
+    private static boolean isOnRing(Step step, Node node) {
+        return isRing(step.way()) && step.way().containsNode(node);
     }
 
     private static Piece whole(Step step) {
+        if (isRing(step.way())) {
+            return new Piece(step.way(), List.of(step.from(), step.to()));
+        }
         List<Node> nodes = step.way().getNodes();
         if (!nodes.get(0).equals(step.from())) {
             Collections.reverse(nodes);
@@ -318,13 +357,16 @@ final class WayBack {
     }
 
     private static void addPlace(Map<Way, Set<Node>> places, Way way, Node node) {
-        if (way.containsNode(node) && (way.isClosed() || !way.isFirstLastNode(node))) {
+        if (!isRing(way) && way.containsNode(node) && (way.isClosed() || !way.isFirstLastNode(node))) {
             places.computeIfAbsent(way, w -> new LinkedHashSet<>()).add(node);
         }
     }
 
     /** Returns the parts of a way that lie on a path along it, in the order of the path. */
     private static List<Step> steps(Piece piece, Map<Way, List<Way>> parts) {
+        if (isRing(piece.way())) {
+            return List.of(new Step(piece.way(), piece.from(), piece.to()));
+        }
         List<Node> path = piece.nodes();
         return parts.getOrDefault(piece.way(), List.of(piece.way())).stream().filter(p -> path.containsAll(p.getNodes()))
             .sorted(Comparator.comparingInt(p -> Math.min(path.indexOf(p.firstNode()), path.indexOf(p.lastNode()))))
@@ -336,9 +378,9 @@ final class WayBack {
         List<Way> ways = stretch == null ? List.of() : stretch.oneDirection();
         return ways.isEmpty() ? null : trn(
             "People cannot ride back along {0}. Go on to where both directions use the same street again, "
-                + "then choose Way back.",
+                + "then choose \"{1}\".",
             "People cannot ride back along these ways: {0}. Go on to where both directions use the same street again, "
-                + "then choose Way back.",
-            ways.size(), PublicTransportMendRelationAction.names(ways));
+                + "then choose \"{1}\".",
+            ways.size(), PublicTransportMendRelationAction.names(ways), tr("Way back"));
     }
 }

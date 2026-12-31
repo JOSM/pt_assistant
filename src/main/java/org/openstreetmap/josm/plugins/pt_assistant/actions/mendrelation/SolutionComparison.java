@@ -5,12 +5,13 @@ import java.awt.Color;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.openstreetmap.josm.data.Bounds;
+import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
@@ -62,12 +63,8 @@ final class SolutionComparison {
      */
     static SolutionComparison show(Relation route, String question, List<List<Way>> paths, List<String> labels,
             List<ChoiceOption> actions, ChoiceOption escape, HelperJournal journal, IntConsumer chosen) {
-        List<ProposalLines.Proposal> proposals = new ArrayList<>();
-        char first = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get() ? '1' : 'A';
-        for (int i = 0; i < paths.size(); i++) {
-            proposals.add(new ProposalLines.Proposal((char) (first + i), ColorPalette.FIVE_COLORS.get(i),
-                PublicTransportMendRelationAction.pathNodes(null, paths.get(i), null)));
-        }
+        List<ProposalLines.Proposal> proposals = proposals(paths.stream()
+            .map(ways -> PublicTransportMendRelationAction.pathNodes(null, ways, null)).toList());
         MapFrame map = MainApplication.getMap();
         SolutionComparison shown = new SolutionComparison(map, MendRelationOverlay.proposalsLayer(proposals,
             DrivingSide.isLeftHand(route), List::of, () -> null, Color.WHITE, Color.GRAY));
@@ -78,14 +75,24 @@ final class SolutionComparison {
         if (view != null) {
             map.mapView.zoomTo(view);
         }
-        List<ChoiceOption> variants = new ArrayList<>();
-        for (int i = 0; i < paths.size(); i++) {
-            int number = i;
-            variants.add(new ChoiceOption((char) (first + i), labels.get(i), ColorPalette.FIVE_COLORS.get(i),
-                () -> chosen.accept(number)));
-        }
-        shown.ask(question, variants, Stream.concat(actions.stream(), Stream.of(escape)).toList(), journal);
+        shown.ask(question, variants(labels, chosen), Stream.concat(actions.stream(), Stream.of(escape)).toList(), journal);
         return shown;
+    }
+
+    private static char firstKey() {
+        return PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get() ? '1' : 'A';
+    }
+
+    /** Returns the lines for the map, each with its colour and key; at most {@link #MOST}. */
+    static List<ProposalLines.Proposal> proposals(List<List<Node>> paths) {
+        return IntStream.range(0, paths.size()).mapToObj(i -> new ProposalLines.Proposal((char) (firstKey() + i),
+            ColorPalette.FIVE_COLORS.get(i), paths.get(i))).toList();
+    }
+
+    /** Returns the choices that go with {@link #proposals}. */
+    static List<ChoiceOption> variants(List<String> labels, IntConsumer chosen) {
+        return IntStream.range(0, labels.size()).mapToObj(i -> new ChoiceOption((char) (firstKey() + i), labels.get(i),
+            ColorPalette.FIVE_COLORS.get(i), () -> chosen.accept(i))).toList();
     }
 
     /** Returns a question that is not asked yet, about what the layer draws. */

@@ -4,9 +4,6 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.awt.GridBagLayout;
-import java.awt.event.KeyAdapter;
-import java.awt.event.KeyEvent;
-import java.awt.event.KeyListener;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -18,7 +15,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.IntConsumer;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 
 import javax.swing.BorderFactory;
 import javax.swing.JCheckBox;
@@ -37,18 +33,15 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.data.osm.visitor.BoundingXYVisitor;
 import org.openstreetmap.josm.gui.MainApplication;
-import org.openstreetmap.josm.gui.MapView;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
-import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.WayBackFinder.Piece;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.tools.GBC;
@@ -74,10 +67,10 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
     Way lastForWay;
     Way lastBackWay;
-    /** The ways that people cannot ride back along for which the mapper does not want a way back yet. */
-    private Set<Way> goneOnAfter;
-    /** The ways that people take in both directions, as the mapper said. */
-    private Set<Way> bothWays;
+    /** What the mapper answered about the way back. */
+    private Answers answers;
+    /** The way back that was added last. */
+    private Added added;
     HashMap<Node, Integer> isThere = new HashMap<>();
     HashMap<Way, Integer> isWaythere = new HashMap<>();
     List<WayConnectionType> links;
@@ -163,16 +156,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             }
 
             Way way = super.members.get(idx).getWay();
-            if (isWaythere.get(way) == null) {
-                for (Node nod : way.getNodes()) {
-                    if (isThere.get(nod) == null || isThere.get(nod) == 0) {
-                        isThere.put(nod, 1);
-                    } else {
-                        isThere.put(nod, isThere.get(nod) + 1);
-                    }
-                }
-                isWaythere.put(way, 1);
-            }
+            passed(way);
             super.wayToReachAfterGap = super.members.get(nexidx).getWay();
             Node node = checkVaildityOfWays(way, nexidx);
             if (super.abort || super.nextIndex) {
@@ -743,14 +727,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                 // check if the way that is getting added is already present or not
                 if (!super.waysAlreadyPresent.containsKey(ways.get(k)) && isWaythere.get(ways.get(k)) == null) {
                     super.waysAlreadyPresent.put(ways.get(k), 1);
-                    for (Node node : ways.get(k).getNodes()) {
-                        if (isThere.get(node) == null || isThere.get(node) == 0) {
-                            isThere.put(node, 1);
-                        } else {
-                            isThere.put(node, isThere.get(node) + 1);
-                        }
-                    }
-                    isWaythere.put(ways.get(k), 1);
+                    passed(ways.get(k));
                 } else {
                     deleteWayAfterIndex(ways.get(k), i);
                 }
@@ -775,6 +752,9 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
      * @return whether it is a circle; the walk goes on after it then
      */
     boolean closeCircle(int last, Node part) {
+        if (isRoundTrip()) {
+            return false;
+        }
         List<Step> steps = new ArrayList<>();
         Node to = part;
         int first = last + 1;
@@ -792,8 +772,14 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         int there = 1 + IntStream.range(0, steps.size() - 1).boxed()
             .min(Comparator.comparingDouble(i -> WayUtils.calcDistanceSqToFirstOrLastWayNode(steps.get(i).to(), next))).orElse(0);
         replaceStretch(new WayBack.Stretch(first, steps, Set.of()),
-            ThereAndBack.arrange(steps.subList(0, there), steps.subList(there, steps.size())), steps.get(there - 1).to());
+            ThereAndBack.arrange(steps.subList(0, there), steps.subList(there, steps.size())), steps.get(there - 1).to(),
+            steps.stream().map(Step::way).toList());
         return true;
+    }
+
+    /** Returns whether people ride the route in one direction, and end where they started. */
+    private boolean isRoundTrip() {
+        return super.relation.hasTag("roundtrip", "yes");
     }
 
     /** Returns the ways without a role up to the white one. */
@@ -803,13 +789,10 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
     /** Returns the ways without a role up to a member; null if there are none, or people do not ride back. */
     private WayBack.Stretch stretch(int last, Node end) {
-        if (!RouteUtils.isBicycleRoute(super.relation) || super.relation.hasTag("roundtrip", "yes")) {
+        if (!RouteUtils.isBicycleRoute(super.relation) || isRoundTrip()) {
             return null;
         }
-        if (bothWays == null) {
-            bothWays = new HashSet<>();
-        }
-        return WayBack.stretch(super.members, last, end, bothWays);
+        return WayBack.stretch(super.members, last, end, answers().bothWays);
     }
 
     @Override
@@ -841,50 +824,83 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                 || RouteUtils.isOnewayForBicycles(next.getWay()) != 0) {
             return false;
         }
-        return askForWayBack(there, trn("People cannot ride back along the white way ({0}). "
+        List<Way> ways = there.oneDirection();
+        if (ways.isEmpty() || answers().notAfter.contains(there.lastWay()) || answers().onlyAtEnd.containsAll(ways)) {
+            return false;
+        }
+        Runnable goOn = () -> callNextWay(idx);
+        askForWayBack(there, trn("People cannot ride back along the white way ({0}). "
                 + "Do both directions use the same street from here on?",
             "People cannot ride back along the white ways ({0}). "
                 + "Do both directions use the same street from here on?",
-            there.oneDirection().size(), names(there.oneDirection())), () -> callNextWay(idx));
-    }
-
-    private boolean askForWayBack(WayBack.Stretch there, String question, Runnable goOn) {
-        List<Way> ways = there.oneDirection();
-        if (ways.isEmpty() || goneOnAfter().containsAll(ways)) {
-            return false;
-        }
-        super.currentWay = there.steps().get(there.steps().size() - 1).way();
-        ask(question, ways, List.of(), List.of(), number -> { }, List.of(
-                new ChoiceOption(WayBack.KEY, tr("Way back"), null, () -> new WayBack(this, there, goOn).propose()),
-                new ChoiceOption('K', trn("People ride both ways along it", "People ride both ways along them", ways.size()), null, () -> {
-                    bothWays.addAll(ways);
-                    goOn.run();
-                }),
-                new ChoiceOption('N', tr("Not here, go on"), null, () -> {
-                    goneOnAfter().addAll(ways);
-                    goOn.run();
-                }),
-                new ChoiceOption('\u238B', tr("Cancel"), null, this::pause)));
+            ways.size(), names(ways)),
+            List.of(new ChoiceOption('N', tr("Not here, ask after the next way"), null, () -> {
+                answers().notAfter.add(there.lastWay());
+                goOn.run();
+            }), new ChoiceOption('E', tr("Not here, ask at the end of the route"), null, () -> {
+                answers().onlyAtEnd.addAll(ways);
+                goOn.run();
+            })), goOn);
         return true;
     }
 
-    private Set<Way> goneOnAfter() {
-        if (goneOnAfter == null) {
-            goneOnAfter = new HashSet<>();
+    /** Asks for the way back; the other answers come after "Way back". */
+    private void askForWayBack(WayBack.Stretch there, String question, List<ChoiceOption> others, Runnable goOn) {
+        List<Way> ways = there.oneDirection();
+        super.currentWay = there.lastWay();
+        List<ChoiceOption> options = new ArrayList<>();
+        options.add(new ChoiceOption(WayBack.KEY, tr("Way back"), null, () -> new WayBack(this, there, goOn).propose()));
+        options.add(new ChoiceOption('K', trn("People ride both ways along it", "People ride both ways along them", ways.size()),
+            null, () -> {
+                answers().bothWays.addAll(ways);
+                goOn.run();
+            }));
+        options.addAll(others);
+        options.add(new ChoiceOption('\u238B', tr("Cancel"), null, this::pause));
+        ask(question, ways, List.of(), number -> { }, options);
+    }
+
+    /** What the mapper answered to the questions about the way back. */
+    private static final class Answers {
+        /** The ways that people take in both directions, whatever their tags say. */
+        private final Set<Way> bothWays = new HashSet<>();
+        /** The ways after which the directions do not join. */
+        private final Set<Way> notAfter = new HashSet<>();
+        /** The ways that people cannot ride back along, for which the question only comes at the end of the route. */
+        private final Set<Way> onlyAtEnd = new HashSet<>();
+        /** Whether the end of the route stays without a way back. */
+        private boolean endAsItIs;
+
+        /** Forgets what is only for one walk along the route. */
+        void newWalk() {
+            notAfter.clear();
+            onlyAtEnd.clear();
+            endAsItIs = false;
         }
-        return goneOnAfter;
+    }
+
+    private Answers answers() {
+        if (answers == null) {
+            answers = new Answers();
+        }
+        return answers;
     }
 
     /** Before the walk ends: the last ways of the route may need a way back too. */
     @Override
     void deleteExtraWays() {
-        WayBack.Stretch there = super.abort ? null : stretch(super.members.size() - 1, null);
-        if (there == null || !askForWayBack(there,
-                trn("The route ends here, but people cannot ride back along the white way ({0}).",
-                    "The route ends here, but people cannot ride back along the white ways ({0}).",
-                    there.oneDirection().size(), names(there.oneDirection())), this::deleteExtraWays)) {
+        WayBack.Stretch there = super.abort || answers().endAsItIs ? null : stretch(super.members.size() - 1, null);
+        if (there == null || there.oneDirection().isEmpty()) {
             super.deleteExtraWays();
+            return;
         }
+        askForWayBack(there, trn("The route ends here, but people cannot ride back along the white way ({0}).",
+            "The route ends here, but people cannot ride back along the white ways ({0}).",
+            there.oneDirection().size(), names(there.oneDirection())),
+            List.of(new ChoiceOption('N', tr("Leave it without a way back"), null, () -> {
+                answers().endAsItIs = true;
+                deleteExtraWays();
+            })), this::deleteExtraWays);
     }
 
     /** Returns which of these nodes lie where nothing was downloaded yet, and were not asked for before. */
@@ -903,64 +919,40 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
      * @param question what is asked
      * @param white the ways up to here, which are drawn in white
      * @param paths the paths, which are drawn on the map
-     * @param labels the texts of the paths
      * @param chosen gets the number of the path that is chosen, from 0
-     * @param actions what else can be chosen; the one with the key for Escape is also done when that is pressed
+     * @param actions what else can be chosen; the last one is also done when Escape is pressed
      */
-    void ask(String question, List<Way> white, List<List<Piece>> paths, List<String> labels, IntConsumer chosen,
-            List<ChoiceOption> actions) {
+    void ask(String question, List<Way> white, List<List<Piece>> paths, IntConsumer chosen, List<ChoiceOption> actions) {
         removeTemporarylayers();
         if (super.abort) {
             return;
         }
-        KeyListener[] listener = new KeyListener[1];
-        char firstKey = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get() ? '1' : 'A';
-        List<ProposalLines.Proposal> lines = new ArrayList<>();
-        List<ChoiceOption> variants = new ArrayList<>();
-        for (int i = 0; i < paths.size(); i++) {
-            int number = i;
-            List<Node> nodes = new ArrayList<>();
-            paths.get(i).forEach(p -> nodes.addAll(nodes.isEmpty() ? p.nodes() : p.nodes().subList(1, p.nodes().size())));
-            lines.add(new ProposalLines.Proposal((char) (firstKey + i), ColorPalette.FIVE_COLORS.get(i), nodes));
-            variants.add(closing(listener, new ChoiceOption((char) (firstKey + i), labels.get(i), ColorPalette.FIVE_COLORS.get(i),
-                () -> chosen.accept(number))));
-        }
-        List<ChoiceOption> others = actions.stream().map(a -> closing(listener, a)).toList();
-        listener[0] = new KeyAdapter() {
-            @Override
-            public void keyPressed(KeyEvent e) {
-                char key = e.getKeyCode() == KeyEvent.VK_ESCAPE ? '\u238B' : Character.toUpperCase(e.getKeyChar());
-                Stream.concat(variants.stream(), others.stream()).filter(o -> o.key() == key).findFirst().ifPresent(o -> {
-                    e.consume();
-                    o.onSelect().run();
-                });
-            }
-        };
-        MapView map = MainApplication.getMap().mapView;
-        super.temporaryLayer = MendRelationOverlay.proposalsLayer(lines, DrivingSide.isLeftHand(super.relation),
-            () -> white, () -> null, CURRENT_WAY_COLOR, NEXT_WAY_COLOR);
-        map.addTemporaryLayer(super.temporaryLayer);
+        super.downloadCounter = 0;
+        List<List<Node>> lines = paths.stream().map(WayBackFinder::nodes).toList();
+        SolutionComparison shown = SolutionComparison.open(MendRelationOverlay.proposalsLayer(SolutionComparison.proposals(lines),
+            DrivingSide.isLeftHand(super.relation), () -> white, () -> null, CURRENT_WAY_COLOR, NEXT_WAY_COLOR));
         BoundingXYVisitor area = new BoundingXYVisitor();
-        lines.forEach(l -> l.path().forEach(area::visit));
+        lines.forEach(line -> line.forEach(area::visit));
         if (lines.isEmpty()) {
             white.forEach(area::visit);
         }
         if (area.hasExtend()) {
             area.enlargeBoundingBox();
-            map.zoomTo(area);
+            MainApplication.getMap().mapView.zoomTo(area);
         }
-        RoutingHelperChoicePanel.showOnMap(new RoutingHelperChoicePanel(question, variants, others, journal()));
-        map.requestFocus();
-        listenForChoice(listener[0]);
+        shown.ask(question, SolutionComparison.variants(paths.stream().map(WayBack::label).toList(), chosen), actions, journal());
+        super.choiceKeys = shown.keys();
+        super.temporaryLayer = shown.layer();
     }
 
-    /** Returns the same choice, which takes the question off the map first. */
-    private ChoiceOption closing(KeyListener[] listener, ChoiceOption option) {
-        return new ChoiceOption(option.key(), option.label(), option.badgeColor(), () -> {
-            super.downloadCounter = 0;
-            removeKeyListenerAndTemporaryLayer(listener[0]);
-            option.onSelect().run();
-        });
+    /**
+     * A way back that was added, with the way there next to it.
+     *
+     * @param members the members
+     * @param without the ways as they are without it, which have no role
+     * @param end the place from which the route goes on
+     */
+    private record Added(List<RelationMember> members, List<Way> without, Node end) {
     }
 
     /**
@@ -969,25 +961,17 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
      * @param old the stretch
      * @param members what comes instead of it
      * @param end the place from which the route goes on
+     * @param without the ways that come back, without a role, if the mapper removes this
      */
-    void replaceStretch(WayBack.Stretch old, List<RelationMember> members, Node end) {
-        removeMembers(IntStream.range(old.first(), old.first() + old.steps().size()).boxed().toList());
-        insertMembers(members, old.first() - 1);
+    void replaceStretch(WayBack.Stretch old, List<RelationMember> members, Node end, List<Way> without) {
+        replace(old.first(), old.steps().size(), members, end);
+        added = new Added(members, without, end);
         List<Way> only = members.stream().filter(m -> !m.getRole().isEmpty()).map(RelationMember::getWay).toList();
-        journal().changed(HelperJournal.Kind.REORDERED, only.size(), trn("Gave {0} way the role it needs: {1}",
+        journal().changed(HelperJournal.Kind.REORDERED, only.size(), trn("Gave {0} way the role it needs, and put it in its place: {1}",
             "Gave {0} ways the roles they need, and put them in order: {1}", only.size(), only.size(), names(only)),
-            () -> tr("they are only taken there or only back; the role tells whether that is in the direction in which they are drawn"));
-        for (RelationMember member : members) {
-            // the walk does not offer them any more
-            isWaythere.put(member.getWay(), 1);
-            super.waysAlreadyPresent.put(member.getWay(), 1);
-        }
-        save();
-        super.noLinkToPreviousWay = false;
-        super.currentIndex = old.first() + members.size() - 1;
-        super.previousWay = null;
-        super.currentNode = end;
-        super.currentWay = members.stream().map(RelationMember::getWay).filter(w -> w.isFirstLastNode(end)).findFirst().orElseThrow();
+            () -> trn("it is only taken there or only back; the role tells whether that is in the direction in which it is drawn",
+                "they are only taken there or only back; the role tells whether that is in the direction in which they are drawn",
+                only.size()));
         int next = getNextWayIndex(super.currentIndex);
         if (next >= super.members.size()) {
             deleteExtraWays();
@@ -1004,17 +988,67 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         }
     }
 
+    /** Puts members in the place of others; the last one becomes the current one. */
+    private void replace(int first, int count, List<RelationMember> members, Node end) {
+        super.members.subList(first, first + count).forEach(m -> forget(m.getWay()));
+        removeMembers(IntStream.range(first, first + count).boxed().toList());
+        insertMembers(members, first - 1);
+        for (RelationMember member : members) {
+            // the walk does not offer them any more
+            passed(member.getWay());
+            super.waysAlreadyPresent.put(member.getWay(), 1);
+        }
+        save();
+        super.noLinkToPreviousWay = false;
+        super.previousWay = null;
+        super.currentIndex = first + members.size() - 1;
+        super.currentWay = super.members.get(super.currentIndex).getWay();
+        super.currentNode = end;
+    }
+
+    /** Takes back the way back if it was added just before the current place; the mapper can then choose again. */
+    private boolean removeWayBack() {
+        int first = added == null ? -1 : super.currentIndex + 1 - added.members().size();
+        if (first < 0 || !super.members.subList(first, super.currentIndex + 1).equals(added.members())) {
+            return false;
+        }
+        added.members().forEach(m -> super.waysAlreadyPresent.remove(m.getWay()));
+        replace(first, added.members().size(), withoutRole(added.without()), added.end());
+        added = null;
+        callNextWay(super.currentIndex);
+        return true;
+    }
+
+    /** Remembers that the walk passed a way and its nodes. */
+    private void passed(Way way) {
+        if (isWaythere.put(way, 1) == null) {
+            way.getNodes().forEach(node -> isThere.merge(node, 1, Integer::sum));
+        }
+    }
+
+    /** Forgets that the walk passed a way and its nodes: they can be offered again. */
+    private void forget(Way way) {
+        if (isWaythere.put(way, null) != null) {
+            way.getNodes().forEach(node -> isThere.computeIfPresent(node, (n, times) -> times - 1));
+        }
+    }
+
+    @Override
+    void backtrackCurrentEdge() {
+        if (!removeWayBack()) {
+            super.backtrackCurrentEdge();
+        }
+    }
+
     @Override
     void removeCurrentEdge() {
+        if (removeWayBack()) {
+            return;
+        }
         int j = super.currentIndex;
         Way curr = super.currentWay;
         Node n = null;
-        if (isWaythere.get(curr) != null) {
-            isWaythere.put(curr, null);
-        }
-        for (Node node : curr.getNodes()) {
-            isThere.put(node, isThere.get(node) - 1);
-        }
+        forget(curr);
 
         int prevInd = getPreviousWayIndex(j);
 
@@ -1035,10 +1069,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             }
             super.currentNode = n;
 
-            isWaythere.put(w, null);
-            for (Node node : w.getNodes()) {
-                isThere.put(node, isThere.get(node) - 1);
-            }
+            forget(w);
             callNextWay(super.currentIndex);
         } else {
             super.notice = null;
@@ -1050,11 +1081,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     @Override
     void removeByMapper(List<Integer> wayIndices) {
         for (int i : wayIndices) {
-            Way way = super.members.get(i).getWay();
-            isWaythere.put(way, null);
-            for (Node node : way.getNodes()) {
-                isThere.computeIfPresent(node, (n, times) -> times - 1);
-            }
+            forget(super.members.get(i).getWay());
         }
         super.removeByMapper(wayIndices);
     }
@@ -1072,6 +1099,8 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     }
 
     public void updateStates() {
+        answers().newWalk();
+        added = null;
         super.downloadCounter = 0;
         super.waysAlreadyPresent = new HashMap<>();
         super.extraWaysToBeDeleted = new ArrayList<>();
