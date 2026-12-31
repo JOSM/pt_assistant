@@ -1395,6 +1395,14 @@ public final class OsmCacheDb {
             return new BBox(Math.max(-90, minLat - deg), Math.max(-180, minLon - deg),
                 Math.min(90, maxLat + deg), Math.min(180, maxLon + deg));
         }
+
+        /** Sets the four parameters for {@code lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?}, from number {@code first} on. */
+        public void bind(PreparedStatement ps, int first) throws SQLException {
+            ps.setDouble(first, minLat);
+            ps.setDouble(first + 1, maxLat);
+            ps.setDouble(first + 2, minLon);
+            ps.setDouble(first + 3, maxLon);
+        }
     }
 
     /**
@@ -2325,10 +2333,7 @@ public final class OsmCacheDb {
             + "WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? AND fetched_at < ?";
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setDouble(1, bbox.minLat());
-                ps.setDouble(2, bbox.maxLat());
-                ps.setDouble(3, bbox.minLon());
-                ps.setDouble(4, bbox.maxLon());
+                bbox.bind(ps, 1);
                 ps.setTimestamp(5, Timestamp.from(storedBefore));
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -2353,10 +2358,7 @@ public final class OsmCacheDb {
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setString(1, feedId);
-                ps.setDouble(2, bbox.minLat());
-                ps.setDouble(3, bbox.maxLat());
-                ps.setDouble(4, bbox.minLon());
-                ps.setDouble(5, bbox.maxLon());
+                bbox.bind(ps, 2);
                 ps.setString(6, profileId);
                 List<String> out = new ArrayList<>();
                 try (ResultSet rs = ps.executeQuery()) {
@@ -2451,10 +2453,7 @@ public final class OsmCacheDb {
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setString(1, feedId);
-                ps.setDouble(2, bbox.minLat());
-                ps.setDouble(3, bbox.maxLat());
-                ps.setDouble(4, bbox.minLon());
-                ps.setDouble(5, bbox.maxLon());
+                bbox.bind(ps, 2);
                 Set<String> out = new LinkedHashSet<>();
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -2630,10 +2629,7 @@ public final class OsmCacheDb {
             + "FROM osm_stop WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?";
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setDouble(1, bbox.minLat());
-                ps.setDouble(2, bbox.maxLat());
-                ps.setDouble(3, bbox.minLon());
-                ps.setDouble(4, bbox.maxLon());
+                bbox.bind(ps, 1);
                 List<CachedStopRow> out = new ArrayList<>();
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -2671,10 +2667,7 @@ public final class OsmCacheDb {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setString(1, profileId);
                 ps.setString(2, feedId);
-                ps.setDouble(3, bbox.minLat());
-                ps.setDouble(4, bbox.maxLat());
-                ps.setDouble(5, bbox.minLon());
-                ps.setDouble(6, bbox.maxLon());
+                bbox.bind(ps, 3);
                 List<GtfsStopRow> out = new ArrayList<>();
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -2723,10 +2716,7 @@ public final class OsmCacheDb {
         Map<ObjRef, double[]> sumSinCos = new HashMap<>();
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setDouble(1, bbox.minLat());
-                ps.setDouble(2, bbox.maxLat());
-                ps.setDouble(3, bbox.minLon());
-                ps.setDouble(4, bbox.maxLon());
+                bbox.bind(ps, 1);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         ObjRef ref = new ObjRef(rs.getString(1), rs.getLong(2));
@@ -2786,10 +2776,7 @@ public final class OsmCacheDb {
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setString(1, feedId);
-                ps.setDouble(2, bbox.minLat());
-                ps.setDouble(3, bbox.maxLat());
-                ps.setDouble(4, bbox.minLon());
-                ps.setDouble(5, bbox.maxLon());
+                bbox.bind(ps, 2);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         out.computeIfAbsent(new ObjRef(rs.getString(1), rs.getLong(2)), k -> new HashSet<>())
@@ -2822,10 +2809,7 @@ public final class OsmCacheDb {
         Map<ObjRef, Set<String>> out = new HashMap<>();
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setDouble(1, bbox.minLat());
-                ps.setDouble(2, bbox.maxLat());
-                ps.setDouble(3, bbox.minLon());
-                ps.setDouble(4, bbox.maxLon());
+                bbox.bind(ps, 1);
                 ps.setString(5, op);
                 ps.setString(6, op);
                 try (ResultSet rs = ps.executeQuery()) {
@@ -2878,10 +2862,7 @@ public final class OsmCacheDb {
             + "(SELECT unnest(string_split(?, chr(31))) AS op) WHERE r.operator LIKE '%' || op || '%')";
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
-                ps.setDouble(1, bbox.minLat());
-                ps.setDouble(2, bbox.maxLat());
-                ps.setDouble(3, bbox.minLon());
-                ps.setDouble(4, bbox.maxLon());
+                bbox.bind(ps, 1);
                 ps.setString(5, op);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
@@ -3157,14 +3138,8 @@ public final class OsmCacheDb {
         synchronized (LOCK) {
             try (Connection conn = open(); PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setTimestamp(1, Timestamp.from(storedBefore));
-                ps.setDouble(2, bbox.minLat());
-                ps.setDouble(3, bbox.maxLat());
-                ps.setDouble(4, bbox.minLon());
-                ps.setDouble(5, bbox.maxLon());
-                ps.setDouble(6, bbox.minLat());
-                ps.setDouble(7, bbox.maxLat());
-                ps.setDouble(8, bbox.minLon());
-                ps.setDouble(9, bbox.maxLon());
+                bbox.bind(ps, 2);
+                bbox.bind(ps, 6);
                 try (ResultSet rs = ps.executeQuery()) {
                     while (rs.next()) {
                         ObjRef ref = new ObjRef("r", rs.getLong(1));
@@ -3211,10 +3186,7 @@ public final class OsmCacheDb {
             try (Connection conn = open()) {
                 Map<Long, List<CachedRouteStopMember>> membersByRoute = new HashMap<>();
                 try (PreparedStatement ps = conn.prepareStatement(membersSql)) {
-                    ps.setDouble(1, bbox.minLat());
-                    ps.setDouble(2, bbox.maxLat());
-                    ps.setDouble(3, bbox.minLon());
-                    ps.setDouble(4, bbox.maxLon());
+                    bbox.bind(ps, 1);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             long relId = rs.getLong(1);
@@ -3234,10 +3206,7 @@ public final class OsmCacheDb {
                 }
                 List<CachedRouteRow> out = new ArrayList<>();
                 try (PreparedStatement ps = conn.prepareStatement(routeSql)) {
-                    ps.setDouble(1, bbox.minLat());
-                    ps.setDouble(2, bbox.maxLat());
-                    ps.setDouble(3, bbox.minLon());
-                    ps.setDouble(4, bbox.maxLon());
+                    bbox.bind(ps, 1);
                     try (ResultSet rs = ps.executeQuery()) {
                         while (rs.next()) {
                             long osmId = rs.getLong(1);
