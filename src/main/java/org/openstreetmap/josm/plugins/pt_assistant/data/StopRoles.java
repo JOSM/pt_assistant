@@ -8,7 +8,6 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
 /**
@@ -54,6 +53,7 @@ public final class StopRoles {
     /**
      * Returns the members with the role of a stop_position or of a platform where it is the other way around. Older
      * routes often have the role {@code stop} for a bus stop beside the road, which PTv2 keeps for a node on the road.
+     * Stops without a role get the one they need.
      * A bus stop that is a node of a road (not of a sidewalk), and members that are not downloaded, keep their role.
      *
      * @param members the members of a PTv2 route
@@ -67,13 +67,31 @@ public final class StopRoles {
         OsmPrimitive p = member.getMember();
         String role = member.getRole();
         Kind kind = p.isIncomplete() ? null : kindOf(member);
+        if (role.isEmpty() && kind != null) {
+            return withRole(member, kind);
+        }
         if (kind == Kind.STOP_POSITION && role.startsWith("platform")) {
             return new RelationMember("stop" + role.substring("platform".length()), p);
         }
-        boolean onRoad = p instanceof Node n && n.getParentWays().stream().anyMatch(w ->
-            RouteUtils.isWaySuitableForPublicTransport(w) || RouteUtils.isFerryOrAerialway(w));
-        return kind == Kind.PLATFORM && role.startsWith("stop") && !onRoad
+        return kind == Kind.PLATFORM && role.startsWith("stop") && !(p instanceof Node n && StopUtils.isOnRoad(n))
             ? new RelationMember("platform" + role.substring("stop".length()), p) : member;
+    }
+
+    /**
+     * Returns a stop that has no role with the one it needs, or as it is if that is not clear.
+     *
+     * @param member the member without a role
+     * @param kind what it is
+     * @return the member to use
+     */
+    private static RelationMember withRole(RelationMember member, Kind kind) {
+        OsmPrimitive p = member.getMember();
+        if (kind == Kind.STOP_POSITION) {
+            return new RelationMember("stop", p);
+        }
+        // the ground of a bus station is no platform
+        return StopUtils.verifyStopAreaPlatform(p) && !(p instanceof Node n && StopUtils.isOnRoad(n))
+            ? new RelationMember("platform", p) : member;
     }
 
     /** Returns whether the member counts as a stop when the stops of a route are numbered. */

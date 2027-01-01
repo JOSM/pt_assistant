@@ -1,6 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
+import static org.openstreetmap.josm.tools.I18n.marktr;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.lang.reflect.InvocationTargetException;
@@ -9,8 +10,10 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 import javax.swing.JOptionPane;
@@ -32,7 +35,6 @@ import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.CreatePlatformNodeThroughReplaceAction;
-import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
@@ -187,87 +189,82 @@ public class NodeChecker extends Checker {
             new SelectCommand(node.getDataSet(), Collections.singleton(node)));
     }
 
+    /**
+     * Checks if the route_ref of a stop has the lines that call at it, whichever version their relations have
+     *
+     * @param primitive the stop
+     */
     protected void performRouteRefMatchingTest(Node primitive) {
-        // the ref values of all parent routes:
-        List<String> parentsLabelList = new ArrayList<>();
-        for (OsmPrimitive parent : primitive.getReferrers()) {
-            if (parent.getType().equals(OsmPrimitiveType.RELATION)) {
-                Relation relation = (Relation) parent;
-                // route_ref lists all lines that call at the stop, whichever version their relations have
-                if (RouteUtils.isPTRoute(relation) && relation.get("ref") != null
-                        && !relation.get("ref").equals("")) {
-
-                    boolean stringFound = false;
-                    for (String s : parentsLabelList) {
-                        if (s.equals(relation.get("ref"))) {
-                            stringFound = true;
-                        }
-                    }
-                    if (!stringFound) {
-                        parentsLabelList.add(relation.get("ref"));
-                    }
-
-                }
-            }
+        String routeRef = ROUTE_REF_KEYS.stream().map(primitive::get).filter(Objects::nonNull).findFirst().orElse(null);
+        if (routeRef == null) {
+            return;
         }
-
-        parentsLabelList.sort(new PTAssistantPaintVisitor.RefTagComparator());
-        String route_ref = null;
-        if (primitive.hasTag("route_ref")) route_ref = primitive.get("route_ref");
-        else if (primitive.hasTag("route_ref:De_Lijn")) route_ref = primitive.get("route_ref:De_Lijn");
-        else if (primitive.hasTag("route_ref:TECB")) route_ref = primitive.get("route_ref:TECB");
-        else if (primitive.hasTag("route_ref:TECH")) route_ref = primitive.get("route_ref:TECH");
-        else if (primitive.hasTag("route_ref:TECC")) route_ref = primitive.get("route_ref:TECC");
-        else if (primitive.hasTag("route_ref:TECN")) route_ref = primitive.get("route_ref:TECN");
-        else if (primitive.hasTag("route_ref:TECL")) route_ref = primitive.get("route_ref:TECL");
-        else if (primitive.hasTag("route_ref:TECX")) route_ref = primitive.get("route_ref:TECX");
-
-        if (route_ref != null) {
-            String[] splitted = withoutPrefixes(route_ref.trim().split("\\s*[|;]\\s*"), primitive);
-            if (splitted.length != parentsLabelList.size()) {
-                TestError.Builder builder = TestError.builder(this.test, Severity.OTHER, PTAssistantValidatorTest.ERROR_CODE_ROUTE_REF);
-            builder.message(tr("PT: Refs of the routes do not match with the route_ref tag of the primitive"));
-            builder.primitives(primitive);
-            TestError e = builder.build();
-            this.errors.add(e);
-
-            } else {
-                for (String s : splitted) {
-                    if (!parentsLabelList.contains(s)) {
-                        TestError.Builder builder = TestError.builder(this.test, Severity.OTHER, PTAssistantValidatorTest.ERROR_CODE_ROUTE_REF);
-                        builder.message(tr("Refs of the routes do not match with the route_ref tag of the primitive"));
-                        builder.primitives(primitive);
-                        TestError e = builder.build();
-                        this.errors.add(e);
-                        break;
-                    }
-                }
+        List<Relation> routes = primitive.referrers(Relation.class)
+            .filter(r -> RouteUtils.isPTRoute(r) && !lines(r.get("ref")).isEmpty()).toList();
+        Set<String> listed = lines(routeRef);
+        Set<String> missing = new TreeSet<>();
+        Set<String> withoutRoute = new LinkedHashSet<>(listed);
+        for (Relation route : routes) {
+            Set<String> names = namesOfLine(route);
+            if (names.stream().noneMatch(listed::contains)) {
+                missing.add(route.get("ref"));
             }
+            withoutRoute.removeAll(names);
+        }
+        if (!missing.isEmpty()) {
+            errors.add(routeRefError(primitive, marktr("These lines stop here, but are not in route_ref={0}: {1}"), routeRef,
+                String.join(", ", missing)));
+        }
+        if (!withoutRoute.isEmpty()) {
+            errors.add(routeRefError(primitive,
+                marktr("These lines are in route_ref={0}, but no route of them has this stop: {1}"), routeRef,
+                String.join(", ", withoutRoute)));
         }
     }
 
+    /** The keys that list the lines at a stop; the first one that the stop has counts. */
+    private static final List<String> ROUTE_REF_KEYS = List.of("route_ref", "route_ref:De_Lijn", "route_ref:TECB",
+        "route_ref:TECH", "route_ref:TECC", "route_ref:TECN", "route_ref:TECL", "route_ref:TECX");
+
     /**
-     * Returns the lines of a route_ref with only the number of those that have the network or operator of their route
-     * before it, such as UL806 for a route with ref=806 and network=UL.
+     * Builds the error of a stop whose route_ref is wrong.
+     *
+     * @param stop the stop
+     * @param description what is wrong, a text for translation
+     * @param routeRef the value of route_ref
+     * @param lines the lines it is about
+     * @return the error
      */
-    private static String[] withoutPrefixes(String[] lines, Node stop) {
-        Set<String> numbers = new LinkedHashSet<>();
-        List<String> out = new ArrayList<>();
-        for (String line : lines) {
-            String number = stop.referrers(Relation.class).filter(RouteUtils::isPTRoute)
-                .filter(r -> r.hasKey("ref") && Stream.of("network", "operator").map(r::get).filter(Objects::nonNull)
-                    .anyMatch(o -> line.equals(o + r.get("ref")) || line.equals(o + " " + r.get("ref"))))
-                .map(r -> r.get("ref")).findFirst().orElse(null);
-            if (number == null) {
-                out.add(line);
-            } else {
-                numbers.add(number);
-            }
-        }
-        // two operators can have a line with the same number
-        numbers.removeAll(out);
-        out.addAll(numbers);
-        return out.toArray(new String[0]);
+    private TestError routeRefError(Node stop, String description, String routeRef, String lines) {
+        return TestError.builder(this.test, Severity.OTHER, PTAssistantValidatorTest.ERROR_CODE_ROUTE_REF)
+            .message(tr("PT: Refs of the routes do not match with the route_ref tag of the primitive"), description,
+                routeRef, lines)
+            .primitives(stop).build();
+    }
+
+    /**
+     * Returns the lines in a ref or route_ref, without differences in case and spaces, and what stands in brackets.
+     *
+     * @param ref the value of ref or route_ref
+     * @return the lines in it
+     */
+    private static Set<String> lines(String ref) {
+        return RouteUtils.listValues(ref == null ? null : ref.replaceAll("\\([^)]*\\)", ""), RouteUtils.REF_SEPARATORS);
+    }
+
+    /**
+     * Returns what a route_ref can call the line of a route: its numbers, alone or with the network or operator before
+     * them, such as UL806 for a route with ref=806 and network=UL.
+     *
+     * @param route the relation of a route
+     * @return the names
+     */
+    private static Set<String> namesOfLine(Relation route) {
+        Set<String> numbers = lines(route.get("ref"));
+        Set<String> names = new LinkedHashSet<>(numbers);
+        Stream.of("network", "operator").map(route::get).filter(Objects::nonNull).forEach(o ->
+            numbers.forEach(number -> names.add(o.replaceAll("\\s+", "").toUpperCase(Locale.ROOT) + number)));
+        return names;
     }
 
     private static int showFixNodeTagDialog(TestError e) {

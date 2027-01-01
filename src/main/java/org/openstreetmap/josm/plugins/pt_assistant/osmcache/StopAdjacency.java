@@ -20,6 +20,7 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.RoutePasses.Turn;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.TrafficSide;
@@ -52,9 +53,6 @@ public final class StopAdjacency {
     public static final double STOP_POSITION_RADIUS_METRES = 30;
     /** How close to where two ways meet a stop must be for both to count as next to it. */
     static final double JOINT_METRES = 10;
-
-    /** The modes for which the side that a platform is on tells nothing about the direction. */
-    private static final Set<String> RAIL = Set.of("tram", "train", "subway", "light_rail", "monorail");
 
     /**
      * What lies next to one stop.
@@ -269,7 +267,7 @@ public final class StopAdjacency {
      * the other side, 0 if that is not known or, as for rail, says nothing.
      */
     private static int side(List<LatLon> points, String mode, Node joint, Turn turn) {
-        if (RAIL.contains(mode)) {
+        if (RouteUtils.RAIL_MODES.contains(mode)) {
             return 0;
         }
         int arriving = turn.arrive() == null || turn.arriveForward() == null ? 0
@@ -348,7 +346,7 @@ public final class StopAdjacency {
         }
         LatLon at = joint.getCoor();
         LatLon platform = nearest(points, at);
-        boolean road = !RAIL.contains(mode);
+        boolean road = !RouteUtils.RAIL_MODES.contains(mode);
         boolean rightHand = TrafficSide.isRightHand(at);
         double best = Double.POSITIVE_INFINITY;
         Arm[] pair = new Arm[2];

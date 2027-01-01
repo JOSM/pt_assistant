@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.openstreetmap.josm.data.coor.ILatLon;
 import org.openstreetmap.josm.data.coor.LatLon;
@@ -33,6 +34,9 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
  *
  */
 public final class StopToWayAssigner {
+
+    /** A stop farther from all ways of the route than this is not served by it, in metres. */
+    private static final double SERVED_METRES = 60;
 
     /*
      * The ways found so far. They are kept no longer than this assigner: when a way is split, the part next to the
@@ -154,6 +158,57 @@ public final class StopToWayAssigner {
             closestStopPosition(stop).ifPresent(stopPositions::add);
         }
         return stopPositions.stream().anyMatch(n -> assigned.containsNode(n) && way.containsNode(n));
+    }
+
+    /**
+     * Returns whether a way of the route passes the stop: over its stop_position, or next to it. Of an area whose outline
+     * is not downloaded, that is not known.
+     *
+     * @param stop stop
+     * @return false if the stop is on none of the ways and farther than {@value #SERVED_METRES} m from all of them
+     */
+    public boolean isServed(PTStop stop) {
+        if (stop.getPlatform() instanceof Relation area && area.hasIncompleteMembers()) {
+            return true;
+        }
+        Way assigned = get(stop);
+        List<Node> stopPositions = new ArrayList<>(stopPositionsInArea(stop));
+        if (stop.getStopPosition() != null) {
+            stopPositions.add(stop.getStopPosition());
+        }
+        if (stop.getPlatform() != null) {
+            closestStopPosition(stop).ifPresent(stopPositions::add);
+        }
+        return (assigned != null && stopPositions.stream().anyMatch(assigned::containsNode))
+            || Stream.of(stop.getPlatform(), stop.getStopPosition()).filter(Objects::nonNull)
+                .flatMap(StopToWayAssigner::outline).anyMatch(this::isNearWay);
+    }
+
+    /**
+     * Returns the places that tell where an object is: itself, its nodes, or those of its members.
+     *
+     * @param p a platform or a stop_position
+     * @return the places
+     */
+    private static Stream<LatLon> outline(OsmPrimitive p) {
+        if (p instanceof Relation relation) {
+            return relation.getMemberPrimitivesList().stream().filter(m -> !(m instanceof Relation))
+                .flatMap(StopToWayAssigner::outline);
+        }
+        Stream<Node> nodes = p instanceof Way way ? way.getNodes().stream() : Stream.of((Node) p);
+        return nodes.filter(Node::isLatLonKnown).map(Node::getCoor);
+    }
+
+    /**
+     * Returns whether a way of the route is near enough to serve a place.
+     *
+     * @param point the place
+     * @return whether there is one
+     */
+    private boolean isNearWay(LatLon point) {
+        BBox near = GeometryUtils.bboxAround(point, SERVED_METRES);
+        return ways.stream().filter(way -> way.getNodesCount() > 1 && way.getBBox().intersects(near))
+            .anyMatch(way -> StopWayFinder.distanceMetres(point, way) <= SERVED_METRES);
     }
 
     private static Optional<Node> closestStopPosition(PTStop stop) {

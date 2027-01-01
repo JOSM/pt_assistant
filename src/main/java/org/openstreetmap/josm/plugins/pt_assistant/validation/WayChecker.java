@@ -18,6 +18,7 @@ import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /**
@@ -37,10 +38,10 @@ public class WayChecker extends Checker {
 
     protected void performRoadTypeTest() {
 
-        if (!RouteUtils.isBusRoute(relation) && !relation.hasTag(RouteUtils.TAG_ROUTE, "trolleybus")
-                && !relation.hasTag(RouteUtils.TAG_ROUTE, "share_taxi")) {
+        if (!RouteUtils.isPTRoute(relation)) {
             return;
         }
+        boolean onRails = RouteUtils.isRailRoute(relation);
 
         for (RelationMember rm : relation.getMembers()) {
             if (RouteUtils.isPTWay(rm) && rm.getType().equals(OsmPrimitiveType.WAY)) {
@@ -49,26 +50,9 @@ public class WayChecker extends Checker {
                 // at this point, the relation has already been checked to
                 // be a route of public_transport:version 2
 
-                boolean isCorrectRoadType = true;
-                boolean isUnderConstruction = false;
-                if (way.hasKey("construction")) {
-                    isUnderConstruction = true;
-                }
-                if (RouteUtils.isBusRoute(relation) || relation.hasTag(RouteUtils.TAG_ROUTE, "share_taxi")) {
-                    if (!RouteUtils.isWaySuitableForBuses(way)) {
-                        isCorrectRoadType = false;
-                    }
-                    if (way.hasTag("highway", "construction")) {
-                        isUnderConstruction = true;
-                    }
-                } else if (relation.hasTag(RouteUtils.TAG_ROUTE, "trolleybus")) {
-                    if (!RouteUtils.isWaySuitableForBuses(way) || way.hasTag("trolleybus", "no")) {
-                        isCorrectRoadType = false;
-                    }
-                    if (way.hasTag("highway", "construction")) {
-                        isUnderConstruction = true;
-                    }
-                }
+                boolean isUnderConstruction = WayUtils.isUnderConstruction(way);
+                boolean isCorrectRoadType = onRails ? RouteUtils.isTrackForMode(relation.get(RouteUtils.TAG_ROUTE), way)
+                    : StopWayFinder.isWaySuitableForMode(relation, way);
 
                 if (!isCorrectRoadType && !isUnderConstruction) {
 
@@ -78,8 +62,8 @@ public class WayChecker extends Checker {
                     highlighted.add(way);
                     TestError.Builder builder = TestError.builder(this.test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE);
                     String message = tr("PT: Route type does not match the type of the road it passes on");
-                    if (WayUtils.isClosedToBusesByAccessOnly(way)) {
-                        builder.message(message, BusAccessFix.description());
+                    if (!BusAccessFix.closedRoads(List.of(way), onRails ? List.of() : List.of(relation)).isEmpty()) {
+                        builder.message(message, BusAccessFix.description(relation));
                     } else {
                         builder.message(message);
                     }
@@ -108,6 +92,11 @@ public class WayChecker extends Checker {
     }
 
     protected void performDirectionTest() {
+
+        if (relation.hasTag(RouteUtils.TAG_ROUTE, "train")) {
+            // trains change tracks as the operation asks
+            return;
+        }
 
         List<Way> waysToCheck = new ArrayList<>();
 

@@ -1,12 +1,13 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
-import static org.openstreetmap.josm.tools.I18n.tr;
+import static org.openstreetmap.josm.tools.I18n.marktr;
 
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.data.UndoRedoHandler;
@@ -36,15 +37,22 @@ final class BusAccessFix {
     private BusAccessFix() {
     }
 
-    /** Returns the ways among these that only {@code access=no} closes to buses. */
-    static List<Way> closedRoads(Collection<Way> ways) {
-        return ways.stream().filter(WayUtils::isClosedToBusesByAccessOnly).distinct().toList();
+    /** Returns the ways among these that only {@code access=no} closes to the vehicles of one of the routes. */
+    static List<Way> closedRoads(Collection<Way> ways, Collection<Relation> routes) {
+        return ways.stream().filter(way -> routes.stream().anyMatch(route -> WayUtils.isClosedByAccessOnly(way,
+            RouteUtils.vehicles(route.get(RouteUtils.TAG_ROUTE))))).distinct().toList();
     }
 
-    /** Returns the roads of a route that only {@code access=no} closes to buses. */
+    /** Returns the roads of a route that only {@code access=no} closes to its vehicles. */
     static List<Way> closedRoads(Relation route) {
         return closedRoads(route.getMembers().stream().filter(RouteUtils::isPTWay).filter(RelationMember::isWay)
-            .map(RelationMember::getWay).toList());
+            .map(RelationMember::getWay).toList(), List.of(route));
+    }
+
+    /** Returns the keys that open a road to the vehicles of all these routes: {@code bus=yes} does not for a share taxi. */
+    static List<String> keys(Collection<Relation> routes) {
+        return Stream.of("bus", "share_taxi", "psv")
+            .filter(key -> routes.stream().allMatch(r -> RouteUtils.vehicles(r.get(RouteUtils.TAG_ROUTE)).contains(key))).toList();
     }
 
     /**
@@ -77,8 +85,9 @@ final class BusAccessFix {
             }
             Set<Way> all = new LinkedHashSet<>(ROADS);
             ROUTES.forEach(other -> all.addAll(closedRoads(other)));
-            open = BusAccessQuestion.show(List.copyOf(ROADS), all,
-                new BusAccessQuestion.Answers(BusAccessFix::tag, others, BusAccessFix::forget));
+            List<Relation> routes = List.copyOf(ROUTES);
+            open = BusAccessQuestion.show(List.copyOf(ROADS), all, keys(routes),
+                new BusAccessQuestion.Answers((ways, key) -> tag(ways, key, routes), others, BusAccessFix::forget));
         });
     }
 
@@ -98,16 +107,18 @@ final class BusAccessFix {
         ROUTES.clear();
     }
 
-    static void tag(Collection<Way> roads, String key) {
+    static void tag(Collection<Way> roads, String key, Collection<Relation> routes) {
         // they can have been edited or deleted while the question was open
-        List<Way> closed = closedRoads(roads.stream().filter(road -> road.getDataSet() != null && road.isUsable()).toList());
+        List<Way> closed = closedRoads(roads.stream().filter(road -> road.getDataSet() != null && road.isUsable()).toList(), routes);
         if (!closed.isEmpty()) {
             UndoRedoHandler.getInstance().add(new ChangePropertyCommand(closed, key, "yes"));
         }
     }
 
-    /** Returns what is said about such a road in the validator. */
-    static String description() {
-        return tr("access=no closes the road to buses. If the bus passes there, it needs bus=yes or psv=yes");
+    /** Returns what is said about such a road in the validator, a text for translation. */
+    static String description(Relation route) {
+        return keys(List.of(route)).contains("bus")
+            ? marktr("access=no closes the road to buses. If the bus passes there, it needs bus=yes or psv=yes")
+            : marktr("access=no closes the road to share taxis. If they pass there, it needs share_taxi=yes or psv=yes");
     }
 }

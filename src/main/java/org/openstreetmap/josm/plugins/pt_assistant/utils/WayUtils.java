@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collector;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.openstreetmap.josm.data.coor.ILatLon;
 import org.openstreetmap.josm.data.coor.LatLon;
@@ -130,23 +131,52 @@ public final class WayUtils {
         return w.isOneway() != 0;
     }
 
-    private static boolean hasPositiveBusOrPsvAccess(Way way) {
-        for (String key : new String[] {
-                "bus", "bus:forward", "bus:backward",
-                "psv", "psv:forward", "psv:backward" }) {
-            String value = way.get(key);
-            if (value != null && !value.isBlank() && !"no".equalsIgnoreCase(value.trim())) {
-                return true;
+    /**
+     * Returns whether one of the tags says that these vehicles may use the way, be it in one direction only.
+     *
+     * @param way the way
+     * @param vehicle the key of the vehicles
+     * @return whether they may
+     */
+    private static boolean allows(Way way, String vehicle) {
+        return Stream.of(vehicle, vehicle + ":forward", vehicle + ":backward").map(way::get)
+            .anyMatch(value -> value != null && !value.isBlank() && !"no".equalsIgnoreCase(value.trim()));
+    }
+
+    /**
+     * Returns what the tags for these vehicles say about the way; the first one that is there counts.
+     *
+     * @param way the way
+     * @param vehicles the keys of the vehicles, the most specific first
+     * @return whether they may use it, null if the tags do not say
+     */
+    private static Boolean access(Way way, List<String> vehicles) {
+        for (String vehicle : vehicles) {
+            if (allows(way, vehicle)) {
+                return Boolean.TRUE;
+            }
+            if (way.hasTag(vehicle, "no")) {
+                return Boolean.FALSE;
             }
         }
-        return hasBuswayTrackOrLane(way) && !forbidsBusAndPsv(way);
+        return hasBuswayTrackOrLane(way) ? Boolean.TRUE : null;
+    }
+
+    /**
+     * Returns whether a road or track is being built. A tag {@code construction=*} on an open road only tells of
+     * works.
+     *
+     * @param way the way
+     * @return whether it is being built
+     */
+    public static boolean isUnderConstruction(Way way) {
+        return way.hasTag("highway", "construction") || way.hasTag("railway", "construction");
     }
 
     /** Returns whether the road has a bus lane or a bus track, on either side; a busway mapped as a way of its own does not count. */
     private static boolean hasBuswayTrackOrLane(Way way) {
-        return way.hasKey("highway") && (way.hasTag("busway", "lane", "opposite_lane", "track", "opposite_track")
-            || way.hasTag("busway:left", "lane", "track") || way.hasTag("busway:right", "lane", "track")
-            || way.hasTag("busway:both", "lane", "track"));
+        return way.hasKey("highway") && RouteUtils.BUSWAY_KEYS.stream()
+            .anyMatch(key -> way.hasTag(key, "lane", "opposite_lane", "track", "opposite_track"));
     }
 
     private static boolean forbidsBusAndPsv(Way way) {
@@ -162,33 +192,46 @@ public final class WayUtils {
     }
 
     /**
-     * Returns whether a road suits buses but for {@code access=no}, with nothing that says whether buses may pass.
-     * Such roads are often closed to general traffic without a thought for the bus. {@code bus=no} or
-     * {@code psv=no} is meant.
+     * Returns whether a road suits these vehicles but for {@code access=no}, with nothing that says whether they may
+     * pass. Such roads are often closed to general traffic without a thought for the bus. A {@code no} for the vehicles
+     * themselves, such as {@code bus=no}, is meant.
+     *
+     * @param way the way
+     * @param vehicles the keys of the vehicles, the most specific first, as {@link RouteUtils#vehicles} gives them
+     * @return whether only {@code access=no} closes it
      */
-    public static boolean isClosedToBusesByAccessOnly(Way way) {
-        if (way == null || !way.hasTag("access", "no") || forbidsBusAndPsv(way) || isSuitableForBuses(way)) {
+    public static boolean isClosedByAccessOnly(Way way, List<String> vehicles) {
+        if (way == null || !way.hasTag("access", "no") || vehicles.stream().anyMatch(v -> way.hasTag(v, "no"))
+                || isSuitableFor(way, vehicles)) {
             return false;
         }
         Way open = new Way();
         open.setKeys(way.getKeys());
         open.remove("access");
-        return isSuitableForBuses(open);
+        return isSuitableFor(open, vehicles);
     }
 
     public static boolean isSuitableForBuses(Way way) {
+        return isSuitableFor(way, List.of("bus", "psv"));
+    }
+
+    /**
+     * Returns whether vehicles of public transport can use a way as a road.
+     *
+     * @param way the way
+     * @param vehicles the keys of the vehicles, the most specific first, as {@link RouteUtils#vehicles} gives them
+     * @return whether they can
+     */
+    public static boolean isSuitableFor(Way way, List<String> vehicles) {
         if (way == null) {
             return false;
         }
-        if (hasBuswayTrackOrLane(way) && !forbidsBusAndPsv(way)) {
-            return true;
+        Boolean access = way.hasKey("highway") ? access(way, vehicles) : null;
+        if (access != null) {
+            return access;
         }
-        boolean hasBusOrPsvOverride = hasPositiveBusOrPsvAccess(way);
-        if (way.hasTag("access", "no") && !hasBusOrPsvOverride && !isOpenToBusesAsMotorVehicles(way)) {
+        if (way.hasTag("access", "no") && !isOpenToBusesAsMotorVehicles(way)) {
             return false;
-        }
-        if (hasBusOrPsvOverride && way.hasKey("highway")) {
-            return true;
         }
         return way.hasTag(
                 "highway",
@@ -196,7 +239,7 @@ public final class WayUtils {
                 "unclassified", "road", "residential", "service", "motorway_link", "trunk_link", "primary_link",
                 "secondary_link", "tertiary_link", "living_street", "busway", "bus_guideway"
             )
-            || way.hasTag("cycleway", "share_busway", "shared_lane");
+            || way.hasTag("cycleway", "share_busway");
     }
 
     public static boolean isSuitableForBicycle(Way way) {

@@ -1,14 +1,16 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
+import static org.openstreetmap.josm.tools.I18n.marktr;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.Map.Entry;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import org.openstreetmap.josm.command.ChangeCommand;
 import org.openstreetmap.josm.command.Command;
@@ -28,7 +30,9 @@ import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalcula
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersAction;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
+import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteSegment;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PlaceNames;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
 import org.openstreetmap.josm.tools.Pair;
@@ -109,7 +113,7 @@ public class RouteChecker extends Checker {
                 builder.primitives(relation);
                 TestError e = builder.build();
                 this.errors.add(e);
-            } else if (numOfGaps == numOfGapsAfterSort) {
+            } else {
                 //if sorting doesn't help try to fix the gaps trivially
                 //by adding one way
                 for (Pair<Integer, Pair<Direction, Direction>> gap : gaps) {
@@ -117,8 +121,8 @@ public class RouteChecker extends Checker {
                     Way after = waysToCheck.get(gap.a + 1).getWay();
 
                     Way fix = findTrivialFix(before, gap.b.a, after, gap.b.b);
-                    if (fix == null) {
-                        addStubError(waysToCheck, gap.a, numOfGaps);
+                    if (fix == null && !addStubError(waysToCheck, gap.a, numOfGaps)) {
+                        openGaps.add(new Gap(before, after));
                     }
                     if (fix != null) {
                         TestError.Builder builder = TestError.builder(this.test, Severity.WARNING,
@@ -133,6 +137,71 @@ public class RouteChecker extends Checker {
         }
     }
 
+    /**
+     * A place where two ways that follow each other in the route do not meet.
+     *
+     * @param before the way before the gap
+     * @param after the way after it
+     */
+    private record Gap(Way before, Way after) {
+    }
+
+    /** The gaps that neither sorting nor adding or removing a way or two can close. */
+    private final List<Gap> openGaps = new ArrayList<>();
+
+    /**
+     * Returns an error for each gap that no other error of the route is about.
+     *
+     * @param wrongSegments the stretches between two stops that are reported already
+     * @return the errors
+     */
+    List<TestError> openGapErrors(Collection<PTRouteSegment> wrongSegments) {
+        if (relation.getMembers().stream().anyMatch(m -> m.isRelation() && RouteUtils.isPTWay(m))) {
+            // the ways of that relation can be what lies between
+            return List.of();
+        }
+        List<TestError> found = new ArrayList<>();
+        for (Gap gap : new LinkedHashSet<>(openGaps)) {
+            boolean reported = wrongSegments.stream().filter(s -> s.getRelation() == relation)
+                .map(s -> s.getPTWays().stream().flatMap(w -> w.getWays().stream()).toList())
+                .anyMatch(ways -> ways.contains(gap.before()) && ways.contains(gap.after()));
+            if (!reported && !meetOnCircle(gap)) {
+                found.add(TestError.builder(this.test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_GAP)
+                    .message(tr("PT: Route contains a gap"))
+                    .primitives(relation)
+                    .highlight(List.of(gap.before(), gap.after())).build());
+            }
+        }
+        return found;
+    }
+
+    /**
+     * Returns whether the ways meet on a closed one, which a route can enter and leave at any node.
+     *
+     * @param gap the gap
+     * @return whether they do
+     */
+    private static boolean meetOnCircle(Gap gap) {
+        Way a = gap.before();
+        Way b = gap.after();
+        return (a.isClosed() && (a.containsNode(b.firstNode()) || a.containsNode(b.lastNode())))
+            || (b.isClosed() && (b.containsNode(a.firstNode()) || b.containsNode(a.lastNode())));
+    }
+
+    /**
+     * Returns whether the last sorting test found a gap, and a way to close it.
+     *
+     * @return whether there are both
+     */
+    boolean hasGapWithFix() {
+        return errors.stream().anyMatch(e -> GAPS_WITH_FIX.contains(e.getCode()));
+    }
+
+    /** The codes of the errors that say how to close a gap. */
+    private static final Set<Integer> GAPS_WITH_FIX = Set.of(PTAssistantValidatorTest.ERROR_CODE_SORTING,
+        PTAssistantValidatorTest.ERROR_CODE_PARTIAL_SORTING, PTAssistantValidatorTest.ERROR_CODE_TRIVIAL_FIX,
+        PTAssistantValidatorTest.ERROR_CODE_STUB_GAP);
+
     /** The members of the route a gap can be closed by removing, by their place in the relation. */
     private record StubPlan(List<Integer> indices, List<Way> ways) {
     }
@@ -143,11 +212,13 @@ public class RouteChecker extends Checker {
     /**
      * Raises a warning if removing one or two ways next to the gap makes the ways around them connect: a stub that
      * leaves the route and comes back to nothing.
+     *
+     * @return whether there is such a stub
      */
-    private void addStubError(List<RelationMember> waysToCheck, int gapAfter, int gaps) {
+    private boolean addStubError(List<RelationMember> waysToCheck, int gapAfter, int gaps) {
         List<Way> stub = findStub(waysToCheck, gapAfter, gaps);
         if (stub.isEmpty()) {
-            return;
+            return false;
         }
         List<Integer> indices = new ArrayList<>();
         List<RelationMember> members = relation.getMembers();
@@ -160,7 +231,7 @@ public class RouteChecker extends Checker {
             }
         }
         if (indices.size() != stub.size()) {
-            return;
+            return false;
         }
         TestError.Builder builder = TestError.builder(this.test, Severity.WARNING,
             PTAssistantValidatorTest.ERROR_CODE_STUB_GAP);
@@ -173,6 +244,7 @@ public class RouteChecker extends Checker {
         TestError e = builder.build();
         STUBS.put(e, new StubPlan(indices, stub));
         this.errors.add(e);
+        return true;
     }
 
     /**
@@ -281,20 +353,25 @@ public class RouteChecker extends Checker {
         return null;
     }
 
-    //checks if the from and to tags of the route match the names of the first
-    //and last stops
-    protected boolean performFromToTagsTest() {
+    /** Checks if the from and to tags of the route match the names of the first and last stops. */
+    protected void performFromToTagsTest() {
 
         if (manager.getPTStopCount() == 0) {
-            return false;
+            return;
         }
 
-        boolean foundError = false;
+        if (!PTAssistantPluginPreferences.COMPARE_FROM_TAG.get() && !PTAssistantPluginPreferences.COMPARE_TO_TAG.get()
+                && isFromToSwapped()) {
+            errors.add(TestError.builder(this.test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_FROM_TO_ROUTE_TAG)
+                .message(tr("PT: The from and to tags of the route seem to be swapped"),
+                    marktr("from is the name of the last stop, and to that of the first one"))
+                .primitives(relation).build());
+            return;
+        }
 
         if (!PTAssistantPluginPreferences.COMPARE_FROM_TAG.get()) {
             String from = relation.get("from");
             if (from != null) {
-                from = from.toLowerCase(Locale.ROOT);
                 PTStop stop = manager.getFirstStop();
                 OsmPrimitive primitive = checkPTStopName(stop, from);
 
@@ -305,7 +382,6 @@ public class RouteChecker extends Checker {
                     builder.primitives(primitive, relation);
                     TestError e = builder.build();
                     this.errors.add(e);
-                    foundError = true;
                 }
             }
         }
@@ -313,7 +389,6 @@ public class RouteChecker extends Checker {
         if (!PTAssistantPluginPreferences.COMPARE_TO_TAG.get()) {
             String to = relation.get("to");
             if (to != null) {
-                to = to.toLowerCase(Locale.ROOT);
                 PTStop stop = manager.getLastStop();
                 OsmPrimitive primitive = checkPTStopName(stop, to);
 
@@ -324,12 +399,19 @@ public class RouteChecker extends Checker {
                     builder.primitives(primitive, relation);
                     TestError e = builder.build();
                     this.errors.add(e);
-                    foundError = true;
                 }
             }
         }
+    }
 
-        return foundError;
+    /** Returns whether from and to both differ from the stop at their end, and are the name of the one at the other end. */
+    private boolean isFromToSwapped() {
+        String from = relation.get("from");
+        String to = relation.get("to");
+        PTStop first = manager.getFirstStop();
+        PTStop last = manager.getLastStop();
+        return from != null && to != null && checkPTStopName(first, from) != null && checkPTStopName(last, to) != null
+            && checkPTStopName(first, to) == null && checkPTStopName(last, from) == null;
     }
 
     //checks if the first and last stop are assigned to the first and last way
@@ -393,40 +475,21 @@ public class RouteChecker extends Checker {
         }
     }
 
-    //given a PTStop and a name, check whether one of its primitives have a
-    //different name from the one passed. if so, it returns the primitive.
-    //it compares not only the name tag but all the name:* names
-    //it returns null if the names match
+    /**
+     * Compares the from or to tag with the names of the stop at that end.
+     *
+     * @param stop the first or the last stop
+     * @param name the value of from or to
+     * @return the object of the stop that has another name; null if the names can be the same, or the stop has none
+     */
     private OsmPrimitive checkPTStopName(PTStop stop, String name) {
-        List<String> toCheck = new ArrayList<>();
-        OsmPrimitive primitive = stop.getPlatform();
-        if (primitive != null) {
-            toCheck.addAll(getPrimitiveNameTags(primitive));
-        }
-        primitive = stop.getStopPosition();
-        if (toCheck.isEmpty() && primitive != null) {
-            toCheck.addAll(getPrimitiveNameTags(primitive));
-        }
-
-        for (String value : toCheck) {
-            if (value.equals(name)) {
-                //if one of the names matches, return null
-                return null;
-            }
-        }
-
-        return primitive;
-    }
-
-    private List<String> getPrimitiveNameTags(OsmPrimitive primitive) {
-        List<String> ret = new ArrayList<>();
-        for (Entry<String, String> entry : primitive.getInterestingTags().entrySet()) {
-            if ("name".equals(entry.getKey())
-                    || entry.getKey().contains("name:")) {
-                ret.add(entry.getValue().toLowerCase(Locale.ROOT));
-            }
-        }
-        return ret;
+        List<OsmPrimitive> named = Stream.of(stop.getPlatform(), stop.getStopPosition())
+            .filter(p -> p != null && PlaceNames.of(p).findAny().isPresent()).toList();
+        // the town that both ends are in does not tell them apart
+        Set<String> shared = relation.hasKey("from") && relation.hasKey("to")
+            ? PlaceNames.commonWords(relation.get("from"), relation.get("to")) : Set.of();
+        return named.isEmpty() || named.stream().flatMap(PlaceNames::of).anyMatch(n -> PlaceNames.similar(n, name, shared))
+            ? null : named.get(0);
     }
 
     /**

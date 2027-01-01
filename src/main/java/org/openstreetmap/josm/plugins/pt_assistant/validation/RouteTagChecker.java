@@ -7,18 +7,17 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
-import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.PlaceNames;
 
 /**
  * Compares the tags of a route that say where it goes: its name with from, via and to, and via with its stops. A name
@@ -64,7 +63,7 @@ final class RouteTagChecker {
         }
         boolean same = via.size() == between.size();
         for (int i = 0; same && i < via.size(); i++) {
-            same = alike(via.get(i), between.get(i));
+            same = PlaceNames.alike(via.get(i), between.get(i));
         }
         if (!same) {
             errors.add(nameError(test, route, "via", String.join(", ", between)));
@@ -83,7 +82,7 @@ final class RouteTagChecker {
 
     private static void compare(Test test, Relation route, String key, String inName, List<TestError> errors) {
         String value = value(route, key);
-        if (!value.isEmpty() && !alike(value, inName)) {
+        if (!value.isEmpty() && !PlaceNames.alike(value, inName)) {
             errors.add(nameError(test, route, key, inName.trim()));
         }
     }
@@ -105,7 +104,7 @@ final class RouteTagChecker {
         List<String> names = new ArrayList<>();
         for (PTStop stop : stops) {
             List<String> own = Stream.of(stop.getPlatform(), stop.getStopPosition()).filter(p -> p != null)
-                .flatMap(RouteTagChecker::names).toList();
+                .flatMap(PlaceNames::of).toList();
             if (own.isEmpty()) {
                 // it could be this one
                 return;
@@ -115,34 +114,13 @@ final class RouteTagChecker {
         if (stops.size() < 3) {
             return;
         }
-        List<String> unknown = via.stream().filter(v -> names.stream().noneMatch(n -> alike(v, n))).toList();
+        List<String> unknown = via.stream().filter(v -> names.stream().noneMatch(n -> PlaceNames.alike(v, n))).toList();
         if (!unknown.isEmpty()) {
             errors.add(TestError.builder(test, Severity.OTHER, PTAssistantValidatorTest.ERROR_CODE_VIA_TAG)
                 .message(tr("PT: The via tag of the route names no stop of the route"), marktr("{0}"),
                     String.join(", ", unknown))
                 .primitives(route).build());
         }
-    }
-
-    private static Stream<String> names(OsmPrimitive stop) {
-        return stop.keySet().stream().filter(k -> k.equals("name") || k.startsWith("name:") || k.endsWith("_name"))
-            .map(stop::get).filter(n -> !n.isBlank());
-    }
-
-    /**
-     * Returns whether the one is the other or a part of it, without differences in case and punctuation. Of a name with
-     * an abbreviation, one longer word in common is enough: Osp. Monaldi, Ospedale Monaldi.
-     */
-    private static boolean alike(String a, String b) {
-        String x = words(a);
-        String y = words(b);
-        return x.isBlank() || y.isBlank() || x.contains(y) || y.contains(x)
-            || ((a + b).matches(".*\\p{L}\\..*")
-                && Arrays.stream(x.trim().split(" ")).anyMatch(word -> word.length() > 3 && y.contains(" " + word + " ")));
-    }
-
-    private static String words(String text) {
-        return " " + text.toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{M}\\p{N}]+", " ").trim() + " ";
     }
 
     private static List<String> parts(Relation route, String key) {

@@ -99,6 +99,17 @@ public final class StopUtils {
     }
 
     /**
+     * Returns whether a node is part of the road or track itself, where the vehicles stop.
+     *
+     * @param n a stop
+     * @return whether vehicles of public transport use one of its ways
+     */
+    public static boolean isOnRoad(final Node n) {
+        return n.getParentWays().stream().anyMatch(w -> !w.isDeleted()
+            && (RouteUtils.isWaySuitableForPublicTransport(w) || RouteUtils.isFerryOrAerialway(w)));
+    }
+
+    /**
      * Checks if a given object is a platform.
      *
      * @param p primitive to be checked

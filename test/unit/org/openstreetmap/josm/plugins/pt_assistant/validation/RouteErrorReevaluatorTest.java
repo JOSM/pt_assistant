@@ -28,6 +28,7 @@ import org.openstreetmap.josm.data.projection.Projections;
 import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.io.OsmReader;
 import org.openstreetmap.josm.data.validation.TestError;
+import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
@@ -164,6 +165,8 @@ class RouteErrorReevaluatorTest {
         route.addMember(new RelationMember("", way));
         data.addPrimitive(route);
 
+        assertEquals(List.of(), RouteErrorReevaluator.endStopErrors(route), "the check is left out unless asked for");
+        PTAssistantPluginPreferences.CHECK_START_END.put(false);
         List<TestError> errors = new ArrayList<>(RouteErrorReevaluator.endStopErrors(route));
         assertTrue(errors.stream().anyMatch(e -> e.getCode() == PTAssistantValidatorTest.ERROR_CODE_SPLIT_WAY),
             "the stop is an inner node of the only way");
@@ -447,7 +450,7 @@ class RouteErrorReevaluatorTest {
         DataSet data = new DataSet();
         Node routeStart = new Node(new LatLon(50.0, 4.0));
         Node routeEnd = new Node(new LatLon(50.0, 4.01));
-        Node stopPosition = new Node(new LatLon(50.0, 4.005));
+        Node stopPosition = new Node(new LatLon(50.0015, 4.005));
         stopPosition.put("public_transport", "stop_position");
         stopPosition.put("bus", "yes");
         stopPosition.put("name", "A stop");
@@ -466,7 +469,7 @@ class RouteErrorReevaluatorTest {
         route.addMember(new RelationMember("", routeWay));
         data.addPrimitive(route);
 
-        // the stop lies next to the way, but is not a node of it: not served
+        // the stop lies more than 60 m from the way: not served
         PTAssistantValidatorTest test = new PTAssistantValidatorTest();
         PTRouteDataManager manager = new PTRouteDataManager(route);
         SegmentChecker checker = new SegmentChecker(route, test);
@@ -479,7 +482,7 @@ class RouteErrorReevaluatorTest {
         assertFalse(clearStops(errors, route, RouteErrorReevaluator::unservedStops));
         assertEquals(1, errors.size());
 
-        // the mapper puts the stop on the way: the error goes, without validating again
+        // the mapper takes the way past the stop: the error goes, without validating again
         routeWay.setNodes(List.of(routeStart, stopPosition, routeEnd));
         assertTrue(clearStops(errors, route, RouteErrorReevaluator::unservedStops));
         assertTrue(errors.isEmpty());

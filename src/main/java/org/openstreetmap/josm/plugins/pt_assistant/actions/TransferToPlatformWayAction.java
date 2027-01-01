@@ -176,12 +176,6 @@ public class TransferToPlatformWayAction extends JosmAction {
             .allMatch(p -> p.isDeleted() || (p instanceof Relation r && !r.isMultipolygon()));
     }
 
-    /** Returns whether the node is on the road or track itself, where the vehicles stop. */
-    private static boolean isOnRoad(Node node) {
-        return node.getParentWays().stream().anyMatch(w -> !w.isDeleted()
-            && (RouteUtils.isWaySuitableForPublicTransport(w) || RouteUtils.isFerryOrAerialway(w)));
-    }
-
     /** Returns the tags of which both have another value. The line numbers are no conflict: those are put together. */
     static Map<String, Set<String>> conflicts(Pair pair) {
         Map<String, Set<String>> out = new TreeMap<>();
@@ -206,7 +200,7 @@ public class TransferToPlatformWayAction extends JosmAction {
         Node node = pair.node();
         OsmPrimitive platform = pair.platform();
         DataSet ds = node.getDataSet();
-        boolean onRoad = isOnRoad(node);
+        boolean onRoad = StopUtils.isOnRoad(node);
 
         Map<String, String> tags = movedTags(node);
         String lines = platform.get(ROUTE_REF);

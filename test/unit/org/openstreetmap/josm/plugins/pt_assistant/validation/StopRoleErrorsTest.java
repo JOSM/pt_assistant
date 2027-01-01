@@ -117,4 +117,13 @@ class StopRoleErrorsTest {
         validator.visit(route);
         assertTrue(validator.getErrors().isEmpty());
     }
+
+    @Test
+    void stopsWithoutARoleGetOne() {
+        route.setMember(1, new RelationMember("", route.getMember(1).getMember()));
+        route.setMember(3, new RelationMember("", route.getMember(3).getMember()));
+        PTAssistantValidatorTest validator = new PTAssistantValidatorTest();
+        validator.fixError(PTAssistantValidatorTest.stopRoleErrors(validator, route).get(0)).executeCommand();
+        assertEquals(List.of("platform_entry_only", "platform", "stop", "stop", "platform_exit_only", "", ""), roles());
+    }
 }
