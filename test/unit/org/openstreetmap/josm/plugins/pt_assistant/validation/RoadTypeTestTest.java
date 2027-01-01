@@ -122,4 +122,44 @@ class RoadTypeTestTest {
         assertEquals(1, checker.getErrors().size(), "a coach route on a footway");
         assertEquals(PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE, checker.getErrors().get(0).getCode());
     }
+
+    private static List<Integer> codes(String mode, String... tags) {
+        DataSet ds = new DataSet();
+        Node n1 = new Node(new LatLon(50.0, 4.0));
+        Node n2 = new Node(new LatLon(50.001, 4.0));
+        Way way = new Way();
+        for (int i = 0; i < tags.length; i += 2) {
+            way.put(tags[i], tags[i + 1]);
+        }
+        way.setNodes(List.of(n1, n2));
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", mode);
+        route.addMember(new RelationMember("", way));
+        ds.addPrimitiveRecursive(route);
+        WayChecker checker = new WayChecker(route, new PTAssistantValidatorTest());
+        checker.performRoadTypeTest();
+        return checker.getErrors().stream().map(TestError::getCode).toList();
+    }
+
+    @Test
+    void testTramsAndTrainsNeedATrack() {
+        List<Integer> wrong = List.of(PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE);
+        assertEquals(List.of(), codes("tram", "railway", "light_rail"));
+        assertEquals(List.of(), codes("tram", "highway", "residential", "railway", "tram"));
+        assertEquals(wrong, codes("tram", "highway", "residential"));
+        assertEquals(List.of(), codes("train", "railway", "narrow_gauge"));
+        assertEquals(List.of(), codes("train", "route", "ferry"));
+        assertEquals(wrong, codes("train", "railway", "disused"));
+        assertEquals(wrong, codes("train", "railway", "tram"));
+        assertEquals(wrong, codes("monorail", "railway", "rail"));
+    }
+
+    @Test
+    void testOnlyARoadThatIsBeingBuiltIsUnderConstruction() {
+        List<Integer> building = List.of(PTAssistantValidatorTest.ERROR_CODE_CONSTRUCTION);
+        assertEquals(building, codes("bus", "highway", "construction", "construction", "primary"));
+        assertEquals(building, codes("tram", "railway", "construction", "construction", "tram"));
+        assertEquals(List.of(), codes("bus", "highway", "primary", "construction", "minor"));
+    }
 }

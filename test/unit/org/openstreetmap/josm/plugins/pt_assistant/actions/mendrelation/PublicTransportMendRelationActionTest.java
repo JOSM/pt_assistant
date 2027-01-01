@@ -134,10 +134,9 @@ class PublicTransportMendRelationActionTest {
         for (String[] exemption : List.of(
                 new String[] { "oneway:bus", "no" },
                 new String[] { "oneway:psv", "no" },
-                new String[] { "busway", "lane" },
                 new String[] { "busway", "opposite_lane" },
-                new String[] { "busway:left", "lane" },
-                new String[] { "busway:right", "lane" })) {
+                new String[] { "busway:left", "opposite_lane" },
+                new String[] { "busway:right", "opposite_track" })) {
             Way way = new Way();
             way.setNodes(List.of(first, last));
             way.put("highway", "tertiary");

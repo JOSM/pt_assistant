@@ -99,7 +99,7 @@ final class TurnChecker {
         if (type == null || !type.startsWith("restriction")) {
             return null;
         }
-        List<String> vehicles = vehicles(mode);
+        List<String> vehicles = RouteUtils.vehicles(mode);
         String value = vehicles.stream().map(v -> restriction.get("restriction:" + v)).filter(v -> v != null).findFirst()
             .orElse(null);
         if (value == null && (type.equals("restriction") || vehicles.contains(type.substring(type.indexOf(':') + 1)))
@@ -111,19 +111,6 @@ final class TurnChecker {
             value = restriction.get("restriction");
         }
         return value != null && (value.startsWith("no_") || value.startsWith("only_")) ? value : null;
-    }
-
-    /** Returns what the vehicles of a route are called in restriction:*=* and except=*, the most specific first. */
-    private static List<String> vehicles(String mode) {
-        return switch (String.valueOf(mode)) {
-            case "bus" -> List.of("bus", "psv");
-            case "coach" -> List.of("coach", "tourist_bus", "bus", "psv");
-            case "trolleybus" -> List.of("trolleybus", "bus", "psv");
-            case "share_taxi" -> List.of("share_taxi", "minibus", "taxi", "psv");
-            case "tram" -> List.of("tram", "psv");
-            case "train" -> List.of("train", "rail");
-            default -> List.of(String.valueOf(mode));
-        };
     }
 
     /** Returns the node where the route goes from each way to the next one, null where that is not clear. */

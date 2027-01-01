@@ -31,6 +31,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /** Finds continuous directed donor paths and validates them against each recipient. */
 final class ComposedRouteRepair {
@@ -315,8 +316,7 @@ final class ComposedRouteRepair {
 
         private static boolean allowsBusTravel(WayOccurrence occurrence) {
             Way way = occurrence.way();
-            if (!RouteUtils.isWaySuitableForBuses(way) || way.hasKey("construction")
-                    || way.hasTag("highway", "construction")) {
+            if (!RouteUtils.isWaySuitableForBuses(way) || WayUtils.isUnderConstruction(way)) {
                 return false;
             }
             int oneway = RouteUtils.isOnewayForPublicTransport(way);

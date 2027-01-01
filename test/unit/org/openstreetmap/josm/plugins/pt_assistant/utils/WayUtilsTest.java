@@ -1,5 +1,6 @@
 package org.openstreetmap.josm.plugins.pt_assistant.utils;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,6 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
+import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.User;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.TestUtil;
@@ -215,5 +217,52 @@ class WayUtilsTest {
         contraflow.put("oneway:bus", "yes");
         org.junit.jupiter.api.Assertions.assertEquals(0, RouteUtils.isOnewayForPublicTransport(contraflow),
             "a way against the traffic is still an exemption");
+    }
+
+    private static Way way(String... tags) {
+        Way way = new Way();
+        for (int i = 0; i < tags.length; i += 2) {
+            way.put(tags[i], tags[i + 1]);
+        }
+        return way;
+    }
+
+    private static Relation route(String mode) {
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", mode);
+        return route;
+    }
+
+    @Test
+    void testABusLaneWithTheTrafficDoesNotLiftAOneway() {
+        for (String key : new String[] {"busway", "busway:left", "busway:right", "busway:both"}) {
+            assertEquals(1, RouteUtils.isOnewayForPublicTransport(way("highway", "primary", "oneway", "yes", key, "lane")));
+            assertEquals(0, RouteUtils.isOnewayForPublicTransport(
+                way("highway", "primary", "oneway", "yes", key, "opposite_lane")));
+        }
+    }
+
+    @Test
+    void testTheMostSpecificOnewayTagCounts() {
+        Way onlyForBuses = way("highway", "primary", "oneway:bus", "yes");
+        assertEquals(1, RouteUtils.isOnewayForPublicTransport(onlyForBuses));
+        assertEquals(0, RouteUtils.isOnewayForPublicTransport(onlyForBuses, route("tram")));
+        Way bothTags = way("highway", "primary", "oneway", "yes", "oneway:psv", "no", "oneway:bus", "yes");
+        assertEquals(1, RouteUtils.isOnewayForPublicTransport(bothTags, route("bus")));
+        assertEquals(0, RouteUtils.isOnewayForPublicTransport(bothTags, route("share_taxi")));
+        Way against = way("highway", "primary", "oneway", "yes", "oneway:bus", "-1");
+        assertEquals(-1, RouteUtils.isOnewayForPublicTransport(against, route("coach")));
+        assertEquals(1, RouteUtils.isOnewayForPublicTransport(way("highway", "primary", "oneway:motor_vehicle", "yes")));
+    }
+
+    @Test
+    void testARoadThatForbidsBusesIsNotSuitable() {
+        assertFalse(WayUtils.isSuitableForBuses(way("highway", "residential", "bus", "no")));
+        assertFalse(WayUtils.isSuitableForBuses(way("highway", "residential", "psv", "no")));
+        assertFalse(WayUtils.isSuitableForBuses(way("highway", "residential", "psv", "yes", "bus", "no")));
+        assertTrue(WayUtils.isSuitableForBuses(way("highway", "residential", "psv", "no", "bus", "yes")));
+        assertFalse(WayUtils.isSuitableForBuses(way("highway", "footway", "cycleway", "shared_lane")));
+        assertTrue(WayUtils.isSuitableForBuses(way("highway", "residential", "cycleway", "shared_lane")));
     }
 }
