@@ -128,7 +128,28 @@ class MissingStopsTest {
         Relation r = route(List.of(), ways);
         assertEquals(List.of(platform(a), platform(b)), stopsAfter(r, StopMembers.PLATFORMS));
         assertEquals(List.of(stop(at), platform(a), platform(b)), stopsAfter(r, StopMembers.BOTH));
-        assertEquals(List.of(stop(at), platform(b)), stopsAfter(r, StopMembers.STOP_POSITIONS));
+        assertEquals(List.of(stop(at)), stopsAfter(r, StopMembers.STOP_POSITIONS), "B has no stop_position");
+    }
+
+    @Test
+    void aRouteWithoutPlatformsGetsOnlyStopPositions() {
+        Relation tram = route(List.of(), ways);
+        assertEquals(StopMembers.PLATFORMS, MissingStops.styleFor(tram, tram.getMembers()), "a bus without stops");
+        tram.put("route", "tram");
+        assertEquals(StopMembers.STOP_POSITIONS, MissingStops.styleFor(tram, tram.getMembers()), "a tram without stops");
+        List<RelationMember> positions = List.of(stop(position(1, "A")));
+        assertEquals(StopMembers.STOP_POSITIONS, MissingStops.styleFor(tram, positions));
+        List<RelationMember> mixed = List.of(positions.get(0), platform(busStop(1, SOUTH, "A")));
+        assertEquals(StopMembers.PLATFORMS, MissingStops.styleFor(tram, mixed));
+        Relation bus = route(positions, ways);
+        assertEquals(StopMembers.STOP_POSITIONS, MissingStops.styleFor(bus, bus.getMembers()));
+    }
+
+    @Test
+    void aPlatformWithoutStopPositionDoesNotHideTheStopNextToIt() {
+        busStop(1.1, SOUTH, "A");
+        Node at = position(1, "A");
+        assertEquals(List.of(stop(at)), stopsAfter(route(List.of(), ways), StopMembers.STOP_POSITIONS));
     }
 
     @Test

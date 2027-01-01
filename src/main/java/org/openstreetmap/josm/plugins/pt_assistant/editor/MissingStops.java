@@ -4,12 +4,14 @@ package org.openstreetmap.josm.plugins.pt_assistant.editor;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.DoublePredicate;
 
@@ -22,6 +24,7 @@ import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
+import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile.StopMembers;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
@@ -29,8 +32,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 /**
  * Finds the stops along the ways of a route that the route does not have yet, and puts them at their place among the
  * ones it has. A stop is its platform (a {@code highway=bus_stop} next to the road, or a
- * {@code public_transport=platform}), its stop_position, or the stop_position followed by the platform, as the GTFS
- * profile of the route asks. The stops that the route has get the member they lack.
+ * {@code public_transport=platform}), its stop_position, or the stop_position followed by the platform. The stops that
+ * the route has get the member they lack.
  */
 public final class MissingStops {
 
@@ -50,6 +53,7 @@ public final class MissingStops {
 
     private static final List<String> MODES = List.of("bus", "coach", "share_taxi", "minibus", "trolleybus", "tram",
         "light_rail", "subway", "monorail", "train", "ferry");
+    private static final List<String> RAIL_MODES = List.of("tram", "light_rail", "subway", "monorail", "train");
     private static final List<String> BUS_MODES = List.of("bus", "coach", "share_taxi", "minibus");
 
     /**
@@ -109,6 +113,23 @@ public final class MissingStops {
         return new MissingStops(route, style, bothSides, maxMetres).find();
     }
 
+    /**
+     * Returns which members the stops of a route get, unless the user chooses something else. A route that has
+     * stop_positions and no platforms stays that way, and so does one on rails that has no stops yet: there the
+     * stop_positions are usually all it lists. For the others the GTFS profile decides.
+     *
+     * @param route a route relation
+     * @param members its members, which can differ from the saved ones while it is open in an editor
+     * @return the members a stop gets
+     */
+    public static StopMembers styleFor(Relation route, Collection<RelationMember> members) {
+        Set<StopRoles.Kind> kinds = EnumSet.noneOf(StopRoles.Kind.class);
+        members.stream().map(StopRoles::kindOf).filter(Objects::nonNull).forEach(kinds::add);
+        boolean positionsOnly = kinds.isEmpty() ? RAIL_MODES.contains(route.get("route"))
+            : !kinds.contains(StopRoles.Kind.PLATFORM);
+        return positionsOnly ? StopMembers.STOP_POSITIONS : GtfsOperatorProfile.stopMembersOf(route);
+    }
+
     /** Whether the vehicles of a route have doors on one side only, so that the side of a platform tells something. */
     public static boolean isOneSided(Relation route) {
         return BUS_MODES.contains(route.get("route")) || route.hasTag("route", "trolleybus");
@@ -131,6 +152,9 @@ public final class MissingStops {
 
         List<Found> accepted = new ArrayList<>();
         for (Found f : candidates(platforms, positions)) {
+            if (style == StopMembers.STOP_POSITIONS && !positions.containsKey(f.platform())) {
+                continue;
+            }
             if (after.values().stream().noneMatch(m -> m.getMember() == f.platform()) && !isKnownStop(f, accepted)) {
                 accepted.add(f);
             }
@@ -146,8 +170,10 @@ public final class MissingStops {
             if (position != null && !inRoute.contains(position) && taken.add(position)) {
                 group.add(new RelationMember("stop", position));
             }
-            if (group.isEmpty() || style == StopMembers.BOTH) {
+            if (style != StopMembers.STOP_POSITIONS) {
                 group.add(new RelationMember("platform", f.platform()));
+            } else if (group.isEmpty()) {
+                continue;
             }
             groups.add(group);
             at.add(f.place().at());

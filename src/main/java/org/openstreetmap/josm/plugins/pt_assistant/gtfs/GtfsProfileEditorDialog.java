@@ -184,8 +184,8 @@ public class GtfsProfileEditorDialog extends JDialog {
         this.drivingSideField.setSelectedIndex(profile.isLeftHandTraffic() ? 1 : 0);
         this.drivingSideField.setToolTipText(tr("Which side of the road vehicles drive on; the PT route editor "
             + "draws stops on that side of the ways"));
-        this.stopMembersField = new JComboBox<>(new String[] {tr("platforms only"),
-            tr("stop_position and platform"), tr("stop_positions only")});
+        this.stopMembersField = new JComboBox<>(
+            STOP_MEMBERS.stream().map(GtfsOperatorProfile.StopMembers::label).toArray(String[]::new));
         this.stopMembersField.setSelectedIndex(STOP_MEMBERS.indexOf(profile.getStopMembers()));
         this.stopMembersField.setToolTipText(tr("Which stops a route relation that is created from GTFS lists. Routes "
             + "that exist already keep the members they have. A platform and a stop_position listed next to each "
