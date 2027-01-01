@@ -48,7 +48,7 @@ public final class DirectionSorter {
         /** Returns the ways of the stretch. */
         public Set<Way> ways() {
             Set<Way> ways = new LinkedHashSet<>();
-            members.forEach(m -> ways.add(m.getWay()));
+            members.stream().filter(RelationMember::isWay).forEach(m -> ways.add(m.getWay()));
             return ways;
         }
     }
@@ -112,7 +112,13 @@ public final class DirectionSorter {
             return List.of();
         }
         DirectionSorter sorter = new DirectionSorter(route, members);
-        return sorter.circles().stream().map(sorter::repair).filter(Objects::nonNull).toList();
+        List<Repair> circles = sorter.circles().stream().map(sorter::repair).filter(Objects::nonNull).toList();
+        ThereAndBack read = ThereAndBack.of(route, members);
+        List<RelationMember> sorted = read.inOrder();
+        Stream<Repair> wrongOrder = read.splits().stream().filter(read::isWrongOrder)
+            .map(s -> new Repair(s.first(), s.last() + 1 - s.first(), sorted.subList(s.first(), s.last() + 1), List.of()))
+            .filter(r -> circles.stream().noneMatch(c -> !Collections.disjoint(c.ways(), r.ways())));
+        return Stream.concat(circles.stream(), wrongOrder).toList();
     }
 
     /** Returns the way of a member that belongs to the route itself; null for others and for ways that are not downloaded. */
@@ -337,18 +343,16 @@ public final class DirectionSorter {
         ThereAndBack read = ThereAndBack.of(route, members);
         settled = new HashMap<>();
         for (ThereAndBack.Split split : read.splits()) {
-            List<Integer> all = both(split);
+            List<Integer> all = split.all();
             if (read.isComplete(split) && all.stream().flatMap(i -> read.problems(i).stream())
                     .noneMatch(p -> p == ThereAndBack.Problem.ROLE_NOT_NEEDED || p == ThereAndBack.Problem.WRONG_ORDER)) {
                 all.forEach(i -> settled.put(i, split));
             }
         }
+        // the other ways of these stretches are missing
+        DirectionGap.membersAround(members).forEach(i -> settled.put(i, null));
         // there or back: that is not known, but they have their roles
         IntStream.range(0, members.size()).filter(i -> read.use(i) == ThereAndBack.Use.UNKNOWN).forEach(i -> settled.put(i, null));
-    }
-
-    private static List<Integer> both(ThereAndBack.Split split) {
-        return Stream.concat(split.there().stream(), split.back().stream()).toList();
     }
 
     private Strays strays() {
@@ -500,7 +504,7 @@ public final class DirectionSorter {
             Way way = known(line.get(i));
             if (way == null || settled.containsKey(line.get(i))) {
                 ThereAndBack.Split split = settled.get(line.get(i));
-                boolean isLast = split != null && split.join() != null && both(split).stream().allMatch(m -> m <= line.get(index));
+                boolean isLast = split != null && split.join() != null && split.all().stream().allMatch(m -> m <= line.get(index));
                 at = isLast ? Set.of(split.join()) : null;
                 continue;
             }
@@ -615,7 +619,7 @@ public final class DirectionSorter {
     public static Map<Way, Node> open(Relation route, List<RelationMember> members) {
         ThereAndBack read = ThereAndBack.of(route, members);
         Map<Way, Node> open = new HashMap<>();
-        read.splits().stream().filter(s -> !read.isComplete(s)).flatMap(s -> both(s).stream()).map(members::get)
+        read.splits().stream().filter(s -> !read.isComplete(s)).flatMap(s -> s.all().stream()).map(members::get)
             .filter(DirectionSorter::isKnown).forEach(m -> open.put(m.getWay(),
                 m.hasRole(ThereAndBack.BACKWARD) ? m.getWay().lastNode() : m.getWay().firstNode()));
         return open;

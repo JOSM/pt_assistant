@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.data;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -309,5 +310,57 @@ class ThereAndBackTest {
             "forward", way(y, x)));
         assertEquals(List.of(Use.BOTH, Use.THERE, Use.BACK, Use.BACK), uses(read));
         assertTrue(read.isComplete(read.splits().get(0)));
+    }
+
+    /** The ends of a route at one junction of a cycle network do not have to be the same node. */
+    @Test
+    void aRouteEndsAtTwoNodesOfOneJunction() {
+        List<RelationMember> members = members("", way(a, b), "forward", way(b, x), "forward", way(node(1.501, 1), b));
+        Node end = members.get(2).getWay().firstNode();
+        x.put("rcn_ref", "60");
+        end.put("rcn_ref", "60");
+        ThereAndBack read = ThereAndBack.of(bicycleRoute(), members);
+        assertEquals(Map.of(), problems(read));
+        assertTrue(read.endsInTwoPlaces(read.splits().get(0)));
+        assertEquals(List.of(end), ThereAndBack.otherNodesOfJunction(x));
+
+        end.put("rcn_ref", "61");
+        read = ThereAndBack.of(bicycleRoute(), members);
+        assertEquals(Map.of(2, List.of(Problem.NOT_JOINED)), problems(read));
+        assertFalse(read.endsInTwoPlaces(read.splits().get(0)));
+        assertEquals(List.of(), ThereAndBack.otherNodesOfJunction(x));
+    }
+
+    /** As on cycle route 4167: one way of the way there is listed among those of the way back. */
+    @Test
+    void waysThatAreNotInTheirPlaceAreNamedAndSorted() {
+        Node z = node(1.2, 1);
+        List<RelationMember> right = members("", way(a, b), "forward", way(b, c), "forward", way(c, d), "forward", way(x, b),
+            "forward", way(y, x), "forward", way(z, y), "forward", way(d, z), "", way(d, node(4, 0)));
+        assertEquals(Map.of(), problems(ThereAndBack.of(bicycleRoute(), right)));
+        for (int from = 1; from < 7; from++) {
+            for (int to = 1; to < 7; to++) {
+                List<RelationMember> members = new ArrayList<>(right);
+                members.add(to, members.remove(from));
+                ThereAndBack read = ThereAndBack.of(bicycleRoute(), members);
+                assertEquals(right, read.inOrder());
+                assertEquals(from == to ? 0 : 1, problems(read).size());
+                assertTrue(problems(read).values().stream().allMatch(List.of(Problem.WRONG_ORDER)::equals));
+                assertEquals(from != to, read.isWrongOrder(read.splits().get(0)));
+                assertEquals(from == to ? List.of() : List.of(right),
+                    DirectionSorter.repairs(bicycleRoute(), members).stream().map(r -> {
+                        List<RelationMember> repaired = new ArrayList<>(members);
+                        repaired.subList(r.first(), r.first() + r.count()).clear();
+                        repaired.addAll(r.first(), r.members());
+                        return repaired;
+                    }).toList());
+            }
+        }
+
+        // the way back can also be listed first
+        List<RelationMember> backFirst = new ArrayList<>(right.subList(3, 7));
+        backFirst.add(0, right.get(0));
+        backFirst.addAll(List.of(right.get(1), right.get(2), right.get(7)));
+        assertEquals(Map.of(), problems(ThereAndBack.of(bicycleRoute(), backFirst)));
     }
 }

@@ -756,6 +756,11 @@ class BicycleWayBackTest {
         assertCrossingIsRight(ways, "there");
 
         helperAtCrossing(ways, List.of(0, 1, 2, 3, 6, 4), List.of("", "forward", "forward", "backward", "backward", ""));
+        assertTrue(h.question.contains("missing in the way back"), h.question);
+        assertEquals(List.of(ways.get(4), ways.get(6)), h.white);
+        h.choose(0);
+        assertTrue(h.question.contains("missing in the way back"), h.question);
+        assertEquals(List.of(ways.get(6), ways.get(0)), h.white);
         h.choose(0);
         assertCrossingIsRight(ways, "there, and a part of the way back");
 
@@ -1022,5 +1027,132 @@ class BicycleWayBackTest {
         route.remove("roundtrip");
         assertTrue(h.closeCircle(3, b));
         assertEquals(List.of("", "forward", "forward", "forward", ""), roles());
+    }
+
+    /** The first and the last members of the stretches on F18 that are only taken there, and the last ones only taken back. */
+    private static final int[][] SPLITS = {{25, 27, 28}, {41, 43, 47}, {55, 58, 60}, {FIRST_THERE, LAST_THERE, LAST_BACK}};
+
+    private void helperWithMembers(List<RelationMember> members, int at) throws Exception {
+        route.setMembers(members);
+        helper();
+        h.walks = true;
+        h.currentIndex = at;
+    }
+
+    /** Whichever one or two ways are taken out of a stretch, the others keep their roles and their places. */
+    @Test
+    void onlyTheWaysThatAreMissingInAStretchAreAskedFor() throws Exception {
+        for (int[] split : SPLITS) {
+            for (int one = split[0]; one <= split[2]; one++) {
+                for (int other = one; other <= split[2]; other++) {
+                    List<RelationMember> members = new ArrayList<>(repaired);
+                    members.removeAll(List.of(repaired.get(one), repaired.get(other)));
+                    List<Way> gone = List.of(repaired.get(one).getWay(), repaired.get(other).getWay());
+                    // at the place before the stretch, and where the mapper paused in the middle of it
+                    for (int at : new int[] {split[0] - 1, split[1]}) {
+                        String message = one + ", " + other + " at " + at;
+                        helperWithMembers(members, at);
+                        h.resume();
+                        for (int turn = 0; turn < 3 && h.question != null; turn++) {
+                            h.choose(IntStream.range(0, h.paths.size()).filter(i -> h.paths.get(i).stream()
+                                .allMatch(p -> gone.contains(p.way()))).findFirst().orElse(0));
+                        }
+                        assertEquals(repaired, route.getMembers(), message);
+                        assertEquals(List.of(), h.removal, message);
+                        assertTrue(h.journal().isFinished(), message);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void aGapCanBeLeftAsItIs() throws Exception {
+        List<RelationMember> members = new ArrayList<>(repaired);
+        members.remove(44);
+        helperWithMembers(members, 40);
+        h.callNextWay(40);
+        assertTrue(h.question.contains("missing in the way back"), h.question);
+        h.press('N');
+
+        assertEquals(members, route.getMembers());
+        assertNull(h.question);
+        assertTrue(h.journal().isFinished());
+    }
+
+    @Test
+    void otherWaysCanBeChosenForAStretchWithAGap() throws Exception {
+        List<RelationMember> members = new ArrayList<>(repaired);
+        members.remove(44);
+        helperWithMembers(members, 40);
+        h.callNextWay(40);
+        h.press('X');
+        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        h.choose(0);
+
+        assertEquals(repaired, route.getMembers());
+    }
+
+    @Test
+    void aStretchWithAChangedRoleIsSeenAfterAPause() throws Exception {
+        List<RelationMember> members = new ArrayList<>(repaired);
+        members.set(43, member(members.get(43).hasRole("forward") ? "backward" : "forward", members.get(43).getWay()));
+        helperWithMembers(members, 44);
+        h.resume();
+
+        assertEquals(repaired, route.getMembers());
+        assertTrue(h.journal().isFinished());
+    }
+
+    /** The route starts and ends at junctions with two nodes: a oneway leads from the one, and another one to the other. */
+    @Test
+    void theWayBackStartsAndEndsAtOtherNodesOfTheSameJunction() throws Exception {
+        Node start = node(small, 50.0003, 4);
+        Node finish = node(small, 50.0003, 4.004);
+        for (Node n : List.of(a, start)) {
+            n.put("rcn_ref", "60");
+        }
+        for (Node n : List.of(e, finish)) {
+            n.put("rcn_ref", "61");
+        }
+        Way out = oneway(small, a, b);
+        Way shared = way(small, b, c);
+        Way more = way(small, c, d);
+        Way in = oneway(small, d, e);
+        Way backIn = oneway(small, b, start);
+        Way backOut = oneway(small, finish, d);
+        List<RelationMember> whole = List.of(member("forward", out), member("forward", backIn), member("", shared), member("", more),
+            member("forward", in), member("forward", backOut));
+
+        helperWith(0, member("", out), member("", shared), member("", more), member("", in));
+        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        h.choose(0);
+        assertTrue(h.question.startsWith("The route ends here"), h.question);
+        h.choose(0);
+        assertEquals(whole, route.getMembers());
+        assertEquals(List.of(), problems());
+        assertTrue(h.journal().isFinished());
+
+        // drawn by hand, from the other node
+        helperWith(3, member("forward", out), member("forward", backIn), member("", shared), member("", more), member("", in));
+        assertTrue(h.question.startsWith("The route ends here"), h.question);
+        h.press('M');
+        h.choose(0);
+        assertEquals(whole, route.getMembers());
+
+        // the same route is left as it is
+        helperWith(0, whole.toArray(new RelationMember[0]));
+        assertNothingHappened(whole.toArray(new RelationMember[0]));
+    }
+
+    @Test
+    void waysInTheWrongOrderArePutInTheirPlaces() throws Exception {
+        List<RelationMember> members = new ArrayList<>(repaired);
+        members.add(41, members.remove(46));
+        helperWithMembers(members, 40);
+        h.callNextWay(40);
+
+        assertEquals(repaired, route.getMembers());
+        assertNull(h.question);
     }
 }

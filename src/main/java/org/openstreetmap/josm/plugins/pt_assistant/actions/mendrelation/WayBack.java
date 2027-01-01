@@ -120,6 +120,9 @@ final class WayBack {
     private final Stretch there;
     private final Runnable cancelled;
     private final WayBackFinder finder;
+    /** Where the way back can also start and end: the route ends or starts at a junction with more than one node. */
+    private final List<Node> otherStarts;
+    private final List<Node> otherTargets;
     /** What was drawn, a list for each choice, so that the last choice can be taken back. */
     private final List<List<Piece>> drawn = new ArrayList<>();
     private final Set<Node> asked = new HashSet<>();
@@ -145,6 +148,13 @@ final class WayBack {
             // another way back than the way there
             there.steps().forEach(s -> elsewhere.add(s.way()));
         }
+        boolean isWhole = there.oneDirection().isEmpty();
+        otherStarts = there.first() + there.steps().size() >= helper.tidier().endOfLine()
+            && (isWhole || there.isOneDirection(there.steps().get(there.steps().size() - 1)))
+            ? ThereAndBack.otherNodesOfJunction(there.end()) : List.of();
+        otherTargets = there.first() == 0 && (isWhole || there.isOneDirection(there.steps().get(0)))
+            ? ThereAndBack.otherNodesOfJunction(there.steps().get(0).from()) : List.of();
+        targets.addAll(otherTargets);
         finder = new WayBackFinder(helper.relation, elsewhere, helper.tidier().strays(), targets);
     }
 
@@ -274,6 +284,10 @@ final class WayBack {
 
     private List<Proposal> find(Set<Node> passed) {
         List<Proposal> all = new ArrayList<>();
+        for (Node start : otherStarts) {
+            finder.find(start, 1).forEach(path -> all.add(new Proposal(this, path, finder.cost(path))));
+            passed.addAll(finder.passed());
+        }
         for (WayBack start : starts()) {
             // what people have to ride less over ways that they can take in both directions
             double shared = start.there.steps().stream().skip(there.steps().size()).filter(s -> !start.there.isOneDirection(s))
@@ -330,6 +344,9 @@ final class WayBack {
             return;
         }
         List<Piece> choices = finder.goOn(at, last);
+        if (last == null) {
+            otherStarts.forEach(n -> choices.addAll(finder.goOn(n, null)));
+        }
         if (choices.size() == 1 && last != null && isNew(choices.get(0))) {
             // there is nothing to choose
             drawn.get(drawn.size() - 1).add(choices.get(0));
@@ -400,7 +417,7 @@ final class WayBack {
         // the ways before the place where the directions part stay as they are
         Node part = back.get(back.size() - 1).to();
         int same = 0;
-        while (!stepsThere.get(same).from().equals(part) && !isOnRing(stepsThere.get(same), part)) {
+        while (!otherTargets.contains(part) && !stepsThere.get(same).from().equals(part) && !isOnRing(stepsThere.get(same), part)) {
             same++;
         }
         List<RelationMember> stretch = new ArrayList<>(without.subList(0, same));
@@ -422,7 +439,7 @@ final class WayBack {
         return isRing(step.way()) && step.way().containsNode(node);
     }
 
-    private static Piece whole(Step step) {
+    static Piece whole(Step step) {
         if (isRing(step.way())) {
             return new Piece(step.way(), List.of(step.from(), step.to()));
         }

@@ -20,6 +20,7 @@ import java.util.TreeSet;
 import java.util.stream.IntStream;
 
 import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
@@ -63,6 +64,7 @@ public final class ThereAndBackTab extends JPanel {
     private final MemberTableModel members;
     private final JLabel summary = new JLabel();
     private final JLabel explanation = new JLabel(" ");
+    private final JButton sort = new JButton(tr("Put the ways in order"));
     private final Ways table;
     /** What was found out about the members; null when they were changed since. */
     private transient ThereAndBack route;
@@ -94,7 +96,12 @@ public final class ThereAndBackTab extends JPanel {
         table = new Ways();
         summary.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
         explanation.setBorder(BorderFactory.createEmptyBorder(4, 6, 4, 6));
-        add(summary, BorderLayout.NORTH);
+        sort.setToolTipText(tr("Changes the order of the ways where the directions part; their roles stay as they are"));
+        sort.addActionListener(e -> sortWays());
+        JPanel top = new JPanel(new BorderLayout());
+        top.add(summary, BorderLayout.CENTER);
+        top.add(sort, BorderLayout.EAST);
+        add(top, BorderLayout.NORTH);
         add(new JScrollPane(table), BorderLayout.CENTER);
         add(explanation, BorderLayout.SOUTH);
 
@@ -131,7 +138,22 @@ public final class ThereAndBackTab extends JPanel {
         rows = isForThis ? ThereAndBackRows.of(route()) : List.of();
         ((AbstractTableModel) table.getModel()).fireTableDataChanged();
         summary.setText(isForThis ? describe() : tr("This is no bicycle, foot or horse route."));
+        sort.setVisible(isForThis && route().splits().stream().anyMatch(route()::isWrongOrder));
         showSelection();
+    }
+
+    /** Puts the ways where the directions part in the order in which they have to be listed. */
+    private void sortWays() {
+        List<RelationMember> sorted = route().inOrder();
+        for (int i = 0; i < sorted.size(); i++) {
+            members.setValue(i, sorted.get(i));
+        }
+        // setting a value tells nobody
+        members.fireTableDataChanged();
+    }
+
+    JButton sortButton() {
+        return sort;
     }
 
     /** Returns what there is to say about the whole route. */
@@ -242,6 +264,8 @@ public final class ThereAndBackTab extends JPanel {
             return tr("A way that is not downloaded hides where the directions join");
         } else if (split.back().isEmpty()) {
             return tr("The stretch in one direction ends here");
+        } else if (route().endsInTwoPlaces(split)) {
+            return tr("The route ends here with separate ways there and back");
         }
         return split.join() == null ? tr("The directions do not join here") : tr("The directions join here");
     }
