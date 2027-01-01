@@ -384,6 +384,12 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         } else if (parentWays.size() > 1) {
             super.nextIndex = false;
             displayFixVariants(parentWays);
+        } else if (older != null) {
+            // no road goes on here: there are no choices to show it with
+            super.nextIndex = false;
+            Runnable show = older;
+            older = null;
+            show.run();
         } else {
             super.nextIndex = true;
             if (super.currentIndex >= super.members.size() - 1) {

@@ -18,6 +18,7 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
@@ -1479,24 +1480,82 @@ class BicycleWayBackTest {
         assertTrue(h.journal().text().contains("no answer"), h.journal().text());
     }
 
-    /** What the route was before is not put first if most of it is different now. */
-    @Test
-    void anOldVersionOfARouteThatWasMovedIsOnlyAChoice() throws Exception {
-        OldVersions old = helperAtGap(SHARED);
-        h.source = old;
+    /** Lets the helper come to a gap in a route that was quite different before. */
+    private void walkToGapInMovedRoute() throws Exception {
+        helperAtGap(SHARED);
         List<RelationMember> other = repaired.subList(SHARED, SHARED + 2);
         OldVersions moved = new OldVersions();
         moved.add(1, OLD, other);
         moved.add(2, NEWER, route.getMembers());
         h.source = moved;
         walk();
-
         assertNull(h.question);
-        ChoiceOption before = h.choicesOfMode().stream().filter(o -> o.key() == HistoryProposals.KEY).findFirst().orElseThrow();
-        before.onSelect().run();
+    }
+
+    private Optional<ChoiceOption> asItWasBefore() {
+        return h.choicesOfMode().stream().filter(o -> o.key() == HistoryProposals.KEY).findFirst();
+    }
+
+    /** What the route was before is not put first if most of it is different now. */
+    @Test
+    void anOldVersionOfARouteThatWasMovedIsOnlyAChoice() throws Exception {
+        walkToGapInMovedRoute();
+        asItWasBefore().orElseThrow().onSelect().run();
         assertTrue(h.question.contains("moved on purpose"), h.question);
         h.choose(0);
         assertEquals(repaired, route.getMembers());
+    }
+
+    /** After "Way back" and "Cancel", for instance. */
+    @Test
+    void theOldVersionIsStillAChoiceWhenTheHelperComesToTheGapAgain() throws Exception {
+        walkToGapInMovedRoute();
+        assertTrue(asItWasBefore().isPresent());
+        h.callNextWay(h.currentIndex);
+
+        assertTrue(asItWasBefore().isPresent());
+    }
+
+    @Test
+    void theOldVersionIsNoChoiceAtTheNextGap() throws Exception {
+        walkToGapInMovedRoute();
+        h.history().askAtGap(repaired.get(SHARED + 1).getWay(), null, List.of(), () -> { });
+
+        assertTrue(asItWasBefore().isEmpty());
+    }
+
+    @Test
+    void theOldVersionIsAskedForWhereNoRoadGoesOn() throws Exception {
+        walkToGapInMovedRoute();
+        Way last = h.members.get(h.currentIndex).getWay();
+        for (Node end : List.of(last.firstNode(), last.lastNode())) {
+            end.getParentWays().forEach(w -> h.isWaythere.put(w, 1));
+        }
+        h.findNextWayAfterDownload(last, last.firstNode(), last.lastNode());
+        assertTrue(h.question != null && h.question.contains("moved on purpose"), h.question);
+        int index = h.currentIndex;
+        h.press('N');
+        assertNull(h.question);
+        h.findNextWayAfterDownload(last, last.firstNode(), last.lastNode());
+
+        assertTrue(h.currentIndex > index, "the helper goes on");
+    }
+
+    @Test
+    void anOldWayAgainstAOnewayStreetIsToldWhereTheDirectionsPart() throws Exception {
+        for (int gone : new int[] {44, FIRST_THERE + 1, LAST_BACK - 1}) {
+            helperAtGap(gone);
+            RelationMember old = repaired.get(gone);
+            String before = old.getWay().get("oneway");
+            old.getWay().put("oneway", "forward".equals(old.getRole()) ? "-1" : "yes");
+            old.getWay().put("oneway:bicycle", null);
+            h.currentIndex = gone < 50 ? 40 : 80;
+            walk();
+            assertTrue(h.question.contains("missing in the way"), h.question);
+            List<String> labels = h.paths.stream().map(h.history()::label).toList();
+            assertTrue(labels.get(labels.size() - 1).contains("against a oneway street"), labels.toString());
+            old.getWay().put("oneway", before);
+        }
     }
 
     @Test

@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
+import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
 
 import org.openstreetmap.josm.data.coor.LatLon;
@@ -24,6 +25,7 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.io.OsmTransferException;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.WayBackFinder.Piece;
 import org.openstreetmap.josm.plugins.pt_assistant.data.RouteHistory;
@@ -44,8 +46,13 @@ final class HistoryProposals {
      *
      * @param path the path, over the ways that are there now
      * @param isMoved whether the route changed a lot around it since
+     * @param isAgainstOneway whether it goes against a oneway street now
      */
-    record Old(List<Piece> path, boolean isMoved) {
+    record Old(List<Piece> path, boolean isMoved, boolean isAgainstOneway) {
+        /** Returns whether the roads that are there now come before it. */
+        boolean isLast() {
+            return isMoved || isAgainstOneway;
+        }
     }
 
     private final PersonalTransportMendRelationAction helper;
@@ -79,6 +86,8 @@ final class HistoryProposals {
             return false;
         }
         shapes.put(white, List.of());
+        new Notification(tr("Loading how the route was before")).setIcon(JOptionPane.INFORMATION_MESSAGE)
+            .setDuration(Notification.TIME_SHORT).show();
         List<Long> now = ways.stream().map(Way::getUniqueId).toList();
         Map<Long, List<Long>> nodes = new HashMap<>();
         white.forEach(w -> nodes.put(w.getUniqueId(), w.getNodes().stream().map(Node::getUniqueId).toList()));
@@ -122,7 +131,7 @@ final class HistoryProposals {
     }
 
     /**
-     * Finds the paths along which the route went before, the newest first.
+     * Finds the paths along which the route went before, the newest first. Only if there are none, they can go against oneway streets.
      *
      * @param white the ways before and after the gap
      * @param finder searches for paths in this place
@@ -130,6 +139,11 @@ final class HistoryProposals {
      * @param passed gets the nodes where other roads may be missing in the data
      */
     List<Old> find(List<Way> white, WayBackFinder finder, Collection<Node> starts, Set<Node> passed) {
+        List<Old> found = search(white, finder, starts, passed);
+        return found.isEmpty() ? search(white, finder.againstOneways(), starts, passed) : found;
+    }
+
+    private List<Old> search(List<Way> white, WayBackFinder finder, Collection<Node> starts, Set<Node> passed) {
         List<Old> found = new ArrayList<>();
         Set<List<Node>> seen = new HashSet<>();
         for (Shape shape : shapes.getOrDefault(white, List.of())) {
@@ -139,18 +153,18 @@ final class HistoryProposals {
                 passed.addAll(along.passed());
                 if (!path.isEmpty() && found.size() < WayBackFinder.PROPOSALS && seen.add(WayBackFinder.nodes(path))) {
                     notes.put(path, note(shape));
-                    found.add(new Old(path, shape.isMoved()));
+                    found.add(new Old(path, shape.isMoved(), isAgainstOneway(path)));
                 }
             }
         }
         return found;
     }
 
-    /** Puts the paths along which the route went before the others, or after them if it changed a lot since. */
+    /** Puts the paths along which the route went before the others, or after them if it changed a lot or goes against a oneway street. */
     static List<List<Piece>> merge(List<Old> old, List<List<Piece>> others) {
         List<List<Node>> seen = old.stream().map(o -> WayBackFinder.nodes(o.path())).toList();
-        Stream<List<Piece>> first = old.stream().filter(o -> !o.isMoved()).map(Old::path);
-        Stream<List<Piece>> last = old.stream().filter(Old::isMoved).map(Old::path);
+        Stream<List<Piece>> first = old.stream().filter(o -> !o.isLast()).map(Old::path);
+        Stream<List<Piece>> last = old.stream().filter(Old::isLast).map(Old::path);
         return Stream.of(first, others.stream().filter(p -> !seen.contains(WayBackFinder.nodes(p))), last).flatMap(s -> s)
             .limit(ColorPalette.FIVE_COLORS.size()).toList();
     }
@@ -168,11 +182,15 @@ final class HistoryProposals {
         String label = WayBack.label(path);
         if (notes.containsKey(path)) {
             label += " \u00b7 " + notes.get(path);
-            if (RouteUtils.isBicycleRoute(helper.relation) && path.stream().anyMatch(HistoryProposals::isAgainstOneway)) {
+            if (isAgainstOneway(path)) {
                 label += " \u00b7 " + tr("against a oneway street");
             }
         }
         return label;
+    }
+
+    private boolean isAgainstOneway(List<Piece> path) {
+        return RouteUtils.isBicycleRoute(helper.relation) && path.stream().anyMatch(HistoryProposals::isAgainstOneway);
     }
 
     private static boolean isAgainstOneway(Piece piece) {
@@ -194,6 +212,7 @@ final class HistoryProposals {
      * @param usual shows the roads that go on there
      */
     void askAtGap(Way way, Way next, Collection<Node> starts, Runnable usual) {
+        helper.offerOlder(null);
         if (next == null || passedGaps.contains(next)) {
             usual.run();
             return;
@@ -208,19 +227,12 @@ final class HistoryProposals {
         }
         WayBackFinder finder = helper.finderTo(PersonalTransportMendRelationAction.entrances(next));
         Set<Node> passed = new LinkedHashSet<>();
-        List<Old> found = find(white, finder, starts, passed);
-        if (found.isEmpty()) {
-            found = find(white, finder.againstOneways(), starts, passed);
-        }
+        List<Old> old = find(white, finder, starts, passed);
         if (helper.downloadsFirst(passed, asked, () -> askAtGap(way, next, starts, usual))) {
             return;
         }
-        List<Old> old = found;
         boolean isMoved = old.stream().allMatch(Old::isMoved);
         Runnable ask = () -> ask(white, old, isMoved, usual);
-        if (isMoved) {
-            passedGaps.add(next);
-        }
         helper.offerOlder(isMoved && !old.isEmpty() ? ask : null);
         if (isMoved) {
             usual.run();
