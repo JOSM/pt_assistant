@@ -1,6 +1,8 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.gtfs;
 
+import static org.openstreetmap.josm.tools.I18n.tr;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -180,6 +182,15 @@ public final class GtfsOperatorProfile implements Cloneable {
 
         public String key() {
             return key;
+        }
+
+        /** Returns what to call it in a list of choices. */
+        public String label() {
+            return switch (this) {
+                case PLATFORMS -> tr("platforms only");
+                case BOTH -> tr("stop_position and platform");
+                case STOP_POSITIONS -> tr("stop_positions only");
+            };
         }
 
         public static StopMembers fromKey(String key) {

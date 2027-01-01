@@ -270,8 +270,8 @@ public final class PtRouteEditorDialog extends JDialog {
             tr("Add the platforms and stop positions selected in the map, at their place along the route"),
             this::addSelectedStops));
         editActions.add(action(tr("Add missing stops"),
-            tr("Add the stops along the ways that the route does not have yet, as the GTFS profile asks: the platforms, "
-                + "the stop positions, or both"), this::addMissingStops));
+            tr("Add the stops along the ways that the route does not have yet: only stop positions if the route has "
+                + "no platforms, else what the GTFS profile asks"), this::addMissingStops));
         editActions.add(action(tr("Add selected ways"),
             tr("Insert the ways selected in the map after the selected way (or at the end)"), this::addSelectedWays));
         editActions.add(action(tr("Reverse"), tr("Reverse the order of the stops and the ways"), this::reverse));
@@ -426,7 +426,7 @@ public final class PtRouteEditorDialog extends JDialog {
     }
 
     private void addMissingStops() {
-        MissingStops.Result found = MissingStops.of(relation, GtfsOperatorProfile.stopMembersOf(relation),
+        MissingStops.Result found = MissingStops.of(relation, MissingStops.styleFor(relation, relation.getMembers()),
             !MissingStops.isOneSided(relation), MissingStops.DEFAULT_METRES);
         if (!found.added().isEmpty()) {
             apply(found.members(), tr("Add missing stops"));

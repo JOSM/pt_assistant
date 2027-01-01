@@ -141,6 +141,7 @@ public class PTAssistantPlugin extends Plugin {
         MainMenu.add(menu, new TransferToPlatformWayAction());
         MainMenu.add(menu, new ExtractPlatformNodeAction());
         MainMenu.add(menu, new SortPTRouteMembersMenuBar());
+        MainMenu.add(menu, new SuggestStopsAction.MenuAction());
         menu.addSeparator();
         MainMenu.add(menu, new PTWizardAction());
         menu.addSeparator();

@@ -112,6 +112,14 @@ public final class OpenRelationEditors {
         return out;
     }
 
+    /** Returns the editors that are open on a route of public transport in the data set. */
+    static List<IRelationEditorActionAccess> ofRoutes(DataSet ds) {
+        return OPENED.stream().filter(access -> {
+            Editor editor = new JosmEditor(access);
+            return editor.dataSet() == ds && RouteUtils.isPTRoute(editor.relation());
+        }).toList();
+    }
+
     /**
      * Returns the command that gives the editors the pieces of a split way.
      *
