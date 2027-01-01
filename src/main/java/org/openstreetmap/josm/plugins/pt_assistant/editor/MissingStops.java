@@ -3,8 +3,8 @@ package org.openstreetmap.josm.plugins.pt_assistant.editor;
 
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -114,19 +114,21 @@ public final class MissingStops {
     }
 
     /**
-     * Returns which members the stops of a route get, unless the user chooses something else. A route that has
-     * stop_positions and no platforms stays that way, and so does one on rails that has no stops yet: there the
-     * stop_positions are usually all it lists. For the others the GTFS profile decides.
+     * Returns which members the stops of a route get, unless the user chooses something else. A route that lists
+     * stop_positions for most of its stops and no platform with them stays that way: a few stray platforms do not
+     * change it. So does one on rails that has no stops yet: there the stop_positions are usually all it lists. For
+     * the others the GTFS profile decides.
      *
      * @param route a route relation
      * @param members its members, which can differ from the saved ones while it is open in an editor
      * @return the members a stop gets
      */
     public static StopMembers styleFor(Relation route, Collection<RelationMember> members) {
-        Set<StopRoles.Kind> kinds = EnumSet.noneOf(StopRoles.Kind.class);
-        members.stream().map(StopRoles::kindOf).filter(Objects::nonNull).forEach(kinds::add);
+        List<StopRoles.Kind> kinds = members.stream().map(StopRoles::kindOf).filter(Objects::nonNull).toList();
+        int platforms = Collections.frequency(kinds, StopRoles.Kind.PLATFORM);
+        // a stop with both has one of each: with less than half as many platforms, most stops have none
         boolean positionsOnly = kinds.isEmpty() ? RAIL_MODES.contains(route.get("route"))
-            : !kinds.contains(StopRoles.Kind.PLATFORM);
+            : 2 * platforms < kinds.size() - platforms;
         return positionsOnly ? StopMembers.STOP_POSITIONS : GtfsOperatorProfile.stopMembersOf(route);
     }
 

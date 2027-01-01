@@ -146,6 +146,19 @@ class MissingStopsTest {
     }
 
     @Test
+    void aStrayPlatformDoesNotChangeARouteWithStopPositions() {
+        List<RelationMember> members = new ArrayList<>(List.of(stop(position(1, "A")), stop(position(2, "B")),
+            stop(position(3, "C")), platform(busStop(1, SOUTH, "A"))));
+        Relation tram = route(members, ways);
+        tram.put("route", "tram");
+        assertEquals(StopMembers.STOP_POSITIONS, MissingStops.styleFor(tram, members));
+        assertEquals(List.of(), MissingStops.of(tram, StopMembers.STOP_POSITIONS, false, 35).added());
+        members.add(platform(busStop(2, SOUTH, "B")));
+        assertEquals(StopMembers.PLATFORMS, MissingStops.styleFor(tram, members), "most stops have a platform");
+        assertEquals(StopMembers.PLATFORMS, MissingStops.styleFor(tram, members.subList(3, 5)), "only platforms");
+    }
+
+    @Test
     void aPlatformWithoutStopPositionDoesNotHideTheStopNextToIt() {
         busStop(1.1, SOUTH, "A");
         Node at = position(1, "A");

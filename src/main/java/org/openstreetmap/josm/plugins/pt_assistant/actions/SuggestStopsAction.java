@@ -76,7 +76,7 @@ public class SuggestStopsAction extends AbstractRelationEditorAction {
         List<StopMembers> styles = List.of(StopMembers.values());
         JComboBox<String> style = new JComboBox<>(styles.stream().map(StopMembers::label).toArray(String[]::new));
         style.setSelectedIndex(styles.indexOf(MissingStops.styleFor(route, present)));
-        style.setToolTipText(tr("A route without platforms gets only stop positions. For the others, "
+        style.setToolTipText(tr("A route with few or no platforms gets only stop positions. For the others, "
             + "and for a bus route without stops, the GTFS profile says what to add."));
         JCheckBox bothSides = new JCheckBox(tr("Also on the side of the road where one does not get on"),
             !MissingStops.isOneSided(route));
