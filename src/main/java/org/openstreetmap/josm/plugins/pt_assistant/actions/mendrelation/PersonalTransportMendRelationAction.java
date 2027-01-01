@@ -9,7 +9,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -384,13 +383,20 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         } else if (parentWays.size() > 1) {
             super.nextIndex = false;
             displayFixVariants(parentWays);
-        } else if (older != null) {
-            // no road goes on here: there are no choices to show it with
-            super.nextIndex = false;
-            Runnable show = older;
-            older = null;
-            show.run();
         } else {
+            List<List<Way>> toNext = withWayToNext(List.of());
+            Runnable show = older;
+            if (!toNext.isEmpty()) {
+                super.nextIndex = false;
+                super.displayFixVariantsWithOverlappingWays(toNext);
+                return;
+            } else if (show != null) {
+                // there are no choices to show it with
+                super.nextIndex = false;
+                older = null;
+                show.run();
+                return;
+            }
             super.nextIndex = true;
             if (super.currentIndex >= super.members.size() - 1) {
                 deleteExtraWays();
@@ -966,14 +972,9 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             .filter(w -> !strays.contains(w)).toList(), strays, targets);
     }
 
-    /** Returns the nodes where the route can come onto a way. */
-    static List<Node> entrances(Way way) {
-        return way.isClosed() ? way.getNodes() : List.of(way.firstNode(), way.lastNode());
-    }
-
     /**
-     * Adds the shortest way to the next way of the route, if none of the proposals leads there. They follow each way up to its
-     * end, so they miss a road that leaves one halfway.
+     * Adds the shortest way to the next way of the route, if none of the proposals leads there and it is no
+     * detour. They follow each way up to its end, so they miss a road that leaves one halfway.
      */
     List<List<Way>> withWayToNext(List<List<Way>> proposals) {
         Way white = super.currentWay;
@@ -982,11 +983,13 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         if (white == null || next == null || !RouteUtils.isBicycleRoute(super.relation)) {
             return proposals;
         }
-        WayBackFinder finder = finderTo(entrances(next).stream().filter(n -> checkOneWaySatisfiability(next, n)).toList());
-        List<Node> starts = super.currentNode != null && white.containsNode(super.currentNode) ? List.of(super.currentNode)
-            : entrances(white);
-        List<Piece> path = starts.stream().flatMap(n -> finder.find(n, 1).stream())
+        WayBackFinder finder = finderTo(WayUtils.entrances(next).stream().filter(n -> checkOneWaySatisfiability(next, n)).toList());
+        Collection<Node> starts = super.currentNode != null && white.containsNode(super.currentNode) ? List.of(super.currentNode)
+            : WayUtils.entrances(white);
+        List<Piece> path = starts.stream().flatMap(n -> finder.find(n, WayBackFinder.PROPOSALS).stream())
             .filter(p -> !isRestricted(p.get(0).way(), white, p.get(0).from()))
+            .filter(p -> !isRestricted(next, p.get(p.size() - 1).way(), p.get(p.size() - 1).to()))
+            .filter(p -> !WayBackFinder.isDetour(p))
             .min(Comparator.comparingDouble(finder::cost)).orElse(List.of());
         List<Node> line = WayBackFinder.nodes(path);
         if (path.isEmpty() || proposals.stream().map(this::roadOf)
@@ -1061,12 +1064,9 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
     /** Puts ways in the gap after the current member, and goes on after them. */
     void fillWith(List<Piece> path) {
-        Command last = UndoRedoHandler.getInstance().getLastCommand();
-        Map<Way, Set<Node>> places = new LinkedHashMap<>();
-        path.forEach(p -> WayBack.addPlaces(places, p));
-        Map<Way, List<Way>> parts = WayBack.split(this, places, () -> tr("the route only uses a part of it"));
+        Map<Way, List<Way>> parts = WayBack.split(this, WayBack.places(path), () -> tr("the route only uses a part of it"),
+            super.currentWay, this::pause);
         if (parts == null) {
-            WayBack.undoFailedSplit(this, last, super.currentWay, this::pause);
             return;
         }
         List<Way> ways = path.stream().flatMap(p -> WayBack.steps(p, parts).stream()).map(Step::way).toList();

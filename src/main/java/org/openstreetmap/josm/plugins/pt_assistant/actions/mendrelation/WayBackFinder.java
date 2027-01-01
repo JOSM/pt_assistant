@@ -39,6 +39,9 @@ final class WayBackFinder {
     private static final double IN_ROUTE = 0.2;
     /** Which part of a proposal has to be on other ways than those before it. */
     private static final double NEW_PART = 0.3;
+    /** How many times as long as the direct way a proposal can be, next to some metres for getting around a block. */
+    private static final double MOST_DETOUR = 3;
+    private static final double AROUND_BLOCK_METRES = 200;
     /** How far from an old line of the route a way can be to be the same one. */
     private static final double SAME_LINE_METRES = 12;
 
@@ -216,7 +219,7 @@ final class WayBackFinder {
             if (path.isEmpty()) {
                 break;
             }
-            if (found.isEmpty() || isOther(path, used)) {
+            if (found.isEmpty() || (isOther(path, used) && !isDetour(path, length(found.get(0))))) {
                 found.add(path);
             }
             path.forEach(p -> used.add(p.way()));
@@ -230,7 +233,8 @@ final class WayBackFinder {
         List<T> different = new ArrayList<>();
         Set<Way> used = new HashSet<>();
         for (T proposal : proposals) {
-            if (different.size() < PROPOSALS && (different.isEmpty() || isOther(path.apply(proposal), used))) {
+            if (different.size() < PROPOSALS && (different.isEmpty() || (isOther(path.apply(proposal), used)
+                    && !isDetour(path.apply(proposal), length(path.apply(different.get(0))))))) {
                 different.add(proposal);
                 path.apply(proposal).forEach(p -> used.add(p.way()));
             }
@@ -243,6 +247,15 @@ final class WayBackFinder {
         return path.stream().filter(p -> !used.contains(p.way())).mapToDouble(Piece::length).sum() > NEW_PART * length(path);
     }
 
+    private static boolean isDetour(List<Piece> path, double direct) {
+        return length(path) > MOST_DETOUR * direct + AROUND_BLOCK_METRES;
+    }
+
+    /** Returns whether a path is much longer than a straight line: people who ride or walk do not go that way. */
+    static boolean isDetour(List<Piece> path) {
+        return isDetour(path, path.get(0).from().greatCircleDistance(path.get(path.size() - 1).to()));
+    }
+
     /** Returns the nodes of a path. */
     static List<Node> nodes(List<Piece> path) {
         List<Node> nodes = new ArrayList<>();
@@ -250,9 +263,13 @@ final class WayBackFinder {
         return nodes;
     }
 
-    /** Returns the length of a path, in which the ways that the route has already count for less. */
+    /** Returns the length of a path, in which cycleways and the ways that the route has already count for less. */
     double cost(List<Piece> path) {
-        return path.stream().mapToDouble(p -> p.length() * (strays.contains(p.way()) ? IN_ROUTE : 1)).sum();
+        return path.stream().mapToDouble(this::cost).sum();
+    }
+
+    private double cost(Piece piece) {
+        return piece.length() * (isCycleway(piece.way()) ? CYCLEWAY : 1) * (strays.contains(piece.way()) ? IN_ROUTE : 1);
     }
 
     static double length(List<Piece> path) {
@@ -282,11 +299,10 @@ final class WayBackFinder {
     private void addNext(PriorityQueue<Reached> queue, Node from, Reached before, Set<Way> used) {
         for (Piece piece : goOn(from, before == null ? null : before.piece())) {
             if (isProposable(piece.way())) {
-                double weight = (used.contains(piece.way()) ? USED_BEFORE : 1) * (isCycleway(piece.way()) ? CYCLEWAY : 1)
-                    * (strays.contains(piece.way()) ? IN_ROUTE : 1)
+                double weight = (used.contains(piece.way()) ? USED_BEFORE : 1)
                     // of two ways next to each other, the one on the line
                     * (lines == null ? 1 : 1 + piece.nodes().stream().mapToDouble(this::offLine).average().orElse(0));
-                queue.add(new Reached(piece, before, (before == null ? 0 : before.cost()) + piece.length() * weight));
+                queue.add(new Reached(piece, before, (before == null ? 0 : before.cost()) + cost(piece) * weight));
             }
         }
     }

@@ -4,9 +4,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -15,8 +13,6 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
-import org.openstreetmap.josm.command.Command;
-import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
@@ -131,14 +127,10 @@ final class GapQuestions {
         }
 
         private void fill(List<Piece> path) {
-            Command last = UndoRedoHandler.getInstance().getLastCommand();
             List<Piece> wholeOther = other.stream().map(WayBack::whole).toList();
-            Map<Way, Set<Node>> places = new LinkedHashMap<>();
-            path.forEach(p -> WayBack.addPlaces(places, p));
-            Map<Way, List<Way>> parts = places.isEmpty() ? new HashMap<>()
-                : WayBack.split(helper, places, () -> tr("the route only uses a part of it"));
+            Map<Way, List<Way>> parts = WayBack.split(helper, WayBack.places(path), () -> tr("the route only uses a part of it"),
+                helper.members.get(idx).getWay(), this::ask);
             if (parts == null) {
-                WayBack.undoFailedSplit(helper, last, helper.members.get(idx).getWay(), this::ask);
                 return;
             }
             List<Step> ways = new ArrayList<>();

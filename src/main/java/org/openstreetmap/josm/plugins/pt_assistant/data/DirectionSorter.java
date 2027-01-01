@@ -25,6 +25,7 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /**
  * Finds where the directions of a bicycle route part and join, from the ways that the route has, whatever their order and
@@ -509,7 +510,7 @@ public final class DirectionSorter {
                 at = isLast ? Set.of(split.join()) : null;
                 continue;
             }
-            Set<Node> ends = new HashSet<>(way.isClosed() ? way.getNodes() : List.of(way.firstNode(), way.lastNode()));
+            Set<Node> ends = WayUtils.entrances(way);
             Set<Node> on = new HashSet<>(ends);
             if (at != null && Collections.disjoint(at, ends)) {
                 breaks.add(i);

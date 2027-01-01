@@ -16,6 +16,7 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.data.GpxGuide;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /** Ranks the available choices using the road network already loaded in JOSM. */
 final class BusRouteChoiceRanking {
@@ -169,8 +170,8 @@ final class BusRouteChoiceRanking {
         if (!node.isLatLonKnown() || target.getNodesCount() < 2) {
             return Double.POSITIVE_INFINITY;
         }
-        List<Node> entrances = target.isClosed() ? target.getNodes() : List.of(target.firstNode(), target.lastNode());
-        return entrances.stream().filter(entrance -> entrance.isLatLonKnown() && canEnterTarget(entrance, target, direction))
+        return WayUtils.entrances(target).stream()
+                .filter(entrance -> entrance.isLatLonKnown() && canEnterTarget(entrance, target, direction))
                 .mapToDouble(entrance -> node.getCoor().greatCircleDistance(entrance.getCoor()))
                 .min().orElse(Double.POSITIVE_INFINITY);
     }

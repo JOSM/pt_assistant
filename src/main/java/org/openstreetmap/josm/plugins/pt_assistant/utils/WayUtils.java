@@ -3,8 +3,10 @@ package org.openstreetmap.josm.plugins.pt_assistant.utils;
 
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Collector;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -105,6 +107,11 @@ public final class WayUtils {
             nodes[0].equals(nodes[2]) || nodes[0].equals(nodes[3]) ? nodes[0] : null,
             nodes[1].equals(nodes[2]) || nodes[1].equals(nodes[3]) ? nodes[1] : null
         );
+    }
+
+    /** Returns the nodes where a route can come onto a way or leave it: its ends, or any of them if it is a ring. */
+    public static Set<Node> entrances(Way way) {
+        return new LinkedHashSet<>(way.isClosed() ? way.getNodes() : List.of(way.firstNode(), way.lastNode()));
     }
 
     /** Returns the endpoint of {@code way} opposite {@code node}, or {@code null} if {@code way} is empty. */

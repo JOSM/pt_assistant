@@ -58,6 +58,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.testutils.annotations.Main;
 import org.openstreetmap.josm.testutils.annotations.Projection;
 
@@ -1327,91 +1328,6 @@ class BicycleWayBackTest {
 
     private static final int SHARED = 72;
 
-    // ------------------------------------------------------------------ what was filled in behind the helper
-
-    /** The way back is listed in the direction of riding, and the ways that closed its gap have no role yet. */
-    private void theGapInTheWayBackIsClosed() throws Exception {
-        List<RelationMember> back = new ArrayList<>(repaired.subList(LAST_THERE + 1, LAST_BACK + 1));
-        back.set(1, new RelationMember("", back.get(1).getMember()));
-        back.set(2, new RelationMember("", back.get(2).getMember()));
-        Collections.reverse(back);
-        List<RelationMember> members = new ArrayList<>(repaired.subList(0, LAST_THERE + 1));
-        members.addAll(back);
-        members.addAll(repaired.subList(LAST_BACK + 1, repaired.size()));
-        helperWithMembers(members, members.size() - 1);
-    }
-
-    @Test
-    void atTheEndTheWaysBehindTheHelperGetTheirRolesAndOrder() throws Exception {
-        theGapInTheWayBackIsClosed();
-        h.deleteExtraWays();
-
-        assertEquals(repaired, route.getMembers());
-        assertTrue(h.journal().isFinished());
-    }
-
-    @Test
-    void waysThatPeopleRideBothWaysKeepNoRole() throws Exception {
-        theGapInTheWayBackIsClosed();
-        List<RelationMember> before = route.getMembers();
-        h.questions().ridesBothWays(List.of(before.get(LAST_THERE + 3).getWay()));
-        h.deleteExtraWays();
-
-        assertEquals(before, route.getMembers());
-    }
-
-    // ------------------------------------------------------------------ a road that leaves another one halfway
-
-    private static final int BEFORE_LINK = 87;
-    private static final long CYCLEWAY_AT_LINK = 1293829263;
-
-    /** The little cycleway to Guido Gezellestraat joins the long one where that is not split. */
-    private Way helperBeforeTheLink() throws Exception {
-        Way start = repaired.get(BEFORE_LINK + 1).getWay();
-        Way whole = way(CYCLEWAY_AT_LINK);
-        List<Node> nodes = new ArrayList<>(start.getNodes());
-        nodes.addAll(whole.getNodes().subList(1, whole.getNodesCount()));
-        List<RelationMember> members = new ArrayList<>(repaired.subList(0, BEFORE_LINK + 1));
-        members.addAll(repaired.subList(LAST_BACK + 1, repaired.size()));
-        helperWithMembers(members, BEFORE_LINK);
-        start.referrers(Relation.class).toList().forEach(r -> r.removeMembersFor(start));
-        start.setDeleted(true);
-        whole.setNodes(nodes);
-        h.callNextWay(BEFORE_LINK);
-        assertEquals(1, h.gaps);
-        return whole;
-    }
-
-    @Test
-    void aRoadThatLeavesAnotherOneHalfwayIsProposed() throws Exception {
-        Way whole = helperBeforeTheLink();
-        OsmDataLayer layer = new OsmDataLayer(data, OsmDataLayer.createNewName(), null);
-        MainApplication.getLayerManager().addLayer(layer);
-        try {
-            h.displayFixVariants(List.of(whole));
-            type('A');
-        } finally {
-            RoutingHelperChoicePanel.hideFromMap();
-            MainApplication.getLayerManager().removeLayer(layer);
-        }
-
-        List<Way> ways = h.members.stream().map(RelationMember::getWay).toList();
-        assertEquals(6, ways.get(BEFORE_LINK + 1).getNodesCount(), "only the part up to the little way");
-        assertEquals(List.of(repaired.get(LAST_THERE - 1).getWay(), repaired.get(LAST_THERE).getWay()),
-            ways.subList(BEFORE_LINK + 2, BEFORE_LINK + 4));
-        assertEquals(repaired.get(LAST_BACK + 1).getWay(), ways.get(BEFORE_LINK + 4));
-    }
-
-    @Test
-    void aRoadThatTheWalkReachesItselfIsNotProposedTwice() throws Exception {
-        helperBeforeTheLink();
-        List<List<Way>> proposals = h.withWayToNext(List.of(List.of(way(CYCLEWAY_AT_LINK))));
-        assertEquals(2, proposals.size());
-
-        assertEquals(List.of(proposals.get(0)), h.withWayToNext(List.of(proposals.get(0))));
-        assertEquals(List.of(proposals.get(0).subList(0, 2)), h.withWayToNext(List.of(proposals.get(0).subList(0, 2))));
-    }
-
     /** Also when the walk comes from further back, and knows in which direction it goes. */
     @Test
     void aGapIsFilledAsItWasBeforeOnTheWay() throws Exception {
@@ -1527,6 +1443,9 @@ class BicycleWayBackTest {
     @Test
     void theOldVersionIsAskedForWhereNoRoadGoesOn() throws Exception {
         walkToGapInMovedRoute();
+        // only old lines of the route go over footways
+        Way old = repaired.get(SHARED).getWay();
+        old.setKeys(Map.of("highway", "footway"));
         Way last = h.members.get(h.currentIndex).getWay();
         for (Node end : List.of(last.firstNode(), last.lastNode())) {
             end.getParentWays().forEach(w -> h.isWaythere.put(w, 1));
@@ -1569,6 +1488,169 @@ class BicycleWayBackTest {
             assertTrue(h.history().label(h.paths.get(0)).contains("as it was until"), h.history().label(h.paths.get(0)));
             h.choose(0);
             assertEquals(members, route.getMembers(), "" + gone);
+        }
+    }
+
+    // ------------------------------------------------------------------ what was filled in behind the helper
+
+    /** The way back is listed in the direction of riding, and the ways that closed its gap have no role yet. */
+    private void theGapInTheWayBackIsClosed() throws Exception {
+        List<RelationMember> back = new ArrayList<>(repaired.subList(LAST_THERE + 1, LAST_BACK + 1));
+        back.set(1, new RelationMember("", back.get(1).getMember()));
+        back.set(2, new RelationMember("", back.get(2).getMember()));
+        Collections.reverse(back);
+        List<RelationMember> members = new ArrayList<>(repaired.subList(0, LAST_THERE + 1));
+        members.addAll(back);
+        members.addAll(repaired.subList(LAST_BACK + 1, repaired.size()));
+        helperWithMembers(members, members.size() - 1);
+    }
+
+    @Test
+    void atTheEndTheWaysBehindTheHelperGetTheirRolesAndOrder() throws Exception {
+        theGapInTheWayBackIsClosed();
+        h.deleteExtraWays();
+
+        assertEquals(repaired, route.getMembers());
+        assertTrue(h.journal().isFinished());
+    }
+
+    @Test
+    void waysThatPeopleRideBothWaysKeepNoRole() throws Exception {
+        theGapInTheWayBackIsClosed();
+        List<RelationMember> before = route.getMembers();
+        h.questions().ridesBothWays(List.of(before.get(LAST_THERE + 3).getWay()));
+        h.deleteExtraWays();
+
+        assertEquals(before, route.getMembers());
+    }
+
+    // ------------------------------------------------------------------ a road that leaves another one halfway
+
+    private static final int BEFORE_LINK = 87;
+    private static final long CYCLEWAY_AT_LINK = 1293829263;
+
+    /** The little cycleway to Guido Gezellestraat joins the long one where that is not split. */
+    private Way helperBeforeTheLink() throws Exception {
+        Way start = repaired.get(BEFORE_LINK + 1).getWay();
+        Way whole = way(CYCLEWAY_AT_LINK);
+        List<Node> nodes = new ArrayList<>(start.getNodes());
+        nodes.addAll(whole.getNodes().subList(1, whole.getNodesCount()));
+        List<RelationMember> members = new ArrayList<>(repaired.subList(0, BEFORE_LINK + 1));
+        members.addAll(repaired.subList(LAST_BACK + 1, repaired.size()));
+        helperWithMembers(members, BEFORE_LINK);
+        start.referrers(Relation.class).toList().forEach(r -> r.removeMembersFor(start));
+        start.setDeleted(true);
+        whole.setNodes(nodes);
+        h.callNextWay(BEFORE_LINK);
+        assertEquals(1, h.gaps);
+        return whole;
+    }
+
+    @Test
+    void aRoadThatLeavesAnotherOneHalfwayIsProposed() throws Exception {
+        Way whole = helperBeforeTheLink();
+        chooseTheFirst(() -> h.displayFixVariants(List.of(whole)));
+
+        List<Way> ways = h.members.stream().map(RelationMember::getWay).toList();
+        assertEquals(6, ways.get(BEFORE_LINK + 1).getNodesCount(), "only the part up to the little way");
+        assertEquals(List.of(repaired.get(LAST_THERE - 1).getWay(), repaired.get(LAST_THERE).getWay()),
+            ways.subList(BEFORE_LINK + 2, BEFORE_LINK + 4));
+        assertEquals(repaired.get(LAST_BACK + 1).getWay(), ways.get(BEFORE_LINK + 4));
+    }
+
+    @Test
+    void aRoadThatTheWalkReachesItselfIsNotProposedTwice() throws Exception {
+        helperBeforeTheLink();
+        List<List<Way>> proposals = h.withWayToNext(List.of(List.of(way(CYCLEWAY_AT_LINK))));
+        assertEquals(2, proposals.size());
+
+        assertEquals(List.of(proposals.get(0)), h.withWayToNext(List.of(proposals.get(0))));
+        assertEquals(List.of(proposals.get(0).subList(0, 2)), h.withWayToNext(List.of(proposals.get(0).subList(0, 2))));
+    }
+
+    /** Chooses the first proposal on the map after something was shown there. */
+    private void chooseTheFirst(Runnable show) {
+        OsmDataLayer layer = new OsmDataLayer(data, OsmDataLayer.createNewName(), null);
+        MainApplication.getLayerManager().addLayer(layer);
+        try {
+            show.run();
+            type('A');
+        } finally {
+            RoutingHelperChoicePanel.hideFromMap();
+            MainApplication.getLayerManager().removeLayer(layer);
+        }
+    }
+
+    @Test
+    void aRoadIsAlsoProposedWhereTheWalkFindsNone() throws Exception {
+        helperBeforeTheLink();
+        Way last = h.members.get(BEFORE_LINK).getWay();
+        for (Node end : List.of(last.firstNode(), last.lastNode())) {
+            end.getParentWays().forEach(w -> h.isWaythere.put(w, 1));
+        }
+        chooseTheFirst(() -> h.findNextWayAfterDownload(last, last.firstNode(), last.lastNode()));
+
+        assertEquals(repaired.get(LAST_THERE).getWay(), h.members.get(BEFORE_LINK + 3).getWay());
+    }
+
+    @Test
+    void aForbiddenTurnOntoTheNextWayIsNotProposed() throws Exception {
+        helperBeforeTheLink();
+        Way next = repaired.get(LAST_BACK + 1).getWay();
+        Way last = repaired.get(LAST_THERE).getWay();
+        assertEquals(last, h.withWayToNext(List.of()).get(0).get(2));
+        Node via = WayUtils.entrances(next).stream().filter(last::containsNode).findFirst().orElseThrow();
+        Relation restriction = new Relation();
+        restriction.put("type", "restriction");
+        restriction.put("restriction", "no_left_turn");
+        data.addPrimitive(restriction);
+        restriction.setMembers(List.of(new RelationMember("from", last), new RelationMember("via", via), new RelationMember("to", next)));
+
+        assertTrue(h.withWayToNext(List.of()).stream().noneMatch(ways -> last.equals(ways.get(ways.size() - 1))));
+    }
+
+    @Test
+    void aCyclewayComesBeforeAStreetThatIsALittleShorter() {
+        DataSet streets = new DataSet();
+        Node from = new Node(new LatLon(51, 4));
+        Node to = new Node(new LatLon(51, 4.01));
+        Node beside = new Node(new LatLon(51.0012, 4.005));
+        List.of(from, to, beside).forEach(streets::addPrimitive);
+        Way street = new Way();
+        street.setNodes(List.of(from, to));
+        street.put("highway", "secondary");
+        Way cycleway = new Way();
+        cycleway.setNodes(List.of(from, beside, to));
+        cycleway.put("highway", "cycleway");
+        List.of(street, cycleway).forEach(streets::addPrimitive);
+        assertTrue(street.getLength() < cycleway.getLength());
+
+        List<List<Piece>> found = new WayBackFinder(route, Set.of(), Set.of(), List.of(to)).find(from, WayBackFinder.PROPOSALS);
+        assertEquals(List.of(cycleway, street), found.stream().map(p -> p.get(0).way()).toList());
+    }
+
+    /** A street of 70 m, and ways around it: no one rides a kilometre for that. */
+    @Test
+    void aLongDetourIsNotProposed() {
+        for (double away : new double[] {51.0005, 51.005}) {
+            DataSet streets = new DataSet();
+            List<Node> nodes = List.of(new Node(new LatLon(51, 4)), new Node(new LatLon(51, 4.001)), new Node(new LatLon(away, 4)),
+                new Node(new LatLon(away, 4.001)));
+            nodes.forEach(streets::addPrimitive);
+            Way street = new Way();
+            street.setNodes(nodes.subList(0, 2));
+            Way around = new Way();
+            around.setNodes(List.of(nodes.get(0), nodes.get(2), nodes.get(3), nodes.get(1)));
+            for (Way way : List.of(street, around)) {
+                way.put("highway", "residential");
+                streets.addPrimitive(way);
+            }
+            boolean isNear = away < 51.001;
+
+            List<List<Piece>> found = new WayBackFinder(route, Set.of(), Set.of(), List.of(nodes.get(1))).find(nodes.get(0), 3);
+            assertEquals(isNear ? 2 : 1, found.size());
+            List<Piece> only = new WayBackFinder(route, Set.of(street), Set.of(), List.of(nodes.get(1))).find(nodes.get(0), 1).get(0);
+            assertEquals(!isNear, WayBackFinder.isDetour(only));
         }
     }
 }

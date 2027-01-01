@@ -33,6 +33,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.RouteHistory.Shape;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.tools.Logging;
 import org.openstreetmap.josm.tools.date.DateUtils;
 
@@ -225,7 +226,7 @@ final class HistoryProposals {
             usual.run();
             return;
         }
-        WayBackFinder finder = helper.finderTo(PersonalTransportMendRelationAction.entrances(next));
+        WayBackFinder finder = helper.finderTo(WayUtils.entrances(next));
         Set<Node> passed = new LinkedHashSet<>();
         List<Old> old = find(white, finder, starts, passed);
         if (helper.downloadsFirst(passed, asked, () -> askAtGap(way, next, starts, usual))) {

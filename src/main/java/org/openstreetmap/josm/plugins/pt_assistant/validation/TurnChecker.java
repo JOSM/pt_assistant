@@ -22,6 +22,7 @@ import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /**
  * Finds the turns of a route that a turn restriction forbids to its vehicles. There is no fix: the route, the
@@ -134,13 +135,8 @@ final class TurnChecker {
     }
 
     private static Set<Node> shared(Way a, Way b) {
-        Set<Node> shared = ends(a);
-        shared.retainAll(ends(b));
+        Set<Node> shared = WayUtils.entrances(a);
+        shared.retainAll(WayUtils.entrances(b));
         return shared;
-    }
-
-    /** Returns the nodes where a route can enter or leave the way: any of them on a roundabout. */
-    private static Set<Node> ends(Way way) {
-        return new LinkedHashSet<>(way.isClosed() ? way.getNodes() : List.of(way.firstNode(), way.lastNode()));
     }
 }
