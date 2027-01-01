@@ -267,8 +267,11 @@ final class WayBack {
      * @param others what else can be chosen; the last one is also done when Escape is pressed
      */
     void propose(String question, List<Way> white, List<ChoiceOption> others) {
+        if (helper.history().loadsFirst(around(), () -> propose(question, white, others))) {
+            return;
+        }
         Set<Node> passed = new LinkedHashSet<>();
-        List<Proposal> found = find(passed);
+        List<Proposal> found = withOld(find(passed), passed);
         if (downloads < MOST_DOWNLOADS && helper.downloadsFirst(passed, asked, () -> propose(question, white, others))) {
             downloads++;
             return;
@@ -280,6 +283,21 @@ final class WayBack {
         helper.ask(question != null ? question : found.isEmpty() ? tr("No way back was found that respects the oneway streets.")
                 : tr("Which way do people ride back?"), white,
             found.stream().map(Proposal::path).toList(), number -> found.get(number).from().finish(found.get(number).path()), actions);
+    }
+
+    /** Returns the last way, and the one that the route goes on with. */
+    private List<Way> around() {
+        int next = there.first() + there.steps().size();
+        return next < helper.members.size() ? List.of(there.lastWay(), helper.members.get(next).getWay()) : lastWay();
+    }
+
+    /** Adds the ways back that the route had before. */
+    private List<Proposal> withOld(List<Proposal> found, Set<Node> passed) {
+        List<Node> starts = new ArrayList<>(List.of(there.end()));
+        starts.addAll(otherStarts);
+        List<List<Piece>> paths = found.stream().map(Proposal::path).toList();
+        return HistoryProposals.merge(helper.history().find(around(), finder, starts, passed), paths).stream()
+            .map(path -> paths.contains(path) ? found.get(paths.indexOf(path)) : new Proposal(this, path, finder.cost(path))).toList();
     }
 
     private List<Proposal> find(Set<Node> passed) {

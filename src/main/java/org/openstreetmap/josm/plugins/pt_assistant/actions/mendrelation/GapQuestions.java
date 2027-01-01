@@ -86,14 +86,21 @@ final class GapQuestions {
         }
 
         void ask() {
-            List<List<Piece>> found = finder.find(gap.from(), WayBackFinder.PROPOSALS);
-            if (downloads < WayBack.MOST_DOWNLOADS && helper.downloadsFirst(List.copyOf(finder.passed()), asked, this::ask)) {
+            List<Way> around = List.copyOf(white());
+            if (helper.history().loadsFirst(around, this::ask)) {
+                return;
+            }
+            List<List<Piece>> usual = finder.find(gap.from(), WayBackFinder.PROPOSALS);
+            Set<Node> passed = new LinkedHashSet<>(finder.passed());
+            List<List<Piece>> found = HistoryProposals.merge(
+                helper.history().find(around, finder, List.of(gap.from()), passed), usual);
+            if (downloads < WayBack.MOST_DOWNLOADS && helper.downloadsFirst(passed, asked, this::ask)) {
                 downloads++;
                 return;
             }
             String question = gap.isThere() ? tr("Ways are missing in the way there, between the white ways. Where do people ride?")
                 : tr("Ways are missing in the way back, between the white ways. Where do people ride?");
-            helper.ask(question, List.copyOf(white()), found, number -> fill(found.get(number)), List.of(
+            helper.ask(question, around, found, number -> fill(found.get(number)), List.of(
                 new ChoiceOption('N', tr("Leave the gap, and go on after this stretch"), null,
                     () -> helper.goPast(idx, gap.first() + gap.count())),
                 new ChoiceOption('X', gap.isThere() ? tr("Choose the whole way there again") : tr("Choose the whole way back again"),
