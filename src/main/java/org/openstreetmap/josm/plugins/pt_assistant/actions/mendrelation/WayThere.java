@@ -71,8 +71,8 @@ final class WayThere {
             return;
         }
         List<Way> ways = stretch.steps().subList(run, stretch.steps().size()).stream().map(Step::way).toList();
-        helper.ask(trn("People can only ride back along the white way ({0}). Which way do they ride there?",
-                "People can only ride back along the white ways ({0}). Which way do they ride there?",
+        helper.ask(trn("People can only go back along the white way ({0}). Which way do they go there?",
+                "People can only go back along the white ways ({0}). Which way do they go there?",
                 ways.size(), PublicTransportMendRelationAction.names(ways)), ways,
             found.stream().map(Proposal::path).toList(), number -> finish(found.get(number)),
             List.of(new ChoiceOption('X', tr("None of these: remove it, or something else"), null, remove),

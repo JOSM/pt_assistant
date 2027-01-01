@@ -26,6 +26,7 @@ import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorAction
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorUpdateOn;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.PersonalTransportMendRelationAction;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.PublicTransportMendRelationAction;
+import org.openstreetmap.josm.plugins.pt_assistant.data.TravelMode;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorTags;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.NotificationUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -55,13 +56,13 @@ public class RoutingAction extends AbstractRelationEditorAction {
             getEditor() != null && getEditor().getRelation() != null &&
                 (
                     (RouteUtils.isBusRoute(curRel) && curRel.hasTag("public_transport:version", "2")) ||
-                        (RouteUtils.isPTRoute(curRel) && !RouteUtils.isBusRoute(curRel)) || curRel.hasTag("route", "bicycle")
+                        (RouteUtils.isPTRoute(curRel) && !RouteUtils.isBusRoute(curRel)) || TravelMode.of(curRel) != null
                 )
         );
     }
 
     void callAction() {
-        start(EditorTags.of(editorAccess).hasTag("route", "bicycle")
+        start(TravelMode.of(EditorTags.of(editorAccess)) != null
             ? new PersonalTransportMendRelationAction(editorAccess) : new PublicTransportMendRelationAction(editorAccess));
     }
 

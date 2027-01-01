@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -113,7 +114,8 @@ public final class DirectionSorter {
             return List.of();
         }
         DirectionSorter sorter = new DirectionSorter(route, members);
-        List<Repair> circles = sorter.circles().stream().map(sorter::repair).filter(Objects::nonNull).toList();
+        List<Repair> circles = sorter.circles().stream().filter(sorter::needsDirections).map(sorter::repair)
+            .filter(Objects::nonNull).toList();
         ThereAndBack read = ThereAndBack.of(route, members);
         List<RelationMember> sorted = read.inOrder();
         Stream<Repair> wrongOrder = read.splits().stream().filter(read::isWrongOrder)
@@ -190,6 +192,13 @@ public final class DirectionSorter {
     }
 
     // ------------------------------------------------------------------ the roles and the order
+
+    /** People walk in both directions along both sides of most circles; only a role tells that they do not. */
+    private boolean needsDirections(List<Edge> circle) {
+        Set<Way> ways = circle.stream().map(Edge::way).collect(Collectors.toSet());
+        return RouteUtils.isBicycleRoute(route)
+            || members.stream().anyMatch(m -> ThereAndBack.hasDirection(m) && m.isWay() && ways.contains(m.getWay()));
+    }
 
     private Repair repair(List<Edge> circle) {
         List<Node> nodes = nodes(circle);
@@ -281,8 +290,8 @@ public final class DirectionSorter {
         return canBe ? ThereAndBack.arrange(one, other) : canBeReversed ? ThereAndBack.arrange(there, back) : null;
     }
 
-    private static boolean isAllowed(List<Step> steps) {
-        return steps.stream().noneMatch(ThereAndBack::isAgainstOneway);
+    private boolean isAllowed(List<Step> steps) {
+        return steps.stream().noneMatch(s -> ThereAndBack.isAgainstOneway(TravelMode.of(route), s));
     }
 
     private int agreeing(List<Step> steps, Set<Way> ways) {

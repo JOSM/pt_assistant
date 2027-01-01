@@ -29,6 +29,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.WayBackFinder.Piece;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
+import org.openstreetmap.josm.plugins.pt_assistant.data.TravelMode;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
@@ -98,13 +99,14 @@ final class WayBack {
     /**
      * What is known about the directions in which people take ways, next to the tags of these ways.
      *
+     * @param mode how they travel
      * @param bothWays ways that they take in both directions, whatever the tags say
      * @param onlyFrom ways that have a role, but not the other direction next to them: with the node where people enter them
      */
-    record Directions(Set<Way> bothWays, Map<Way, Node> onlyFrom) {
+    record Directions(TravelMode mode, Set<Way> bothWays, Map<Way, Node> onlyFrom) {
         /** Returns whether people do not take the way in this direction. */
         boolean isAgainst(Step step) {
-            return !bothWays.contains(step.way()) && (ThereAndBack.isAgainstOneway(step)
+            return !bothWays.contains(step.way()) && (ThereAndBack.isAgainstOneway(mode, step)
                 || !onlyFrom.getOrDefault(step.way(), step.from()).equals(step.from()));
         }
 
@@ -281,7 +283,7 @@ final class WayBack {
             this::draw));
         actions.addAll(others);
         helper.ask(question != null ? question : found.isEmpty() ? tr("No way back was found that respects the oneway streets.")
-                : tr("Which way do people ride back?"), white,
+                : tr("Which way do people go back?"), white,
             found.stream().map(Proposal::path).toList(), number -> found.get(number).from().finish(found.get(number).path()), actions);
     }
 
@@ -390,8 +392,8 @@ final class WayBack {
             propose();
         }));
         actions.add(new ChoiceOption('\u238B', tr("Cancel"), null, cancelled));
-        helper.ask(offered.isEmpty() ? tr("People cannot ride on from here. Undo the last choice.")
-                : tr("Draw the way back in the direction in which people ride. It is ready when it meets the way there."),
+        helper.ask(offered.isEmpty() ? tr("People cannot go on from here. Undo the last choice.")
+                : tr("Draw the way back in the direction in which people go. It is ready when it meets the way there."),
             path.isEmpty() ? lastWay() : path.stream().map(Piece::way).toList(),
             offered.stream().map(List::of).toList(), number -> {
                 drawn.add(new ArrayList<>(List.of(offered.get(number))));
@@ -532,9 +534,9 @@ final class WayBack {
     static String hint(Stretch stretch) {
         List<Way> ways = stretch == null ? List.of() : stretch.oneDirection();
         return ways.isEmpty() ? null : trn(
-            "People cannot ride back along {0}. Go on to where both directions use the same street again, "
+            "People cannot go back along {0}. Go on to where both directions use the same street again, "
                 + "then choose \"{1}\".",
-            "People cannot ride back along these ways: {0}. Go on to where both directions use the same street again, "
+            "People cannot go back along these ways: {0}. Go on to where both directions use the same street again, "
                 + "then choose \"{1}\".",
             ways.size(), PublicTransportMendRelationAction.names(ways), tr("Way back"));
     }

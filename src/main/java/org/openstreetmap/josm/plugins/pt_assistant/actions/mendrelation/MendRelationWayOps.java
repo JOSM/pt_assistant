@@ -26,6 +26,7 @@ import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.plugins.pt_assistant.data.TravelMode;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.tools.Geometry;
 
@@ -138,7 +139,10 @@ final class MendRelationWayOps {
     }
 
     static String onewayExceptionKey(Relation relation) {
-        if (relation != null) {
+        TravelMode travel = TravelMode.of(relation);
+        if (travel != null) {
+            return travel.onewayKey();
+        } else if (relation != null) {
             String mode = relation.get("route");
             if (mode != null && !mode.isBlank()) {
                 return "oneway:" + mode;
