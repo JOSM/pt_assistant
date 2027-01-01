@@ -350,13 +350,13 @@ public final class GtfsScheduleAnalyzer {
     /**
      * Tells whether a variant has a short lifespan: it runs on dates that lie within {@code maxDays} days, from its
      * first to its last date, as a deviation for roadworks or an event does. A variant that runs on the first or on
-     * the last date of the feed is not short-lived as far as the feed shows: the feed cuts its lifespan short, so
+     * the last date of its operator in the feed is not short-lived as far as the feed shows: the feed cuts its lifespan short, so
      * it may well have begun before or go on after.
      *
      * @param first the first date the variant runs on
      * @param last the last date the variant runs on
-     * @param feedFirst the first date the feed covers
-     * @param feedLast the last date the feed covers
+     * @param feedFirst the first date the feed gives for the operator
+     * @param feedLast the last date the feed gives for the operator
      * @param maxDays the longest lifespan in days that counts as short; 0 or less: none does
      * @return whether the variant is short-lived
      */

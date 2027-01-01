@@ -751,10 +751,10 @@ public class DuckDbGtfsFeed {
         int[] feedWeekdayCounts = new int[7];
         Map<String, Set<LocalDate>> datesByService = Map.of();
         Map<String, List<GtfsShapePoint>> shapesById = Map.of();
-        LocalDate[] feedRange = {null, null};
+        Map<String, LocalDate[]> feedRanges = Map.of();
 
         try (Connection conn = DuckDbBridge.openConnection()) {
-            feedRange = loadFeedDateRange(conn);
+            feedRanges = loadOperatorDateRanges(conn, routeIds);
             Set<String> tripCols = tableColumns(conn, "trips");
             Set<String> stCols = tableColumns(conn, "stop_times");
             boolean hasServiceId = tripCols.contains("service_id");
@@ -1008,47 +1008,61 @@ public class DuckDbGtfsFeed {
             List<Integer> sortedDepMins = rawMinutes.get(i).stream().sorted().collect(Collectors.toList());
             LocalDate firstDate = variantDates.get(i).stream().min(Comparator.naturalOrder()).orElse(null);
             LocalDate lastDate = variantDates.get(i).stream().max(Comparator.naturalOrder()).orElse(null);
+            LocalDate[] feedRange = feedRanges.get(variants.get(i).getRouteId());
             schedules.add(new GtfsVariantSchedule(
                 i, variantTrips[i], variantDates.get(i).size(), cls.getCategory(),
                 cls.getExactDates(), oh, interval, duration, distanceKm, notes, gridAvg, gridDays, sortedDepMins,
-                firstDate, lastDate, feedRange[0], feedRange[1]
+                firstDate, lastDate, feedRange == null ? null : feedRange[0], feedRange == null ? null : feedRange[1]
             ));
         }
         return schedules;
     }
 
     /**
-     * Returns the first and the last date that the feed's calendar and calendar_dates cover, whatever routes are.
-     *         asked for; null for either if the feed gives no dates
+     * Returns the first and the last date that the feed gives for the operator of each route. In a feed of a whole
+     * country an operator can stop months before the others, as it has not published more yet.
+     *
+     * @return the dates by route_id; a route is left out if the feed gives no dates for its operator
      */
-    private LocalDate[] loadFeedDateRange(Connection conn) throws SQLException {
-        LocalDate first = null;
-        LocalDate last = null;
+    private Map<String, LocalDate[]> loadOperatorDateRanges(Connection conn, Collection<String> routeIds)
+        throws SQLException {
+        Map<String, LocalDate[]> ranges = new HashMap<>();
+        if (!hasTable("routes") || !tableColumns(conn, "trips").contains("service_id")) {
+            return ranges;
+        }
+        String agency = tableColumns(conn, "routes").contains("agency_id")
+            ? "COALESCE(CAST(r.agency_id AS VARCHAR), '')" : "''";
         List<String[]> sources = new ArrayList<>();
-        if (hasTable("calendar") && tableColumns(conn, "calendar").containsAll(List.of("start_date", "end_date"))) {
+        if (hasTable("calendar") && tableColumns(conn, "calendar").containsAll(List.of("service_id", "start_date", "end_date"))) {
             sources.add(new String[] {"calendar", "start_date", "end_date"});
         }
-        if (hasTable("calendar_dates") && tableColumns(conn, "calendar_dates").contains("date")) {
+        if (hasTable("calendar_dates") && tableColumns(conn, "calendar_dates").containsAll(List.of("service_id", "date"))) {
             sources.add(new String[] {"calendar_dates", "date", "date"});
         }
         for (String[] s : sources) {
             // dates are written 20261207 or 2026-12-07: either sorts by date as text
-            String sql = "SELECT MIN(CAST(" + s[1] + " AS VARCHAR)), MAX(CAST(" + s[2] + " AS VARCHAR)) FROM "
-                + tableExpr(s[0]);
+            String sql = "WITH r AS (SELECT CAST(r.route_id AS VARCHAR) AS route_id, " + agency + " AS agency FROM "
+                + tableExpr("routes") + " r), "
+                + "asked AS (SELECT * FROM r WHERE route_id IN (" + sqlStringInClause(routeIds) + ")), "
+                + "services AS (SELECT DISTINCT r.agency, CAST(t.service_id AS VARCHAR) AS service_id FROM "
+                + tableExpr("trips") + " t JOIN r ON CAST(t.route_id AS VARCHAR) = r.route_id "
+                + "WHERE r.agency IN (SELECT agency FROM asked)), "
+                + "dates AS (SELECT s.agency, MIN(CAST(c." + s[1] + " AS VARCHAR)) AS first_date, "
+                + "MAX(CAST(c." + s[2] + " AS VARCHAR)) AS last_date FROM " + tableExpr(s[0])
+                + " c JOIN services s ON CAST(c.service_id AS VARCHAR) = s.service_id GROUP BY s.agency) "
+                + "SELECT asked.route_id, first_date, last_date FROM asked JOIN dates ON asked.agency = dates.agency";
             try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(sql)) {
-                if (rs.next()) {
-                    LocalDate a = GtfsScheduleAnalyzer.parseGtfsDate(rs.getString(1));
-                    LocalDate b = GtfsScheduleAnalyzer.parseGtfsDate(rs.getString(2));
-                    if (a != null && (first == null || a.isBefore(first))) {
-                        first = a;
-                    }
-                    if (b != null && (last == null || b.isAfter(last))) {
-                        last = b;
+                while (rs.next()) {
+                    LocalDate a = GtfsScheduleAnalyzer.parseGtfsDate(rs.getString(2));
+                    LocalDate b = GtfsScheduleAnalyzer.parseGtfsDate(rs.getString(3));
+                    if (a != null && b != null) {
+                        ranges.merge(rs.getString(1), new LocalDate[] {a, b}, (x, y) -> new LocalDate[] {
+                            x[0].isBefore(y[0]) ? x[0] : y[0], x[1].isAfter(y[1]) ? x[1] : y[1]});
                     }
                 }
             }
         }
-        return new LocalDate[] {first, last};
+        return ranges;
     }
 
     private Map<String, Set<LocalDate>> loadServiceDates(Connection conn, Set<String> wantedServices)

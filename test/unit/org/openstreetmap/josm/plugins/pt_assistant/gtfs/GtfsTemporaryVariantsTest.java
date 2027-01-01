@@ -13,10 +13,13 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.IntStream;
+
+import javax.swing.JCheckBox;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -163,6 +166,63 @@ class GtfsTemporaryVariantsTest {
                 assertFalse(s.isShortLived(100000));
             }
         }
+    }
+
+    @Test
+    void anOperatorThatPublishesLessThanTheOthersHasItsOwnLastDate() throws Exception {
+        try (Connection conn = DuckDbBridge.openConnection(); Statement stmt = conn.createStatement()) {
+            copy(stmt, "routes", "SELECT 'r1' AS route_id, 'HTM' AS agency_id, '6C' AS route_short_name, 'L' AS route_long_name, "
+                + "3 AS route_type UNION ALL SELECT 'r2', 'RET', '7', 'L', 3 UNION ALL SELECT 'r3', 'HTM', '24', 'L', 3");
+            copy(stmt, "trips", "SELECT 't1' AS trip_id, 'r1' AS route_id, 'new' AS service_id, '' AS shape_id, 'End' AS trip_headsign "
+                + "UNION ALL SELECT 't2', 'r2', 'short', '', 'End' UNION ALL SELECT 't3', 'r2', 'year', '', 'End' "
+                + "UNION ALL SELECT 't4', 'r3', 'month', '', 'End'");
+            copy(stmt, "stop_times", "SELECT 't' || n AS trip_id, 's' || m AS stop_id, m AS stop_sequence, "
+                + "'08:0' || m || ':00' AS departure_time FROM range(1, 5) t(n), range(1, 4) u(m) WHERE n <> 3 OR m < 3");
+            copy(stmt, "stops", "SELECT 's' || m AS stop_id, '' || m AS stop_code, 'S' || m AS stop_name, "
+                + "51.2 + m / 100 AS stop_lat, 4.4 AS stop_lon FROM range(1, 4) u(m)");
+            // HTM stops in January, the feed goes on until December; r1 begins a few days after it, r2 has a real detour
+            copy(stmt, "calendar_dates", "SELECT 'month' AS service_id, '20261230' AS date, 1 AS exception_type "
+                + "UNION ALL SELECT 'month', '20270131', 1 UNION ALL SELECT 'new', '20270104', 1 "
+                + "UNION ALL SELECT 'new', '20270131', 1 UNION ALL SELECT 'short', '20270104', 1 "
+                + "UNION ALL SELECT 'short', '20270131', 1 UNION ALL SELECT 'year', '20261230', 1 "
+                + "UNION ALL SELECT 'year', '20271211', 1");
+        }
+        DuckDbGtfsFeed feed = new DuckDbGtfsFeed(tempDir);
+        List<String> routes = List.of("r1", "r2");
+        List<GtfsVariant> variants = feed.loadStopPatterns(routes, false, 1);
+        List<GtfsVariantSchedule> schedules = feed.loadSchedules(routes, variants);
+        assertEquals(3, schedules.size());
+        for (int i = 0; i < 3; i++) {
+            GtfsVariantSchedule s = schedules.get(i);
+            boolean htm = "r1".equals(variants.get(i).getRouteId());
+            assertEquals(LocalDate.of(2026, 12, 30), s.getFeedFirstDate());
+            assertEquals(htm ? LocalDate.of(2027, 1, 31) : LocalDate.of(2027, 12, 11), s.getFeedLastDate());
+            assertEquals(!htm && variants.get(i).getStopIds().size() == 3, s.isShortLived(31));
+        }
+    }
+
+    private static GtfsVariantSchedule schedule(GtfsModels.ScheduleCategory category, LocalDate first, LocalDate last) {
+        return new GtfsVariantSchedule(0, 1, 1, category, List.of(), "", "", "", 0, List.of(), new double[7][24],
+            new int[7][24], List.of(), first, last, FEED_FIRST, FEED_LAST);
+    }
+
+    @Test
+    void theStatusSaysWhatTheBoxesHide() {
+        JCheckBox uncommon = new JCheckBox("U", true);
+        JCheckBox temporary = new JCheckBox("T", true);
+        LocalDate day = LocalDate.of(2026, 12, 10);
+        List<GtfsVariantSchedule> all = new ArrayList<>();
+        all.add(null);
+        all.add(schedule(GtfsModels.ScheduleCategory.REGULAR, FEED_FIRST, FEED_LAST));
+        assertEquals("", GtfsBrowserDialog.hiddenNote(all, uncommon, temporary, 31));
+        all.add(schedule(GtfsModels.ScheduleCategory.REGULAR, day, day));
+        assertEquals("1 variant is hidden. To see it, untick: T.", GtfsBrowserDialog.hiddenNote(all, uncommon, temporary, 31));
+        // this one is hidden by both boxes, and counts once
+        all.add(schedule(GtfsModels.ScheduleCategory.UNCOMMON, day, day));
+        assertEquals("2 variants are hidden. To see them, untick: U, T.",
+            GtfsBrowserDialog.hiddenNote(all, uncommon, temporary, 31));
+        temporary.setSelected(false);
+        assertEquals("1 variant is hidden. To see it, untick: U.", GtfsBrowserDialog.hiddenNote(all, uncommon, temporary, 31));
     }
 
     @Test
