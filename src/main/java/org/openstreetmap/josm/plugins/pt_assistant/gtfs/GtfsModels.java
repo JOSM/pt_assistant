@@ -552,8 +552,8 @@ public final class GtfsModels {
          *
          * @param firstDate the first date the variant runs on; null if the feed gives no dates
          * @param lastDate the last date it runs on
-         * @param feedFirstDate the first date the whole feed covers
-         * @param feedLastDate the last date the whole feed covers
+         * @param feedFirstDate the first date the feed gives for the operator
+         * @param feedLastDate the last date the feed gives for the operator
          */
         public GtfsVariantSchedule(
             int variantIndex,
@@ -659,12 +659,12 @@ public final class GtfsModels {
             return lastDate;
         }
 
-        /** Returns the first date the whole feed covers, null if the feed gives no dates. */
+        /** Returns the first date the feed gives for the operator, null if it gives none. */
         public LocalDate getFeedFirstDate() {
             return feedFirstDate;
         }
 
-        /** Returns the last date the whole feed covers, null if the feed gives no dates. */
+        /** Returns the last date the feed gives for the operator, null if it gives none. */
         public LocalDate getFeedLastDate() {
             return feedLastDate;
         }

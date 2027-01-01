@@ -244,19 +244,20 @@ public final class OsmCacheDb {
 
     /**
      * Has the GTFS variants read from the feed again if they were stored when each terminus bay still had opening
-     * hours of its own, or with the hours after midnight on the wrong day.
+     * hours of its own, with the hours after midnight on the wrong day, or with the dates of the whole feed instead
+     * of those of the operator.
      */
     private static void readTripVariantsAgainOnce(Connection conn) throws SQLException {
         try (Statement st = conn.createStatement()) {
             try (ResultSet rs = st.executeQuery("SELECT 1 FROM cache_meta WHERE key = 'trip_variant_hours' "
-                 + "AND value = '2'")) {
+                 + "AND value = '3'")) {
                 if (rs.next()) {
                     return;
                 }
             }
             st.execute("DELETE FROM gtfs_trip_variant_route");
             st.execute("DELETE FROM cache_meta WHERE key = 'trip_variant_hours'");
-            st.execute("INSERT INTO cache_meta VALUES ('trip_variant_hours', '2')");
+            st.execute("INSERT INTO cache_meta VALUES ('trip_variant_hours', '3')");
         }
     }
 
@@ -2390,8 +2391,8 @@ public final class OsmCacheDb {
      * @param openingHours the opening_hours value of the variant's schedule, "" if unknown
      * @param firstDate the first date the variant runs on, null if unknown
      * @param lastDate the last date the variant runs on, null if unknown
-     * @param feedFirstDate the first date the feed covers, null if unknown
-     * @param feedLastDate the last date the feed covers, null if unknown
+     * @param feedFirstDate the first date the feed gives for the operator, null if unknown
+     * @param feedLastDate the last date the feed gives for the operator, null if unknown
      */
     public record GtfsTripVariantRow(String routeId, int idx, List<String> stopIds, int tripCount, String shapeId,
         String headsign, String firstTripId, String openingHours, LocalDate firstDate, LocalDate lastDate,

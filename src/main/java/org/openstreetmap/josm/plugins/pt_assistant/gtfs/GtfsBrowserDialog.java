@@ -31,6 +31,7 @@ import java.util.LinkedHashSet;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -275,8 +276,14 @@ public class GtfsBrowserDialog extends JFrame {
             applyTableFilter();
         });
         dropShorterBox.addActionListener(e -> loadSelectedRoutesAsync());
-        excludeUncommonBox.addActionListener(e -> applyTableFilter());
-        hideTemporaryBox.addActionListener(e -> applyTableFilter());
+        for (JCheckBox box : List.of(excludeUncommonBox, hideTemporaryBox)) {
+            box.addActionListener(e -> {
+                applyTableFilter();
+                if (!currentRows.isEmpty()) {
+                    showVariantCount();
+                }
+            });
+        }
         hideTemporaryBox.setToolTipText(tr("Hide variants that run for a short time only, as a deviation for roadworks "
             + "or an event does. How short is set in the GTFS operator profile."));
 
@@ -1587,10 +1594,7 @@ public class GtfsBrowserDialog extends JFrame {
                     inspectedDataSet = data.dataSet;
                     applyTableFilter();
                     SwingUtilities.invokeLater(GtfsBrowserDialog.this::proposeStopKey);
-                    long matchedCount = currentRows.stream().filter(r -> r.matchedRelation != null).count();
-                    statusLabel.setText(trn("Found {0} variant ({1} matched to active OSM layer).",
-                        "Found {0} variants ({1} matched to active OSM layer).",
-                        currentRows.size(), currentRows.size(), matchedCount));
+                    showVariantCount();
                     if (selectMatched) {
                         variantTable.selectAll();
                         int count = selectMatchedRelations(tableModel.rows, false);
@@ -1640,6 +1644,53 @@ public class GtfsBrowserDialog extends JFrame {
         return result;
     }
 
+    private static boolean isUncommon(GtfsVariantSchedule schedule) {
+        return schedule != null && schedule.getCategory() == ScheduleCategory.UNCOMMON;
+    }
+
+    private static boolean isTemporary(GtfsVariantSchedule schedule, int maxDays) {
+        return schedule != null && schedule.isShortLived(maxDays);
+    }
+
+    /** Says how many variants the selected lines have, and how many of them the boxes above the table hide. */
+    private void showVariantCount() {
+        long matchedCount = currentRows.stream().filter(r -> r.matchedRelation != null).count();
+        String found = trn("Found {0} variant ({1} matched to active OSM layer).",
+            "Found {0} variants ({1} matched to active OSM layer).", currentRows.size(), currentRows.size(), matchedCount);
+        String hidden = hiddenNote(currentRows.stream().map(r -> r.schedule).toList(), excludeUncommonBox, hideTemporaryBox,
+            selectedProfile().getScheduleOptions().temporaryMaxDays());
+        statusLabel.setText(hidden.isEmpty() ? found : found + " " + hidden);
+    }
+
+    /**
+     * Says how many variants are hidden, and which boxes to untick to see them.
+     *
+     * @param schedules the schedules of all variants; null for a variant without one, which is always shown
+     * @param uncommonBox the box that hides the uncommon variants
+     * @param temporaryBox the box that hides the temporary ones
+     * @param maxDays the longest lifespan in days of a temporary variant
+     * @return the sentence, empty if nothing is hidden
+     */
+    static String hiddenNote(List<GtfsVariantSchedule> schedules, JCheckBox uncommonBox, JCheckBox temporaryBox, int maxDays) {
+        List<GtfsVariantSchedule> uncommon = uncommonBox.isSelected()
+            ? schedules.stream().filter(GtfsBrowserDialog::isUncommon).toList() : List.of();
+        List<GtfsVariantSchedule> temporary = temporaryBox.isSelected()
+            ? schedules.stream().filter(s -> isTemporary(s, maxDays)).toList() : List.of();
+        long hidden = Stream.concat(uncommon.stream(), temporary.stream()).distinct().count();
+        if (hidden == 0) {
+            return "";
+        }
+        List<String> boxes = new ArrayList<>();
+        if (!uncommon.isEmpty()) {
+            boxes.add(uncommonBox.getText());
+        }
+        if (!temporary.isEmpty()) {
+            boxes.add(temporaryBox.getText());
+        }
+        return trn("{0} variant is hidden. To see it, untick: {1}.", "{0} variants are hidden. To see them, untick: {1}.",
+            hidden, hidden, String.join(", ", boxes));
+    }
+
     private void applyTableFilter() {
         currentVia = findVia(currentRows, lineByRouteId(), currentStops, selectedProfile(), currentStationUse);
         boolean excludeUncommon = excludeUncommonBox.isSelected();
@@ -1651,8 +1702,8 @@ public class GtfsBrowserDialog extends JFrame {
         boolean allWereSelected = !wereSelected.isEmpty() && wereSelected.size() == tableModel.getRowCount();
         Set<String> selectedKeys = wereSelected.stream().map(GtfsBrowserDialog::variantKey).collect(Collectors.toSet());
         List<VariantRow> visible = currentRows.stream()
-            .filter(r -> !excludeUncommon || r.schedule == null || r.schedule.getCategory() != ScheduleCategory.UNCOMMON)
-            .filter(r -> !hideTemporary || r.schedule == null || !r.schedule.isShortLived(temporaryMaxDays))
+            .filter(r -> !(excludeUncommon && isUncommon(r.schedule)))
+            .filter(r -> !(hideTemporary && isTemporary(r.schedule, temporaryMaxDays)))
             .collect(Collectors.toList());
         tableModel.setRows(visible, currentStops, profile, currentVia);
         for (int i = 0; i < visible.size(); i++) {
