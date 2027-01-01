@@ -23,7 +23,10 @@ class RouteRefTest {
         "291; 7306, , , 0",
         "291, , , 1",
         "291;7307, , , 1",
-        "291;7306;7307, , 2, 1"})
+        "291;7306;7307, , 2, 1",
+        "'291, 7306', , , 0",
+        "291/7306, , , 0",
+        "291 (school);7306, , , 0"})
     void countsTheRoutesOfBothVersions(String routeRef, String firstVersion, String secondVersion, int expected) {
         Node stop = new Node(new LatLon(50, 4));
         stop.put("public_transport", "platform");
@@ -64,5 +67,18 @@ class RouteRefTest {
         route.put("public_transport:version", version);
         route.addMember(new RelationMember("platform", stop));
         return route;
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '#', value = {"570# Not in 570: 183", "183;570;9# In 183;570;9, but the stop is not in such a route: 9"})
+    void theWarningSaysWhichLines(String routeRef, String expected) {
+        Node stop = new Node(new LatLon(50, 4));
+        stop.put("route_ref", routeRef);
+        DataSet data = new DataSet(stop);
+        data.addPrimitive(route(stop, "570", "2"));
+        data.addPrimitive(route(stop, "183", "2"));
+        NodeChecker checker = new NodeChecker(stop, new PTAssistantValidatorTest());
+        checker.performRouteRefMatchingTest(stop);
+        assertEquals(expected, checker.getErrors().get(0).getDescription());
     }
 }

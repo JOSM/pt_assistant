@@ -314,8 +314,7 @@ public class SegmentChecker extends Checker {
 
     public void performStopNotServedTest() {
         for (PTStop stop : getManager().getPTStops()) {
-            Way way = getAssigner().get(stop);
-            if (way == null) {
+            if (!getAssigner().isServed(stop)) {
                 createStopError(stop);
             }
         }

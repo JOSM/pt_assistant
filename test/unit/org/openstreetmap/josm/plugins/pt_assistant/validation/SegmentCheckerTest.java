@@ -202,4 +202,34 @@ class SegmentCheckerTest {
         segmentChecker.performStopNotServedTest();
         assertTrue(segmentChecker.getErrors().isEmpty());
     }
+
+    /** A stop was served by a way up to 445 m away. */
+    @Test
+    void aStopFarFromTheRouteIsNotServed() {
+        DataSet data = new DataSet();
+        Node start = new Node(new LatLon(50.0, 4.0));
+        Node end = new Node(new LatLon(50.0, 4.01));
+        Way road = new Way();
+        road.put("highway", "residential");
+        road.setNodes(List.of(start, end));
+        Node near = new Node(new LatLon(50.0005, 4.005));
+        Node far = new Node(new LatLon(50.0016, 4.0001));
+        Relation route = new Relation();
+        route.put("type", "route");
+        route.put("route", "bus");
+        for (Node stop : List.of(near, far)) {
+            stop.put("public_transport", "platform");
+            stop.put("name", stop == near ? "Near" : "Far");
+            route.addMember(new RelationMember("platform", stop));
+        }
+        route.addMember(new RelationMember("", road));
+        data.addPrimitiveRecursive(route);
+        PTRouteDataManager manager = new PTRouteDataManager(route);
+        SegmentChecker checker = new SegmentChecker(route, new PTAssistantValidatorTest());
+        checker.setManager(manager);
+        checker.setAssigner(new StopToWayAssigner(manager.getPTWays()));
+        checker.performStopNotServedTest();
+        assertEquals(1, checker.getErrors().size());
+        assertEquals(Set.of(far), Set.copyOf(checker.getErrors().get(0).getHighlighted()));
+    }
 }

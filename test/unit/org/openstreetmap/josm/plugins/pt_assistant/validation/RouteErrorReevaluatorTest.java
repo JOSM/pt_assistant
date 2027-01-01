@@ -28,6 +28,7 @@ import org.openstreetmap.josm.data.projection.Projections;
 import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.io.OsmReader;
 import org.openstreetmap.josm.data.validation.TestError;
+import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
@@ -164,6 +165,8 @@ class RouteErrorReevaluatorTest {
         route.addMember(new RelationMember("", way));
         data.addPrimitive(route);
 
+        assertEquals(List.of(), RouteErrorReevaluator.endStopErrors(route), "the check is left out unless asked for");
+        PTAssistantPluginPreferences.CHECK_START_END.put(false);
         List<TestError> errors = new ArrayList<>(RouteErrorReevaluator.endStopErrors(route));
         assertTrue(errors.stream().anyMatch(e -> e.getCode() == PTAssistantValidatorTest.ERROR_CODE_SPLIT_WAY),
             "the stop is an inner node of the only way");
