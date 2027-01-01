@@ -49,6 +49,7 @@ final class RouteMasterChecker {
     static List<TestError> check(Test test, Relation relation) {
         List<TestError> errors = new ArrayList<>();
         if (isUsable(relation, "route_master")) {
+            checkMembers(test, relation, errors);
             for (Relation route : new LinkedHashSet<>(relation.getMemberPrimitives(Relation.class))) {
                 checkPair(test, relation, route, errors);
                 checkSeveral(test, route, errors);
@@ -76,6 +77,28 @@ final class RouteMasterChecker {
                     m.key(), m.routeValue(), m.masterValue())
                 .primitives(master, route)
                 .highlight(route)
+                .build());
+        }
+    }
+
+    /**
+     * Reports what is in the route_master of a line of public transport and is no route.
+     *
+     * @param test the test that reports the errors
+     * @param master the route_master
+     * @param errors where the errors are put
+     */
+    private static void checkMembers(Test test, Relation master, List<TestError> errors) {
+        if (!RouteUtils.isPTMode(master.get("route_master"))) {
+            return;
+        }
+        List<OsmPrimitive> others = master.getMemberPrimitivesList().stream().distinct()
+            .filter(m -> !(m instanceof Relation) || (!m.isIncomplete() && !m.hasTag("type", "route"))).toList();
+        if (!others.isEmpty()) {
+            errors.add(TestError.builder(test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_ROUTE_MASTER_CONTENT)
+                .message(tr("PT: The route_master has members that are not routes"))
+                .primitives(master)
+                .highlight(others)
                 .build());
         }
     }
@@ -144,7 +167,7 @@ final class RouteMasterChecker {
         Set<String> values = new LinkedHashSet<>();
         String value = relation.get(key);
         if (value != null) {
-            for (String part : value.split(";")) {
+            for (String part : value.split("ref".equals(key) ? RouteUtils.REF_SEPARATORS : ";")) {
                 String normalized = part.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
                 if (!normalized.isEmpty()) {
                     values.add(normalized);

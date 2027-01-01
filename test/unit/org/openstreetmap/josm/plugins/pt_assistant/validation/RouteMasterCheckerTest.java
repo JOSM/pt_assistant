@@ -118,4 +118,22 @@ class RouteMasterCheckerTest {
         second.setMembers(List.of());
         assertEquals(List.of(), check(route));
     }
+
+    @Test
+    void aSharedNumberCanBeWrittenWithASlash() {
+        Relation route = route("ref", "5");
+        assertEquals(List.of(), check(master(route, "ref", "5/15")));
+        assertEquals(1, check(master(route("ref", "6"), "ref", "5/15")).size());
+    }
+
+    @Test
+    void membersThatAreNotRoutesAreReported() {
+        Relation master = master(route("ref", "5"), "ref", "5");
+        Relation stopArea = relation("type", "public_transport", "public_transport", "stop_area");
+        master.addMember(new RelationMember("", stopArea));
+        List<TestError> errors = check(master);
+        assertEquals(List.of(PTAssistantValidatorTest.ERROR_CODE_ROUTE_MASTER_CONTENT),
+            errors.stream().map(TestError::getCode).toList());
+        assertEquals(Set.of(stopArea), Set.copyOf(errors.get(0).getHighlighted()));
+    }
 }

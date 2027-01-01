@@ -101,9 +101,9 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE, PTAssistantValidatorTest.ERROR_CODE_CONSTRUCTION),
             error -> List.of(error.getCode(), new HashSet<Object>(error.getHighlighted())),
             RouteErrorReevaluator::roadTypeErrors),
-        // a stretch between two stops that is wrong, told by what it highlights
-        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_BY_STOP),
-            error -> new HashSet<Object>(error.getHighlighted()), RouteErrorReevaluator::stopByStopErrors),
+        // a stretch between two stops that is wrong, or another gap, told by their code and what they highlight
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_BY_STOP, PTAssistantValidatorTest.ERROR_CODE_GAP),
+            error -> List.of(error.getCode(), new HashSet<Object>(error.getHighlighted())), RouteErrorReevaluator::stopByStopErrors),
         // a member whose role does not match its tags, told by the member
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_RELATION_MEMBER_ROLES),
             error -> new HashSet<Object>(error.getHighlighted()), RouteErrorReevaluator::roleErrors),
@@ -119,6 +119,17 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_NAME_TAG, PTAssistantValidatorTest.ERROR_CODE_VIA_TAG),
             error -> List.of(error.getCode(), String.valueOf(error.getDescription())),
             route -> canCheck(route) ? RouteTagChecker.check(new PTAssistantValidatorTest(), route) : null),
+        // ways with a role: one error for the route
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_WAY_ROLES), TestError::getCode,
+            route -> canCheck(route) ? PtV2TagChecker.checkWayRoles(new PTAssistantValidatorTest(), route) : null),
+        // what the route does not say about its ends, told by their code and what they say
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_NO_FROM_TO, PTAssistantValidatorTest.ERROR_CODE_ROUNDTRIP),
+            error -> List.of(error.getCode(), error.getMessage(), String.valueOf(error.getDescription())),
+            route -> canCheck(route) ? PtV2TagChecker.checkEnds(new PTAssistantValidatorTest(), route) : null),
+        // no version, told by whether the route looks like one of version 2
+        new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_NO_VERSION), TestError::getMessage,
+            route -> route.isDeleted() || route.hasIncompleteMembers() ? null
+                : PtV2TagChecker.checkVersion(new PTAssistantValidatorTest(), route)),
         // the forbidden turns, told by the restriction and the ways
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_FORBIDDEN_TURN), error -> String.valueOf(error.getDescription()),
             route -> canCheck(route) ? TurnChecker.check(new PTAssistantValidatorTest(), route) : null),
@@ -126,9 +137,11 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_STOPS,
                 PTAssistantValidatorTest.ERROR_CODE_STOP_AREA_NO_PLATFORM),
             TestError::getCode, RouteErrorReevaluator::stopAreaErrors),
-        // a route in the route_master of another line or in several, told by all of them; the relation is any of them
+        // a route in the route_master of another line or in several, or a route_master with other members,
+        // told by all of them; the relation is any of them
         new Rule(Set.of(PTAssistantValidatorTest.ERROR_CODE_ROUTE_MASTER_MEMBER,
-                PTAssistantValidatorTest.ERROR_CODE_SEVERAL_ROUTE_MASTERS),
+                PTAssistantValidatorTest.ERROR_CODE_SEVERAL_ROUTE_MASTERS,
+                PTAssistantValidatorTest.ERROR_CODE_ROUTE_MASTER_CONTENT),
             error -> List.of(error.getCode(), new HashSet<Object>(error.getPrimitives())),
             relation -> RouteMasterChecker.check(new PTAssistantValidatorTest(), relation)));
 
@@ -367,12 +380,12 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
     }
 
     /**
-     * Finds the wrong stretches between two stops of a route now. The validator only looks at them when nothing
-     * else about the route is wrong and the route has a gap that sorting cannot fix, so that is what is done here;
+     * Finds the wrong stretches between two stops of a route now, and the gaps outside them. The validator only looks
+     * at the stretches when the route has a gap without an easy fix, so that is what is done here;
      * what it finds is not put in the collection that the validator builds its errors from.
      *
      * @param route the route relation
-     * @return the stop by stop errors; null if the route cannot be checked now
+     * @return the stop by stop and gap errors; null if the route cannot be checked now
      */
     static Collection<TestError> stopByStopErrors(Relation route) {
         if (!canCheck(route)) {
@@ -384,19 +397,18 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         RouteChecker routeChecker = new RouteChecker(route, test);
         routeChecker.setManager(manager);
         routeChecker.setAssigner(assigner);
-        if (!routeChecker.performFromToTagsTest()) {
-            routeChecker.performFirstLastWayStopTest();
-        }
         routeChecker.performSortingTest();
-        if (!routeChecker.getErrors().isEmpty() || !routeChecker.getHasGap()) {
+        if (!routeChecker.getHasGap()) {
             return List.of();
         }
         SegmentChecker checker = new SegmentChecker(route, test);
         checker.setManager(manager);
         checker.setAssigner(assigner);
         Map<TestError.Builder, PTRouteSegment> found = new LinkedHashMap<>();
-        checker.performStopByStopTest(found);
-        List<TestError> errors = new ArrayList<>();
+        if (!routeChecker.hasGapWithFix()) {
+            checker.performStopByStopTest(found);
+        }
+        List<TestError> errors = new ArrayList<>(routeChecker.openGapErrors(found.values()));
         for (TestError.Builder builder : found.keySet()) {
             // the validator gives these their message when its test ends; the message is not used here
             errors.add(builder.message("").build());
@@ -420,7 +432,7 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
 
     /**
      * Finds the errors of the from and to tags, and of the first and last stop and way, as the validator reports
-     * them: the stops and ways are only compared when the tags match.
+     * them.
      *
      * @param route the route relation
      * @return the from/to and first/last stop way errors; null if the route cannot be checked now
@@ -433,9 +445,8 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
         RouteChecker checker = new RouteChecker(route, new PTAssistantValidatorTest());
         checker.setManager(manager);
         checker.setAssigner(new StopToWayAssigner(manager.getPTWays()));
-        if (!checker.performFromToTagsTest()) {
-            checker.performFirstLastWayStopTest();
-        }
+        checker.performFromToTagsTest();
+        checker.performFirstLastWayStopTest();
         return checker.getErrors();
     }
 
@@ -608,7 +619,7 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
 
     /** The tags of a route that change which errors it has. */
     private static final Set<String> ROUTE_KEYS = Set.of("type", "route", "public_transport:version",
-        "fixme:relation", "from", "to", "public_transport", "route_master", "ref", "name", "via");
+        "fixme:relation", "from", "to", "public_transport", "route_master", "ref", "name", "via", "roundtrip");
 
     /** Returns the ref:* keys of a primitive before and after a change of its tags. */
     private static Set<String> operatorRefKeys(TagsChangedEvent event) {

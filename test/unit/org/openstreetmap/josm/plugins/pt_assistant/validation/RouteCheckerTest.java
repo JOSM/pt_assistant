@@ -50,6 +50,8 @@ class RouteCheckerTest {
         route.addMember(new RelationMember("stop", lastStop));
         route.addMember(new RelationMember("", way));
         route.addMember(memberIndex, new RelationMember("", emptyRelation));
+        route.put("from", "First");
+        route.put("to", "Last");
 
         DataSet data = new DataSet();
         data.addPrimitiveRecursive(route);

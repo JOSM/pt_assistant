@@ -93,6 +93,18 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_FORBIDDEN_TURN = 37_083;
     public static final int ERROR_CODE_STOP_ROLES = 37_084;
     public static final int ERROR_CODE_LAST_STOP_TURN = 37_085;
+    /** The code of a gap in a route that no other error is about. */
+    public static final int ERROR_CODE_GAP = 37_086;
+    /** The code of a route without public_transport:version. */
+    public static final int ERROR_CODE_NO_VERSION = 37_087;
+    /** The code of ways with a role that version 2 does not have. */
+    public static final int ERROR_CODE_WAY_ROLES = 37_088;
+    /** The code of a route_master with members that are no routes. */
+    public static final int ERROR_CODE_ROUTE_MASTER_CONTENT = 37_089;
+    /** The code of a route without from or to. */
+    public static final int ERROR_CODE_NO_FROM_TO = 37_090;
+    /** The code of a roundtrip tag that is missing or does not fit the stops. */
+    public static final int ERROR_CODE_ROUNDTRIP = 37_091;
 
     private List<org.openstreetmap.josm.plugins.pt_assistant.data.GpxRouteComparison.TrackEntry> loadedGpxTracks =
         List.of();
@@ -189,6 +201,8 @@ public class PTAssistantValidatorTest extends Test {
             this.errors.addAll(stopChecker.getErrors());
         }
 
+        this.errors.addAll(PtV2TagChecker.checkVersion(this, r));
+
         if (!RouteUtils.isVersionTwoPTRoute(r)) {
             return;
         }
@@ -206,6 +220,8 @@ public class PTAssistantValidatorTest extends Test {
         this.errors.addAll(RouteTagChecker.check(this, r));
         this.errors.addAll(TurnChecker.check(this, r));
         this.errors.addAll(stopRoleErrors(this, r));
+        this.errors.addAll(PtV2TagChecker.checkWayRoles(this, r));
+        this.errors.addAll(PtV2TagChecker.checkEnds(this, r));
 
         proceedWithSorting(r);
 
@@ -292,7 +308,8 @@ public class PTAssistantValidatorTest extends Test {
     }
 
     /**
-     * Finds the stops of a route beside the road that have the role of a stop_position, or the other way around.
+     * Finds the stops of a route beside the road that have the role of a stop_position, or the other way around, and the
+     * stops without a role.
      *
      * @param test the test that reports the error
      * @param r the PTv2 route
@@ -353,12 +370,11 @@ public class PTAssistantValidatorTest extends Test {
         RouteChecker routeChecker = new RouteChecker(r, this);
         routeChecker.setManager(manager);
         routeChecker.setAssigner(assigner);
-        if (!routeChecker.performFromToTagsTest()) {
-            routeChecker.performFirstLastWayStopTest();
-        }
+        routeChecker.performFromToTagsTest();
+        routeChecker.performFirstLastWayStopTest();
         routeChecker.performSortingTest();
+        this.errors.addAll(routeChecker.getErrors());
 
-        List<TestError> routeCheckerErrors = routeChecker.getErrors();
         if (routeChecker.areWaysInOrder()) {
             errors.addAll(StopOrderChecker.check(this, r));
         }
@@ -370,22 +386,21 @@ public class PTAssistantValidatorTest extends Test {
         segmentChecker.performLastStopTest();
         segmentChecker.performStopNotServedTest();
 
-        //At this point, there are 3 variants:
-        if (routeCheckerErrors.isEmpty()) {
-             if (!routeChecker.getHasGap()) {
-                 //There are no errors => route is correct
-                 storeCorrectRouteSegments(r, segmentChecker.getManager(),
-                         segmentChecker.getAssigner());
-             } else {
-                 // There are some other errors/gaps that cannot be fixed by
-                 // sorting => start further test (stop-by-stop)
-                 segmentChecker.performStopByStopTest();
-                 segmentChecker.findFixes();
-             }
+        if (!routeChecker.getHasGap()) {
+            if (routeChecker.getErrors().isEmpty()) {
+                // There are no errors => route is correct
+                storeCorrectRouteSegments(r, segmentChecker.getManager(),
+                        segmentChecker.getAssigner());
+            }
         } else {
-            // There is only a sorting error (can only be 1), but otherwise
-            // correct
-            this.errors.addAll(routeChecker.getErrors());
+            if (!routeChecker.hasGapWithFix()) {
+                // There are gaps that cannot be fixed by sorting => start
+                // further test (stop-by-stop). What is wrong with the names or
+                // the ends of the route does not matter for that.
+                segmentChecker.performStopByStopTest();
+                segmentChecker.findFixes();
+            }
+            this.errors.addAll(routeChecker.openGapErrors(SegmentChecker.wrongSegmentBuilders.values()));
         }
 
         List<TestError> endWayErrors = EndStopWayChecker.check(this, r, manager);
@@ -500,7 +515,8 @@ public class PTAssistantValidatorTest extends Test {
 
         List<Command> commands = new ArrayList<>();
 
-        List<Way> closedRoads = testError.getCode() != ERROR_CODE_ROAD_TYPE ? List.of() : BusAccessFix.closedRoads(
+        List<Way> closedRoads = testError.getCode() != ERROR_CODE_ROAD_TYPE
+            || RouteUtils.isRailRoute((Relation) testError.getPrimitives().iterator().next()) ? List.of() : BusAccessFix.closedRoads(
             testError.getHighlighted().stream().filter(Way.class::isInstance).map(Way.class::cast).toList());
         if (!closedRoads.isEmpty()) {
             // the route is right: it is the road that needs a tag
