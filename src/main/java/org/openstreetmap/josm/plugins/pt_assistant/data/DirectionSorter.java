@@ -227,7 +227,8 @@ public final class DirectionSorter {
             List<RelationMember> now = members.subList(first, after);
             // a way that has its place somewhere else as well is taken twice: that is another kind of route
             if (arranged == null || !leftoversAfter(first, end, arranged, ways).equals(elsewhere)
-                    || (elsewhere.isEmpty() && (now.equals(arranged) || isRight(first, after)))) {
+                    || (elsewhere.isEmpty() && now.equals(arranged))
+                    || isRight(IntStream.concat(IntStream.range(first, after), elsewhere.stream().mapToInt(i -> i)))) {
                 return null;
             }
             return new Repair(first, now.size(), arranged, elsewhere);
@@ -248,9 +249,9 @@ public final class DirectionSorter {
         return known(i) != null && ways.contains(known(i));
     }
 
-    private boolean isRight(int first, int after) {
+    private boolean isRight(IntStream indices) {
         ThereAndBack read = ThereAndBack.of(route, members);
-        return IntStream.range(first, after).allMatch(i -> read.problems(i).isEmpty() && read.use(i) != ThereAndBack.Use.BOTH);
+        return indices.allMatch(i -> read.problems(i).isEmpty() && read.use(i) != ThereAndBack.Use.BOTH);
     }
 
     /** Returns the ways along the circle from one node to another. */
