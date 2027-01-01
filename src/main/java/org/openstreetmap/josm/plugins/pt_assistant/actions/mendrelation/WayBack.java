@@ -412,17 +412,14 @@ final class WayBack {
 
     /** Puts the way back in the route, with the roles and in the order that it needs. */
     private void finish(List<Piece> back) {
-        Command before = UndoRedoHandler.getInstance().getLastCommand();
         // as they are before a split
         List<Piece> wholeThere = there.steps().stream().map(WayBack::whole).toList();
         List<RelationMember> listed = members(helper, there);
         Node end = there.end();
-        Map<Way, Set<Node>> places = new LinkedHashMap<>();
-        back.forEach(p -> addPlaces(places, p));
+        Map<Way, Set<Node>> places = places(back);
         there.steps().forEach(s -> addPlace(places, s.way(), back.get(back.size() - 1).to()));
-        Map<Way, List<Way>> parts = split(helper, places, () -> tr("the way back only uses a part of it"));
+        Map<Way, List<Way>> parts = split(helper, places, () -> tr("the way back only uses a part of it"), there.lastWay(), cancelled);
         if (parts == null) {
-            undoFailedSplit(helper, before, there.lastWay(), cancelled);
             return;
         }
         List<Step> stepsThere = new ArrayList<>();
@@ -472,21 +469,28 @@ final class WayBack {
         return new Piece(step.way(), nodes);
     }
 
-    /** Takes back the splits that did work after one that did not, and tells it. */
-    static void undoFailedSplit(PersonalTransportMendRelationAction helper, Command before, Way white, Runnable cancelled) {
-        helper.undoSplits(before);
-        helper.ask(tr("A way could not be split where the other direction leaves it."), List.of(white), List.of(), number -> { },
-            List.of(new ChoiceOption('\u238B', tr("Cancel"), null, cancelled)));
-    }
-
-    /** Splits ways at the given places; returns their parts, or null if that did not work. */
-    static Map<Way, List<Way>> split(PersonalTransportMendRelationAction helper, Map<Way, Set<Node>> places, Supplier<String> why) {
+    /**
+     * Splits ways. If one of them cannot be split, the others are put back, and the mapper is told.
+     *
+     * @param helper the routing helper
+     * @param places where each way has to be split
+     * @param why the reason for the journal
+     * @param white the way that is drawn in white when it did not work
+     * @param cancelled what to do then
+     * @return the parts of each way; null if it did not work
+     */
+    static Map<Way, List<Way>> split(PersonalTransportMendRelationAction helper, Map<Way, Set<Node>> places, Supplier<String> why,
+            Way white, Runnable cancelled) {
+        Command before = UndoRedoHandler.getInstance().getLastCommand();
         Map<Way, List<Way>> parts = new HashMap<>();
         for (Map.Entry<Way, Set<Node>> place : places.entrySet()) {
             Way way = place.getKey();
             int others = helper.otherRelationsOf(way);
             SplitWayCommand command = helper.splitMember(() -> SplitWayCommand.split(way, List.copyOf(place.getValue()), List.of()));
             if (command == null) {
+                helper.undoSplits(before);
+                helper.ask(tr("A way could not be split where the other direction leaves it."), List.of(white), List.of(), number -> { },
+                    List.of(new ChoiceOption('\u238B', tr("Cancel"), null, cancelled)));
                 return null;
             }
             helper.noteSplit(way, others, why);
@@ -497,10 +501,14 @@ final class WayBack {
         return parts;
     }
 
-    /** Notes that a way has to be split where a piece of it starts and ends. */
-    static void addPlaces(Map<Way, Set<Node>> places, Piece piece) {
-        addPlace(places, piece.way(), piece.from());
-        addPlace(places, piece.way(), piece.to());
+    /** Returns where the ways of a path have to be split: where the path comes onto them or leaves them halfway. */
+    static Map<Way, Set<Node>> places(List<Piece> path) {
+        Map<Way, Set<Node>> places = new LinkedHashMap<>();
+        for (Piece piece : path) {
+            addPlace(places, piece.way(), piece.from());
+            addPlace(places, piece.way(), piece.to());
+        }
+        return places;
     }
 
     private static void addPlace(Map<Way, Set<Node>> places, Way way, Node node) {

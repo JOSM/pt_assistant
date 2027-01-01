@@ -196,7 +196,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     /** The ways with a turning loop that the mapper was asked about. */
     private final Set<Way> loopsAsked = new HashSet<>();
     private final Set<Way> mendedWays = new LinkedHashSet<>();
-    private final Map<Way, Way> previewSources = new HashMap<>();
+    final Map<Way, Way> previewSources = new HashMap<>();
     /** The GPX track of this route, if one is loaded; guides the ranking of the choices. */
     private GpxGuide gpxGuide;
     /** Whether the roads along the whole GPX track are downloaded before starting. */
@@ -3554,7 +3554,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
     }
 
     /** Returns the nodes that a choice runs through, as it is drawn on the map. */
-    private List<Node> roadOf(List<Way> choice) {
+    List<Node> roadOf(List<Way> choice) {
         return choice.isEmpty() ? List.of() : pathNodes(entryOf(choice.get(0)), choice, endOf(choice));
     }
 

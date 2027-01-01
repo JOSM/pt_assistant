@@ -7,15 +7,12 @@ import static org.openstreetmap.josm.tools.I18n.trn;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import org.openstreetmap.josm.command.Command;
-import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
@@ -108,12 +105,9 @@ final class WayThere {
     }
 
     private void finish(Proposal chosen) {
-        Command before = UndoRedoHandler.getInstance().getLastCommand();
-        Map<Way, Set<Node>> places = new LinkedHashMap<>();
-        chosen.path().forEach(p -> WayBack.addPlaces(places, p));
-        Map<Way, List<Way>> parts = WayBack.split(helper, places, () -> tr("the way there only uses a part of it"));
+        Map<Way, List<Way>> parts = WayBack.split(helper, WayBack.places(chosen.path()),
+            () -> tr("the way there only uses a part of it"), stretch.steps().get(run).way(), this::propose);
         if (parts == null) {
-            WayBack.undoFailedSplit(helper, before, stretch.steps().get(run).way(), this::propose);
             return;
         }
         List<Step> there = new ArrayList<>();

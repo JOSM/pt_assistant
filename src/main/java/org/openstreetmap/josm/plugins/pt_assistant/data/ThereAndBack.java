@@ -2,7 +2,6 @@
 package org.openstreetmap.josm.plugins.pt_assistant.data;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumSet;
@@ -211,7 +210,7 @@ public final class ThereAndBack {
         if (bicycle && !way.isClosed() && RouteUtils.isOnewayForBicycles(way) != 0) {
             add(i, Problem.ROLE_MISSING);
         }
-        Set<Node> ends = ends(way);
+        Set<Node> ends = WayUtils.entrances(way);
         if (goesOnAt != null && Collections.disjoint(goesOnAt, ends)) {
             add(i, Problem.NOT_CONNECTED);
         } else if (goesOnAt != null && !way.isClosed()) {
@@ -221,11 +220,6 @@ public final class ThereAndBack {
             ends = on.isEmpty() ? ends : on;
         }
         goesOnAt = ends;
-    }
-
-    /** Returns where a way can be left: at its ends, or anywhere if it is a ring. */
-    private static Set<Node> ends(Way way) {
-        return way.isClosed() ? new HashSet<>(way.getNodes()) : new HashSet<>(Arrays.asList(way.firstNode(), way.lastNode()));
     }
 
     /** Reads the ways with a role from one on that is not downloaded; returns the index after them. */
@@ -360,7 +354,7 @@ public final class ThereAndBack {
             return first;
         }
         List<Integer> listed = List.copyOf(steps.keySet());
-        Split split = splitsOf(chains.get(0), goesOnAt, goesOn ? ends(members.get(i).getWay()) : null).stream()
+        Split split = splitsOf(chains.get(0), goesOnAt, goesOn ? WayUtils.entrances(members.get(i).getWay()) : null).stream()
             .max(Comparator.<Split>comparingInt(s -> inPlace(s.all()).size()).thenComparing(s -> !s.back().isEmpty())).orElse(null);
         if (split == null || (!chains.get(0).isCircle() && isRatherGap(first, listed.size() - inPlace(split.all()).size()))) {
             return first;
@@ -592,11 +586,11 @@ public final class ThereAndBack {
     }
 
     private static Set<Node> entries(Step step) {
-        return step.way().isClosed() ? ends(step.way()) : Set.of(step.from());
+        return step.way().isClosed() ? WayUtils.entrances(step.way()) : Set.of(step.from());
     }
 
     private static Set<Node> exits(Step step) {
-        return step.way().isClosed() ? ends(step.way()) : Set.of(step.to());
+        return step.way().isClosed() ? WayUtils.entrances(step.way()) : Set.of(step.to());
     }
 
     private static boolean touch(Set<Node> one, Set<Node> other) {

@@ -82,9 +82,21 @@ final class DirectionTidier {
         return current;
     }
 
+    /** At the end of the walk, the same for the whole route: ways that the mapper added can have completed a stretch behind it. */
+    void tidyAll() {
+        if (!isRiddenThereAndBack()) {
+            return;
+        }
+        for (Repair repair = nextRepair(-1); repair != null; repair = nextRepair(-1)) {
+            tidied.add(repair.ways());
+            repair(repair, helper.members.size() - 1);
+        }
+    }
+
     private Repair nextRepair(int current) {
         return DirectionSorter.repairs(helper.relation, helper.members).stream()
-            .filter(r -> r.first() > current && !r.elsewhere().contains(current) && !tidied.contains(r.ways()))
+            .filter(r -> r.first() > current && !r.elsewhere().contains(current) && !tidied.contains(r.ways())
+                && r.members().stream().noneMatch(m -> !m.getRole().isEmpty() && helper.questions().isRiddenBothWays(m.getWay())))
             .findFirst().orElse(null);
     }
 

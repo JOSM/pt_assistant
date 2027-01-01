@@ -9,7 +9,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -82,6 +81,9 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     private HistoryProposals history;
     /** Shows how the route was before, where it changed a lot since; or null. */
     private Runnable older;
+    /** The proposal that goes the shortest way to the next way of the route, and its path; null if there is none. */
+    private List<Way> wayToNext;
+    private List<Piece> pathToNext;
     HashMap<Node, Integer> isThere = new HashMap<>();
     HashMap<Way, Integer> isWaythere = new HashMap<>();
     List<WayConnectionType> links;
@@ -381,13 +383,20 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         } else if (parentWays.size() > 1) {
             super.nextIndex = false;
             displayFixVariants(parentWays);
-        } else if (older != null) {
-            // no road goes on here: there are no choices to show it with
-            super.nextIndex = false;
-            Runnable show = older;
-            older = null;
-            show.run();
         } else {
+            List<List<Way>> toNext = withWayToNext(List.of());
+            Runnable show = older;
+            if (!toNext.isEmpty()) {
+                super.nextIndex = false;
+                super.displayFixVariantsWithOverlappingWays(toNext);
+                return;
+            } else if (show != null) {
+                // there are no choices to show it with
+                super.nextIndex = false;
+                older = null;
+                show.run();
+                return;
+            }
             super.nextIndex = true;
             if (super.currentIndex >= super.members.size() - 1) {
                 deleteExtraWays();
@@ -704,6 +713,10 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
     @Override
     void getNextWayAfterSelection(List<Way> ways) {
+        if (ways != null && ways == wayToNext) {
+            fillWith(pathToNext);
+            return;
+        }
         if (ways != null) {
             /*
              * check if the selected way is not a complete way but rather a part of a parent
@@ -879,7 +892,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
     // ------------------------------------------------------------------ the way back
 
-    private WayBackQuestions questions() {
+    WayBackQuestions questions() {
         if (questions == null) {
             questions = new WayBackQuestions(this);
         }
@@ -950,6 +963,74 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         return choices;
     }
 
+    // ------------------------------------------------------------------ the shortest way to the next way of the route
+
+    /** Returns a search for ways that the route does not have on its line yet. */
+    WayBackFinder finderTo(Collection<Node> targets) {
+        Set<Way> strays = tidier().strays();
+        return new WayBackFinder(super.relation, super.members.stream().map(RelationMember::getWay)
+            .filter(w -> !strays.contains(w)).toList(), strays, targets);
+    }
+
+    /**
+     * Adds the shortest way to the next way of the route, if none of the proposals leads there and it is no
+     * detour. They follow each way up to its end, so they miss a road that leaves one halfway.
+     */
+    List<List<Way>> withWayToNext(List<List<Way>> proposals) {
+        Way white = super.currentWay;
+        Way next = super.wayToReachAfterGap;
+        wayToNext = null;
+        if (white == null || next == null || !RouteUtils.isBicycleRoute(super.relation)) {
+            return proposals;
+        }
+        WayBackFinder finder = finderTo(WayUtils.entrances(next).stream().filter(n -> checkOneWaySatisfiability(next, n)).toList());
+        Collection<Node> starts = super.currentNode != null && white.containsNode(super.currentNode) ? List.of(super.currentNode)
+            : WayUtils.entrances(white);
+        List<Piece> path = starts.stream().flatMap(n -> finder.find(n, WayBackFinder.PROPOSALS).stream())
+            .filter(p -> !isRestricted(p.get(0).way(), white, p.get(0).from()))
+            .filter(p -> !isRestricted(next, p.get(p.size() - 1).way(), p.get(p.size() - 1).to()))
+            .filter(p -> !WayBackFinder.isDetour(p))
+            .min(Comparator.comparingDouble(finder::cost)).orElse(List.of());
+        List<Node> line = WayBackFinder.nodes(path);
+        if (path.isEmpty() || proposals.stream().map(this::roadOf)
+                .anyMatch(road -> road.size() > 1 && road.size() <= line.size() && road.equals(line.subList(0, road.size())))) {
+            return proposals;
+        }
+        pathToNext = path;
+        wayToNext = path.stream().map(this::preview).toList();
+        List<List<Way>> all = new ArrayList<>(proposals);
+        all.add(0, wayToNext);
+        return all;
+    }
+
+    /** Returns the way of a piece, or a copy of the part that is taken: it is only split when the mapper chooses it. */
+    private Way preview(Piece piece) {
+        if (piece.way().isFirstLastNode(piece.from()) && piece.way().isFirstLastNode(piece.to())) {
+            return piece.way();
+        }
+        Way part = new Way();
+        part.setNodes(piece.nodes());
+        part.setKeys(piece.way().getKeys());
+        super.previewSources.put(part, piece.way());
+        return part;
+    }
+
+    @Override
+    void displayFixVariants(List<Way> fixVariants) {
+        List<List<Way>> ways = fixVariants.stream().map(List::of).toList();
+        List<List<Way>> all = withWayToNext(ways);
+        if (all.size() == ways.size()) {
+            super.displayFixVariants(fixVariants);
+        } else {
+            super.displayFixVariantsWithOverlappingWays(all);
+        }
+    }
+
+    @Override
+    void displayFixVariantsWithOverlappingWays(List<List<Way>> fixVariants) {
+        super.displayFixVariantsWithOverlappingWays(withWayToNext(fixVariants));
+    }
+
     // ------------------------------------------------------------------ how the route was before
 
     /** Returns what proposes the ways that the route had before. */
@@ -982,13 +1063,10 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     }
 
     /** Puts ways in the gap after the current member, and goes on after them. */
-    void fillFromHistory(List<Piece> path) {
-        Command last = UndoRedoHandler.getInstance().getLastCommand();
-        Map<Way, Set<Node>> places = new LinkedHashMap<>();
-        path.forEach(p -> WayBack.addPlaces(places, p));
-        Map<Way, List<Way>> parts = WayBack.split(this, places, () -> tr("the route only uses a part of it"));
+    void fillWith(List<Piece> path) {
+        Map<Way, List<Way>> parts = WayBack.split(this, WayBack.places(path), () -> tr("the route only uses a part of it"),
+            super.currentWay, this::pause);
         if (parts == null) {
-            WayBack.undoFailedSplit(this, last, super.currentWay, this::pause);
             return;
         }
         List<Way> ways = path.stream().flatMap(p -> WayBack.steps(p, parts).stream()).map(Step::way).toList();
@@ -1035,6 +1113,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         if (super.abort) {
             super.deleteExtraWays();
         } else {
+            tidier().tidyAll();
             questions().askAtEnd();
         }
     }
