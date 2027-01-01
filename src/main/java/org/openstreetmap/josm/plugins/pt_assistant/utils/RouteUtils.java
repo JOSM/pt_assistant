@@ -11,12 +11,14 @@ import java.util.EnumSet;
 import java.util.List;
 
 import org.openstreetmap.josm.actions.relation.ExportRelationToGpxAction;
+import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.OsmUtils;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
+import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 
 
 /**
@@ -135,7 +137,7 @@ public final class RouteUtils {
      *         {@code forward}, {@code backward} or the empty role. Otherwise {@code false}.
      */
     public static boolean isRouteWayMember(final RelationMember member) {
-        return member.isWay() && Arrays.asList("", "forward", "backward").contains(member.getRole());
+        return member.isWay() && Arrays.asList("", ThereAndBack.FORWARD, ThereAndBack.BACKWARD).contains(member.getRole());
     }
 
     public static boolean isRoute(Relation r) {
@@ -237,6 +239,18 @@ public final class RouteUtils {
     }
 
     /**
+     * Returns whether bicycles may not take a way from one of its ends.
+     *
+     * @param way the way
+     * @param from the end where they enter it
+     * @return whether that is against its oneway direction
+     */
+    public static boolean isAgainstOnewayForBicycles(Way way, Node from) {
+        int oneway = isOnewayForBicycles(way);
+        return oneway != 0 && from.equals(oneway == 1 ? way.lastNode() : way.firstNode());
+    }
+
+    /**
      * Checks if the given way has tags that make it oneway for bicycles
      * The test does not check whether the way violates those
      * restrictions.
@@ -309,6 +323,16 @@ public final class RouteUtils {
         }
 
         return r.hasTag(OSMTags.KEY_ROUTE, "bicycle", "mtb");
+    }
+
+    /**
+     * Returns whether people ride a bicycle route there and back, rather than around in one direction.
+     *
+     * @param r the route
+     * @return whether it is such a route
+     */
+    public static boolean isRiddenThereAndBack(Relation r) {
+        return isBicycleRoute(r) && !r.hasTag("roundtrip", "yes");
     }
 
     public static boolean isFootRoute(Relation r) {

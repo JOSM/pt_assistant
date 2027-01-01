@@ -6,22 +6,20 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.event.ActionEvent;
-import java.lang.reflect.Proxy;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEditorAction;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.gui.tagging.TagEditorModel;
+import org.openstreetmap.josm.plugins.pt_assistant.TestEditors;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.testutils.annotations.BasicPreferences;
 
 @BasicPreferences
 class EditorTagsTest {
     private final TagEditorModel tags = new TagEditorModel();
-    private final IRelationEditorActionAccess access = (IRelationEditorActionAccess) Proxy.newProxyInstance(
-        EditorTagsTest.class.getClassLoader(), new Class<?>[] {IRelationEditorActionAccess.class},
-        (proxy, method, args) -> "getTagModel".equals(method.getName()) ? tags : null);
+    private final IRelationEditorActionAccess access = TestEditors.access(tags, null, null);
 
     private Relation route() {
         Relation route = new Relation();

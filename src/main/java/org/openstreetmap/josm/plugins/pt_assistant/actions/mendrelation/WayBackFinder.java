@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.PriorityQueue;
 import java.util.Set;
+import java.util.function.Function;
 
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -17,10 +18,12 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /**
- * Searches for the way back of a bicycle route: from where both directions use the same street again to a place on the
- * way there from which people can ride back to the start of the route.
+ * Searches for the ways in one direction of a bicycle route: from a place on the other direction to one of the places where
+ * they can part or join again.
  */
 final class WayBackFinder {
+    /** How many ways to go are proposed. */
+    static final int PROPOSALS = 3;
     /** How many junctions a search looks at, so that it ends when there is no way back in a large area. */
     private static final int MOST_STEPS = 50_000;
     /** How much longer the ways that were proposed already count, so that the next proposal is another one. */
@@ -160,11 +163,11 @@ final class WayBackFinder {
     }
 
     /**
-     * Searches for ways back.
+     * Searches for paths to the targets.
      *
-     * @param from where the way back starts
+     * @param from where they start
      * @param most how many to return at most
-     * @return the ways back, the shortest first; each next one goes another way for a good part
+     * @return the paths, the shortest first; each next one goes another way for a good part
      */
     List<List<Piece>> find(Node from, int most) {
         passed.clear();
@@ -184,8 +187,21 @@ final class WayBackFinder {
         return found;
     }
 
+    /** Returns the first few proposals that go another way than those before them for a good part. */
+    static <T> List<T> different(List<T> proposals, Function<T, List<Piece>> path) {
+        List<T> different = new ArrayList<>();
+        Set<Way> used = new HashSet<>();
+        for (T proposal : proposals) {
+            if (different.size() < PROPOSALS && (different.isEmpty() || isOther(path.apply(proposal), used))) {
+                different.add(proposal);
+                path.apply(proposal).forEach(p -> used.add(p.way()));
+            }
+        }
+        return different;
+    }
+
     /** Returns whether a good part of a path is on other ways than those. */
-    static boolean isOther(List<Piece> path, Set<Way> used) {
+    private static boolean isOther(List<Piece> path, Set<Way> used) {
         return path.stream().filter(p -> !used.contains(p.way())).mapToDouble(Piece::length).sum() > NEW_PART * length(path);
     }
 

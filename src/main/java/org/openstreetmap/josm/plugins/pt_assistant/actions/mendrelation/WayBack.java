@@ -39,15 +39,13 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
  * there: that is where the directions part. Nothing in the route changes before that.
  */
 final class WayBack {
-    /** How many ways back are proposed. */
-    private static final int PROPOSALS = 3;
     /** How many times more roads are downloaded for one search. */
     static final int MOST_DOWNLOADS = 5;
     /** How many ways further on the directions can join, in ways that the route has already. */
     private static final int MOST_AHEAD = 10;
     /** How many choices there are at a junction. */
     private static final int MOST_CHOICES = 5;
-    /** The key for {@link Stretch the way back}; also with number keys, as those can all be taken. */
+    /** The key for "Way back"; also with number keys, as those can all be taken. */
     static final char KEY = 'R';
 
     /**
@@ -64,7 +62,7 @@ final class WayBack {
         }
 
         boolean isOneDirection(Step step) {
-            return known.isAgainst(new Step(step.way(), step.to(), step.from()));
+            return known.isAgainst(step.reversed());
         }
 
         /** Returns the ways from the first one that people cannot ride back along. */
@@ -147,7 +145,7 @@ final class WayBack {
             // another way back than the way there
             there.steps().forEach(s -> elsewhere.add(s.way()));
         }
-        finder = new WayBackFinder(helper.relation, elsewhere, helper.strays(), targets);
+        finder = new WayBackFinder(helper.relation, elsewhere, helper.tidier().strays(), targets);
     }
 
     /**
@@ -158,7 +156,7 @@ final class WayBack {
         Set<Way> ways = IntStream.range(0, helper.members.size())
             .filter(i -> i < stretch.first() || i >= stretch.first() + stretch.steps().size())
             .mapToObj(i -> helper.members.get(i).getWay()).collect(Collectors.toSet());
-        ways.removeAll(helper.strays());
+        ways.removeAll(helper.tidier().strays());
         return ways;
     }
 
@@ -186,11 +184,33 @@ final class WayBack {
         while (i >= 0 && known.isOpen(members.get(i)) && touches(members.get(i).getWay(), to)) {
             Way w = members.get(i).getWay();
             Node from = isRing(w) ? entryOfRing(members, i, to, known) : WayUtils.getOtherNode(w, to);
-            steps.add(0, new Step(w, from, to));
+            steps.add(new Step(w, from, to));
             to = from;
             i--;
         }
+        Collections.reverse(steps);
         return new Stretch(i + 1, steps, known);
+    }
+
+    /** Returns a stretch, and the ones that go on over the next ways of the route that people can take in both directions. */
+    static List<Stretch> longer(List<RelationMember> members, Stretch stretch, int most) {
+        List<Stretch> all = new ArrayList<>(List.of(stretch));
+        List<Step> steps = new ArrayList<>(stretch.steps());
+        for (int i = stretch.first() + steps.size(); i < members.size() && all.size() <= most; i++) {
+            RelationMember member = members.get(i);
+            Node at = steps.get(steps.size() - 1).to();
+            if (!stretch.known().isOpen(member) || member.getWay().isClosed() || !member.getWay().isFirstLastNode(at)
+                    || steps.stream().anyMatch(s -> s.way().equals(member.getWay()))) {
+                break;
+            }
+            Step step = new Step(member.getWay(), at);
+            if (stretch.isOneDirection(step)) {
+                break;
+            }
+            steps.add(step);
+            all.add(new Stretch(stretch.first(), List.copyOf(steps), stretch.known()));
+        }
+        return all;
     }
 
     private static boolean isRing(Way way) {
@@ -258,20 +278,12 @@ final class WayBack {
             // what people have to ride less over ways that they can take in both directions
             double shared = start.there.steps().stream().skip(there.steps().size()).filter(s -> !start.there.isOneDirection(s))
                 .mapToDouble(s -> s.way().getLength()).sum();
-            start.finder.find(start.there.end(), start == this ? PROPOSALS : 1)
+            start.finder.find(start.there.end(), start == this ? WayBackFinder.PROPOSALS : 1)
                 .forEach(path -> all.add(new Proposal(start, path, start.finder.cost(path) - shared)));
             passed.addAll(start.finder.passed());
         }
         all.sort(Comparator.comparingDouble(Proposal::cost));
-        List<Proposal> different = new ArrayList<>();
-        Set<Way> used = new HashSet<>();
-        for (Proposal proposal : all) {
-            if (different.size() < PROPOSALS && (different.isEmpty() || WayBackFinder.isOther(proposal.path(), used))) {
-                different.add(proposal);
-                proposal.path().forEach(p -> used.add(p.way()));
-            }
-        }
-        return different;
+        return WayBackFinder.different(all, Proposal::path);
     }
 
     /** Returns this one, and those for the places where the route comes by next: the directions can also join there. */
@@ -364,6 +376,7 @@ final class WayBack {
         Command before = UndoRedoHandler.getInstance().getLastCommand();
         // as they are before a split
         List<Piece> wholeThere = there.steps().stream().map(WayBack::whole).toList();
+        List<RelationMember> listed = members(helper, there);
         Node end = there.end();
         Map<Way, Set<Node>> places = new LinkedHashMap<>();
         back.forEach(p -> addPlaces(places, p));
@@ -374,7 +387,14 @@ final class WayBack {
             return;
         }
         List<Step> stepsThere = new ArrayList<>();
-        wholeThere.forEach(p -> stepsThere.addAll(steps(p, parts)));
+        // the members that were there, with their roles
+        List<RelationMember> without = new ArrayList<>();
+        for (int i = 0; i < wholeThere.size(); i++) {
+            String role = listed.get(i).getRole();
+            List<Step> steps = steps(wholeThere.get(i), parts);
+            stepsThere.addAll(steps);
+            steps.forEach(s -> without.add(new RelationMember(role, s.way())));
+        }
         List<Step> stepsBack = new ArrayList<>();
         back.forEach(p -> stepsBack.addAll(steps(p, parts)));
         // the ways before the place where the directions part stay as they are
@@ -383,14 +403,19 @@ final class WayBack {
         while (!stepsThere.get(same).from().equals(part) && !isOnRing(stepsThere.get(same), part)) {
             same++;
         }
+        List<RelationMember> stretch = new ArrayList<>(without.subList(0, same));
         if (isOnRing(stepsThere.get(same), part)) {
             // both directions use the ring where they part
+            stretch.add(new RelationMember("", stepsThere.get(same).way()));
             same++;
         }
-        List<RelationMember> stretch = new ArrayList<>(stepsThere.subList(0, same).stream()
-            .map(s -> new RelationMember("", s.way())).toList());
         stretch.addAll(ThereAndBack.arrange(stepsThere.subList(same, stepsThere.size()), stepsBack));
-        helper.replaceStretch(there, stretch, end, stepsThere.stream().map(Step::way).toList());
+        helper.replaceStretch(there, stretch, end, without);
+    }
+
+    /** Returns the members of a stretch as they are now. */
+    static List<RelationMember> members(PersonalTransportMendRelationAction helper, Stretch stretch) {
+        return List.copyOf(helper.members.subList(stretch.first(), stretch.first() + stretch.steps().size()));
     }
 
     private static boolean isOnRing(Step step, Node node) {

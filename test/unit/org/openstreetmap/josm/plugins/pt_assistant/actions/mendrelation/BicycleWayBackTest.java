@@ -795,6 +795,121 @@ class BicycleWayBackTest {
         assertNull(h.question);
     }
 
+    private void helperWith(int at, RelationMember... members) throws Exception {
+        helperOn(small, at);
+        route.setMembers(List.of(members));
+        helper();
+        h.walks = true;
+        h.currentIndex = at;
+        h.callNextWay(at);
+    }
+
+    private static RelationMember member(String role, Way way) {
+        return new RelationMember(role, way);
+    }
+
+    private void assertNothingHappened(RelationMember... members) {
+        assertEquals(List.of(members), route.getMembers());
+        assertEquals(List.of(), h.removal);
+        assertNull(h.question);
+        assertTrue(h.journal().isFinished());
+    }
+
+    @Test
+    void aSplitThatIsNotDownloadedForAPartStaysAsItIs() throws Exception {
+        RelationMember[] members = {member("", way(small, a, b)), member("forward", way(small, b, c)),
+            member("forward", way(small, c, d)), member("forward", way(small, side, b)), member("forward", new Way(12345)),
+            member("", way(small, d, e)), member("", way(small, e, node(small, 50, 4.005)))};
+        small.addPrimitive(members[4].getWay());
+        helperWith(0, members);
+        assertNothingHappened(members);
+        assertEquals(0, h.gaps);
+    }
+
+    @Test
+    void aRouteThatEndsInTwoPlacesStaysAsItIs() throws Exception {
+        Node far = node(small, 50.0005, 4.009);
+        RelationMember[] members = {member("", way(small, a, b)), member("", way(small, b, c)), member("forward", way(small, c, d)),
+            member("forward", way(small, d, e)), member("forward", way(small, side, c)), member("forward", way(small, far, side))};
+        helperWith(0, members);
+        assertNothingHappened(members);
+
+        helperWith(0, List.of(members).subList(0, 5).toArray(new RelationMember[0]));
+        assertNothingHappened(List.of(members).subList(0, 5).toArray(new RelationMember[0]));
+    }
+
+    @Test
+    void aWayThatIsListedForBothDirectionsIsStillTakenBothWays() throws Exception {
+        Way first = way(small, a, b);
+        Way both = way(small, b, c);
+        Way last = way(small, c, d);
+        helperWith(0, member("", first), member("forward", both), member("backward", both), member("", last));
+        assertNothingHappened(member("", first), member("", both), member("", last));
+    }
+
+    @Test
+    void removingTheWayBackLeavesTheWaysThatWereThere() throws Exception {
+        List<Way> ways = crossing();
+        helperAtCrossing(ways, List.of(0, 1, 2, 3, 4, 6), List.of());
+        List<RelationMember> before = route.getMembers();
+        h.walks = false;
+        h.choose(0);
+        assertEquals(CROSSING_ORDER.subList(0, 7), route.getMembers().subList(0, 7).stream().map(m -> ways.indexOf(m.getWay())).toList());
+        h.currentIndex = 6;
+        h.removeCurrentEdge();
+
+        assertEquals(before, route.getMembers());
+        assertEquals(before, h.members);
+        assertTrue(h.question.contains("no other way to ride back"), h.question);
+    }
+
+    @Test
+    void theWaysBeforeANewWayThereKeepTheirRole() throws Exception {
+        Node mid = node(small, 50.0005, 4.0025);
+        Way first = way(small, a, b);
+        Way there = way(small, b, c);
+        Way shared = way(small, c, d);
+        Way back = oneway(small, e, d);
+        Way last = way(small, e, node(small, 50, 4.005));
+        way(small, d, mid, e);
+        helperWith(0, member("", first), member("forward", there), member("", shared), member("", back), member("", last));
+        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        h.press('N');
+        assertTrue(h.question.contains("Which way do they ride there"), h.question);
+        h.choose(0);
+
+        assertEquals("forward", route.getMember(1).getRole());
+        assertTrue(h.question != null && h.question.contains("no other way to ride back"), "it asks again at the end: " + h.question);
+        assertEquals(there, h.currentWay);
+    }
+
+    @Test
+    void theCurrentWayStaysTheSameWhenWaysBeforeItGo() throws Exception {
+        List<Way> ways = crossing();
+        Way next = way(small, ways.get(8).lastNode(), node(small, 50, 4.007));
+        // way 6 lies before the current one, the split comes after it
+        List<RelationMember> members = new ArrayList<>(List.of(member("", ways.get(6)), member("", ways.get(0))));
+        for (int i : List.of(1, 2, 3, 5, 7, 4, 8)) {
+            members.add(member("", ways.get(i)));
+        }
+        members.add(member("", next));
+        route.setMembers(members);
+        helper();
+        h.currentIndex = 1;
+        assertEquals(0, h.tidier().tidy(1));
+        assertEquals(ways.get(0), h.members.get(h.currentIndex).getWay());
+    }
+
+    @Test
+    void whatTheMapperChoseIsCounted() throws Exception {
+        List<Way> ways = crossing();
+        helperAtCrossing(ways, List.of(0, 1, 2, 3, 4), List.of());
+        h.choose(0);
+        assertCrossingIsRight(ways, "chosen");
+        String total = h.journal().entries().get(h.journal().entries().size() - 1).what();
+        assertTrue(total.contains("3 ways added"), total);
+    }
+
     /** What is after a gap is no side road. */
     @Test
     void theRouteAfterAGapStays() throws Exception {
@@ -815,7 +930,7 @@ class BicycleWayBackTest {
         helperOn(small, 2, way(small, a, b), way(small, b, c), oneway(small, c, d), way(small, d, e),
             around2, around, way(small, e, node(small, 50, 4.005)));
         // what the sorter would do at once is left to the mapper here
-        h.sorted().add(new HashSet<>(List.of(around, around2, h.members.get(1).getWay(), h.members.get(2).getWay())));
+        h.tidier().tidied().add(new HashSet<>(List.of(around, around2, h.members.get(1).getWay(), h.members.get(2).getWay())));
         h.callNextWay(2);
         h.choose(0);
 
