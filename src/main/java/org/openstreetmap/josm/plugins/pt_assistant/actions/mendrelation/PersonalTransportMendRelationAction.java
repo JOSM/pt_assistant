@@ -24,10 +24,6 @@ import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 
-import org.openstreetmap.josm.command.ChangePropertyCommand;
-import org.openstreetmap.josm.command.Command;
-import org.openstreetmap.josm.command.SequenceCommand;
-import org.openstreetmap.josm.data.UndoRedoHandler;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.NodePair;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -44,6 +40,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.OsmServerHistory;
 import org.openstreetmap.josm.plugins.pt_assistant.data.RouteHistory;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
+import org.openstreetmap.josm.plugins.pt_assistant.data.TravelMode;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
@@ -63,10 +60,8 @@ import org.openstreetmap.josm.tools.Utils;
 public class PersonalTransportMendRelationAction extends PublicTransportMendRelationAction {
     private static final String FORWARD = ThereAndBack.FORWARD;
     private static final String BACKWARD = ThereAndBack.BACKWARD;
-    private static final String ROUTE = "route";
     private static final String ROUNDABOUT = "roundabout";
     private static final String JUNCTION = "junction";
-    private static final String BICYCLE = "bicycle";
     /** For how many places at once the roads are downloaded, the nearest ones first. */
     private static final int MOST_PLACES = 300;
 
@@ -140,6 +135,16 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         }
         super.currentIndex = at;
         callNextWay(at);
+    }
+
+    /** Returns how people travel along this route. */
+    TravelMode mode() {
+        return TravelMode.of(super.relation);
+    }
+
+    @Override
+    boolean isBacktrackVariant(Way w, Node nod) {
+        return mode().canUse(w) && (mode().oneway(w) == 0 || (w.isFirstLastNode(nod) && !mode().isAgainstOneway(w, nod)));
     }
 
     @Override
@@ -285,20 +290,19 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         }
         String[] acceptedTags = new String[] { "yes", "designated" };
 
-        if ((link.isOnewayLoopBackwardPart && super.relation.hasTag(ROUTE, BICYCLE))
-                || prelink.isOnewayLoopBackwardPart) {
+        if (link.isOnewayLoopBackwardPart || prelink.isOnewayLoopBackwardPart) {
             return true;
         }
 
-        if (way.hasTag("oneway:bicycle", acceptedTags) && Objects.equals(way.lastNode(), node)
-                && relation.hasTag(ROUTE, BICYCLE))
+        if (way.hasTag(mode().onewayKey(), acceptedTags) && Objects.equals(way.lastNode(), node))
             return false;
 
-        if (!WayUtils.isNonSplitRoundAbout(way) && way.hasTag(JUNCTION, ROUNDABOUT) && Objects.equals(node, way.lastNode())) {
+        if (mode() != TravelMode.FOOT && !WayUtils.isNonSplitRoundAbout(way) && way.hasTag(JUNCTION, ROUNDABOUT)
+                && Objects.equals(node, way.lastNode())) {
             return false;
         }
 
-        return !RouteUtils.isAgainstOnewayForBicycles(way, node);
+        return !mode().isAgainstOneway(way, node);
     }
 
     private Node checkVaildityOfWays(Way way, int nexidx) { // TODO: Fix typo: vaildity → validity
@@ -422,11 +426,9 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         }
 
         List<Relation> rel = new ArrayList<>();
-        //checking whether relations you are getting are bicycle routes or not
-        String value = super.relation.get(ROUTE);
-
+        //checking whether relations you are getting are for the same way of travelling
         for (Relation R1 : r1) {
-            if (r2.contains(R1) && value.equals(R1.get(ROUTE)))
+            if (r2.contains(R1) && TravelMode.of(R1) == mode())
                 rel.add(R1);
         }
         rel.remove(super.relation);
@@ -495,7 +497,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
                         return lst;
                     } else if (canAdd) {
                         // not valid in reverse if it is oneway or part of roundabout
-                        if (findNumberOfCommonNodes(w, prev) != 0 && RouteUtils.isOnewayForBicycles(w) == 0
+                        if (findNumberOfCommonNodes(w, prev) != 0 && mode().oneway(w) == 0
                                 && !WayUtils.isPartOfSplitRoundAbout(w)) {
                             lst.add(w);
                             prev = w;
@@ -615,14 +617,12 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
         // check if any of them belong to roundabout, if yes then show ways accordingly
         parentWays.stream()
-                .filter(it -> it.hasTag(JUNCTION, ROUNDABOUT)
+                .filter(it -> mode() != TravelMode.FOOT && it.hasTag(JUNCTION, ROUNDABOUT)
                         && WayUtils.findNumberOfCommonFirstLastNodes(way, it) == 1 && it.lastNode().equals(node))
                 .forEach(waysToBeRemoved::add);
 
         // check mode of transport, also check if there is no loop
-        if (super.relation.hasTag(ROUTE, BICYCLE)) {
-            parentWays.stream().filter(it -> !WayUtils.isSuitableForBicycle(it)).forEach(waysToBeRemoved::add);
-        }
+        parentWays.stream().filter(it -> !mode().canUse(it)).forEach(waysToBeRemoved::add);
 
         parentWays.stream().filter(it -> it.equals(super.previousWay)).forEach(waysToBeRemoved::add);
 
@@ -653,40 +653,8 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             List<Way> allWays = nod.getParentWays();
             if (allWays != null) {
                 for (Way w : allWays) {
-                    if (!w.equals(super.currentWay)) {
-                        if (!WayUtils.isOneWay(w)) {
-                            if (relation.hasTag(ROUTE, "bus")) {
-                                if (WayUtils.isSuitableForBuses(w)) {
-                                    fixVariants.add(w);
-                                }
-                            } else if (relation.hasTag(ROUTE, BICYCLE)) {
-                                if (WayUtils.isSuitableForBicycle(w)) {
-                                    fixVariants.add(w);
-                                }
-                            }
-                        } else {
-                            if (w.firstNode().equals(nod)) {
-                                if (relation.hasTag(ROUTE, "bus")) {
-                                    if (WayUtils.isSuitableForBuses(w)) {
-                                        fixVariants.add(w);
-                                    }
-                                } else if (relation.hasTag(ROUTE, BICYCLE)) {
-                                    if (WayUtils.isSuitableForBicycle(w)) {
-                                        fixVariants.add(w);
-                                    }
-                                }
-                            } else {
-                                if (relation.hasTag(ROUTE, "bus")) {
-                                    if (RouteUtils.isOnewayForPublicTransport(w) == 0) {
-                                        fixVariants.add(w);
-                                    }
-                                } else if (relation.hasTag(ROUTE, BICYCLE)) {
-                                    if (RouteUtils.isOnewayForBicycles(w) == 0) {
-                                        fixVariants.add(w);
-                                    }
-                                }
-                            }
-                        }
+                    if (!w.equals(super.currentWay) && isBacktrackVariant(w, nod)) {
+                        fixVariants.add(w);
                     }
                 }
             }
@@ -823,7 +791,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
      * end with one. Behind a way that is not downloaded, the walk goes on where the route is known again.
      */
     private boolean passesSplit(int idx) {
-        if (super.abort || !RouteUtils.isBicycleRoute(super.relation) || idx >= super.members.size()) {
+        if (super.abort || idx >= super.members.size()) {
             return false;
         }
         int next = idx == 0 && !super.members.get(0).getRole().isEmpty() ? 0 : getNextWayIndex(idx);
@@ -927,7 +895,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             : super.wayToReachAfterGap;
         int there = 1 + IntStream.range(0, steps.size() - 1).boxed()
             .min(Comparator.comparingDouble(i -> WayUtils.calcDistanceSqToFirstOrLastWayNode(steps.get(i).to(), next))).orElse(0);
-        replaceStretch(new WayBack.Stretch(first, steps, new WayBack.Directions(Set.of(), Map.of())),
+        replaceStretch(new WayBack.Stretch(first, steps, new WayBack.Directions(mode(), Set.of(), Map.of())),
             ThereAndBack.arrange(steps.subList(0, there), steps.subList(there, steps.size())), steps.get(there - 1).to(),
             withoutRole(steps.stream().map(Step::way).toList()));
         return true;
@@ -980,7 +948,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         Way white = super.currentWay;
         Way next = super.wayToReachAfterGap;
         wayToNext = null;
-        if (white == null || next == null || !RouteUtils.isBicycleRoute(super.relation)) {
+        if (white == null || next == null) {
             return proposals;
         }
         WayBackFinder finder = finderTo(WayUtils.entrances(next).stream().filter(n -> checkOneWaySatisfiability(next, n)).toList());
@@ -1360,18 +1328,6 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             forget(super.members.get(i).getWay());
         }
         super.removeByMapper(wayIndices);
-    }
-
-    @Override
-    boolean addOnewayException(List<Way> ways) {
-        List<Command> commands = new ArrayList<>();
-        for (Way w : ways) {
-            commands.add(new ChangePropertyCommand(List.of(w), "oneway:bicycle", "no"));
-        }
-        UndoRedoHandler.getInstance().add(new SequenceCommand(tr("Add tags"), commands));
-        journal().changed(HelperJournal.Kind.TAGS, ways.size(), tr("Set oneway:bicycle=no on {0}", names(ways)),
-            HelperJournal.BY_MAPPER);
-        return true;
     }
 
     public void updateStates() {

@@ -126,7 +126,7 @@ public final class ThereAndBack {
     private static final Pattern JUNCTION_NUMBER = Pattern.compile("[ilnr][chimpw]n_ref");
 
     private final List<RelationMember> members;
-    private final boolean bicycle;
+    private final TravelMode mode;
     private final Use[] uses;
     private final List<Set<Problem>> problems = new ArrayList<>();
     private final List<Split> splits = new ArrayList<>();
@@ -136,7 +136,7 @@ public final class ThereAndBack {
 
     private ThereAndBack(Relation route, List<RelationMember> members) {
         this.members = List.copyOf(members);
-        this.bicycle = RouteUtils.isBicycleRoute(route);
+        this.mode = TravelMode.of(route);
         this.uses = new Use[members.size()];
         for (int i = 0; i < members.size(); i++) {
             problems.add(EnumSet.noneOf(Problem.class));
@@ -207,7 +207,7 @@ public final class ThereAndBack {
 
     private void readShared(int i, Way way) {
         uses[i] = Use.BOTH;
-        if (bicycle && !way.isClosed() && RouteUtils.isOnewayForBicycles(way) != 0) {
+        if (mode != null && !way.isClosed() && mode.oneway(way) != 0) {
             add(i, Problem.ROLE_MISSING);
         }
         Set<Node> ends = WayUtils.entrances(way);
@@ -239,7 +239,7 @@ public final class ThereAndBack {
     }
 
     private void checkOneway(int i, Step step) {
-        if (bicycle && isAgainstOneway(step)) {
+        if (isAgainstOneway(mode, step)) {
             add(i, Problem.AGAINST_ONEWAY);
         }
     }
@@ -614,9 +614,9 @@ public final class ThereAndBack {
         return new Step(way, member.hasRole(BACKWARD) ? way.lastNode() : way.firstNode());
     }
 
-    /** Returns whether bicycles may not take the way in this direction. */
-    public static boolean isAgainstOneway(Step step) {
-        return !step.way().isClosed() && RouteUtils.isAgainstOnewayForBicycles(step.way(), step.from());
+    /** Returns whether people who travel like this may not take the way in this direction; false if the mode is null. */
+    public static boolean isAgainstOneway(TravelMode mode, Step step) {
+        return mode != null && !step.way().isClosed() && mode.isAgainstOneway(step.way(), step.from());
     }
 
     private void add(int member, Problem problem) {

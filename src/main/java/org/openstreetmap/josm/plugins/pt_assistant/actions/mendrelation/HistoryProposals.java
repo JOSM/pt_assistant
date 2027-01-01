@@ -32,7 +32,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.RouteHistory;
 import org.openstreetmap.josm.plugins.pt_assistant.data.RouteHistory.Shape;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.ColorPalette;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.tools.Logging;
 import org.openstreetmap.josm.tools.date.DateUtils;
@@ -191,11 +190,11 @@ final class HistoryProposals {
     }
 
     private boolean isAgainstOneway(List<Piece> path) {
-        return RouteUtils.isBicycleRoute(helper.relation) && path.stream().anyMatch(HistoryProposals::isAgainstOneway);
+        return path.stream().anyMatch(this::isAgainstOneway);
     }
 
-    private static boolean isAgainstOneway(Piece piece) {
-        int oneway = RouteUtils.isOnewayForBicycles(piece.way());
+    private boolean isAgainstOneway(Piece piece) {
+        int oneway = helper.mode().oneway(piece.way());
         List<Node> nodes = piece.way().getNodes();
         int at = nodes.indexOf(piece.from());
         boolean isForward = at + 1 < nodes.size() && nodes.get(at + 1).equals(piece.nodes().get(1));

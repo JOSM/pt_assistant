@@ -203,4 +203,17 @@ class DirectionSorterTest {
         assertEquals(new DirectionSorter.Copies(List.of(), List.of()), DirectionSorter.copies(route,
             List.of(first, role("forward", one), role("backward", one), other, last), 2), "the walk is past it");
     }
+
+    /** A walking route can have a path on both sides of a lake: only a role tells that they are for one direction each. */
+    @Test
+    void aCircleInAWalkingRouteOnlyGetsRolesIfItHasOne() {
+        route.put("route", "hiking");
+        RelationMember south1 = way(null, d, south);
+        List<RelationMember> members = List.of(way(null, a, b), way(null, b, c, d), way(null, b, south), south1, way(null, d, e));
+        assertEquals(List.of(), DirectionSorter.repairs(route, members));
+
+        List<RelationMember> withRole = new ArrayList<>(members);
+        withRole.set(3, role("forward", south1));
+        assertEquals(1, DirectionSorter.repairs(route, withRole).size());
+    }
 }

@@ -18,12 +18,11 @@ import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.data.TravelMode;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /**
- * Searches for the ways in one direction of a bicycle route: from a place on the other direction to one of the places where
+ * Searches for the ways in one direction of a route: from a place on the other direction to one of the places where
  * they can part or join again.
  */
 final class WayBackFinder {
@@ -33,8 +32,8 @@ final class WayBackFinder {
     private static final int MOST_STEPS = 50_000;
     /** How much longer the ways that were proposed already count, so that the next proposal is another one. */
     private static final double USED_BEFORE = 4;
-    /** How much a way counts that is made for bicycles: a somewhat longer way over it is still better. */
-    private static final double CYCLEWAY = 0.8;
+    /** How much a way counts that people like, such as a cycleway: a somewhat longer way over it is still better. */
+    private static final double PREFERRED = 0.8;
     /** How much a way counts that the route has already, in a place where it does not belong. */
     private static final double IN_ROUTE = 0.2;
     /** Which part of a proposal has to be on other ways than those before it. */
@@ -75,6 +74,7 @@ final class WayBackFinder {
     }
 
     private final Relation route;
+    private final TravelMode mode;
     private final Set<Way> excluded;
     /** Ways that the route has already, but that are not on its line. */
     private final Set<Way> strays;
@@ -95,6 +95,7 @@ final class WayBackFinder {
      */
     WayBackFinder(Relation route, Collection<Way> excluded, Collection<Way> strays, Collection<Node> targets) {
         this.route = route;
+        this.mode = TravelMode.of(route);
         this.excluded = new HashSet<>(excluded);
         this.strays = new HashSet<>(strays);
         this.targets = new HashSet<>(targets);
@@ -150,7 +151,7 @@ final class WayBackFinder {
                     && PublicTransportMendRelationAction.violatedRestriction(route, way, before.way(), from) != null)) {
                 continue;
             }
-            int oneway = isAnyDirection ? 0 : RouteUtils.isOnewayForBicycles(way);
+            int oneway = isAnyDirection ? 0 : mode.oneway(way);
             int at = way.getNodes().indexOf(from);
             for (int step : new int[] {1, -1}) {
                 Piece piece = oneway == -step ? null : follow(way, at, step);
@@ -186,21 +187,7 @@ final class WayBackFinder {
     }
 
     private boolean isUsable(Way way) {
-        return way.isUsable() && way.getNodesCount() > 1 && !excluded.contains(way) && WayUtils.isSuitableForBicycle(way);
-    }
-
-    private static boolean isCycleway(Way way) {
-        return way.hasTag("highway", "cycleway") || way.hasTag("bicycle", "designated");
-    }
-
-    /** Returns whether a way can be proposed: the mapper can still choose others. */
-    private boolean isProposable(Way way) {
-        if (way.hasTag("bicycle", "no", "use_sidepath", "dismount", "private")) {
-            return false;
-        }
-        boolean allowed = way.hasTag("bicycle", "yes", "designated", "permissive");
-        return allowed || !(way.hasTag("access", "no", "private")
-            || (lines == null && way.hasTag("highway", "footway", "pedestrian", "trunk", "trunk_link")));
+        return way.isUsable() && way.getNodesCount() > 1 && !excluded.contains(way) && mode.canUse(way);
     }
 
     /**
@@ -263,13 +250,13 @@ final class WayBackFinder {
         return nodes;
     }
 
-    /** Returns the length of a path, in which cycleways and the ways that the route has already count for less. */
+    /** Returns the length of a path, in which the ones that people like and the ways that the route has already count for less. */
     double cost(List<Piece> path) {
         return path.stream().mapToDouble(this::cost).sum();
     }
 
     private double cost(Piece piece) {
-        return piece.length() * (isCycleway(piece.way()) ? CYCLEWAY : 1) * (strays.contains(piece.way()) ? IN_ROUTE : 1);
+        return piece.length() * (mode.isPreferred(piece.way()) ? PREFERRED : 1) * (strays.contains(piece.way()) ? IN_ROUTE : 1);
     }
 
     static double length(List<Piece> path) {
@@ -298,7 +285,7 @@ final class WayBackFinder {
 
     private void addNext(PriorityQueue<Reached> queue, Node from, Reached before, Set<Way> used) {
         for (Piece piece : goOn(from, before == null ? null : before.piece())) {
-            if (isProposable(piece.way())) {
+            if (mode.isProposable(piece.way(), lines != null)) {
                 double weight = (used.contains(piece.way()) ? USED_BEFORE : 1)
                     // of two ways next to each other, the one on the line
                     * (lines == null ? 1 : 1 + piece.nodes().stream().mapToDouble(this::offLine).average().orElse(0));

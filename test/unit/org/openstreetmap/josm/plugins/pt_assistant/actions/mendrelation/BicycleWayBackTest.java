@@ -56,6 +56,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.WayBackF
 import org.openstreetmap.josm.plugins.pt_assistant.data.RouteHistory;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
+import org.openstreetmap.josm.plugins.pt_assistant.data.TravelMode;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
@@ -245,7 +246,7 @@ class BicycleWayBackTest {
     void theHelperAsksWhereTheDirectionsJoinAgain() {
         h.callNextWay(LAST_THERE);
 
-        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertTrue(h.question.contains("no other way back"), h.question);
         assertEquals(List.of(true, false), h.paths.stream().map(p -> uses(p, way(BACK_STREET))).toList(),
             "along IJzerenwegstraat, or back through Guido Gezellestraat");
         for (List<Piece> path : h.paths) {
@@ -253,7 +254,8 @@ class BicycleWayBackTest {
             for (Piece piece : path) {
                 List<Node> nodes = piece.way().getNodes();
                 boolean forward = nodes.indexOf(piece.from()) < nodes.indexOf(piece.to());
-                assertFalse(ThereAndBack.isAgainstOneway(new Step(piece.way(), forward ? nodes.get(0) : nodes.get(nodes.size() - 1))),
+                Step step = new Step(piece.way(), forward ? nodes.get(0) : nodes.get(nodes.size() - 1));
+                assertFalse(ThereAndBack.isAgainstOneway(TravelMode.BICYCLE, step),
                     "against the oneway direction of " + piece.way());
             }
         }
@@ -329,7 +331,7 @@ class BicycleWayBackTest {
         h.press('Q');
         h.press(ESCAPE);
 
-        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertTrue(h.question.contains("no other way back"), h.question);
         h.press(ESCAPE);
         assertTrue(h.paused);
         assertEquals(before, route.getMembers());
@@ -360,7 +362,7 @@ class BicycleWayBackTest {
         int at = h.members.stream().map(RelationMember::getMember).toList().indexOf(odd);
         h.currentIndex = at;
         h.callNextWay(at);
-        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertTrue(h.question.contains("no other way back"), h.question);
         h.press('K');
 
         h.currentIndex = LAST_THERE;
@@ -602,7 +604,7 @@ class BicycleWayBackTest {
         h.callNextWay(0);
 
         // the crossing and Merkenveld are sorted without a question; the first one is about the odd cycleway
-        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertTrue(h.question.contains("no other way back"), h.question);
         assertEquals(way(ODD_CYCLEWAY), h.currentWay);
         assertEquals(List.of(), h.removal);
         assertEquals(repaired.subList(0, 82), route.getMembers().subList(0, 82));
@@ -614,7 +616,7 @@ class BicycleWayBackTest {
         h.insertMembers(List.of(repaired.get(82), repaired.get(83)), 81);
         h.currentNode = null;
         h.callNextWay(81);
-        assertTrue(h.question.startsWith("People can only ride back along"), h.question);
+        assertTrue(h.question.startsWith("People can only go back along"), h.question);
         assertEquals(List.of(), h.removal);
         h.choose(0);
         assertEquals(repaired.subList(86, 91), route.getMembers().subList(86, 91), "Stationsplein and Guido Gezellestraat");
@@ -624,7 +626,7 @@ class BicycleWayBackTest {
         // the street behind the station goes on in one direction, and there is still the odd cycleway
         assertTrue(h.question.startsWith("The route ends here"), h.question);
         h.press('N');
-        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertTrue(h.question.contains("no other way back"), h.question);
         assertEquals(way(ODD_CYCLEWAY), h.currentWay);
         assertFalse(h.journal().isFinished());
         h.press('N');
@@ -726,7 +728,7 @@ class BicycleWayBackTest {
                 order.addAll(at, part);
                 helperAtCrossing(ways, order, List.of());
                 if (h.question != null) {
-                    assertTrue(h.question.contains("no other way to ride back"), order + h.question);
+                    assertTrue(h.question.contains("no other way back"), order + h.question);
                     if (part.isEmpty()) {
                         h.choose(IntStream.range(0, h.paths.size()).filter(i -> uses(h.paths.get(i), ways.get(6))).findFirst().orElse(0));
                         break;
@@ -756,7 +758,7 @@ class BicycleWayBackTest {
                 List<Integer> order = new ArrayList<>(List.of(0, 5, 6, 7, 4));
                 order.addAll(at, part);
                 helperAtCrossing(ways, order, List.of());
-                assertTrue(h.question != null && h.question.contains("Which way do they ride there"), order + h.question);
+                assertTrue(h.question != null && h.question.contains("Which way do they go there"), order + h.question);
                 h.choose(0);
                 assertCrossingIsRight(ways, order.toString());
                 assertEquals(List.of(), h.removal, order.toString());
@@ -782,7 +784,7 @@ class BicycleWayBackTest {
     void theRolesOfAStretchThatIsNotCompleteAreUsed() throws Exception {
         List<Way> ways = crossing();
         helperAtCrossing(ways, List.of(0, 1, 2, 3, 4), List.of("", "forward", "forward", "backward", ""));
-        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertTrue(h.question.contains("no other way back"), h.question);
         h.choose(0);
         assertCrossingIsRight(ways, "there");
 
@@ -798,7 +800,7 @@ class BicycleWayBackTest {
         // no street is oneway: only the roles tell that people ride back over it
         ways.forEach(w -> w.put("oneway", null));
         helperAtCrossing(ways, List.of(0, 5, 6, 7, 4), List.of("", "forward", "backward", "forward", ""));
-        assertTrue(h.question.contains("Which way do they ride there"), h.question);
+        assertTrue(h.question.contains("Which way do they go there"), h.question);
         h.choose(0);
         assertCrossingIsRight(ways, "back");
     }
@@ -896,7 +898,7 @@ class BicycleWayBackTest {
 
         assertEquals(before, route.getMembers());
         assertEquals(before, h.members);
-        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertTrue(h.question.contains("no other way back"), h.question);
     }
 
     @Test
@@ -909,13 +911,13 @@ class BicycleWayBackTest {
         Way last = way(small, e, node(small, 50, 4.005));
         way(small, d, mid, e);
         helperWith(0, member("", first), member("forward", there), member("", shared), member("", back), member("", last));
-        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertTrue(h.question.contains("no other way back"), h.question);
         h.press('N');
-        assertTrue(h.question.contains("Which way do they ride there"), h.question);
+        assertTrue(h.question.contains("Which way do they go there"), h.question);
         h.choose(0);
 
         assertEquals("forward", route.getMember(1).getRole());
-        assertTrue(h.question != null && h.question.contains("no other way to ride back"), "it asks again at the end: " + h.question);
+        assertTrue(h.question != null && h.question.contains("no other way back"), "it asks again at the end: " + h.question);
         assertEquals(there, h.currentWay);
     }
 
@@ -981,7 +983,7 @@ class BicycleWayBackTest {
         List<RelationMember> before = route.getMembers();
         h.walks = true;
         h.callNextWay(0);
-        assertTrue(h.question.startsWith("People can only ride back along"), h.question);
+        assertTrue(h.question.startsWith("People can only go back along"), h.question);
         h.choose(0);
         assertEquals(List.of("", "backward", "backward", "forward", ""), roles());
         assertEquals(List.of(d, side, b), route.getMember(1).getWay().getNodes());
@@ -1118,7 +1120,7 @@ class BicycleWayBackTest {
         helperWithMembers(members, 40);
         h.callNextWay(40);
         h.press('X');
-        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertTrue(h.question.contains("no other way back"), h.question);
         h.choose(0);
 
         assertEquals(repaired, route.getMembers());
@@ -1156,7 +1158,7 @@ class BicycleWayBackTest {
             member("forward", in), member("forward", backOut));
 
         helperWith(0, member("", out), member("", shared), member("", more), member("", in));
-        assertTrue(h.question.contains("no other way to ride back"), h.question);
+        assertTrue(h.question.contains("no other way back"), h.question);
         h.choose(0);
         assertTrue(h.question.startsWith("The route ends here"), h.question);
         h.choose(0);
@@ -1652,5 +1654,46 @@ class BicycleWayBackTest {
             List<Piece> only = new WayBackFinder(route, Set.of(street), Set.of(), List.of(nodes.get(1))).find(nodes.get(0), 1).get(0);
             assertEquals(!isNear, WayBackFinder.isDetour(only));
         }
+    }
+
+    // ------------------------------------------------------------------ on foot and on a horse
+
+    /** The stretches where the directions part are left alone, and there is nothing to ask. */
+    @Test
+    void aWalkingRouteThatIsRightStaysAsItIs() throws Exception {
+        route.put("route", "hiking");
+        helperWithMembers(repaired, 0);
+        h.callNextWay(0);
+
+        assertNull(h.question);
+        assertEquals(List.of(), h.removal);
+        assertEquals(repaired, route.getMembers());
+        assertTrue(h.journal().isFinished());
+    }
+
+    /** People who walk can go back along a oneway street: there is no need for another way back. */
+    @Test
+    void onlyAWalkingRouteNeedsNoOtherWayBackAlongAOnewayStreet() throws Exception {
+        for (String kind : List.of("hiking", "horse")) {
+            route.put("route", kind);
+            List<RelationMember> members = new ArrayList<>(repaired.subList(0, FIRST_THERE));
+            repaired.subList(FIRST_THERE, LAST_THERE + 1).forEach(m -> members.add(new RelationMember("", m.getMember())));
+            members.addAll(repaired.subList(LAST_BACK + 1, repaired.size()));
+            helperWithMembers(members, LAST_THERE);
+            h.callNextWay(LAST_THERE);
+
+            assertEquals("horse".equals(kind), h.question != null && h.question.contains("no other way back"), kind);
+        }
+    }
+
+    @Test
+    void aGapInAWalkingRouteIsFilledAsItWasBefore() throws Exception {
+        route.put("route", "foot");
+        helperAtGap(SHARED);
+        walk();
+        assertTrue(h.question != null && h.question.contains("as it did before"), h.question);
+        h.choose(0);
+
+        assertEquals(repaired, route.getMembers());
     }
 }

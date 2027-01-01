@@ -4,14 +4,8 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import static org.openstreetmap.josm.tools.I18n.trc;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
-import java.awt.BorderLayout;
 import java.awt.Color;
-import java.awt.Font;
-import java.awt.Graphics2D;
-import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
-import java.awt.GridLayout;
-import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
@@ -27,8 +21,6 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Deque;
-import java.util.LinkedList;
-import java.util.PriorityQueue;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -63,7 +55,6 @@ import javax.swing.SwingUtilities;
 import org.openstreetmap.josm.actions.AutoScaleAction;
 import org.openstreetmap.josm.actions.downloadtasks.DownloadOsmTask;
 import org.openstreetmap.josm.actions.downloadtasks.DownloadParams;
-import org.openstreetmap.josm.command.ChangePropertyCommand;
 import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.command.SplitWayCommand;
 import org.openstreetmap.josm.data.Bounds;
@@ -92,9 +83,9 @@ import org.openstreetmap.josm.gui.dialogs.relation.sort.RelationSorter;
 import org.openstreetmap.josm.gui.layer.AbstractMapViewPaintable;
 import org.openstreetmap.josm.gui.layer.MapViewPaintable;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
-import org.openstreetmap.josm.gui.layer.validation.PaintVisitor;
 import org.openstreetmap.josm.io.OverpassDownloadReader;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
+import org.openstreetmap.josm.plugins.pt_assistant.data.TravelMode;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.ConvertToV2Action;
@@ -107,11 +98,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWaysTab;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.DuckDbBridge;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GpxQuestion;
-import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
-import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
-import org.openstreetmap.josm.plugins.pt_assistant.network.PtStop;
-import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
-import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.validation.GpxItineraryChecker;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.CachedHops;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.LearnedHops;
@@ -124,7 +110,6 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassServer;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.OverpassStatus;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteMembers;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 import org.openstreetmap.josm.tools.GBC;
@@ -4658,7 +4643,9 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
     static String violatedRestriction(Relation relation, Way currentWay, Way previousWay, Node commonNode) {
         Set<Relation> parentSet = OsmPrimitive.getParentRelations(previousWay.getNodes());
-        if (parentSet == null || parentSet.isEmpty())
+        TravelMode travel = TravelMode.of(relation);
+        // shortcut: restriction:foot is not read, as turn restrictions are not for people who walk
+        if (parentSet == null || parentSet.isEmpty() || travel == TravelMode.FOOT)
             return null;
         List<Relation> parentRelation = new ArrayList<>(parentSet);
 
@@ -4671,7 +4658,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                 String[] val = rel.get("except").split(";");
                 for (String raw : val) {
                     String s = raw.trim();
-                    if (relation.hasTag("route", s) || ("psv".equals(s) && isPsvRoute(relation)))
+                    if (relation.hasTag("route", s) || (travel != null && travel.isCalled(s)) || ("psv".equals(s) && isPsvRoute(relation)))
                         return true;
                 }
             }
@@ -5401,17 +5388,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         getNextWayAfterBackTrackSelection(chosen);
     }
 
-    private boolean isBacktrackVariant(Way w, Node nod) {
-        boolean bus = RouteUtils.isBusRoute(relation);
-        boolean bicycle = relation.hasTag("route", "bicycle");
-        if (!bus && !bicycle) {
+    boolean isBacktrackVariant(Way w, Node nod) {
+        if (!RouteUtils.isBusRoute(relation)) {
             return false;
         }
-        boolean suitable = bus ? isWaySuitable(w) : WayUtils.isSuitableForBicycle(w);
-        if (!WayUtils.isOneWay(w) || w.firstNode().equals(nod)) {
-            return suitable;
-        }
-        return bus ? RouteUtils.isOnewayForPublicTransport(w) == 0 : RouteUtils.isOnewayForBicycles(w) == 0;
+        boolean isWithOneway = !WayUtils.isOneWay(w) || w.firstNode().equals(nod);
+        return isWithOneway ? isWaySuitable(w) : RouteUtils.isOnewayForPublicTransport(w) == 0;
     }
 
     public Way findWayAfterChunk(Way way) {

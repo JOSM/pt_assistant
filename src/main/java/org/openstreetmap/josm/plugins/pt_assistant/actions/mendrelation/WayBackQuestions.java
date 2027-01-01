@@ -19,7 +19,6 @@ import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel.ChoiceOption;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /** What the routing helper asks about ways that people cannot ride back along, and what the mapper answered. */
 final class WayBackQuestions {
@@ -56,7 +55,7 @@ final class WayBackQuestions {
 
     /** Returns what is known about the directions of ways, next to their tags. */
     WayBack.Directions directions(Map<Way, Node> onlyFrom) {
-        return new WayBack.Directions(bothWays, onlyFrom);
+        return new WayBack.Directions(helper.mode(), bothWays, onlyFrom);
     }
 
     /**
@@ -72,7 +71,7 @@ final class WayBackQuestions {
         WayBack.Stretch there = helper.stretch(idx, null);
         RelationMember next = helper.members.get(idx + 1);
         if (there == null || !there.known().isOpen(next) || !next.getWay().isFirstLastNode(there.end())
-                || there.isOneDirection(new Step(next.getWay(), there.end())) || RouteUtils.isOnewayForBicycles(next.getWay()) != 0) {
+                || there.isOneDirection(new Step(next.getWay(), there.end())) || helper.mode().oneway(next.getWay()) != 0) {
             return false;
         }
         List<Way> ways = there.oneDirection();
@@ -93,10 +92,10 @@ final class WayBackQuestions {
     }
 
     private static String noOtherWay(List<Way> ways) {
-        return trn("The white way ({0}) is oneway for bicycles, and the route has no other way to ride back. "
-                + "Which way do people ride back?",
-            "The white ways ({0}) are oneway for bicycles, and the route has no other way to ride back. "
-                + "Which way do people ride back?", ways.size(), names(ways));
+        return trn("People can only take the white way ({0}) in one direction, and the route has no other way back. "
+                + "Which way do people go back?",
+            "People can only take the white ways ({0}) in one direction, and the route has no other way back. "
+                + "Which way do people go back?", ways.size(), names(ways));
     }
 
     /**
@@ -111,8 +110,8 @@ final class WayBackQuestions {
         List<Way> ways = there.oneDirection();
         helper.currentWay = there.lastWay();
         List<ChoiceOption> options = new ArrayList<>(others);
-        options.add(new ChoiceOption('K', trn("People do ride both ways along it: leave it as it is",
-            "People do ride both ways along them: leave them as they are", ways.size()),
+        options.add(new ChoiceOption('K', trn("People do go both ways along it: leave it as it is",
+            "People do go both ways along them: leave them as they are", ways.size()),
             null, () -> {
                 ridesBothWays(ways);
                 goOn.run();
@@ -144,8 +143,8 @@ final class WayBackQuestions {
         WayBack.Stretch end = helper.stretch(last, null);
         if (needsWayBack(end)) {
             List<Way> ways = end.oneDirection();
-            askForMissing(end, trn("The route ends here, but people cannot ride back along the white way ({0}).",
-                "The route ends here, but people cannot ride back along the white ways ({0}).", ways.size(), names(ways)));
+            askForMissing(end, trn("The route ends here, but people cannot go back along the white way ({0}).",
+                "The route ends here, but people cannot go back along the white ways ({0}).", ways.size(), names(ways)));
             return;
         }
         WayBack.Stretch there = IntStream.rangeClosed(0, last)

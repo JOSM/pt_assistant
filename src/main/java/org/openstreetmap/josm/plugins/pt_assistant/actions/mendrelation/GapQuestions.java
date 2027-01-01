@@ -94,8 +94,8 @@ final class GapQuestions {
                 downloads++;
                 return;
             }
-            String question = gap.isThere() ? tr("Ways are missing in the way there, between the white ways. Where do people ride?")
-                : tr("Ways are missing in the way back, between the white ways. Where do people ride?");
+            String question = gap.isThere() ? tr("Ways are missing in the way there, between the white ways. Where do people go?")
+                : tr("Ways are missing in the way back, between the white ways. Where do people go?");
             helper.ask(question, around, found, number -> fill(found.get(number)), List.of(
                 new ChoiceOption('N', tr("Leave the gap, and go on after this stretch"), null,
                     () -> helper.goPast(idx, gap.first() + gap.count())),
