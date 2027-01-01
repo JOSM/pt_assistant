@@ -105,8 +105,33 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             makepanelanddownloadArea();
         } else {
             super.halt = false;
-            callNextWay(super.currentIndex);
+            resume();
         }
+    }
+
+    /**
+     * Goes on after a pause. The mapper can have changed the members: where the directions part, the helper has to see the whole
+     * stretch.
+     */
+    void resume() {
+        int last = Math.max(0, Math.min(super.currentIndex, super.members.size() - 1));
+        // members before it can be gone, or added
+        int from = IntStream.range(0, super.members.size()).filter(i -> super.members.get(i).getWay().equals(super.currentWay)).boxed()
+            .min(Comparator.comparingInt(i -> Math.abs(i - last))).orElse(last);
+        int at = from;
+        if (at > 0 && RouteUtils.isRiddenThereAndBack(super.relation) && !super.members.get(at - 1).getRole().isEmpty()) {
+            at--;
+        }
+        while (at > 0 && RouteUtils.isRiddenThereAndBack(super.relation) && !super.members.get(at).getRole().isEmpty()) {
+            at--;
+        }
+        if (at < from) {
+            super.previousWay = null;
+            super.currentNode = null;
+            super.noLinkToPreviousWay = true;
+        }
+        super.currentIndex = at;
+        callNextWay(at);
     }
 
     @Override
@@ -137,7 +162,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         Logging.debug("Index + " + idx);
         super.downloadCounter++;
         int current = tidier().tidy(idx);
-        if (passesSplit(current) || questions().offersWayBack(current)) {
+        if (passesSplit(current) || new GapQuestions(this).asks(current) || questions().offersWayBack(current)) {
             return;
         }
         if (!super.abort && current < super.members.size() - 1 && current == tidier().endOfLine() - 1) {
@@ -785,12 +810,12 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             goPast(idx, next, read);
             return true;
         }
-        ThereAndBack.Split split = read.splits().stream().filter(s -> !s.there().isEmpty() && s.there().get(0) == next)
+        ThereAndBack.Split split = read.splits().stream().filter(s -> s.first() == next)
             .findFirst().orElse(null);
         if (split == null || !isRight(read, split)) {
             return false;
         }
-        int last = split.back().isEmpty() ? split.there().get(split.there().size() - 1) : split.back().get(split.back().size() - 1);
+        int last = split.last();
         if (read.isJoinHidden(split)) {
             goPast(idx, last + 1, read);
             return true;
@@ -820,6 +845,10 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     }
 
     /** Goes on at the first way from an index on that is taken in both directions, and that is downloaded. */
+    void goPast(int idx, int from) {
+        goPast(idx, from, ThereAndBack.of(super.relation, super.members));
+    }
+
     private void goPast(int idx, int from, ThereAndBack read) {
         int next = IntStream.range(from, super.members.size()).filter(i -> read.use(i) == ThereAndBack.Use.BOTH
             && !read.problems(i).contains(ThereAndBack.Problem.NOT_DOWNLOADED)).findFirst().orElse(super.members.size());
@@ -1024,6 +1053,28 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         because(null);
         tidier().noteDirections(members);
         goOnFrom(end);
+    }
+
+    /**
+     * Puts the missing ways in the stretch after a member, and looks at it again.
+     *
+     * @param idx the index of the member
+     * @param count how many members the stretch has now
+     * @param members those that it has with the missing ways
+     * @param missing these ways
+     */
+    void fillGap(int idx, int count, List<RelationMember> members, List<Way> missing) {
+        Set<Way> before = super.members.stream().map(RelationMember::getWay).collect(Collectors.toSet());
+        Node node = super.currentNode;
+        replace(idx + 1, count, members, node);
+        added = null;
+        because(HelperJournal.BY_MAPPER);
+        noteAdded(missing.stream().filter(w -> !before.contains(w)).toList());
+        because(null);
+        tidier().noteDirections(members.stream().filter(m -> missing.contains(m.getWay())).toList());
+        super.currentIndex -= members.size();
+        super.currentWay = super.members.get(super.currentIndex).getWay();
+        callNextWay(super.currentIndex);
     }
 
     /** Goes on after the current member, from a place where both directions use the same way again. */

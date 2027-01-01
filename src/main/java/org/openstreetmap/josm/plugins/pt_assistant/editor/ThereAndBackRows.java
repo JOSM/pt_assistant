@@ -59,8 +59,8 @@ final class ThereAndBackRows {
         List<Row> rows = new ArrayList<>();
         int next = 0;
         for (Split split : route.splits()) {
-            int first = Math.min(first(split.there()), first(split.back()));
-            int last = Math.max(last(split.there()), last(split.back()));
+            int first = split.first();
+            int last = split.last();
             addWhole(rows, next, first);
             rows.add(new Row(Kind.PART, -1, -1, split));
             for (int i = 0; i < Math.max(split.there().size(), split.back().size()); i++) {
@@ -83,14 +83,6 @@ final class ThereAndBackRows {
         for (int i = from; i < to; i++) {
             rows.add(new Row(Kind.BOTH, i, -1, null));
         }
-    }
-
-    private static int first(List<Integer> members) {
-        return members.isEmpty() ? Integer.MAX_VALUE : members.get(0);
-    }
-
-    private static int last(List<Integer> members) {
-        return members.isEmpty() ? -1 : members.get(members.size() - 1);
     }
 
     private static int get(List<Integer> members, int i) {

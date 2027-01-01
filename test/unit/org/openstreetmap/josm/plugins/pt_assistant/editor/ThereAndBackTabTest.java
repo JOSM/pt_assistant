@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -193,5 +194,24 @@ class ThereAndBackTabTest {
         int before = tags.getTableModelListeners().length;
         ThereAndBackTab.addTo(TestEditors.access(tags, null, null));
         assertEquals(before + 1, tags.getTableModelListeners().length);
+    }
+
+    @Test
+    void theWaysArePutInOrder() {
+        ThereAndBackTab tab = tabOf(TestFiles.F18_AFTER());
+        assertFalse(tab.sortButton().isVisible());
+        List<RelationMember> right = IntStream.range(0, members.getRowCount()).mapToObj(members::getValue).toList();
+        List<RelationMember> wrong = new ArrayList<>(right);
+        wrong.add(85, wrong.remove(93));
+        IntStream.range(0, wrong.size()).forEach(i -> members.setValue(i, wrong.get(i)));
+        members.fireTableDataChanged();
+        tab.refresh();
+        assertTrue(tab.sortButton().isVisible());
+        assertTrue(tab.rows().stream().anyMatch(r -> r.member(1) == 85), "it is shown in its place");
+
+        tab.sortButton().doClick();
+        tab.refresh();
+        assertEquals(right, IntStream.range(0, members.getRowCount()).mapToObj(members::getValue).toList());
+        assertFalse(tab.sortButton().isVisible());
     }
 }

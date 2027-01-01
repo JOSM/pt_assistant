@@ -110,8 +110,8 @@ public final class DirectionLook {
                 + "directions, so list it once, without a role.");
             case AGAINST_ONEWAY -> tr("With this role the way is taken against its oneway direction.");
             case NOT_CONNECTED -> tr("This way does not touch the one before it in the same direction.");
-            case WRONG_ORDER -> tr("The ways of the way back are listed in the order in which they are taken. List them the other "
-                + "way round: like the way there, they start where the directions part.");
+            case WRONG_ORDER -> tr("This way is not in its place in the list. The ways of the way there come first, then those of the "
+                + "way back. Both lists start where the directions part.");
             case NO_WAY_BACK -> tr("The route only goes in one direction from here. Add the way back after the way there, or remove "
                 + "the roles if the ways are taken in both directions.");
             case NOT_JOINED -> tr("The way back does not start where the way there ends.");

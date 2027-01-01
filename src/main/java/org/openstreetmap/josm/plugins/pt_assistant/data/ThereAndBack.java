@@ -4,12 +4,19 @@ package org.openstreetmap.josm.plugins.pt_assistant.data;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import org.openstreetmap.josm.data.osm.BBox;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
@@ -55,11 +62,11 @@ public final class ThereAndBack {
         AGAINST_ONEWAY,
         /** It does not touch the way before it, or, where the directions part, the one before it in the same direction. */
         NOT_CONNECTED,
-        /** It is a way back, but these are listed in the order in which they are taken. */
+        /** It is there, but not in its place in the list. */
         WRONG_ORDER,
         /** The first way of a stretch that is only there in one direction. */
         NO_WAY_BACK,
-        /** The last way of a way back that does not start where the way there ends. */
+        /** The last way of a way back that does not start where the way there ends, nor at the same junction. */
         NOT_JOINED
     }
 
@@ -67,11 +74,25 @@ public final class ThereAndBack {
      * A stretch between the places where the directions part and join.
      *
      * @param there the indices of the members of the way there, in the order in which they are taken
-     * @param back those of the way back, in the order in which they are listed: the last one is taken first
+     * @param back those of the way back, in the order in which they have to be listed: the last one is taken first
      * @param part where the directions part, for a ring one of its nodes; null if the route starts with this stretch
      * @param join where they join again, for a ring the node where the way there reaches it; null if they do not
      */
     public record Split(List<Integer> there, List<Integer> back, Node part, Node join) {
+        /** Returns the indices of all members, in the order in which they have to be listed. */
+        public List<Integer> all() {
+            return Stream.concat(there.stream(), back.stream()).toList();
+        }
+
+        /** Returns the index of the first member. */
+        public int first() {
+            return Collections.min(all());
+        }
+
+        /** Returns the index of the last member. */
+        public int last() {
+            return Collections.max(all());
+        }
     }
 
     /**
@@ -100,6 +121,10 @@ public final class ThereAndBack {
 
     /** What is wrong with a stretch of which one of the directions is not complete. */
     private static final Set<Problem> INCOMPLETE = EnumSet.of(Problem.NO_WAY_BACK, Problem.NOT_JOINED, Problem.NOT_CONNECTED);
+
+    /** How far apart the nodes of one junction can be: farther away the same number is that of another junction. */
+    private static final double JUNCTION_METRES = 1000;
+    private static final Pattern JUNCTION_NUMBER = Pattern.compile("[ilnr][chimpw]n_ref");
 
     private final List<RelationMember> members;
     private final boolean bicycle;
@@ -164,7 +189,8 @@ public final class ThereAndBack {
                 add(i++, Problem.NOT_DOWNLOADED);
                 goesOnAt = null;
             } else if (hasDirection(member)) {
-                i = readSplit(i);
+                int after = readWhole(i);
+                i = after > i ? after : readSplit(i);
             } else {
                 readShared(i++, member.getWay());
             }
@@ -175,7 +201,7 @@ public final class ThereAndBack {
         return member.getWay().isUsable() && member.getWay().getNodesCount() > 1;
     }
 
-    private static boolean hasDirection(RelationMember member) {
+    static boolean hasDirection(RelationMember member) {
         return member.hasRole(FORWARD, BACKWARD);
     }
 
@@ -285,17 +311,16 @@ public final class ThereAndBack {
             if (before != null && (part == null || !touch(thereEnd, part))) {
                 add(first, Problem.NO_WAY_BACK);
             }
-        } else if (!joined && !back.isEmpty() && !backStart.isEmpty() && (goesOn || i == members.size())) {
+        } else if (!joined && !back.isEmpty() && !backStart.isEmpty()
+                && (goesOn || (i == members.size() && !isSameJunction(anyOf(thereEnd), anyOf(backStart))))) {
             add(back.get(back.size() - 1), Problem.NOT_JOINED);
-        } else if (joined && goesOn && !hasDirection(members.get(i))) {
-            thereEnd = endBeforeWrongOrder(there, back, thereEnd, ends(members.get(i).getWay()));
         }
         findTakenBothWays(there, back);
         splits.add(new Split(List.copyOf(there), List.copyOf(back), part == null ? null : anyOf(part),
             joined ? anyOf(thereEnd) : null));
         boolean isEndKnown = back.isEmpty() ? i == members.size() || goesOn : !backStart.isEmpty();
         goesOnAt = isEndKnown ? new HashSet<>(thereEnd) : null;
-        if (isEndKnown && !back.isEmpty() && !hasWrongOrder(back)) {
+        if (isEndKnown && !back.isEmpty()) {
             goesOnAt.addAll(backStart);
         }
         return i;
@@ -312,45 +337,168 @@ public final class ThereAndBack {
     }
 
     /**
-     * If a way back is listed in the order in which it is taken, it looks like a longer way there. The route then goes on from
-     * a place in the middle of it: what comes after that place is moved to the way back.
+     * Reads the ways with a role from here on if none is missing, whatever the order in which they are listed.
      *
-     * @return the end of the way there
+     * @return the index after them; the given one if that is not certain
      */
-    private Set<Node> endBeforeWrongOrder(List<Integer> there, List<Integer> back, Set<Node> thereEnd, Set<Node> next) {
-        if (touch(thereEnd, next)) {
-            return thereEnd;
-        }
-        for (int k = there.size() - 2; k >= 0; k--) {
-            Set<Node> end = exits(step(members.get(there.get(k))));
-            if (touch(end, next)) {
-                List<Integer> moved = there.subList(k + 1, there.size());
-                back.addAll(0, moved);
-                moved.clear();
-                for (int i : back) {
-                    uses[i] = Use.BACK;
-                    add(i, Problem.WRONG_ORDER);
+    private int readWhole(int first) {
+        Map<Integer, Step> steps = new LinkedHashMap<>();
+        int i = first;
+        for (; i < members.size() && (!RouteUtils.isRouteWayMember(members.get(i)) || hasDirection(members.get(i))); i++) {
+            if (RouteUtils.isRouteWayMember(members.get(i))) {
+                if (!isKnown(members.get(i))) {
+                    return first;
                 }
-                return end;
+                steps.put(i, step(members.get(i)));
             }
         }
-        return thereEnd;
+        List<StepChain> chains = StepChain.of(steps);
+        boolean goesOn = i < members.size();
+        if (chains.size() != 1 || (goesOn && !isKnown(members.get(i)))
+                || (goesOnAt == null && IntStream.range(0, first).anyMatch(k -> uses[k] != Use.OTHER))) {
+            return first;
+        }
+        List<Integer> listed = List.copyOf(steps.keySet());
+        Split split = splitsOf(chains.get(0), goesOnAt, goesOn ? ends(members.get(i).getWay()) : null).stream()
+            .max(Comparator.<Split>comparingInt(s -> inPlace(s.all()).size()).thenComparing(s -> !s.back().isEmpty())).orElse(null);
+        if (split == null) {
+            return first;
+        }
+        for (int k : listed) {
+            uses[k] = split.there().contains(k) ? Use.THERE : Use.BACK;
+            checkOneway(k, steps.get(k));
+        }
+        for (int k = first; k < i; k++) {
+            uses[k] = uses[k] == null ? Use.OTHER : uses[k];
+        }
+        // the way back can also be listed before the way there
+        if (!Stream.concat(split.back().stream(), split.there().stream()).toList().equals(listed)) {
+            // listed in the order in which it is taken, the way back is wrong as a whole
+            boolean isTurned = split.back().size() > 1
+                && split.back().equals(split.back().stream().sorted(Comparator.reverseOrder()).toList());
+            List<Integer> right = isTurned ? split.there() : inPlace(split.all());
+            split.all().stream().filter(k -> !right.contains(k)).forEach(k -> add(k, Problem.WRONG_ORDER));
+        }
+        findTakenBothWays(split.there(), split.back());
+        List<Node> nodes = chains.get(0).nodes();
+        if (!goesOn && !chains.get(0).isCircle() && !isSameJunction(nodes.get(0), nodes.get(nodes.size() - 1))) {
+            add(split.back().get(split.back().size() - 1), Problem.NOT_JOINED);
+        }
+        splits.add(split);
+        goesOnAt = split.join() == null ? null : Set.of(split.join());
+        return i;
     }
 
-    private boolean hasWrongOrder(List<Integer> back) {
-        return problems.get(back.get(0)).contains(Problem.WRONG_ORDER);
+    /**
+     * Returns the stretches that a chain can be.
+     *
+     * @param before where the route comes from; null if it starts here
+     * @param next where it goes on; null if it ends here
+     */
+    private static List<Split> splitsOf(StepChain chain, Set<Node> before, Set<Node> next) {
+        List<Integer> parts = before == null ? List.of() : chain.placesOf(before);
+        List<Integer> joins = next == null ? List.of() : chain.placesOf(next);
+        // it has to be certain where at least one of them is
+        if ((before != null && parts.size() != 1) || (next != null && joins.size() != 1) || (before == null && next == null)) {
+            return List.of();
+        }
+        int last = chain.members().size();
+        if (chain.isCircle()) {
+            List<Integer> all = IntStream.range(0, last).boxed().toList();
+            return (before == null ? all : parts).stream().flatMap(part -> (next == null ? all : joins).stream()
+                .map(join -> split(chain, chain.between(part, join), part.equals(join) ? List.of() : chain.between(join, part),
+                    before == null ? null : part, next == null ? null : join))).toList();
+        }
+        if (next == null && parts.get(0) > 0 && parts.get(0) < last) {
+            return List.of(split(chain, chain.between(parts.get(0), last), chain.between(0, parts.get(0)), parts.get(0), null));
+        }
+        return before == null && joins.get(0) > 0 && joins.get(0) < last
+            ? List.of(split(chain, chain.between(0, joins.get(0)), chain.between(joins.get(0), last), null, joins.get(0))) : List.of();
+    }
+
+    /** Makes a stretch of the way there and the way back, both in the order in which they are taken. */
+    private static Split split(StepChain chain, List<Integer> there, List<Integer> back, Integer part, Integer join) {
+        List<Integer> listedBack = new ArrayList<>(back);
+        Collections.reverse(listedBack);
+        return new Split(List.copyOf(there), List.copyOf(listedBack), part == null ? null : chain.nodes().get(part),
+            join == null ? null : chain.nodes().get(join));
+    }
+
+    /** Returns the most members that can stay where they are if they are put in this order. */
+    private static List<Integer> inPlace(List<Integer> order) {
+        // for each length the last member of a rising row that is as low as possible, and for each member the one before it
+        List<Integer> ends = new ArrayList<>();
+        Map<Integer, Integer> before = new HashMap<>();
+        for (int i : order) {
+            int length = -1 - Collections.binarySearch(ends, i);
+            if (length > 0) {
+                before.put(i, ends.get(length - 1));
+            }
+            if (length == ends.size()) {
+                ends.add(i);
+            } else {
+                ends.set(length, i);
+            }
+        }
+        List<Integer> row = new ArrayList<>();
+        for (Integer i = ends.get(ends.size() - 1); i != null; i = before.get(i)) {
+            row.add(i);
+        }
+        return row;
+    }
+
+    /** Returns the members with the ways that are in the wrong order where they have to be listed. */
+    public List<RelationMember> inOrder() {
+        List<RelationMember> sorted = new ArrayList<>(members);
+        for (Split split : splits.stream().filter(this::isWrongOrder).toList()) {
+            List<Integer> places = split.all().stream().sorted().toList();
+            for (int i = 0; i < places.size(); i++) {
+                sorted.set(places.get(i), members.get(split.all().get(i)));
+            }
+        }
+        return sorted;
+    }
+
+    /** Returns whether members of a stretch are not in their place in the list. */
+    public boolean isWrongOrder(Split split) {
+        return split.all().stream().anyMatch(i -> problems.get(i).contains(Problem.WRONG_ORDER));
+    }
+
+    /** Returns the other nodes of a numbered junction: its roads can meet the route in several places. */
+    public static List<Node> otherNodesOfJunction(Node node) {
+        if (node.getDataSet() == null || node.keys().noneMatch(k -> JUNCTION_NUMBER.matcher(k).matches())) {
+            return List.of();
+        }
+        double degrees = JUNCTION_METRES / 111_000;
+        BBox around = new BBox(node);
+        around.addLatLon(node.getCoor(), degrees / Math.cos(Math.toRadians(node.lat())));
+        return node.getDataSet().searchNodes(around).stream()
+            .filter(n -> n.isUsable() && !n.equals(node) && isSameJunction(node, n)).toList();
+    }
+
+    /** Returns whether two nodes are parts of one junction of a network, with the same number. */
+    public static boolean isSameJunction(Node one, Node other) {
+        return one.keys().anyMatch(k -> JUNCTION_NUMBER.matcher(k).matches() && one.get(k).equals(other.get(k)))
+            && one.isLatLonKnown() && other.isLatLonKnown() && one.greatCircleDistance(other) < JUNCTION_METRES;
     }
 
     /** Returns whether nothing is missing in a stretch, as far as that is known. At its end a route can end in two places. */
     public boolean isComplete(Split split) {
-        boolean isAtEnd = Math.max(last(split.there()), last(split.back())) == members.size() - 1;
-        return Stream.concat(split.there().stream(), split.back().stream()).flatMap(i -> problems.get(i).stream())
+        boolean isAtEnd = split.last() == members.size() - 1;
+        return split.all().stream().flatMap(i -> problems.get(i).stream())
             .noneMatch(p -> INCOMPLETE.contains(p) && !(p == Problem.NOT_JOINED && isAtEnd && !split.there().isEmpty()));
     }
 
     /** Returns whether the route starts with a stretch. */
     public boolean isAtStart(Split split) {
         return wayBefore(split) == null;
+    }
+
+    /** Returns whether the route ends with a stretch, in two places that belong to the same junction. */
+    public boolean endsInTwoPlaces(Split split) {
+        return split.join() == null && !split.there().isEmpty() && !split.back().isEmpty() && isComplete(split)
+            && members.stream().skip(split.last() + 1L).noneMatch(RouteUtils::isRouteWayMember)
+            && split.all().stream().noneMatch(i -> problems.get(i).contains(Problem.NOT_JOINED)) && !isJoinHidden(split);
     }
 
     /** Returns whether a way that is not downloaded hides where the directions part. */
@@ -361,18 +509,13 @@ public final class ThereAndBack {
 
     /** Returns whether a way that is not downloaded hides where the directions join. */
     public boolean isJoinHidden(Split split) {
-        int last = Math.max(last(split.there()), last(split.back()));
+        int last = split.last();
         return split.join() == null && (!isKnown(members.get(last)) || members.stream().skip(last + 1L)
             .filter(RouteUtils::isRouteWayMember).findFirst().filter(m -> !isKnown(m)).isPresent());
     }
 
     private RelationMember wayBefore(Split split) {
-        int first = Stream.concat(split.there().stream(), split.back().stream()).min(Integer::compare).orElseThrow();
-        return members.subList(0, first).stream().filter(RouteUtils::isRouteWayMember).reduce((a, b) -> b).orElse(null);
-    }
-
-    private static int last(List<Integer> indices) {
-        return indices.isEmpty() ? -1 : indices.get(indices.size() - 1);
+        return members.subList(0, split.first()).stream().filter(RouteUtils::isRouteWayMember).reduce((a, b) -> b).orElse(null);
     }
 
     /** Returns where the directions part: a node, or the ring before the first way; null if that way does not touch it. */
@@ -422,7 +565,7 @@ public final class ThereAndBack {
         return nodes.iterator().next();
     }
 
-    private static boolean isKnownWay(RelationMember member) {
+    static boolean isKnownWay(RelationMember member) {
         return RouteUtils.isRouteWayMember(member) && isKnown(member);
     }
 
@@ -430,7 +573,7 @@ public final class ThereAndBack {
         return !there.isEmpty() && !back.isEmpty() && touch(thereEnd, backStart);
     }
 
-    private static Step step(RelationMember member) {
+    static Step step(RelationMember member) {
         Way way = member.getWay();
         return new Step(way, member.hasRole(BACKWARD) ? way.lastNode() : way.firstNode());
     }
