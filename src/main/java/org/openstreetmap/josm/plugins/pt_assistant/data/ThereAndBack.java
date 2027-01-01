@@ -190,6 +190,7 @@ public final class ThereAndBack {
                 goesOnAt = null;
             } else if (hasDirection(member)) {
                 int after = readWhole(i);
+                after = after > i ? after : readWithGaps(i);
                 i = after > i ? after : readSplit(i);
             } else {
                 readShared(i++, member.getWay());
@@ -361,7 +362,7 @@ public final class ThereAndBack {
         List<Integer> listed = List.copyOf(steps.keySet());
         Split split = splitsOf(chains.get(0), goesOnAt, goesOn ? ends(members.get(i).getWay()) : null).stream()
             .max(Comparator.<Split>comparingInt(s -> inPlace(s.all()).size()).thenComparing(s -> !s.back().isEmpty())).orElse(null);
-        if (split == null) {
+        if (split == null || (!chains.get(0).isCircle() && isRatherGap(first, listed.size() - inPlace(split.all()).size()))) {
             return first;
         }
         for (int k : listed) {
@@ -387,6 +388,47 @@ public final class ThereAndBack {
         splits.add(split);
         goesOnAt = split.join() == null ? null : Set.of(split.join());
         return i;
+    }
+
+    /** Returns whether fewer ways are missing than are out of place, if the directions do not end or start in two places. */
+    private boolean isRatherGap(int first, int outOfPlace) {
+        DirectionGap.Stretch stretch = outOfPlace == 0 ? null : DirectionGap.read(members, first);
+        return stretch != null && !stretch.gaps().isEmpty() && stretch.gaps().size() <= outOfPlace;
+    }
+
+    /**
+     * Reads the ways with a role from here on if it is clear where the other ones are missing.
+     *
+     * @return the index after them; the given one if it is not
+     */
+    private int readWithGaps(int first) {
+        DirectionGap.Stretch stretch = DirectionGap.read(members, first);
+        if (stretch == null || stretch.gaps().isEmpty()) {
+            return first;
+        }
+        List<Integer> back = new ArrayList<>(stretch.back());
+        Collections.reverse(back);
+        Split split = new Split(stretch.there(), back, stretch.part(), stretch.join());
+        for (int i : split.all()) {
+            uses[i] = stretch.there().contains(i) ? Use.THERE : Use.BACK;
+            checkOneway(i, step(members.get(i)));
+        }
+        if (goesOnAt != null && stretch.part() != null && !goesOnAt.contains(stretch.part())) {
+            add(first, Problem.NOT_CONNECTED);
+        }
+        for (DirectionGap gap : stretch.gaps()) {
+            // the list of the way back starts where the directions part
+            int place = gap.isThere() ? gap.at() : back.size() - gap.at();
+            List<Integer> ways = gap.isThere() ? stretch.there() : back;
+            if (place == ways.size()) {
+                add(split.all().get(split.all().size() - 1), Problem.NOT_JOINED);
+            } else {
+                add(ways.get(place), Problem.NOT_CONNECTED);
+            }
+        }
+        splits.add(split);
+        goesOnAt = stretch.join() == null ? null : Set.of(stretch.join());
+        return split.last() + 1;
     }
 
     /**

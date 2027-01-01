@@ -3,7 +3,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.data;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -21,38 +21,61 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
 record StepChain(List<Integer> members, List<Node> nodes) {
 
     /**
-     * Joins ways to chains.
+     * Joins ways to chains. Where the directions touch on their way, those go on in each other that are next to each other in the list.
      *
      * @param steps the ways as they are taken, by the index of their member
-     * @return the chains; none if that can be done in more than one way
+     * @return the chains; none if it is not clear how they go on
      */
     static List<StepChain> of(Map<Integer, Step> steps) {
-        Map<Node, Integer> leaving = new HashMap<>();
-        Set<Node> reached = new HashSet<>();
+        Map<Node, List<Integer>> reaching = new HashMap<>();
+        Map<Node, List<Integer>> leaving = new HashMap<>();
         for (Map.Entry<Integer, Step> entry : steps.entrySet()) {
             Step step = entry.getValue();
             // shortcut: a stretch with a ring in it is not understood, as it can be entered anywhere
-            if (step.way().isClosed() || leaving.put(step.from(), entry.getKey()) != null || !reached.add(step.to())) {
+            if (step.way().isClosed()) {
                 return List.of();
             }
+            reaching.computeIfAbsent(step.to(), n -> new ArrayList<>()).add(entry.getKey());
+            leaving.computeIfAbsent(step.from(), n -> new ArrayList<>()).add(entry.getKey());
+        }
+        Map<Integer, Integer> next = new HashMap<>();
+        for (Map.Entry<Node, List<Integer>> entry : reaching.entrySet()) {
+            List<Integer> in = entry.getValue();
+            List<Integer> out = leaving.getOrDefault(entry.getKey(), new ArrayList<>());
+            if (in.size() > 1 && out.size() > 1) {
+                for (int i : List.copyOf(in)) {
+                    out.stream().filter(o -> Math.abs(o - i) == 1).findFirst().ifPresent(o -> {
+                        next.put(i, o);
+                        in.remove((Integer) i);
+                        out.remove(o);
+                    });
+                }
+            }
+            if (in.size() > 1 || out.size() > 1) {
+                return List.of();
+            } else if (in.size() == 1 && out.size() == 1) {
+                next.put(in.get(0), out.get(0));
+            }
+        }
+        if (leaving.values().stream().anyMatch(out -> out.size() > 1)) {
+            return List.of();
         }
         List<StepChain> chains = new ArrayList<>();
+        Set<Integer> left = new LinkedHashSet<>(steps.keySet());
         // those that have a start first: what is left after them are circles
-        steps.values().stream().map(Step::from).filter(n -> !reached.contains(n)).forEach(n -> chains.add(from(n, leaving, steps)));
-        for (Step step : steps.values()) {
-            if (leaving.containsKey(step.from())) {
-                chains.add(from(step.from(), leaving, steps));
-            }
+        steps.keySet().stream().filter(i -> !next.containsValue(i)).forEach(i -> chains.add(from(i, next, left, steps)));
+        while (!left.isEmpty()) {
+            chains.add(from(left.iterator().next(), next, left, steps));
         }
         return chains;
     }
 
-    private static StepChain from(Node start, Map<Node, Integer> leaving, Map<Integer, Step> steps) {
+    private static StepChain from(int first, Map<Integer, Integer> next, Set<Integer> left, Map<Integer, Step> steps) {
         List<Integer> members = new ArrayList<>();
-        List<Node> nodes = new ArrayList<>(List.of(start));
-        for (Integer next = leaving.remove(start); next != null; next = leaving.remove(nodes.get(nodes.size() - 1))) {
-            members.add(next);
-            nodes.add(steps.get(next).to());
+        List<Node> nodes = new ArrayList<>(List.of(steps.get(first).from()));
+        for (Integer i = first; i != null && left.remove(i); i = next.get(i)) {
+            members.add(i);
+            nodes.add(steps.get(i).to());
         }
         return new StepChain(members, nodes);
     }

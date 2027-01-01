@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
@@ -1154,5 +1155,69 @@ class BicycleWayBackTest {
 
         assertEquals(repaired, route.getMembers());
         assertNull(h.question);
+    }
+
+    /** Takes one or two ways out of the stretch at the station, in a route that only has a part of its members. */
+    private void assertGapsAreFilled(List<RelationMember> whole, int first, int count, Set<Integer> notCertain) throws Exception {
+        for (int one = first; one < first + count; one++) {
+            for (int other = one; other < first + count; other++) {
+                List<RelationMember> members = new ArrayList<>(whole);
+                List<RelationMember> gone = List.of(whole.get(one), whole.get(other));
+                members.removeAll(gone);
+                String message = one + ", " + other;
+                helperWithMembers(members, 0);
+                h.resume();
+                for (int turn = 0; turn < 3 && h.question != null && h.question.contains("missing"); turn++) {
+                    h.choose(IntStream.range(0, h.paths.size()).filter(i -> h.paths.get(i).stream()
+                        .allMatch(p -> gone.stream().anyMatch(m -> m.getWay().equals(p.way())))).findFirst().orElse(0));
+                }
+                assertEquals(List.of(), h.removal, message);
+                if (!notCertain.contains(one) && !notCertain.contains(other)) {
+                    assertEquals(whole, route.getMembers(), message);
+                    assertTrue(h.journal().isFinished(), message);
+                }
+            }
+        }
+    }
+
+    /** What is next to the place where the directions join is not certain: the route can also end in two places. */
+    @Test
+    void waysThatAreMissingWhereTheRouteEndsAreAskedFor() throws Exception {
+        List<RelationMember> whole = repaired.subList(80, LAST_BACK + 1);
+        assertGapsAreFilled(whole, FIRST_THERE - 80, whole.size() - FIRST_THERE + 80, Set.of(LAST_THERE - 80, LAST_BACK - 80));
+    }
+
+    @Test
+    void waysThatAreMissingWhereTheRouteStartsAreAskedFor() throws Exception {
+        List<RelationMember> whole = repaired.subList(FIRST_THERE, repaired.size());
+        assertGapsAreFilled(whole, 0, whole.size() - 1, Set.of(0, LAST_THERE + 1 - FIRST_THERE));
+    }
+
+    /** As at Veert, where the F18 ends: the way there and the way back touch halfway. */
+    @Test
+    void theDirectionsCanTouchOnTheirWay() throws Exception {
+        Node touch = node(small, 50, 4.002);
+        Node halfway = node(small, 50, 4.0015);
+        Node north = node(small, 50.001, 4.001);
+        Node north2 = node(small, 50.0013, 4.0015);
+        Node far = node(small, 50, 4.004);
+        Node south = node(small, 49.999, 4.003);
+        List<RelationMember> whole = List.of(member("", way(small, a, b)), member("forward", oneway(small, b, halfway)),
+            member("forward", oneway(small, halfway, touch)), member("forward", oneway(small, touch, far)),
+            member("forward", oneway(small, north, b)), member("forward", oneway(small, north2, north)),
+            member("forward", oneway(small, touch, north2)), member("forward", oneway(small, south, touch)),
+            member("forward", oneway(small, far, south)));
+        helperWith(0, whole.toArray(new RelationMember[0]));
+        assertNothingHappened(whole.toArray(new RelationMember[0]));
+        for (int gone : new int[] {1, 2, 4, 5, 6, 7}) {
+            List<RelationMember> members = new ArrayList<>(whole);
+            members.remove(gone);
+            helperWith(0, members.toArray(new RelationMember[0]));
+            assertTrue(h.question != null && h.question.contains(gone < 4 ? "missing in the way there" : "missing in the way back"),
+                gone + h.question);
+            h.choose(0);
+            assertEquals(whole, route.getMembers(), "" + gone);
+            assertNull(h.question);
+        }
     }
 }

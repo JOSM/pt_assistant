@@ -38,7 +38,7 @@ final class GapQuestions {
     }
 
     /**
-     * Asks for the ways in the first gap of the stretch after a member.
+     * Asks for the ways in the first gap of the stretch after a member; the route can also start with it.
      *
      * @return whether the question is shown; the walk goes on when it is answered
      */
@@ -46,7 +46,8 @@ final class GapQuestions {
         if (helper.abort || !RouteUtils.isRiddenThereAndBack(helper.relation)) {
             return false;
         }
-        DirectionGap gap = DirectionGap.find(helper.members, idx + 1);
+        boolean isAtStart = idx == 0 && !helper.members.isEmpty() && !helper.members.get(0).getRole().isEmpty();
+        DirectionGap gap = DirectionGap.find(helper.members, isAtStart ? 0 : idx + 1);
         if (gap == null) {
             return false;
         }
@@ -114,11 +115,11 @@ final class GapQuestions {
 
         /** Returns the ways on both sides of the gap. */
         private Set<Way> white() {
-            Way part = helper.members.get(idx).getWay();
-            Way join = helper.members.get(gap.first() + gap.count()).getWay();
+            int part = gap.first() - 1;
+            int join = gap.first() + gap.count();
             Set<Way> white = new LinkedHashSet<>();
-            white.add(gap.at() > 0 ? same.get(gap.at() - 1).way() : gap.isThere() ? part : join);
-            white.add(gap.at() < same.size() ? same.get(gap.at()).way() : gap.isThere() ? join : part);
+            white.add(gap.at() > 0 ? same.get(gap.at() - 1).way() : helper.members.get(gap.isThere() ? part : join).getWay());
+            white.add(gap.at() < same.size() ? same.get(gap.at()).way() : helper.members.get(gap.isThere() ? join : part).getWay());
             return white;
         }
 
@@ -138,7 +139,7 @@ final class GapQuestions {
             List<Step> splitOther = new ArrayList<>();
             wholeOther.forEach(p -> splitOther.addAll(WayBack.steps(p, parts)));
             helper.currentNode = before;
-            helper.fillGap(idx, gap.count() + splitOther.size() - other.size(), gap.filledWith(ways, splitOther),
+            helper.fillGap(gap.first(), gap.count() + splitOther.size() - other.size(), gap.filledWith(ways, splitOther),
                 ways.stream().map(Step::way).toList());
         }
     }

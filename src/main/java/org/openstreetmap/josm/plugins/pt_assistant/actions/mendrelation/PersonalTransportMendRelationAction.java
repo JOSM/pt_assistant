@@ -1056,23 +1056,23 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     }
 
     /**
-     * Puts the missing ways in the stretch after a member, and looks at it again.
+     * Puts the missing ways in a stretch, and looks at it again.
      *
-     * @param idx the index of the member
+     * @param first the index of its first member
      * @param count how many members the stretch has now
      * @param members those that it has with the missing ways
      * @param missing these ways
      */
-    void fillGap(int idx, int count, List<RelationMember> members, List<Way> missing) {
+    void fillGap(int first, int count, List<RelationMember> members, List<Way> missing) {
         Set<Way> before = super.members.stream().map(RelationMember::getWay).collect(Collectors.toSet());
         Node node = super.currentNode;
-        replace(idx + 1, count, members, node);
+        replace(first, count, members, node);
         added = null;
         because(HelperJournal.BY_MAPPER);
         noteAdded(missing.stream().filter(w -> !before.contains(w)).toList());
         because(null);
         tidier().noteDirections(members.stream().filter(m -> missing.contains(m.getWay())).toList());
-        super.currentIndex -= members.size();
+        super.currentIndex = Math.max(0, super.currentIndex - members.size());
         super.currentWay = super.members.get(super.currentIndex).getWay();
         callNextWay(super.currentIndex);
     }
