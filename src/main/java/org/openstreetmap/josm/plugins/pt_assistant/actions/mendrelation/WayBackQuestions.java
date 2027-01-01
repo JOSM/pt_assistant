@@ -6,6 +6,7 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -41,6 +42,11 @@ final class WayBackQuestions {
         later.clear();
         notAfter.clear();
         left.clear();
+    }
+
+    /** Remembers that people take ways in both directions, whatever their tags say. */
+    void ridesBothWays(Collection<Way> ways) {
+        bothWays.addAll(ways);
     }
 
     /** Returns whether the mapper said that people take a way in both directions. */
@@ -108,7 +114,7 @@ final class WayBackQuestions {
         options.add(new ChoiceOption('K', trn("People do ride both ways along it: leave it as it is",
             "People do ride both ways along them: leave them as they are", ways.size()),
             null, () -> {
-                bothWays.addAll(ways);
+                ridesBothWays(ways);
                 goOn.run();
             }));
         options.add(new ChoiceOption('X', removeLabel(ways.size()), null,

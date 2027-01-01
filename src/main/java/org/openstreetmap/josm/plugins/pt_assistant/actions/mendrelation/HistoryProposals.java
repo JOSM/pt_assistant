@@ -206,11 +206,7 @@ final class HistoryProposals {
             usual.run();
             return;
         }
-        Set<Way> used = new HashSet<>();
-        helper.members.forEach(m -> used.add(m.getWay()));
-        used.removeAll(helper.tidier().strays());
-        WayBackFinder finder = new WayBackFinder(helper.relation, used, helper.tidier().strays(),
-            next.isClosed() ? next.getNodes() : List.of(next.firstNode(), next.lastNode()));
+        WayBackFinder finder = helper.finderTo(PersonalTransportMendRelationAction.entrances(next));
         Set<Node> passed = new LinkedHashSet<>();
         List<Old> found = find(white, finder, starts, passed);
         if (found.isEmpty()) {
@@ -237,7 +233,7 @@ final class HistoryProposals {
         List<List<Piece>> paths = merge(old, List.of());
         helper.ask(isMoved ? tr("The route changed a lot here, so it may have been moved on purpose. This is how it went before.")
                 : tr("The route has a gap here now. Do you want it to go as it did before?"), white, paths,
-            number -> helper.fillFromHistory(paths.get(number)), List.of(
+            number -> helper.fillWith(paths.get(number)), List.of(
                 new ChoiceOption('N', tr("None of these: show the roads that go on here"), null, () -> {
                     passedGaps.add(white.get(1));
                     usual.run();
