@@ -9,15 +9,22 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.event.KeyEvent;
 import java.awt.event.KeyListener;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 import java.util.stream.IntStream;
+
+import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,14 +37,22 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.RelationMemberData;
+import org.openstreetmap.josm.data.osm.User;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.osm.history.History;
+import org.openstreetmap.josm.data.osm.history.HistoryDataSet;
+import org.openstreetmap.josm.data.osm.history.HistoryRelation;
+import org.openstreetmap.josm.data.osm.history.HistoryWay;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.MapView;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
+import org.openstreetmap.josm.io.OsmTransferException;
 import org.openstreetmap.josm.plugins.pt_assistant.TestEditors;
 import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.WayBackFinder.Piece;
+import org.openstreetmap.josm.plugins.pt_assistant.data.RouteHistory;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
 import org.openstreetmap.josm.plugins.pt_assistant.routeexplorer.RoutingHelperChoicePanel;
@@ -76,6 +91,7 @@ class BicycleWayBackTest {
         /** Whether the walk goes on where nothing has to be downloaded. */
         private boolean walks;
         private List<Integer> removal;
+        private RouteHistory.Source source;
 
         Helper() {
             super(null);
@@ -116,6 +132,11 @@ class BicycleWayBackTest {
         }
 
         @Override
+        RouteHistory.Source historySource() {
+            return source;
+        }
+
+        @Override
         void reloadEditor() {
             memberTableModel.populate(relation);
         }
@@ -142,13 +163,15 @@ class BicycleWayBackTest {
 
         @Override
         void findNextWayBeforeDownload(Way way, Node node) {
-            gaps++;
-            ended++;
+            history().askAtGap(way, wayToReachAfterGap, List.of(node), () -> {
+                gaps++;
+                ended++;
+            });
         }
 
         @Override
         void findNextWayBeforeDownload(Way way, Node node1, Node node2) {
-            gaps++;
+            history().askAtGap(way, wayToReachAfterGap, List.of(node1, node2), () -> gaps++);
         }
 
         @Override
@@ -357,14 +380,18 @@ class BicycleWayBackTest {
         Way street = way(BACK_STREET);
         List<Node> nodes = street.getNodes();
         data.removePrimitive(street);
+        h.source = new OldVersions();
         h.callNextWay(LAST_THERE);
+        waitForHistory(() -> !h.downloaded.isEmpty());
 
         assertNull(h.question, "it downloads first");
         assertTrue(h.downloaded.contains(nodes.get(0)), "at the end of the missing street");
         street.setNodes(nodes);
         data.addPrimitive(street);
-        for (int i = 0; i < 20 && h.question == null; i++) {
+        for (int i = 0; i < 5 && h.question == null; i++) {
+            int places = h.downloaded.size();
             h.afterDownload.run();
+            waitForHistory(() -> h.question != null || h.downloaded.size() > places);
         }
         h.choose(withStreet());
         assertEquals(repaired, route.getMembers());
@@ -1218,6 +1245,243 @@ class BicycleWayBackTest {
             h.choose(0);
             assertEquals(whole, route.getMembers(), "" + gone);
             assertNull(h.question);
+        }
+    }
+
+    // ------------------------------------------------------------------ how the route was before
+
+    private static final Instant OLD = Instant.parse("2026-11-01T12:00:00Z");
+    private static final Instant NEWER = Instant.parse("2026-12-01T12:00:00Z");
+
+    /** Old versions of the route; its ways did not change since, other than by what is put in {@link #ways}. */
+    private final class OldVersions implements RouteHistory.Source {
+        private final HistoryDataSet versions = new HistoryDataSet();
+        private final Map<Long, HistoryWay> ways = new HashMap<>();
+        private boolean isBroken;
+
+        void add(int version, Instant time, List<RelationMember> members) {
+            HistoryRelation relation = new HistoryRelation(route.getUniqueId(), version, true, User.getAnonymous(), 1, time);
+            // the server does not know the new ones
+            List<RelationMember> known = members.stream().filter(m -> !m.getMember().isNew()).toList();
+            known.forEach(m -> relation.addMember(new RelationMemberData(m.getRole(), OsmPrimitiveType.WAY, m.getUniqueId())));
+            versions.put(relation);
+            for (RelationMember member : known) {
+                ways.putIfAbsent(member.getUniqueId(), oldWay(member.getUniqueId(), member.getWay().getNodes()));
+            }
+        }
+
+        private HistoryWay oldWay(long id, List<Node> nodes) {
+            return new HistoryWay(id, 1, true, User.getAnonymous(), 1, OLD, nodes.stream().map(Node::getUniqueId).toList());
+        }
+
+        @Override
+        public History history(OsmPrimitiveType type, long id) throws OsmTransferException {
+            if (isBroken) {
+                throw new OsmTransferException("no answer");
+            } else if (type == OsmPrimitiveType.WAY && ways.containsKey(id)) {
+                versions.put(ways.remove(id));
+            }
+            return versions.getHistory(id, type);
+        }
+
+        @Override
+        public Map<Long, LatLon> nodes(Collection<Long> ids) {
+            return Map.of();
+        }
+    }
+
+    /** Lets the helper come to a gap after a member, where one way was taken out. */
+    private OldVersions helperAtGap(int gone) throws Exception {
+        List<RelationMember> members = new ArrayList<>(repaired);
+        members.remove(gone);
+        helperWithMembers(members, gone - 1);
+        h.onFly = true;
+        OldVersions old = new OldVersions();
+        old.add(1, OLD, repaired);
+        old.add(2, NEWER, members);
+        h.source = old;
+        return old;
+    }
+
+    private void walk() throws Exception {
+        h.callNextWay(h.currentIndex);
+        for (int i = 0; i < 5 && h.question == null && h.gaps == 0; i++) {
+            waitForHistory(() -> h.question != null || h.gaps > 0 || h.afterDownload != null);
+            Runnable next = h.afterDownload;
+            h.afterDownload = null;
+            if (next != null) {
+                next.run();
+            }
+        }
+    }
+
+    /** The history is loaded on another thread. */
+    private static void waitForHistory(BooleanSupplier isReady) throws Exception {
+        for (int i = 0; i < 100 && !isReady.getAsBoolean(); i++) {
+            Thread.sleep(10);
+            SwingUtilities.invokeAndWait(() -> { });
+        }
+    }
+
+    private static final int SHARED = 72;
+
+    /** Also when the walk comes from further back, and knows in which direction it goes. */
+    @Test
+    void aGapIsFilledAsItWasBeforeOnTheWay() throws Exception {
+        helperAtGap(SHARED);
+        h.currentIndex = SHARED - 5;
+        walk();
+        h.choose(0);
+
+        assertEquals(repaired, route.getMembers());
+        assertTrue(h.journal().isFinished());
+    }
+
+    @Test
+    void aGapIsFilledAsItWasBefore() throws Exception {
+        helperAtGap(SHARED);
+        walk();
+        assertTrue(h.question != null && h.question.contains("as it did before"), h.question);
+        assertEquals(1, h.paths.size());
+        assertTrue(h.history().label(h.paths.get(0)).contains("as it was until"), h.history().label(h.paths.get(0)));
+        h.choose(0);
+
+        assertEquals(repaired, route.getMembers());
+        assertTrue(h.journal().isFinished());
+    }
+
+    /** The way was deleted and drawn again: another way lies where it was. */
+    @Test
+    void aWayThatWasDrawnAgainIsFoundByItsOldLine() throws Exception {
+        helperAtGap(SHARED);
+        Way old = repaired.get(SHARED).getWay();
+        List<Node> nodes = old.getNodes();
+        Way again = new Way();
+        again.setKeys(old.getKeys());
+        List<Relation> others = old.referrers(Relation.class).toList();
+        others.forEach(r -> r.removeMembersFor(old));
+        data.removePrimitive(old);
+        again.setNodes(nodes);
+        data.addPrimitive(again);
+        walk();
+        h.choose(0);
+
+        List<RelationMember> expected = new ArrayList<>(repaired);
+        expected.set(SHARED, member("", again));
+        assertEquals(expected, route.getMembers());
+    }
+
+    @Test
+    void theMapperCanChooseTheRoadsThatAreThereNow() throws Exception {
+        helperAtGap(SHARED);
+        walk();
+        List<RelationMember> before = route.getMembers();
+        h.press('N');
+
+        assertEquals(before, route.getMembers());
+        assertNull(h.question);
+        assertEquals(1, h.gaps);
+    }
+
+    @Test
+    void withoutAnAnswerOfTheServerTheHelperGoesOn() throws Exception {
+        helperAtGap(SHARED).isBroken = true;
+        walk();
+
+        assertNull(h.question);
+        assertEquals(1, h.gaps);
+        assertTrue(h.journal().text().contains("no answer"), h.journal().text());
+    }
+
+    /** Lets the helper come to a gap in a route that was quite different before. */
+    private void walkToGapInMovedRoute() throws Exception {
+        helperAtGap(SHARED);
+        List<RelationMember> other = repaired.subList(SHARED, SHARED + 2);
+        OldVersions moved = new OldVersions();
+        moved.add(1, OLD, other);
+        moved.add(2, NEWER, route.getMembers());
+        h.source = moved;
+        walk();
+        assertNull(h.question);
+    }
+
+    private Optional<ChoiceOption> asItWasBefore() {
+        return h.choicesOfMode().stream().filter(o -> o.key() == HistoryProposals.KEY).findFirst();
+    }
+
+    /** What the route was before is not put first if most of it is different now. */
+    @Test
+    void anOldVersionOfARouteThatWasMovedIsOnlyAChoice() throws Exception {
+        walkToGapInMovedRoute();
+        asItWasBefore().orElseThrow().onSelect().run();
+        assertTrue(h.question.contains("moved on purpose"), h.question);
+        h.choose(0);
+        assertEquals(repaired, route.getMembers());
+    }
+
+    /** After "Way back" and "Cancel", for instance. */
+    @Test
+    void theOldVersionIsStillAChoiceWhenTheHelperComesToTheGapAgain() throws Exception {
+        walkToGapInMovedRoute();
+        assertTrue(asItWasBefore().isPresent());
+        h.callNextWay(h.currentIndex);
+
+        assertTrue(asItWasBefore().isPresent());
+    }
+
+    @Test
+    void theOldVersionIsNoChoiceAtTheNextGap() throws Exception {
+        walkToGapInMovedRoute();
+        h.history().askAtGap(repaired.get(SHARED + 1).getWay(), null, List.of(), () -> { });
+
+        assertTrue(asItWasBefore().isEmpty());
+    }
+
+    @Test
+    void theOldVersionIsAskedForWhereNoRoadGoesOn() throws Exception {
+        walkToGapInMovedRoute();
+        Way last = h.members.get(h.currentIndex).getWay();
+        for (Node end : List.of(last.firstNode(), last.lastNode())) {
+            end.getParentWays().forEach(w -> h.isWaythere.put(w, 1));
+        }
+        h.findNextWayAfterDownload(last, last.firstNode(), last.lastNode());
+        assertTrue(h.question != null && h.question.contains("moved on purpose"), h.question);
+        int index = h.currentIndex;
+        h.press('N');
+        assertNull(h.question);
+        h.findNextWayAfterDownload(last, last.firstNode(), last.lastNode());
+
+        assertTrue(h.currentIndex > index, "the helper goes on");
+    }
+
+    @Test
+    void anOldWayAgainstAOnewayStreetIsToldWhereTheDirectionsPart() throws Exception {
+        for (int gone : new int[] {44, FIRST_THERE + 1, LAST_BACK - 1}) {
+            helperAtGap(gone);
+            RelationMember old = repaired.get(gone);
+            String before = old.getWay().get("oneway");
+            old.getWay().put("oneway", "forward".equals(old.getRole()) ? "-1" : "yes");
+            old.getWay().put("oneway:bicycle", null);
+            h.currentIndex = gone < 50 ? 40 : 80;
+            walk();
+            assertTrue(h.question.contains("missing in the way"), h.question);
+            List<String> labels = h.paths.stream().map(h.history()::label).toList();
+            assertTrue(labels.get(labels.size() - 1).contains("against a oneway street"), labels.toString());
+            old.getWay().put("oneway", before);
+        }
+    }
+
+    @Test
+    void theOldWayComesFirstWhereTheDirectionsPart() throws Exception {
+        for (int gone : new int[] {44, FIRST_THERE + 1, LAST_BACK - 1}) {
+            List<RelationMember> members = new ArrayList<>(repaired);
+            helperAtGap(gone);
+            h.currentIndex = gone < 50 ? 40 : 80;
+            walk();
+            assertTrue(h.question.contains("missing in the way"), h.question);
+            assertTrue(h.history().label(h.paths.get(0)).contains("as it was until"), h.history().label(h.paths.get(0)));
+            h.choose(0);
+            assertEquals(members, route.getMembers(), "" + gone);
         }
     }
 }

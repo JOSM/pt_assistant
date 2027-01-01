@@ -9,6 +9,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -40,6 +41,8 @@ import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.WayBackFinder.Piece;
 import org.openstreetmap.josm.plugins.pt_assistant.data.DirectionSorter;
+import org.openstreetmap.josm.plugins.pt_assistant.data.OsmServerHistory;
+import org.openstreetmap.josm.plugins.pt_assistant.data.RouteHistory;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Step;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.DrivingSide;
@@ -76,6 +79,9 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     /** The way back that was added last. */
     private Added added;
     private DirectionTidier tidier;
+    private HistoryProposals history;
+    /** Shows how the route was before, where it changed a lot since; or null. */
+    private Runnable older;
     HashMap<Node, Integer> isThere = new HashMap<>();
     HashMap<Way, Integer> isWaythere = new HashMap<>();
     List<WayConnectionType> links;
@@ -375,6 +381,12 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
         } else if (parentWays.size() > 1) {
             super.nextIndex = false;
             displayFixVariants(parentWays);
+        } else if (older != null) {
+            // no road goes on here: there are no choices to show it with
+            super.nextIndex = false;
+            Runnable show = older;
+            older = null;
+            show.run();
         } else {
             super.nextIndex = true;
             if (super.currentIndex >= super.members.size() - 1) {
@@ -924,9 +936,69 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
     @Override
     List<ChoiceOption> choicesOfMode() {
         mapKeyActions().remove(WayBack.KEY);
+        mapKeyActions().remove(HistoryProposals.KEY);
+        List<ChoiceOption> choices = new ArrayList<>();
         WayBack.Stretch there = stretch();
-        return there == null ? List.of() : List.of(new ChoiceOption(WayBack.KEY, tr("Way back"), null,
-            () -> new WayBack(this, there, () -> callNextWay(super.currentIndex)).propose()));
+        if (there != null) {
+            choices.add(new ChoiceOption(WayBack.KEY, tr("Way back"), null,
+                () -> new WayBack(this, there, () -> callNextWay(super.currentIndex)).propose()));
+        }
+        if (older != null) {
+            choices.add(new ChoiceOption(HistoryProposals.KEY, tr("As it was before"), null, older));
+            older = null;
+        }
+        return choices;
+    }
+
+    // ------------------------------------------------------------------ how the route was before
+
+    /** Returns what proposes the ways that the route had before. */
+    HistoryProposals history() {
+        if (history == null) {
+            history = new HistoryProposals(this, historySource());
+        }
+        return history;
+    }
+
+    /** Returns where old versions come from. */
+    RouteHistory.Source historySource() {
+        return new OsmServerHistory();
+    }
+
+    /** At the next choice the mapper can also see how the route was before; null for not. */
+    void offerOlder(Runnable show) {
+        older = show;
+    }
+
+    @Override
+    void findNextWayBeforeDownload(Way way, Node node) {
+        history().askAtGap(way, super.wayToReachAfterGap, List.of(node), () -> super.findNextWayBeforeDownload(way, node));
+    }
+
+    @Override
+    void findNextWayBeforeDownload(Way way, Node node1, Node node2) {
+        history().askAtGap(way, super.wayToReachAfterGap, List.of(node1, node2),
+            () -> super.findNextWayBeforeDownload(way, node1, node2));
+    }
+
+    /** Puts ways in the gap after the current member, and goes on after them. */
+    void fillFromHistory(List<Piece> path) {
+        Command last = UndoRedoHandler.getInstance().getLastCommand();
+        Map<Way, Set<Node>> places = new LinkedHashMap<>();
+        path.forEach(p -> WayBack.addPlaces(places, p));
+        Map<Way, List<Way>> parts = WayBack.split(this, places, () -> tr("the route only uses a part of it"));
+        if (parts == null) {
+            WayBack.undoFailedSplit(this, last, super.currentWay, this::pause);
+            return;
+        }
+        List<Way> ways = path.stream().flatMap(p -> WayBack.steps(p, parts).stream()).map(Step::way).toList();
+        Node end = path.get(path.size() - 1).to();
+        because(HelperJournal.BY_MAPPER);
+        noteAdded(ways);
+        because(null);
+        replace(super.currentIndex + 1, 0, withoutRole(ways), end);
+        added = null;
+        goOnFrom(end);
     }
 
     @Override
@@ -1020,7 +1092,7 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
             area.enlargeBoundingBoxLogarithmically();
             MainApplication.getMap().mapView.zoomTo(area);
         }
-        shown.ask(question, SolutionComparison.variants(paths.stream().map(WayBack::label).toList(), chosen), actions, journal());
+        shown.ask(question, SolutionComparison.variants(paths.stream().map(history()::label).toList(), chosen), actions, journal());
         super.choiceKeys = shown.keys();
         super.temporaryLayer = shown.layer();
     }
@@ -1225,6 +1297,8 @@ public class PersonalTransportMendRelationAction extends PublicTransportMendRela
 
     public void updateStates() {
         questions().newWalk();
+        history = null;
+        older = null;
         tidier().newWalk();
         added = null;
         super.downloadCounter = 0;

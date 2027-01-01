@@ -4,16 +4,21 @@ package org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.PriorityQueue;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 
+import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
@@ -34,6 +39,8 @@ final class WayBackFinder {
     private static final double IN_ROUTE = 0.2;
     /** Which part of a proposal has to be on other ways than those before it. */
     private static final double NEW_PART = 0.3;
+    /** How far from an old line of the route a way can be to be the same one. */
+    private static final double SAME_LINE_METRES = 12;
 
     /**
      * A part of a way that is taken in one direction.
@@ -70,6 +77,10 @@ final class WayBackFinder {
     private final Set<Way> strays;
     private final Set<Node> targets;
     private final Set<Node> passed = new LinkedHashSet<>();
+    /** Old lines of the route that the paths have to follow; null if they can go anywhere. */
+    private List<List<LatLon>> lines;
+    private final Map<Node, Double> offLine = new HashMap<>();
+    private boolean isAnyDirection;
 
     /**
      * Prepares a search.
@@ -84,6 +95,32 @@ final class WayBackFinder {
         this.excluded = new HashSet<>(excluded);
         this.strays = new HashSet<>(strays);
         this.targets = new HashSet<>(targets);
+    }
+
+    /** Returns a search for the same that follows old lines of the route. */
+    WayBackFinder along(List<List<LatLon>> oldLines) {
+        WayBackFinder along = new WayBackFinder(route, excluded, strays, targets);
+        along.lines = oldLines;
+        along.isAnyDirection = isAnyDirection;
+        return along;
+    }
+
+    /** Returns a search for the same that also goes against oneway streets. */
+    WayBackFinder againstOneways() {
+        WayBackFinder any = new WayBackFinder(route, excluded, strays, targets);
+        any.isAnyDirection = true;
+        return any;
+    }
+
+    /** Returns how far a node is from the old lines, in metres. */
+    private double offLine(Node node) {
+        return offLine.computeIfAbsent(node, n -> lines.stream().flatMapToDouble(line -> IntStream.range(1, line.size())
+            .mapToDouble(i -> GeometryUtils.segmentMetres(n.getCoor(), line.get(i - 1), line.get(i)))).min()
+            .orElse(Double.MAX_VALUE));
+    }
+
+    private boolean isOnLine(Piece piece) {
+        return lines == null || piece.nodes().stream().allMatch(n -> n.isLatLonKnown() && offLine(n) <= SAME_LINE_METRES);
     }
 
     /** Returns whether a way back can end here. */
@@ -110,11 +147,12 @@ final class WayBackFinder {
                     && PublicTransportMendRelationAction.violatedRestriction(route, way, before.way(), from) != null)) {
                 continue;
             }
-            int oneway = RouteUtils.isOnewayForBicycles(way);
+            int oneway = isAnyDirection ? 0 : RouteUtils.isOnewayForBicycles(way);
             int at = way.getNodes().indexOf(from);
             for (int step : new int[] {1, -1}) {
                 Piece piece = oneway == -step ? null : follow(way, at, step);
-                if (piece != null && (before == null || !piece.nodes().get(1).equals(before.nodes().get(before.nodes().size() - 2)))) {
+                if (piece != null && isOnLine(piece)
+                        && (before == null || !piece.nodes().get(1).equals(before.nodes().get(before.nodes().size() - 2)))) {
                     pieces.add(piece);
                 }
             }
@@ -153,13 +191,13 @@ final class WayBackFinder {
     }
 
     /** Returns whether a way can be proposed: the mapper can still choose others. */
-    private static boolean isProposable(Way way) {
+    private boolean isProposable(Way way) {
         if (way.hasTag("bicycle", "no", "use_sidepath", "dismount", "private")) {
             return false;
         }
         boolean allowed = way.hasTag("bicycle", "yes", "designated", "permissive");
         return allowed || !(way.hasTag("access", "no", "private")
-            || way.hasTag("highway", "footway", "pedestrian", "trunk", "trunk_link"));
+            || (lines == null && way.hasTag("highway", "footway", "pedestrian", "trunk", "trunk_link")));
     }
 
     /**
@@ -245,7 +283,9 @@ final class WayBackFinder {
         for (Piece piece : goOn(from, before == null ? null : before.piece())) {
             if (isProposable(piece.way())) {
                 double weight = (used.contains(piece.way()) ? USED_BEFORE : 1) * (isCycleway(piece.way()) ? CYCLEWAY : 1)
-                    * (strays.contains(piece.way()) ? IN_ROUTE : 1);
+                    * (strays.contains(piece.way()) ? IN_ROUTE : 1)
+                    // of two ways next to each other, the one on the line
+                    * (lines == null ? 1 : 1 + piece.nodes().stream().mapToDouble(this::offLine).average().orElse(0));
                 queue.add(new Reached(piece, before, (before == null ? 0 : before.cost()) + piece.length() * weight));
             }
         }
