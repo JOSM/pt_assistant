@@ -156,6 +156,17 @@ class RoadTypeTestTest {
     }
 
     @Test
+    void testTheTagOfTheVehicleItselfCountsFirst() {
+        List<Integer> wrong = List.of(PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE);
+        assertEquals(List.of(), codes("coach", "highway", "residential", "coach", "yes", "bus", "no"));
+        assertEquals(wrong, codes("coach", "highway", "residential", "bus", "no"));
+        assertEquals(wrong, codes("bus", "highway", "residential", "coach", "yes", "bus", "no"));
+        assertEquals(wrong, codes("trolleybus", "highway", "residential", "trolleybus", "no", "bus", "yes"));
+        assertEquals(List.of(), codes("trolleybus", "highway", "residential", "trolleybus", "yes", "psv", "no"));
+        assertEquals(List.of(), codes("share_taxi", "highway", "service", "access", "no", "psv", "yes"));
+    }
+
+    @Test
     void testOnlyARoadThatIsBeingBuiltIsUnderConstruction() {
         List<Integer> building = List.of(PTAssistantValidatorTest.ERROR_CODE_CONSTRUCTION);
         assertEquals(building, codes("bus", "highway", "construction", "construction", "primary"));

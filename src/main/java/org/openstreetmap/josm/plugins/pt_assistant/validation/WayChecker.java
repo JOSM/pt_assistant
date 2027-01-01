@@ -51,8 +51,7 @@ public class WayChecker extends Checker {
 
                 boolean isUnderConstruction = WayUtils.isUnderConstruction(way);
                 boolean isCorrectRoadType = onRails ? RouteUtils.isTrackForMode(relation.get(RouteUtils.TAG_ROUTE), way)
-                    : RouteUtils.isWaySuitableForBuses(way)
-                        && !(relation.hasTag(RouteUtils.TAG_ROUTE, "trolleybus") && way.hasTag("trolleybus", "no"));
+                    : WayUtils.isSuitableFor(way, RouteUtils.vehicles(relation.get(RouteUtils.TAG_ROUTE)));
 
                 if (!isCorrectRoadType && !isUnderConstruction) {
 

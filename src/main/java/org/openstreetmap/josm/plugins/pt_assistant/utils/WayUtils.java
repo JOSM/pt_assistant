@@ -144,13 +144,14 @@ public final class WayUtils {
     }
 
     /**
-     * Returns what the tags for buses, or else the ones for all public service vehicles, say about the way.
+     * Returns what the tags for these vehicles say about the way; the first one that is there counts.
      *
      * @param way the way
-     * @return whether buses may use it, null if they do not say
+     * @param vehicles the keys of the vehicles, the most specific first
+     * @return whether they may use it, null if the tags do not say
      */
-    private static Boolean busAccess(Way way) {
-        for (String vehicle : List.of("bus", "psv")) {
+    private static Boolean access(Way way, List<String> vehicles) {
+        for (String vehicle : vehicles) {
             if (allows(way, vehicle)) {
                 return Boolean.TRUE;
             }
@@ -206,12 +207,23 @@ public final class WayUtils {
     }
 
     public static boolean isSuitableForBuses(Way way) {
+        return isSuitableFor(way, List.of("bus", "psv"));
+    }
+
+    /**
+     * Returns whether vehicles of public transport can use a way as a road.
+     *
+     * @param way the way
+     * @param vehicles the keys of the vehicles, the most specific first, as {@link RouteUtils#vehicles} gives them
+     * @return whether they can
+     */
+    public static boolean isSuitableFor(Way way, List<String> vehicles) {
         if (way == null) {
             return false;
         }
-        Boolean buses = way.hasKey("highway") ? busAccess(way) : null;
-        if (buses != null) {
-            return buses;
+        Boolean access = way.hasKey("highway") ? access(way, vehicles) : null;
+        if (access != null) {
+            return access;
         }
         if (way.hasTag("access", "no") && !isOpenToBusesAsMotorVehicles(way)) {
             return false;

@@ -176,13 +176,14 @@ public final class StopToWayAssigner {
             closestStopPosition(stop).ifPresent(stopPositions::add);
         }
         return (assigned != null && stopPositions.stream().anyMatch(assigned::containsNode))
-            || (stop.getPlatform() != null && outline(stop.getPlatform()).anyMatch(this::isNearWay));
+            || Stream.of(stop.getPlatform(), stop.getStopPosition()).filter(Objects::nonNull)
+                .flatMap(StopToWayAssigner::outline).anyMatch(this::isNearWay);
     }
 
     /**
      * Returns the places that tell where an object is: itself, its nodes, or those of its members.
      *
-     * @param p a platform
+     * @param p a platform or a stop_position
      * @return the places
      */
     private static Stream<LatLon> outline(OsmPrimitive p) {

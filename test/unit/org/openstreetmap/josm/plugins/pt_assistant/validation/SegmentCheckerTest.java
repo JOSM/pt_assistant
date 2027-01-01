@@ -217,10 +217,13 @@ class SegmentCheckerTest {
         Relation route = new Relation();
         route.put("type", "route");
         route.put("route", "bus");
-        for (Node stop : List.of(near, far)) {
-            stop.put("public_transport", "platform");
-            stop.put("name", stop == near ? "Near" : "Far");
-            route.addMember(new RelationMember("platform", stop));
+        // without a platform, the place of the stop_position counts
+        Node besideRoad = new Node(new LatLon(50.00005, 4.007));
+        for (Node stop : List.of(near, far, besideRoad)) {
+            String kind = stop == besideRoad ? "stop_position" : "platform";
+            stop.put("public_transport", kind);
+            stop.put("name", stop == near ? "Near" : stop == far ? "Far" : "Beside");
+            route.addMember(new RelationMember(stop == besideRoad ? "stop" : kind, stop));
         }
         route.addMember(new RelationMember("", road));
         data.addPrimitiveRecursive(route);
