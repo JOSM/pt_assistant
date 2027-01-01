@@ -8,7 +8,6 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
 
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
@@ -164,16 +163,6 @@ final class RouteMasterChecker {
 
     /** Returns the values of a tag, without differences in case and spaces. */
     private static Set<String> values(Relation relation, String key) {
-        Set<String> values = new LinkedHashSet<>();
-        String value = relation.get(key);
-        if (value != null) {
-            for (String part : value.split("ref".equals(key) ? RouteUtils.REF_SEPARATORS : ";")) {
-                String normalized = part.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
-                if (!normalized.isEmpty()) {
-                    values.add(normalized);
-                }
-            }
-        }
-        return values;
+        return RouteUtils.listValues(relation.get(key), "ref".equals(key) ? RouteUtils.REF_SEPARATORS : ";");
     }
 }

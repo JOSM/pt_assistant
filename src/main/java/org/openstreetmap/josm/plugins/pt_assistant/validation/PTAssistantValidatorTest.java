@@ -515,9 +515,10 @@ public class PTAssistantValidatorTest extends Test {
 
         List<Command> commands = new ArrayList<>();
 
-        List<Way> closedRoads = testError.getCode() != ERROR_CODE_ROAD_TYPE
-            || RouteUtils.isRailRoute((Relation) testError.getPrimitives().iterator().next()) ? List.of() : BusAccessFix.closedRoads(
-            testError.getHighlighted().stream().filter(Way.class::isInstance).map(Way.class::cast).toList());
+        List<Way> closedRoads = testError.getCode() == ERROR_CODE_ROAD_TYPE
+            && testError.getPrimitives().iterator().next() instanceof Relation route && !RouteUtils.isRailRoute(route)
+            ? BusAccessFix.closedRoads(testError.getHighlighted().stream().filter(Way.class::isInstance).map(Way.class::cast).toList(),
+                List.of(route)) : List.of();
         if (!closedRoads.isEmpty()) {
             // the route is right: it is the road that needs a tag
             BusAccessFix.ask((Relation) testError.getPrimitives().iterator().next(), closedRoads, null);

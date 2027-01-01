@@ -47,21 +47,22 @@ public final class BusAccessQuestion {
      *
      * @param roads the roads the question is about
      * @param all these and the others that are closed to buses in the same way in the routes concerned
+     * @param keys the tags to choose from, each of them opens the roads
      * @return takes the question off the map without an answer
      */
-    public static Runnable show(Collection<Way> roads, Collection<Way> all, Answers answers) {
+    public static Runnable show(Collection<Way> roads, Collection<Way> all, List<String> keys, Answers answers) {
         List<ProposalLines.OnRoad> drawn = List.of(new ProposalLines.OnRoad('?', ColorPalette.ORANGE,
             roads.stream().map(Way::getNodes).toList()));
         AutoScaleAction.zoomTo(roads);
         boolean numeric = PTAssistantPluginPreferences.NUMERICAL_OPTIONS.get();
         SolutionComparison shown = SolutionComparison.open(MendRelationOverlay.stopWayLayer(drawn, () -> null));
         List<ChoiceOption> choices = new ArrayList<>();
-        for (String key : List.of("bus", "psv")) {
+        for (String key : keys) {
             choices.add(option(numeric, choices.size(), trn("Add {1} to this road", "Add {1} to these {0} roads",
                 roads.size(), roads.size(), key + "=yes"), answers, () -> answers.tag().add(roads, key)));
         }
         if (all.size() > roads.size()) {
-            for (String key : List.of("bus", "psv")) {
+            for (String key : keys) {
                 choices.add(option(numeric, choices.size(), trn("Add {1} to the {0} road of the route with access=no",
                     "Add {1} to all {0} roads of the route with access=no", all.size(), all.size(), key + "=yes"), answers,
                     () -> answers.tag().add(all, key)));

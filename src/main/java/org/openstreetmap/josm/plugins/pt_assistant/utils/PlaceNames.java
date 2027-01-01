@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
@@ -31,6 +32,11 @@ public final class PlaceNames {
     /** Abbreviations and what they stand for. */
     private static final Map<String, String> ABBREVIATIONS = Map.of("hbf", "hauptbahnhof", "bf", "bahnhof",
         "bhf", "bahnhof", "pl", "platz");
+
+    /** What tells the bays or platforms of one stop apart, at the end of its name: (6), Steig B, platform 3. */
+    private static final Pattern BAY = Pattern.compile(
+        "[\\s,-]*(\\(\\s*\\w{1,3}\\s*\\)|\\b(bussteig|steig|gleis|perron|quai|platform|bay|stand)\\s*\\w{1,3})\\s*$",
+        Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
 
     /** Only has static methods. */
     private PlaceNames() {
@@ -66,8 +72,20 @@ public final class PlaceNames {
     }
 
     /**
-     * Returns whether the names are alike, or have a word in common that says which place it is. One letter of it may
-     * differ. For the ends of a route, where the tag often has only the town or a part of the name of the stop.
+     * Returns whether two names are the same, whichever bay or platform of the stop they name.
+     *
+     * @param a a name
+     * @param b another name
+     * @return whether they are the name of one stop
+     */
+    public static boolean sameStop(String a, String b) {
+        return words(BAY.matcher(a).replaceFirst("")).equals(words(BAY.matcher(b).replaceFirst("")));
+    }
+
+    /**
+     * Returns whether the names are alike, one is contained in the other, or they have a word in common that says which
+     * place it is. One letter of it may differ. For the ends of a route, where the tag often has only the town or a part
+     * of the name of the stop.
      *
      * @param a a name
      * @param b another name
@@ -75,7 +93,10 @@ public final class PlaceNames {
      * @return whether they can be the same place
      */
     public static boolean similar(String a, String b, Set<String> shared) {
-        if (alike(a, b)) {
+        String joinedA = String.join(" ", words(a));
+        String joinedB = String.join(" ", words(b));
+        if (alike(a, b) || (Math.min(joinedA.length(), joinedB.length()) > SHORT_WORD
+                && (joinedA.contains(joinedB) || joinedB.contains(joinedA)))) {
             return true;
         }
         List<String> y = telling(b, shared);

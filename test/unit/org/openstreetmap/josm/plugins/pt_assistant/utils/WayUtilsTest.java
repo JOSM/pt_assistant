@@ -172,7 +172,8 @@ class WayUtilsTest {
         buswayTrackOneway.put("highway", "residential");
         buswayTrackOneway.put("oneway", "yes");
         buswayTrackOneway.put("busway", "track");
-        org.junit.jupiter.api.Assertions.assertEquals(0, RouteUtils.isOnewayForPublicTransport(buswayTrackOneway));
+        org.junit.jupiter.api.Assertions.assertEquals(1, RouteUtils.isOnewayForPublicTransport(buswayTrackOneway),
+            "only opposite_track says that buses go against the traffic");
 
         Way buswayNone = new Way();
         buswayNone.put("highway", "pedestrian");
@@ -240,6 +241,7 @@ class WayUtilsTest {
             assertEquals(1, RouteUtils.isOnewayForPublicTransport(way("highway", "primary", "oneway", "yes", key, "lane")));
             assertEquals(0, RouteUtils.isOnewayForPublicTransport(
                 way("highway", "primary", "oneway", "yes", key, "opposite_lane")));
+            assertEquals(1, RouteUtils.isOnewayForPublicTransport(way("highway", "primary", "oneway", "yes", key, "track")));
         }
     }
 

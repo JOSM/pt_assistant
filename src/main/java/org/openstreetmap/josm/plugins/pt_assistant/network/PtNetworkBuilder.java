@@ -28,6 +28,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsFeedTags;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantPaintVisitor;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.TrafficSide;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
@@ -383,7 +384,7 @@ final class PtNetworkBuilder {
         List<TripWay> ways = trip.mutableWays();
         Node position = stop.stopPosition();
         LatLon at = stop.platform() == null ? null : center(stop.platform());
-        boolean road = !trip.relation().hasTag("route", "tram", "train", "subway", "light_rail", "monorail");
+        boolean road = !RouteUtils.isRailRoute(trip.relation());
         // looked up once for the stop, and only if a way is near: it takes longer than the rest
         Boolean rightHand = null;
         Map<Integer, Spot> found = new HashMap<>();

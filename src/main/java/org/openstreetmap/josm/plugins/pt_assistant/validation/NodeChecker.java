@@ -6,7 +6,6 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -15,7 +14,6 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import javax.swing.JOptionPane;
@@ -214,9 +212,12 @@ public class NodeChecker extends Checker {
             withoutRoute.removeAll(names);
         }
         if (!missing.isEmpty()) {
-            errors.add(routeRefError(primitive, marktr("Not in {0}: {1}"), routeRef, String.join(", ", missing)));
-        } else if (!withoutRoute.isEmpty()) {
-            errors.add(routeRefError(primitive, marktr("In {0}, but the stop is not in such a route: {1}"), routeRef,
+            errors.add(routeRefError(primitive, marktr("These lines stop here, but are not in route_ref={0}: {1}"), routeRef,
+                String.join(", ", missing)));
+        }
+        if (!withoutRoute.isEmpty()) {
+            errors.add(routeRefError(primitive,
+                marktr("These lines are in route_ref={0}, but no route of them has this stop: {1}"), routeRef,
                 String.join(", ", withoutRoute)));
         }
     }
@@ -248,9 +249,7 @@ public class NodeChecker extends Checker {
      * @return the lines in it
      */
     private static Set<String> lines(String ref) {
-        return ref == null ? Set.of() : Arrays.stream(ref.replaceAll("\\([^)]*\\)", "").split(RouteUtils.REF_SEPARATORS))
-            .map(line -> line.replaceAll("\\s+", "").toUpperCase(Locale.ROOT)).filter(line -> !line.isEmpty())
-            .collect(Collectors.toCollection(LinkedHashSet::new));
+        return RouteUtils.listValues(ref == null ? null : ref.replaceAll("\\([^)]*\\)", ""), RouteUtils.REF_SEPARATORS);
     }
 
     /**

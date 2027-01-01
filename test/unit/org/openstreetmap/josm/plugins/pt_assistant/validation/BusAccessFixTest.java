@@ -53,15 +53,36 @@ class BusAccessFixTest {
         return route;
     }
 
+    private static boolean isClosed(Way way) {
+        return WayUtils.isClosedByAccessOnly(way, List.of("bus", "psv"));
+    }
+
+    @Test
+    void aShareTaxiNeedsAnotherTagThanABus() {
+        Way closed = road("highway", "residential", "access", "no");
+        Relation route = route(closed);
+        route.put("route", "share_taxi");
+        assertEquals(List.of("share_taxi", "psv"), BusAccessFix.keys(List.of(route)));
+        assertEquals(List.of("psv"), BusAccessFix.keys(List.of(route, route(closed))), "what suits both");
+        for (String key : BusAccessFix.keys(List.of(route))) {
+            assertEquals(BusAccessFix.description(route), List.copyOf(RouteErrorReevaluator.roadTypeErrors(route)).get(0).getDescription());
+            BusAccessFix.tag(List.of(closed), key, List.of(route));
+            assertEquals(List.of(), List.copyOf(RouteErrorReevaluator.roadTypeErrors(route)), key);
+            UndoRedoHandler.getInstance().undo();
+        }
+        closed.put("bus", "yes");
+        assertEquals(List.of(closed), BusAccessFix.closedRoads(route), "that is for buses only");
+    }
+
     @Test
     void onlyRoadsThatNothingElseClosesAreAskedAbout() {
-        assertTrue(WayUtils.isClosedToBusesByAccessOnly(road("highway", "residential", "access", "no")));
-        assertFalse(WayUtils.isClosedToBusesByAccessOnly(road("highway", "residential")));
-        assertFalse(WayUtils.isClosedToBusesByAccessOnly(road("highway", "residential", "access", "no", "bus", "yes")));
-        assertFalse(WayUtils.isClosedToBusesByAccessOnly(road("highway", "residential", "access", "no", "motor_vehicle", "yes")));
-        assertFalse(WayUtils.isClosedToBusesByAccessOnly(road("highway", "residential", "access", "no", "bus", "no")), "meant");
-        assertFalse(WayUtils.isClosedToBusesByAccessOnly(road("highway", "residential", "access", "no", "psv", "no")), "meant");
-        assertFalse(WayUtils.isClosedToBusesByAccessOnly(road("highway", "footway", "access", "no")), "no road for a bus");
+        assertTrue(isClosed(road("highway", "residential", "access", "no")));
+        assertFalse(isClosed(road("highway", "residential")));
+        assertFalse(isClosed(road("highway", "residential", "access", "no", "bus", "yes")));
+        assertFalse(isClosed(road("highway", "residential", "access", "no", "motor_vehicle", "yes")));
+        assertFalse(isClosed(road("highway", "residential", "access", "no", "bus", "no")), "meant");
+        assertFalse(isClosed(road("highway", "residential", "access", "no", "psv", "no")), "meant");
+        assertFalse(isClosed(road("highway", "footway", "access", "no")), "no road for a bus");
     }
 
     @Test
@@ -74,10 +95,10 @@ class BusAccessFixTest {
             List<TestError> errors = List.copyOf(RouteErrorReevaluator.roadTypeErrors(route));
             assertEquals(2, errors.size());
             assertEquals(errors.get(0).getMessage(), errors.get(1).getMessage());
-            assertEquals(BusAccessFix.description(), errors.get(0).getDescription());
+            assertEquals(BusAccessFix.description(route), errors.get(0).getDescription());
             assertNull(errors.get(1).getDescription());
 
-            BusAccessFix.tag(List.of(closed, footway), key);
+            BusAccessFix.tag(List.of(closed, footway), key, List.of(route));
 
             assertEquals("yes", closed.get(key));
             assertEquals("no", closed.get("access"), "the rest stays as it was mapped");

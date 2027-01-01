@@ -3837,7 +3837,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         try {
             for (Way way : sequence) {
                 if (!way.isFirstLastNode(exit) || !checkOneWaySatisfiability(way, exit)
-                        || (RouteUtils.isBusRoute(relation) && !WayUtils.isSuitableForBuses(way))
+                        || (RouteUtils.isBusRoute(relation) && !isWaySuitableForMode(relation, way))
                         || isRestricted(way, previous, exit)) {
                     return false;
                 }
@@ -4067,8 +4067,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         candidateEntries.putAll(entries);
         try {
             List<Way> ranked = BusRouteChoiceRanking.rank(entries.keySet(), entries, previewSources, wayToReachAfterGap,
-                    way -> RouteUtils.isBusRoute(relation) ? WayUtils.isSuitableForBuses(way)
-                            : isWaySuitableForOtherModes(way),
+                    this::isWaySuitable,
                     (from, to, via) -> !isRestricted(to, from, via),
                     way -> gpxGuide == null ? Double.NaN : gpxGuide.deviation(way, entries.get(way)),
                     way -> gpxGuide == null ? 0 : gpxGuide.travelDirection(way, entries.get(way)));
@@ -4133,13 +4132,8 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         // check mode of transport, also check if there is no loop
         Supplier<String> unsuitable = () -> tr("its tags do not allow a route=\"{0}\" on it", relation.get("route"));
-        if (RouteUtils.isBusRoute(relation)) {
-            parentWays.stream().filter(it -> !WayUtils.isSuitableForBuses(it)).forEach(it -> {
-                noteExcluded(way, it, unsuitable);
-                waysToBeRemoved.add(it);
-            });
-        } else if (RouteUtils.isPTRoute(relation)) {
-            parentWays.stream().filter(it -> !isWaySuitableForOtherModes(it)).forEach(it -> {
+        if (RouteUtils.isPTRoute(relation)) {
+            parentWays.stream().filter(it -> !isWaySuitable(it)).forEach(it -> {
                 noteExcluded(way, it, unsuitable);
                 waysToBeRemoved.add(it);
             });
@@ -4221,11 +4215,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         // check mode of transport, also check if there is no loop
         for (Way w : parentWays) {
-            if (RouteUtils.isBusRoute(relation)) {
-                if (!WayUtils.isSuitableForBuses(w)) {
-                    waysToBeRemoved.add(w);
-                }
-            } else if (RouteUtils.isPTRoute(relation) && !isWaySuitableForOtherModes(w)) {
+            if (RouteUtils.isPTRoute(relation) && !isWaySuitable(w)) {
                 waysToBeRemoved.add(w);
             }
 
@@ -4759,7 +4749,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         return null;
     }
 
-    boolean isWaySuitableForOtherModes(Way way) {
+    boolean isWaySuitable(Way way) {
         return isWaySuitableForMode(relation, way);
     }
 
@@ -5417,7 +5407,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         if (!bus && !bicycle) {
             return false;
         }
-        boolean suitable = bus ? WayUtils.isSuitableForBuses(w) : WayUtils.isSuitableForBicycle(w);
+        boolean suitable = bus ? isWaySuitable(w) : WayUtils.isSuitableForBicycle(w);
         if (!WayUtils.isOneWay(w) || w.firstNode().equals(nod)) {
             return suitable;
         }

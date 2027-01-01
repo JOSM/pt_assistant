@@ -77,19 +77,15 @@ final class EndStopWayChecker {
         builder.message(atStart ? tr("PT: The way of the first stop is not in the route")
             : tr("PT: The way of the last stop is not in the route"));
         builder.primitives(List.of(relation));
-        builder.highlight(List.of(stopOf(stop), way));
+        builder.highlight(List.of(stop.getPlatformOrPosition(), way));
         TestError error = builder.build();
-        PLANS.put(error, new Plan(way, atStart, stopOf(stop)));
+        PLANS.put(error, new Plan(way, atStart, stop.getPlatformOrPosition()));
         errors.add(error);
-    }
-
-    private static OsmPrimitive stopOf(PTStop stop) {
-        return stop.getPlatform() != null ? stop.getPlatform() : stop.getStopPosition();
     }
 
     /** Returns the way to add for the stop, or null if the stop has none known or one of its ways is in the route. */
     static Way missingWay(Relation relation, PTStop stop, boolean atStart) {
-        if (stop == null || stopOf(stop) == null || stopOf(stop).getDataSet() != relation.getDataSet()) {
+        if (stop == null || stop.getPlatformOrPosition() == null || stop.getPlatformOrPosition().getDataSet() != relation.getDataSet()) {
             return null;
         }
         List<Way> inRoute = new ArrayList<>();
@@ -108,7 +104,7 @@ final class EndStopWayChecker {
         }
         StopAdjacency.Result found = position == null ? null : StopAdjacency.of(position);
         if (found == null || found.chosen().isEmpty()) {
-            found = StopAdjacency.of(stopOf(stop));
+            found = StopAdjacency.of(stop.getPlatformOrPosition());
         }
         if (found == null || found.chosen().isEmpty()) {
             return null;

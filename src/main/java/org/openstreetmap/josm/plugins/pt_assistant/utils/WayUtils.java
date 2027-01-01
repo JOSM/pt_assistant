@@ -175,7 +175,7 @@ public final class WayUtils {
 
     /** Returns whether the road has a bus lane or a bus track, on either side; a busway mapped as a way of its own does not count. */
     private static boolean hasBuswayTrackOrLane(Way way) {
-        return way.hasKey("highway") && Stream.of("busway", "busway:left", "busway:right", "busway:both")
+        return way.hasKey("highway") && RouteUtils.BUSWAY_KEYS.stream()
             .anyMatch(key -> way.hasTag(key, "lane", "opposite_lane", "track", "opposite_track"));
     }
 
@@ -192,18 +192,23 @@ public final class WayUtils {
     }
 
     /**
-     * Returns whether a road suits buses but for {@code access=no}, with nothing that says whether buses may pass.
-     * Such roads are often closed to general traffic without a thought for the bus. {@code bus=no} or
-     * {@code psv=no} is meant.
+     * Returns whether a road suits these vehicles but for {@code access=no}, with nothing that says whether they may
+     * pass. Such roads are often closed to general traffic without a thought for the bus. A {@code no} for the vehicles
+     * themselves, such as {@code bus=no}, is meant.
+     *
+     * @param way the way
+     * @param vehicles the keys of the vehicles, the most specific first, as {@link RouteUtils#vehicles} gives them
+     * @return whether only {@code access=no} closes it
      */
-    public static boolean isClosedToBusesByAccessOnly(Way way) {
-        if (way == null || !way.hasTag("access", "no") || forbidsBusAndPsv(way) || isSuitableForBuses(way)) {
+    public static boolean isClosedByAccessOnly(Way way, List<String> vehicles) {
+        if (way == null || !way.hasTag("access", "no") || vehicles.stream().anyMatch(v -> way.hasTag(v, "no"))
+                || isSuitableFor(way, vehicles)) {
             return false;
         }
         Way open = new Way();
         open.setKeys(way.getKeys());
         open.remove("access");
-        return isSuitableForBuses(open);
+        return isSuitableFor(open, vehicles);
     }
 
     public static boolean isSuitableForBuses(Way way) {

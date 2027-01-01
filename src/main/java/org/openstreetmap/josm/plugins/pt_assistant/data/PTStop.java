@@ -429,8 +429,17 @@ public class PTStop extends RelationMember implements ILatLon {
      */
     public static boolean isPTPlatform(RelationMember rm) {
         return rm.getMember().hasTag("highway", "bus_stop") || rm.getMember().hasTag("public_transport", "platform")
-                || rm.getMember().hasTag("highway", "platform") || rm.getMember().hasTag("railway", "platform")
+                || rm.getMember().hasTag("highway", "platform") || rm.getMember().hasTag("railway", "platform", "platform_edge")
                 || rm.getMember().hasTag("amenity", "bus_station");
+    }
+
+    /**
+     * Returns the object that stands for this stop: its platform if it has one, or else its stop_position.
+     *
+     * @return the object
+     */
+    public OsmPrimitive getPlatformOrPosition() {
+        return platform != null ? platform : stopPosition;
     }
 
     public RelationMember getPlatformRM() {

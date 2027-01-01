@@ -157,4 +157,70 @@ class RouteGapTest {
         route.put("from", "Aarschot");
         assertEquals(1, count(errors(), PTAssistantValidatorTest.ERROR_CODE_FROM_TO_ROUTE_TAG));
     }
+
+    @Test
+    void theEdgeOfAPlatformIsNoTrack() {
+        route.put("route", "train");
+        route.put("from", "Aarschot");
+        route.put("to", "Diest");
+        Node a = stop(node(4.0), "Aarschot");
+        Node b = node(4.01);
+        Way edge = way(node(4.0001), node(4.0005));
+        edge.remove("highway");
+        edge.put("railway", "platform_edge");
+        route.addMember(new RelationMember("platform", edge));
+        Node d = stop(node(4.02), "Diest");
+        for (Way track : List.of(way(a, b), way(b, d))) {
+            track.remove("highway");
+            track.put("railway", "rail");
+            ways(track);
+        }
+        assertEquals(List.of(), errors().stream().map(TestError::getMessage).toList());
+    }
+
+    @Test
+    void fromAndToCanBeSwapped() {
+        Node a = stop(node(4.0), "Aarschot");
+        Node d = stop(node(4.04), "Diest");
+        ways(way(a, d));
+        route.put("from", "Diest");
+        route.put("to", "Aarschot");
+        List<TestError> swapped = errors();
+        assertEquals(List.of("PT: The from and to tags of the route seem to be swapped"),
+            swapped.stream().map(TestError::getMessage).toList());
+        route.put("to", "Hasselt");
+        assertEquals(2, count(errors(), PTAssistantValidatorTest.ERROR_CODE_FROM_TO_ROUTE_TAG));
+    }
+
+    @Test
+    void theGapFixOnlyAddsARoadThatTheVehicleCanUse() {
+        Node b = node(4.01);
+        Node c = node(4.02);
+        Node a = node(4.0);
+        Node d = node(4.03);
+        ways(way(node(3.9), a), way(a, b), way(c, d), way(d, node(4.04)));
+        Way between = way(b, c);
+        for (String[] closed : List.of(new String[] {"coach", "coach", "no"}, new String[] {"share_taxi", "access", "no"})) {
+            route.put("route", closed[0]);
+            between.put(closed[1], closed[2]);
+            between.put("bus", "yes");
+            assertEquals(0, count(errors(), PTAssistantValidatorTest.ERROR_CODE_TRIVIAL_FIX), closed[0]);
+            between.remove(closed[1]);
+            assertEquals(1, count(errors(), PTAssistantValidatorTest.ERROR_CODE_TRIVIAL_FIX), closed[0]);
+        }
+    }
+
+    @Test
+    void anAreaWithoutItsOutlineIsNotReported() {
+        Relation area = new Relation();
+        area.put("type", "multipolygon");
+        area.put("public_transport", "platform");
+        Way outline = new Way(12345);
+        ds.addPrimitive(outline);
+        area.addMember(new RelationMember("outer", outline));
+        ds.addPrimitive(area);
+        route.addMember(new RelationMember("platform", area));
+        ways(way(node(4.0), node(4.01)));
+        assertEquals(0, count(errors(), PTAssistantValidatorTest.ERROR_CODE_STOP_NOT_SERVED));
+    }
 }

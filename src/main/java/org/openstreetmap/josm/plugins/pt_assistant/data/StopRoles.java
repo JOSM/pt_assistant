@@ -8,7 +8,6 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
-import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopUtils;
 
 /**
@@ -74,7 +73,7 @@ public final class StopRoles {
         if (kind == Kind.STOP_POSITION && role.startsWith("platform")) {
             return new RelationMember("stop" + role.substring("platform".length()), p);
         }
-        return kind == Kind.PLATFORM && role.startsWith("stop") && !isOnRoad(p)
+        return kind == Kind.PLATFORM && role.startsWith("stop") && !(p instanceof Node n && StopUtils.isOnRoad(n))
             ? new RelationMember("platform" + role.substring("stop".length()), p) : member;
     }
 
@@ -91,18 +90,8 @@ public final class StopRoles {
             return new RelationMember("stop", p);
         }
         // the ground of a bus station is no platform
-        return StopUtils.verifyStopAreaPlatform(p) && !isOnRoad(p) ? new RelationMember("platform", p) : member;
-    }
-
-    /**
-     * Returns whether a node is part of a way that vehicles of public transport use.
-     *
-     * @param p a stop
-     * @return whether it is such a node
-     */
-    private static boolean isOnRoad(OsmPrimitive p) {
-        return p instanceof Node n && n.getParentWays().stream().anyMatch(w ->
-            RouteUtils.isWaySuitableForPublicTransport(w) || RouteUtils.isFerryOrAerialway(w));
+        return StopUtils.verifyStopAreaPlatform(p) && !(p instanceof Node n && StopUtils.isOnRoad(n))
+            ? new RelationMember("platform", p) : member;
     }
 
     /** Returns whether the member counts as a stop when the stops of a route are numbered. */

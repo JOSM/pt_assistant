@@ -161,12 +161,16 @@ public final class StopToWayAssigner {
     }
 
     /**
-     * Returns whether a way of the route passes the stop: over its stop_position, or next to it.
+     * Returns whether a way of the route passes the stop: over its stop_position, or next to it. Of an area whose outline
+     * is not downloaded, that is not known.
      *
      * @param stop stop
-     * @return whether the stop is on one of the ways or within {@value #SERVED_METRES} m of it
+     * @return false if the stop is on none of the ways and farther than {@value #SERVED_METRES} m from all of them
      */
     public boolean isServed(PTStop stop) {
+        if (stop.getPlatform() instanceof Relation area && area.hasIncompleteMembers()) {
+            return true;
+        }
         Way assigned = get(stop);
         List<Node> stopPositions = new ArrayList<>(stopPositionsInArea(stop));
         if (stop.getStopPosition() != null) {

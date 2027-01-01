@@ -31,10 +31,26 @@ class PlaceNamesTest {
     @CsvSource({
         "Aarschot Station, Aarschot Markt, true",
         "Aarschott Markt, Station Aarschot, true",
+        "Rathaus, Rathausplatz, true",
+        "Bahnhof, Busbahnhof, true",
+        "Zoo, Zoologie, false",
         "Aarschot Station, Leuven Station, false",
         "Gent Zuid, Gent Dampoort, false"})
     void similarNeedsAWordThatTellsPlacesApart(String a, String b, boolean expected) {
         assertEquals(expected, PlaceNames.similar(a, b, Set.of("gent")));
         assertEquals(expected, PlaceNames.similar(b, a, Set.of("gent")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "Bahnhof (1), Bahnhof (6), true",
+        "'ZOB, Steig B', ZOB, true",
+        "Gare quai 3, gare, true",
+        "Bahnhof (Nord), Bahnhof, false",
+        "Platz 3, Platz 4, false",
+        "Bahnhof, Busbahnhof, false"})
+    void theBayDoesNotMakeItAnotherStop(String a, String b, boolean expected) {
+        assertEquals(expected, PlaceNames.sameStop(a, b));
+        assertEquals(expected, PlaceNames.sameStop(b, a));
     }
 }

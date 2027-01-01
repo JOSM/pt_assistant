@@ -833,7 +833,8 @@ public class SegmentChecker extends Checker {
             return null;
         }
         List<Way> closed = !RouteUtils.isBusRoute(segment.getRelation()) ? List.of()
-            : BusAccessFix.closedRoads(segment.getPTWays().stream().flatMap(way -> way.getWays().stream()).toList());
+            : BusAccessFix.closedRoads(segment.getPTWays().stream().flatMap(way -> way.getWays().stream()).toList(),
+                List.of(segment.getRelation()));
         if (closed.isEmpty()) {
             return fixRoute(testError);
         }

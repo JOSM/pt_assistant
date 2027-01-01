@@ -18,6 +18,7 @@ import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.StopWayFinder;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
 
 /**
@@ -51,7 +52,7 @@ public class WayChecker extends Checker {
 
                 boolean isUnderConstruction = WayUtils.isUnderConstruction(way);
                 boolean isCorrectRoadType = onRails ? RouteUtils.isTrackForMode(relation.get(RouteUtils.TAG_ROUTE), way)
-                    : WayUtils.isSuitableFor(way, RouteUtils.vehicles(relation.get(RouteUtils.TAG_ROUTE)));
+                    : StopWayFinder.isWaySuitableForMode(relation, way);
 
                 if (!isCorrectRoadType && !isUnderConstruction) {
 
@@ -61,8 +62,8 @@ public class WayChecker extends Checker {
                     highlighted.add(way);
                     TestError.Builder builder = TestError.builder(this.test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_ROAD_TYPE);
                     String message = tr("PT: Route type does not match the type of the road it passes on");
-                    if (!onRails && WayUtils.isClosedToBusesByAccessOnly(way)) {
-                        builder.message(message, BusAccessFix.description());
+                    if (!BusAccessFix.closedRoads(List.of(way), onRails ? List.of() : List.of(relation)).isEmpty()) {
+                        builder.message(message, BusAccessFix.description(relation));
                     } else {
                         builder.message(message);
                     }

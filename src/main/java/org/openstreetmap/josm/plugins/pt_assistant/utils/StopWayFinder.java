@@ -403,7 +403,7 @@ public final class StopWayFinder {
     /** Returns whether {@code way} can carry {@code mode}, a value of {@code route=*} (bus, tram, train, …). */
     public static boolean isWaySuitableForMode(String mode, Way way) {
         if (is(mode, "bus", "coach", "share_taxi")) {
-            return WayUtils.isSuitableForBuses(way);
+            return WayUtils.isSuitableFor(way, RouteUtils.vehicles(mode));
         }
         if (is(mode, "tram")) {
             return way.hasTag("railway", "tram") || way.hasTag("psv", "yes", "designated");
@@ -423,10 +423,7 @@ public final class StopWayFinder {
         }
         if (is(mode, "trolleybus")) {
             return !way.hasTag("trolleybus", "no")
-                && (WayUtils.isSuitableForBuses(way)
-                    || way.hasTag("trolley_wire", "yes")
-                    || way.hasTag("trolleybus", "yes", "designated")
-                    || way.hasTag("psv", "yes", "designated"));
+                && (WayUtils.isSuitableFor(way, RouteUtils.vehicles(mode)) || way.hasTag("trolley_wire", "yes"));
         }
         return false;
     }

@@ -3,7 +3,6 @@ package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
 import static org.openstreetmap.josm.tools.I18n.marktr;
 import static org.openstreetmap.josm.tools.I18n.tr;
-import static org.openstreetmap.josm.tools.I18n.trn;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -20,20 +19,17 @@ import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
-import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.StopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.GeometryUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PlaceNames;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 
 /**
- * Finds the tags and roles that PTv2 asks for and a route lacks: its version, its ends, whether it is a round trip, and
- * ways without a role.
+ * Finds the tags and roles that PTv2 asks for and a route lacks: its version, its ends, and whether it is a round trip.
+ * It also finds the ways that have a role they do not need.
  */
 final class PtV2TagChecker {
 
-    /** The key that tells how a route is mapped. */
-    private static final String VERSION = "public_transport:version";
     /** The key that tells whether a route ends where it starts. */
     private static final String ROUNDTRIP = "roundtrip";
     /** With fewer stops than this, a route that ends where it starts says nothing. */
@@ -53,11 +49,11 @@ final class PtV2TagChecker {
      * @return a warning if the route is mapped as in version 2, information if not; empty if it has a version
      */
     static List<TestError> checkVersion(Test test, Relation route) {
-        if (!RouteUtils.isPTRoute(route) || !route.hasTag("type", "route") || route.hasKey(VERSION)
+        if (!RouteUtils.isPTRoute(route) || !route.hasTag("type", "route") || route.hasKey(RouteUtils.PT_VERSION_TAG)
                 || route.hasTag("bus", "on_demand")) {
             return List.of();
         }
-        String description = tr("Without this tag, most checks are left out");
+        String description = marktr("Without this tag, most checks are left out");
         if (!isMappedForVersionTwo(test, route)) {
             return List.of(TestError.builder(test, Severity.OTHER, PTAssistantValidatorTest.ERROR_CODE_NO_VERSION)
                 .message(tr("PT: The route has no public_transport:version"), description)
@@ -65,7 +61,7 @@ final class PtV2TagChecker {
         }
         return List.of(TestError.builder(test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_NO_VERSION)
             .message(tr("PT: The route looks like version 2, but has no public_transport:version=2"), description)
-            .primitives(route).fix(() -> new ChangePropertyCommand(route, VERSION, "2")).build());
+            .primitives(route).fix(() -> new ChangePropertyCommand(route, RouteUtils.PT_VERSION_TAG, "2")).build());
     }
 
     /**
@@ -120,9 +116,7 @@ final class PtV2TagChecker {
             .map(RelationMember::getMember).distinct().toList();
         return ways.isEmpty() ? List.of() : List.of(
             TestError.builder(test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_WAY_ROLES)
-                .message(tr("PT: Ways of the route have a role"),
-                    trn("{0} way: in version 2, the order of the ways tells the direction",
-                        "{0} ways: in version 2, the order of the ways tells the direction", ways.size(), ways.size()))
+                .message(tr("PT: Ways of the route have a role"), marktr("In version 2, the order of the ways tells the direction"))
                 .primitives(route).highlight(ways).fix(() -> removeRoles(route)).build());
     }
 
@@ -181,15 +175,15 @@ final class PtV2TagChecker {
         if (manager.getPTStopCount() < STOPS_OF_A_ROUND_TRIP) {
             return;
         }
-        OsmPrimitive first = object(manager.getFirstStop());
-        OsmPrimitive last = object(manager.getLastStop());
+        OsmPrimitive first = manager.getFirstStop().getPlatformOrPosition();
+        OsmPrimitive last = manager.getLastStop().getPlatformOrPosition();
         LatLon start = GeometryUtils.primitiveCenter(first);
         LatLon end = GeometryUtils.primitiveCenter(last);
         if (start == null || end == null) {
             return;
         }
         boolean near = start.greatCircleDistance(end) <= SAME_STOP_METRES;
-        boolean sameName = PlaceNames.of(first).anyMatch(a -> PlaceNames.of(last).anyMatch(a::equalsIgnoreCase));
+        boolean sameName = PlaceNames.of(first).anyMatch(a -> PlaceNames.of(last).anyMatch(b -> PlaceNames.sameStop(a, b)));
         TestError.Builder builder = TestError.builder(test, Severity.OTHER, PTAssistantValidatorTest.ERROR_CODE_ROUNDTRIP)
             .primitives(route).highlight(first == last ? List.of(first) : List.of(first, last));
         if (!route.hasKey(ROUNDTRIP) && (first == last || (near && sameName))) {
@@ -198,15 +192,5 @@ final class PtV2TagChecker {
         } else if (route.hasTag(ROUNDTRIP, "yes") && !near) {
             errors.add(builder.message(tr("PT: The route has roundtrip=yes, but does not end where it starts")).build());
         }
-    }
-
-    /**
-     * Returns the object that stands for a stop: its platform if it has one.
-     *
-     * @param stop the stop
-     * @return the object
-     */
-    private static OsmPrimitive object(PTStop stop) {
-        return stop.getPlatform() != null ? stop.getPlatform() : stop.getStopPosition();
     }
 }

@@ -8,9 +8,11 @@ import static org.openstreetmap.josm.plugins.pt_assistant.data.PTStop.isPTPlatfo
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
-import java.util.stream.Stream;
+import java.util.stream.Collectors;
 
 import org.openstreetmap.josm.actions.relation.ExportRelationToGpxAction;
 import org.openstreetmap.josm.data.osm.Node;
@@ -31,11 +33,18 @@ import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
  */
 public final class RouteUtils {
 
-    private static final String PT_VERSION_TAG = "public_transport:version";
+    /** The key that tells how a route is mapped. */
+    public static final String PT_VERSION_TAG = "public_transport:version";
     public static final String TAG_ROUTE = "route";
     /** The values of {@code route} for public transport, which are also the keys that say what stops at a stop. */
     public static final List<String> PT_MODES = List.of("bus", "coach", "trolleybus", "share_taxi", "tram", "light_rail",
         "subway", "train", "monorail", "ferry", "funicular", "aerialway");
+
+    /** The values of {@code route} for vehicles that run on rails. */
+    public static final Set<String> RAIL_MODES = Set.of("tram", "light_rail", "subway", "train", "monorail");
+
+    /** The keys that tell of a lane or a track for buses. */
+    public static final List<String> BUSWAY_KEYS = List.of("busway", "busway:left", "busway:right", "busway:both");
 
     /** A regular expression for what stands between the lines in ref and route_ref. */
     public static final String REF_SEPARATORS = "[;,/|]";
@@ -166,8 +175,9 @@ public final class RouteUtils {
         }
 
         if (rm.getType().equals(OsmPrimitiveType.WAY)) {
-            return !(rm.getWay().hasTag("public_transport", "platform") || rm.getWay().hasTag("highway", "platform")
-                    || rm.getWay().hasTag("railway", "platform"));
+            // the role counts first: no vehicle goes over a platform
+            return !rm.getRole().startsWith("platform") && !rm.getWay().hasTag("public_transport", "platform")
+                && !rm.getWay().hasTag("highway", "platform") && !rm.getWay().hasTag("railway", "platform", "platform_edge");
         }
 
         Relation nestedRelation = rm.getRelation();
@@ -210,7 +220,7 @@ public final class RouteUtils {
         String mode = route == null || !route.hasKey(TAG_ROUTE) ? "bus" : route.get(TAG_ROUTE);
         boolean onRoads = ROAD_MODES.contains(mode);
         // a lane or track for buses against the traffic
-        if (onRoads && Stream.of("busway", "busway:left", "busway:right", "busway:both").map(way::get)
+        if (onRoads && BUSWAY_KEYS.stream().map(way::get)
                 .anyMatch(v -> v != null && v.startsWith("opposite"))) {
             return 0;
         }
@@ -221,9 +231,7 @@ public final class RouteUtils {
             }
         }
         if (onRoads) {
-            // a track beside the road can be used both ways, a lane only goes with the traffic
-            if (Stream.of("busway", "busway:left", "busway:right", "busway:both").anyMatch(k -> way.hasTag(k, "track"))
-                    || way.hasTag("trolley_wire", "backward")) {
+            if (way.hasTag("trolley_wire", "backward")) {
                 return 0;
             }
             for (String key : List.of("oneway:motor_vehicle", "oneway:vehicle")) {
@@ -242,6 +250,19 @@ public final class RouteUtils {
 
     /** The values of route for vehicles that use roads. */
     private static final Set<String> ROAD_MODES = Set.of("bus", "coach", "trolleybus", "share_taxi");
+
+    /**
+     * Returns the values of a tag that is a list, without differences in case and spaces.
+     *
+     * @param value the value of the tag, can be null
+     * @param separators a regular expression for what stands between them, such as {@link #REF_SEPARATORS}
+     * @return the values, in the order of the tag
+     */
+    public static Set<String> listValues(String value, String separators) {
+        return value == null ? Set.of() : Arrays.stream(value.split(separators))
+            .map(part -> part.replaceAll("\\s+", "").toUpperCase(Locale.ROOT)).filter(part -> !part.isEmpty())
+            .collect(Collectors.toCollection(LinkedHashSet::new));
+    }
 
     /**
      * Returns the direction that a oneway tag gives: 1 forward, -1 backward, 0 both; null if it does not say.
@@ -367,7 +388,7 @@ public final class RouteUtils {
      * @return whether they do
      */
     public static boolean isRailRoute(Relation r) {
-        return r.hasTag(TAG_ROUTE, "tram", "light_rail", "subway", "train", "monorail");
+        return r.hasTag(TAG_ROUTE, RAIL_MODES);
     }
 
     /**

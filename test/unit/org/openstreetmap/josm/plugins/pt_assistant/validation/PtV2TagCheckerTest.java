@@ -5,9 +5,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.openstreetmap.josm.command.Command;
 import org.openstreetmap.josm.data.coor.LatLon;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.Node;
@@ -51,9 +53,17 @@ class PtV2TagCheckerTest {
         ds.addPrimitive(route);
     }
 
-    private static void fix(TestError error) {
+    /** Fixes the error, and tries on the way that undo puts everything back. */
+    private void fix(TestError error) {
         assertTrue(error.isFixable());
-        error.getFix().executeCommand();
+        Map<String, String> tags = route.getKeys();
+        List<RelationMember> members = route.getMembers();
+        Command command = error.getFix();
+        command.executeCommand();
+        command.undoCommand();
+        assertEquals(tags, route.getKeys());
+        assertEquals(members, route.getMembers());
+        command.executeCommand();
     }
 
     @Test
@@ -113,6 +123,15 @@ class PtV2TagCheckerTest {
         fix(errors.get(0));
         assertEquals("yes", route.get("roundtrip"));
         assertEquals(List.of(), ends());
+
+        // another bay of the same stop
+        Node bay = new Node(new LatLon(50.0003, 4));
+        bay.put("public_transport", "stop_position");
+        bay.put("name", "Stop A (6)");
+        ds.addPrimitive(bay);
+        route.setMember(3, new RelationMember("stop", bay));
+        route.remove("roundtrip");
+        assertEquals(List.of("PT: The route ends where it starts, but has no roundtrip=yes"), ends());
         route.put("roundtrip", "no");
         assertEquals(List.of(), ends(), "the mapper says so");
     }

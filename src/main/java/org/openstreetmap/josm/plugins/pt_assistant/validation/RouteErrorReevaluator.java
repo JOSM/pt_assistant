@@ -498,11 +498,11 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
 
     /**
      * Removes the node errors that are gone now. An error is told by its code; the errors of a node that cannot be
-     * checked now stay.
+     * checked now stay. Those about route_ref are replaced, as they say which lines are wrong.
      *
      * @param validationErrors the errors of the layer; changed in place
      * @param check the check of a node
-     * @return whether an error was removed
+     * @return whether the errors changed
      */
     static boolean clearResolvedNodeErrors(List<TestError> validationErrors,
             Function<Node, Collection<TestError>> check) {
@@ -528,8 +528,26 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
                     removed |= validationErrors.remove(error);
                 }
             }
+            removed |= replaceRouteRefErrors(validationErrors, entry.getValue(), found);
         }
         return removed;
+    }
+
+    /** Puts the route_ref errors of a node as they are now in the place of the old ones; returns whether they differ. */
+    private static boolean replaceRouteRefErrors(List<TestError> validationErrors, List<TestError> old, Collection<TestError> found) {
+        List<TestError> before = old.stream().filter(RouteErrorReevaluator::isAboutRouteRef).toList();
+        List<TestError> now = found.stream().filter(RouteErrorReevaluator::isAboutRouteRef).toList();
+        if (before.isEmpty() || now.isEmpty() || before.stream().map(TestError::getDescription).toList()
+                .equals(now.stream().map(TestError::getDescription).toList())) {
+            return false;
+        }
+        validationErrors.removeAll(before);
+        validationErrors.addAll(now);
+        return true;
+    }
+
+    private static boolean isAboutRouteRef(TestError error) {
+        return error.getCode() == PTAssistantValidatorTest.ERROR_CODE_ROUTE_REF;
     }
 
     /**

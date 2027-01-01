@@ -1,6 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
+import static org.openstreetmap.josm.tools.I18n.marktr;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.util.ArrayList;
@@ -359,6 +360,15 @@ public class RouteChecker extends Checker {
             return;
         }
 
+        if (!PTAssistantPluginPreferences.COMPARE_FROM_TAG.get() && !PTAssistantPluginPreferences.COMPARE_TO_TAG.get()
+                && isFromToSwapped()) {
+            errors.add(TestError.builder(this.test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_FROM_TO_ROUTE_TAG)
+                .message(tr("PT: The from and to tags of the route seem to be swapped"),
+                    marktr("from is the name of the last stop, and to that of the first one"))
+                .primitives(relation).build());
+            return;
+        }
+
         if (!PTAssistantPluginPreferences.COMPARE_FROM_TAG.get()) {
             String from = relation.get("from");
             if (from != null) {
@@ -392,6 +402,16 @@ public class RouteChecker extends Checker {
                 }
             }
         }
+    }
+
+    /** Returns whether from and to both differ from the stop at their end, and are the name of the one at the other end. */
+    private boolean isFromToSwapped() {
+        String from = relation.get("from");
+        String to = relation.get("to");
+        PTStop first = manager.getFirstStop();
+        PTStop last = manager.getLastStop();
+        return from != null && to != null && checkPTStopName(first, from) != null && checkPTStopName(last, to) != null
+            && checkPTStopName(first, to) == null && checkPTStopName(last, from) == null;
     }
 
     //checks if the first and last stop are assigned to the first and last way
