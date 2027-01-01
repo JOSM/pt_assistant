@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -161,5 +163,44 @@ class DirectionSorterTest {
 
         assertEquals(List.of(first, role("forward", north), role("forward", southSide), ring, last),
             repaired(route, List.of(first, southSide, north, ring, last)));
+    }
+
+    @Test
+    void waysThatHaveTheRightRolesStayWhereTheyAre() {
+        RelationMember first = way(null, a, b);
+        RelationMember north1 = role("forward", way(null, b, c));
+        RelationMember north2 = role("forward", way(null, c, d));
+        RelationMember back = role("backward", way(null, b, south));
+        RelationMember last = way(null, d, e);
+
+        DirectionSorter.Strays none = new DirectionSorter.Strays(List.of(), 0, Set.of());
+        List<RelationMember> hidden = List.of(first, north1, north2, back, new RelationMember("forward", new Way(12345)), last);
+        assertEquals(none, DirectionSorter.strays(route, hidden), "a way of the way back is not downloaded");
+        assertEquals(Map.of(), DirectionSorter.open(route, hidden));
+        List<RelationMember> twoEnds = List.of(first, north1, back, role("forward", way(null, node(49.99, 4.009), south)));
+        assertEquals(none, DirectionSorter.strays(route, twoEnds), "the directions end in different places");
+        assertEquals(Map.of(), DirectionSorter.open(route, twoEnds));
+    }
+
+    @Test
+    void nothingIsMovedNearAWayThatIsNotDownloaded() {
+        List<RelationMember> members = List.of(way(null, a, b), way(null, b, c), way(null, c, d), way(null, b, south),
+            new RelationMember("", new Way(12345)), way(null, d, e));
+        assertEquals(List.of(), DirectionSorter.strays(route, members).between());
+    }
+
+    @Test
+    void aWayThatIsListedForBothDirectionsLosesItsRole() {
+        RelationMember first = way(null, a, b);
+        RelationMember one = way(null, b, c);
+        RelationMember other = way(null, c, d);
+        RelationMember last = way(null, d, e);
+
+        assertEquals(new DirectionSorter.Copies(List.of(2), List.of(1)), DirectionSorter.copies(route,
+            List.of(first, role("forward", one), role("backward", one), other, last), 0));
+        assertEquals(new DirectionSorter.Copies(List.of(3, 4), List.of(1, 2)), DirectionSorter.copies(route,
+            List.of(first, role("forward", one), role("forward", other), role("backward", other), role("backward", one), last), 0));
+        assertEquals(new DirectionSorter.Copies(List.of(), List.of()), DirectionSorter.copies(route,
+            List.of(first, role("forward", one), role("backward", one), other, last), 2), "the walk is past it");
     }
 }

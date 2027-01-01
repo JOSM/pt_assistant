@@ -15,6 +15,9 @@ public final class DirectionLook {
     private static final Color THERE = new Color(255, 0, 0);
     private static final Color BACK = new Color(0, 0, 255);
 
+    /** The red for what is wrong, on a light background. */
+    public static final Color PROBLEM = new Color(0xB71C1C);
+
     private DirectionLook() {
         // only static methods
     }
@@ -24,7 +27,7 @@ public final class DirectionLook {
         return switch (use) {
             case THERE -> THERE;
             case BACK -> BACK;
-            case BOTH, OTHER -> BOTH;
+            case BOTH, OTHER, UNKNOWN -> BOTH;
         };
     }
 
@@ -33,7 +36,7 @@ public final class DirectionLook {
         return switch (use) {
             case THERE -> Color.YELLOW;
             case BACK -> new Color(128, 0, 128);
-            case BOTH, OTHER -> Color.GREEN;
+            case BOTH, OTHER, UNKNOWN -> Color.GREEN;
         };
     }
 
@@ -56,7 +59,7 @@ public final class DirectionLook {
 
     /** Returns a red that can be read on this background. */
     public static Color warning(Color background) {
-        return LegLanePlanner.readableOn(background).equals(Color.BLACK) ? new Color(0xB71C1C) : new Color(0xFFABAB);
+        return LegLanePlanner.readableOn(background).equals(Color.BLACK) ? PROBLEM : new Color(0xFFABAB);
     }
 
     /** Returns an arrow for a list that goes from the start of the route to its end. */
@@ -65,7 +68,7 @@ public final class DirectionLook {
             case BOTH -> "\u2195";
             case THERE -> "\u2193";
             case BACK -> "\u2191";
-            case OTHER -> "";
+            case OTHER, UNKNOWN -> "";
         };
     }
 
@@ -74,8 +77,13 @@ public final class DirectionLook {
         return switch (use) {
             case THERE -> trc("on the way there", "there");
             case BACK -> trc("on the way back", "back");
-            case BOTH, OTHER -> "";
+            case BOTH, OTHER, UNKNOWN -> "";
         };
+    }
+
+    /** Returns a text with a warning after it that says what is wrong in a few words. */
+    public static String withWarning(String text, Problem problem) {
+        return (text.isEmpty() ? "" : text + "  ") + "\u26A0 " + brief(problem);
     }
 
     /** Returns what is wrong in a few words. */
@@ -86,6 +94,7 @@ public final class DirectionLook {
             case ROLE_NOT_NEEDED -> tr("needs no role");
             case AGAINST_ONEWAY -> tr("against the oneway direction");
             case NOT_CONNECTED -> tr("not connected");
+            case WRONG_ORDER -> tr("in the wrong order");
             case NO_WAY_BACK -> tr("no way back");
             case NOT_JOINED -> tr("does not join");
         };
@@ -101,6 +110,8 @@ public final class DirectionLook {
                 + "directions, so list it once, without a role.");
             case AGAINST_ONEWAY -> tr("With this role the way is taken against its oneway direction.");
             case NOT_CONNECTED -> tr("This way does not touch the one before it in the same direction.");
+            case WRONG_ORDER -> tr("The ways of the way back are listed in the order in which they are taken. List them the other "
+                + "way round: like the way there, they start where the directions part.");
             case NO_WAY_BACK -> tr("The route only goes in one direction from here. Add the way back after the way there, or remove "
                 + "the roles if the ways are taken in both directions.");
             case NOT_JOINED -> tr("The way back does not start where the way there ends.");

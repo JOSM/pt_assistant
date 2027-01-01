@@ -2,13 +2,17 @@
 package org.openstreetmap.josm.plugins.pt_assistant;
 
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.util.Collection;
 import java.util.List;
 
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.Tag;
+import org.openstreetmap.josm.gui.dialogs.relation.MemberTable;
 import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
+import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
+import org.openstreetmap.josm.gui.tagging.TagEditorModel;
 import org.openstreetmap.josm.gui.tagging.presets.TaggingPresetHandler;
 
 /** Parts of a relation editor for tests, as the editor itself cannot be made without a screen. */
@@ -37,5 +41,16 @@ public final class TestEditors {
                 // only the members are changed
             }
         });
+    }
+
+    /** Returns the access to an editor with these parts; those that are not in the test are null. */
+    public static IRelationEditorActionAccess access(TagEditorModel tags, MemberTable table, MemberTableModel members) {
+        return (IRelationEditorActionAccess) Proxy.newProxyInstance(TestEditors.class.getClassLoader(),
+            new Class<?>[] {IRelationEditorActionAccess.class}, (proxy, method, args) -> switch (method.getName()) {
+                case "getMemberTable" -> table;
+                case "getMemberTableModel" -> members;
+                case "getTagModel" -> tags;
+                default -> null;
+            });
     }
 }

@@ -3,24 +3,26 @@ package org.openstreetmap.josm.plugins.pt_assistant.editor;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.awt.Component;
 import java.io.InputStream;
-import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.stream.IntStream;
 
 import javax.swing.JLabel;
 import javax.swing.SwingConstants;
+import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.Test;
 import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
 import org.openstreetmap.josm.data.osm.Relation;
+import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.dialogs.relation.MemberTable;
 import org.openstreetmap.josm.gui.dialogs.relation.MemberTableModel;
-import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.tagging.TagEditorModel;
 import org.openstreetmap.josm.plugins.pt_assistant.TestEditors;
@@ -47,13 +49,7 @@ class ThereAndBackTabTest {
         members.populate(f18);
         tags.initFromPrimitive(f18);
         memberTable = new MemberTable(new OsmDataLayer(ds, "F18", null), f18, members);
-        return new ThereAndBackTab((IRelationEditorActionAccess) Proxy.newProxyInstance(getClass().getClassLoader(),
-            new Class<?>[] {IRelationEditorActionAccess.class}, (proxy, method, args) -> switch (method.getName()) {
-                case "getMemberTable" -> memberTable;
-                case "getMemberTableModel" -> members;
-                case "getTagModel" -> tags;
-                default -> null;
-            }));
+        return new ThereAndBackTab(TestEditors.access(tags, memberTable, members));
     }
 
     @Test
@@ -107,6 +103,61 @@ class ThereAndBackTabTest {
         assertArrayEquals(new int[] {95}, memberTable.getSelectedRows());
     }
 
+    private static int rowOf(ThereAndBackTab tab, int member) {
+        return IntStream.range(0, tab.rows().size()).filter(i -> tab.rows().get(i).left() == member || tab.rows().get(i).right() == member)
+            .findFirst().orElseThrow();
+    }
+
+    @Test
+    void onlyTheCellsThatWereClickedAreSelected() {
+        ThereAndBackTab tab = tabOf(TestFiles.F18_AFTER());
+        tab.table().changeSelection(rowOf(tab, 85), 0, false, false);
+        tab.table().changeSelection(rowOf(tab, 95), 1, true, false);
+        assertArrayEquals(new int[] {85, 95}, memberTable.getSelectedRows());
+
+        tab.table().changeSelection(rowOf(tab, 85), 0, true, false);
+        assertArrayEquals(new int[] {95}, memberTable.getSelectedRows(), "a second time takes it away");
+
+        tab.table().changeSelection(rowOf(tab, 86), 0, false, false);
+        tab.table().changeSelection(rowOf(tab, 88), 0, false, true);
+        assertArrayEquals(new int[] {86, 87, 88}, memberTable.getSelectedRows(), "a range in one column");
+    }
+
+    @Test
+    void theTabFollowsTheTags() throws Exception {
+        ThereAndBackTab tab = tabOf(TestFiles.F18_AFTER());
+        int odd = rowOf(tab, 65);
+        assertTrue(tab.text(odd, 0).endsWith("needs a role"));
+
+        Relation foot = busRoute();
+        foot.put("route", "foot");
+        tags.initFromPrimitive(foot);
+        SwingUtilities.invokeAndWait(() -> { });
+        assertFalse(tab.text(odd, 0).endsWith("needs a role"), "people can walk both ways along a oneway street");
+
+        tags.initFromPrimitive(busRoute());
+        SwingUtilities.invokeAndWait(() -> { });
+        assertEquals(List.of(), tab.rows());
+        assertEquals("This is no bicycle, foot or horse route.", tab.summary());
+    }
+
+    @Test
+    void aRouteWithoutWaysIsSaidToHaveNone() throws Exception {
+        ThereAndBackTab tab = tabOf(TestFiles.F18_AFTER());
+        members.remove(IntStream.range(0, members.getRowCount()).toArray());
+        SwingUtilities.invokeAndWait(() -> { });
+        assertEquals("The route has no ways yet.", tab.summary());
+    }
+
+    @Test
+    void theTabSaysThatAWayIsHidden() throws Exception {
+        ThereAndBackTab tab = tabOf(TestFiles.F18_AFTER());
+        members.setValue(95, new RelationMember("forward", new Way(123456789L)));
+        members.fireTableDataChanged();
+        SwingUtilities.invokeAndWait(() -> { });
+        assertEquals("A way that is not downloaded hides where the directions join", tab.text(rowOf(tab, 90) + 1, 0));
+    }
+
     private static Relation busRoute() {
         Relation bus = new Relation();
         bus.put("type", "route");
@@ -140,8 +191,7 @@ class ThereAndBackTabTest {
     void theTabWaitsForABicycleRoute() {
         tags.initFromPrimitive(busRoute());
         int before = tags.getTableModelListeners().length;
-        ThereAndBackTab.addTo((IRelationEditorActionAccess) Proxy.newProxyInstance(getClass().getClassLoader(),
-            new Class<?>[] {IRelationEditorActionAccess.class}, (proxy, method, args) -> "getTagModel".equals(method.getName()) ? tags : null));
+        ThereAndBackTab.addTo(TestEditors.access(tags, null, null));
         assertEquals(before + 1, tags.getTableModelListeners().length);
     }
 }

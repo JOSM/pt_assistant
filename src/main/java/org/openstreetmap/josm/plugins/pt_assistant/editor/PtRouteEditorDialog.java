@@ -57,6 +57,7 @@ import org.openstreetmap.josm.gui.util.HighlightHelper;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.SuggestStopsAction;
 import org.openstreetmap.josm.plugins.pt_assistant.data.EndStopRoles;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsOperatorProfile;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.DirectionLook;
 import org.openstreetmap.josm.plugins.pt_assistant.network.LineInfo;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
 import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
@@ -162,7 +163,7 @@ public final class PtRouteEditorDialog extends JDialog {
         title.setAlignmentX(LEFT_ALIGNMENT);
         lineBadges.setAlignmentX(LEFT_ALIGNMENT);
         notice.setAlignmentX(LEFT_ALIGNMENT);
-        notice.setForeground(new Color(0xB71C1C));
+        notice.setForeground(DirectionLook.PROBLEM);
         header.add(title);
         header.add(lineBadges);
         header.add(notice);
@@ -491,7 +492,7 @@ public final class PtRouteEditorDialog extends JDialog {
         }
         List<RelationMember> members = EndStopRoles.afterChange(relation, edited,
             GtfsOperatorProfile.wantsEndStopRoles());
-        notice.setForeground(new Color(0xB71C1C));
+        notice.setForeground(DirectionLook.PROBLEM);
         UndoRedoHandler.getInstance().add(new ChangeMembersCommand(relation, members) {
             @Override
             public String getDescriptionText() {
@@ -675,7 +676,7 @@ public final class PtRouteEditorDialog extends JDialog {
      */
     private void findWays(Set<Integer> only, boolean add) {
         Trip trip = PtNetwork.build(List.of(relation)).trip(relation);
-        notice.setForeground(new Color(0xB71C1C));
+        notice.setForeground(DirectionLook.PROBLEM);
         if (trip == null) {
             notice.setText(tr("This route has no complete ways to draw. Download its members first."));
             return;
@@ -712,7 +713,7 @@ public final class PtRouteEditorDialog extends JDialog {
             } catch (java.io.IOException | RuntimeException e) {
                 Logging.warn(e);
                 SwingUtilities.invokeLater(() -> {
-                    notice.setForeground(new Color(0xB71C1C));
+                    notice.setForeground(DirectionLook.PROBLEM);
                     notice.setText(tr("Could not download the ways near the stops: {0}", e.getMessage()));
                     findStopWays.setEnabled(true);
                     downloadNearStop.setEnabled(true);
@@ -724,7 +725,7 @@ public final class PtRouteEditorDialog extends JDialog {
     private void addWaysForUnplacedStops(DataSet fresh, Set<Integer> only, boolean add) {
         findStopWays.setEnabled(true);
         downloadNearStop.setEnabled(true);
-        notice.setForeground(new Color(0xB71C1C));
+        notice.setForeground(DirectionLook.PROBLEM);
         if (relation.isDeleted() || relation.getDataSet() == null) {
             return;
         }

@@ -13,6 +13,7 @@ import java.awt.Graphics;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
@@ -102,6 +103,11 @@ public final class ThereAndBackTab extends JPanel {
             route = null;
             refreshLater();
         });
+        access.getTagModel().addTableModelListener(e -> {
+            // whether oneway streets count depends on the kind of route
+            route = null;
+            refreshLater();
+        });
         members.getSelectionModel().addListSelectionListener(e -> showSelection());
         refresh();
         memberTable.repaint();
@@ -114,14 +120,25 @@ public final class ThereAndBackTab extends JPanel {
             SwingUtilities.invokeLater(() -> {
                 refreshing = false;
                 refresh();
+                memberTable.repaint();
             });
         }
     }
 
     /** Shows the members as they are now. */
     void refresh() {
-        rows = ThereAndBackRows.of(route());
+        boolean isForThis = RouteUtils.isBicycleFootOrHorseRoute(EditorTags.of(access));
+        rows = isForThis ? ThereAndBackRows.of(route()) : List.of();
         ((AbstractTableModel) table.getModel()).fireTableDataChanged();
+        summary.setText(isForThis ? describe() : tr("This is no bicycle, foot or horse route."));
+        showSelection();
+    }
+
+    /** Returns what there is to say about the whole route. */
+    private String describe() {
+        if (route().members().stream().noneMatch(RouteUtils::isRouteWayMember)) {
+            return tr("The route has no ways yet.");
+        }
         int splits = route().splits().size();
         int size = route().members().size();
         long problems = IntStream.range(0, size).filter(i -> isDownloaded(i) && !route().problems(i).isEmpty()).count();
@@ -138,8 +155,11 @@ public final class ThereAndBackTab extends JPanel {
         if (problems > 0) {
             parts.add(trn("{0} way needs attention.", "{0} ways need attention.", problems, problems));
         }
-        summary.setText(String.join("   ", parts));
-        showSelection();
+        return String.join("   ", parts);
+    }
+
+    String summary() {
+        return summary.getText();
     }
 
     /** Returns what is known about the members as they are in the editor. */
@@ -188,11 +208,9 @@ public final class ThereAndBackTab extends JPanel {
     String text(int row, int column) {
         Row r = rows.get(row);
         if (r.kind() == Kind.PART) {
-            return r.split().back().isEmpty() ? tr("Only in one direction from here")
-                : r.split().part() == null ? tr("The route starts here with separate ways there and back") : tr("The directions part here");
+            return part(r.split());
         } else if (r.kind() == Kind.JOIN) {
-            return r.split().back().isEmpty() ? tr("The stretch in one direction ends here")
-                : r.split().join() == null ? tr("The directions do not join here") : tr("The directions join here");
+            return join(r.split());
         }
         int member = r.member(column);
         if (member < 0) {
@@ -203,9 +221,29 @@ public final class ThereAndBackTab extends JPanel {
             return p.getUniqueId() + "  " + DirectionLook.brief(Problem.NOT_DOWNLOADED);
         }
         List<Problem> problems = route().problems(member);
+        String arrow = DirectionLook.arrow(route().use(member));
         String name = route().use(member) == Use.OTHER ? p.getDisplayName(DefaultNameFormatter.getInstance())
-            : DirectionLook.arrow(route().use(member)) + ' ' + RouteStripPanel.wayName(route().members().get(member).getWay());
-        return problems.isEmpty() ? name : name + "  \u26A0 " + DirectionLook.brief(problems.get(0));
+            : arrow + (arrow.isEmpty() ? "" : " ") + RouteStripPanel.wayName(route().members().get(member).getWay());
+        return problems.isEmpty() ? name : DirectionLook.withWarning(name, problems.get(0));
+    }
+
+    private String part(ThereAndBack.Split split) {
+        if (split.back().isEmpty() && !route().isJoinHidden(split)) {
+            return tr("Only in one direction from here");
+        } else if (route().isPartHidden(split)) {
+            return tr("A way that is not downloaded hides where the directions part");
+        }
+        return split.part() == null && route().isAtStart(split) ? tr("The route starts here with separate ways there and back")
+            : tr("The directions part here");
+    }
+
+    private String join(ThereAndBack.Split split) {
+        if (route().isJoinHidden(split)) {
+            return tr("A way that is not downloaded hides where the directions join");
+        } else if (split.back().isEmpty()) {
+            return tr("The stretch in one direction ends here");
+        }
+        return split.join() == null ? tr("The directions do not join here") : tr("The directions join here");
     }
 
     private boolean isDownloaded(int member) {
@@ -247,15 +285,21 @@ public final class ThereAndBackTab extends JPanel {
             }
         }
 
-        /** Selects the members of the selected cells in the editor, for its buttons and for the map. */
+        /** Selects the members of these cells in the editor, for its buttons and for the map. The table only selects whole columns. */
         @Override
         public void changeSelection(int row, int column, boolean toggle, boolean extend) {
             super.changeSelection(row, column, toggle, extend);
             Set<Integer> chosen = new TreeSet<>();
-            for (int r : getSelectedRows()) {
-                for (int c : getSelectedColumns()) {
-                    if (r < rows.size() && rows.get(r).member(c) >= 0) {
-                        chosen.add(rows.get(r).member(c));
+            if (toggle) {
+                Arrays.stream(memberTable.getSelectedRows()).forEach(chosen::add);
+            }
+            int fromRow = extend ? Math.max(0, getSelectionModel().getAnchorSelectionIndex()) : row;
+            int fromColumn = extend ? Math.max(0, getColumnModel().getSelectionModel().getAnchorSelectionIndex()) : column;
+            for (int r = Math.min(row, fromRow); r <= Math.max(row, fromRow) && r < rows.size(); r++) {
+                for (int c = Math.min(column, fromColumn); c <= Math.max(column, fromColumn); c++) {
+                    int member = rows.get(r).member(c);
+                    if (member >= 0 && !chosen.add(member) && toggle && !extend) {
+                        chosen.remove(member);
                     }
                 }
             }
@@ -287,14 +331,15 @@ public final class ThereAndBackTab extends JPanel {
         public Component getTableCellRendererComponent(JTable t, Object value, boolean isSelected, boolean hasFocus, int row, int column) {
             Row r = rows.get(row);
             int member = r.member(column);
-            Use use = member >= 0 ? route().use(member) : r.kind() != Kind.SPLIT ? Use.OTHER : column == 0 ? Use.THERE : Use.BACK;
+            Use use = r.use(column, route());
             boolean place = r.kind() == Kind.PART || r.kind() == Kind.JOIN;
             boolean chosen = member >= 0 && members.getSelectionModel().isSelectedIndex(member);
             boolean known = member < 0 || isDownloaded(member);
             Color background = DirectionLook.tint(t.getBackground(), use);
             setBackground(chosen ? t.getSelectionBackground() : background);
-            setForeground(chosen ? t.getSelectionForeground() : !known ? Color.GRAY
-                : member >= 0 && !route().problems(member).isEmpty() ? DirectionLook.warning(background) : t.getForeground());
+            boolean wrong = known && member >= 0 && !route().problems(member).isEmpty();
+            Color text = wrong ? DirectionLook.warning(background) : known ? t.getForeground() : Color.GRAY;
+            setForeground(chosen ? t.getSelectionForeground() : text);
             setFont(place ? t.getFont().deriveFont(Font.ITALIC) : t.getFont());
             setHorizontalAlignment(r.isWhole() ? SwingConstants.CENTER : SwingConstants.LEADING);
             setBorder(BorderFactory.createCompoundBorder(
@@ -381,7 +426,7 @@ public final class ThereAndBackTab extends JPanel {
                     setForeground(t.getForeground());
                 }
             } else if (route().problems(row).contains(Problem.ROLE_MISSING)) {
-                setText(value + "\u26A0 " + DirectionLook.brief(Problem.ROLE_MISSING));
+                setText(DirectionLook.withWarning(value.toString(), Problem.ROLE_MISSING));
                 if (!isSelected) {
                     setForeground(DirectionLook.warning(getBackground()));
                 }

@@ -8,6 +8,7 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
@@ -38,7 +39,9 @@ public final class ThereAndBack {
         THERE,
         BACK,
         /** Not a way of the route itself: a guidepost, or a way of an alternative. */
-        OTHER
+        OTHER,
+        /** There or back: a way that is not downloaded hides which of them. */
+        UNKNOWN
     }
 
     /** What is wrong with a member. */
@@ -52,6 +55,8 @@ public final class ThereAndBack {
         AGAINST_ONEWAY,
         /** It does not touch the way before it, or, where the directions part, the one before it in the same direction. */
         NOT_CONNECTED,
+        /** It is a way back, but these are listed in the order in which they are taken. */
+        WRONG_ORDER,
         /** The first way of a stretch that is only there in one direction. */
         NO_WAY_BACK,
         /** The last way of a way back that does not start where the way there ends. */
@@ -82,11 +87,19 @@ public final class ThereAndBack {
             this(way, from, WayUtils.getOtherNode(way, from));
         }
 
+        /** Returns the same way, taken in the other direction. */
+        public Step reversed() {
+            return new Step(way, to, from);
+        }
+
         String role() {
             // a ring can be entered anywhere, and is taken in the direction in which it is drawn
             return way.isClosed() || from.equals(way.firstNode()) ? FORWARD : BACKWARD;
         }
     }
+
+    /** What is wrong with a stretch of which one of the directions is not complete. */
+    private static final Set<Problem> INCOMPLETE = EnumSet.of(Problem.NO_WAY_BACK, Problem.NOT_JOINED, Problem.NOT_CONNECTED);
 
     private final List<RelationMember> members;
     private final boolean bicycle;
@@ -95,7 +108,7 @@ public final class ThereAndBack {
     private final List<Split> splits = new ArrayList<>();
 
     /** Where the route can go on; null if that is not known: at its start, and after a way that is not downloaded. */
-    private Set<Node> at;
+    private Set<Node> goesOnAt;
 
     private ThereAndBack(Relation route, List<RelationMember> members) {
         this.members = List.copyOf(members);
@@ -144,10 +157,12 @@ public final class ThereAndBack {
             RelationMember member = members.get(i);
             if (!RouteUtils.isRouteWayMember(member)) {
                 uses[i++] = Use.OTHER;
+            } else if (!isKnown(member) && hasDirection(member)) {
+                i = readHidden(i);
             } else if (!isKnown(member)) {
                 uses[i] = Use.BOTH;
                 add(i++, Problem.NOT_DOWNLOADED);
-                at = null;
+                goesOnAt = null;
             } else if (hasDirection(member)) {
                 i = readSplit(i);
             } else {
@@ -170,15 +185,15 @@ public final class ThereAndBack {
             add(i, Problem.ROLE_MISSING);
         }
         Set<Node> ends = ends(way);
-        if (at != null && Collections.disjoint(at, ends)) {
+        if (goesOnAt != null && Collections.disjoint(goesOnAt, ends)) {
             add(i, Problem.NOT_CONNECTED);
-        } else if (at != null && !way.isClosed()) {
+        } else if (goesOnAt != null && !way.isClosed()) {
             Set<Node> on = new HashSet<>(ends);
-            on.removeAll(at);
+            on.removeAll(goesOnAt);
             // both ends can touch the way before it: then either can be the one where it goes on
             ends = on.isEmpty() ? ends : on;
         }
-        at = ends;
+        goesOnAt = ends;
     }
 
     /** Returns where a way can be left: at its ends, or anywhere if it is a ring. */
@@ -186,9 +201,31 @@ public final class ThereAndBack {
         return way.isClosed() ? new HashSet<>(way.getNodes()) : new HashSet<>(Arrays.asList(way.firstNode(), way.lastNode()));
     }
 
+    /** Reads the ways with a role from one on that is not downloaded; returns the index after them. */
+    private int readHidden(int first) {
+        int i = first;
+        for (; i < members.size() && (!RouteUtils.isRouteWayMember(members.get(i)) || hasDirection(members.get(i))); i++) {
+            RelationMember member = members.get(i);
+            uses[i] = RouteUtils.isRouteWayMember(member) ? Use.UNKNOWN : Use.OTHER;
+            if (uses[i] == Use.UNKNOWN && !isKnown(member)) {
+                add(i, Problem.NOT_DOWNLOADED);
+            } else if (uses[i] == Use.UNKNOWN) {
+                checkOneway(i, step(member));
+            }
+        }
+        goesOnAt = null;
+        return i;
+    }
+
+    private void checkOneway(int i, Step step) {
+        if (bicycle && isAgainstOneway(step)) {
+            add(i, Problem.AGAINST_ONEWAY);
+        }
+    }
+
     /** Reads the ways with a role from here on, up to where the directions join; returns the index after them. */
     private int readSplit(int first) {
-        Set<Node> before = at;
+        Set<Node> before = goesOnAt;
         Step firstStep = step(members.get(first));
         // a ring can be left and reached again at different nodes: then the directions part on all of it
         Set<Node> part = before == null ? null : partOf(before, firstStep);
@@ -199,6 +236,7 @@ public final class ThereAndBack {
         List<Integer> back = new ArrayList<>();
         // the way there grows from its end, the way back, which is listed the other way round, from its start
         Set<Node> thereEnd = part == null ? entries(firstStep) : part;
+        // empty when it is not known, after a way that is not downloaded
         Set<Node> backStart = thereEnd;
         int i = first;
         for (; i < members.size() && !joined(there, back, thereEnd, backStart); i++) {
@@ -207,26 +245,36 @@ public final class ThereAndBack {
                 uses[i] = Use.OTHER;
                 continue;
             }
-            if (!isKnown(member) || !hasDirection(member)) {
+            if (!hasDirection(member) || (!isKnown(member) && back.isEmpty())) {
                 break;
             }
+            if (!isKnown(member)) {
+                uses[i] = Use.BACK;
+                add(i, Problem.NOT_DOWNLOADED);
+                back.add(i);
+                backStart = Set.of();
+                continue;
+            }
             Step step = step(member);
-            if (touch(entries(step), thereEnd) && (there.isEmpty() || !touch(exits(step), backStart))) {
+            boolean follows = touch(entries(step), thereEnd) && !backStart.isEmpty()
+                && (there.isEmpty() || !touch(exits(step), backStart));
+            if (follows || (part != null && !there.isEmpty() && back.isEmpty() && isBeforeBack(i, backStart))) {
+                if (!follows) {
+                    add(i, Problem.NOT_CONNECTED);
+                }
                 there.add(i);
                 thereEnd = exits(step);
                 uses[i] = Use.THERE;
             } else {
                 // a route can also start with this stretch, at two places that are not the same
-                if (!touch(exits(step), backStart) && (part != null || !back.isEmpty())) {
+                if (!backStart.isEmpty() && !touch(exits(step), backStart) && (part != null || !back.isEmpty())) {
                     add(i, Problem.NOT_CONNECTED);
                 }
                 back.add(i);
                 backStart = entries(step);
                 uses[i] = Use.BACK;
             }
-            if (bicycle && isAgainstOneway(step)) {
-                add(i, Problem.AGAINST_ONEWAY);
-            }
+            checkOneway(i, step);
         }
         // what comes next is not known if it is not downloaded, and there is nothing to join at the end of the route
         boolean goesOn = i < members.size() && isKnownWay(members.get(i));
@@ -237,17 +285,94 @@ public final class ThereAndBack {
             if (before != null && (part == null || !touch(thereEnd, part))) {
                 add(first, Problem.NO_WAY_BACK);
             }
-        } else if (!joined && !back.isEmpty() && (goesOn || i == members.size())) {
+        } else if (!joined && !back.isEmpty() && !backStart.isEmpty() && (goesOn || i == members.size())) {
             add(back.get(back.size() - 1), Problem.NOT_JOINED);
+        } else if (joined && goesOn && !hasDirection(members.get(i))) {
+            thereEnd = endBeforeWrongOrder(there, back, thereEnd, ends(members.get(i).getWay()));
         }
         findTakenBothWays(there, back);
         splits.add(new Split(List.copyOf(there), List.copyOf(back), part == null ? null : anyOf(part),
             joined ? anyOf(thereEnd) : null));
-        at = new HashSet<>(thereEnd);
-        if (!back.isEmpty()) {
-            at.addAll(backStart);
+        boolean isEndKnown = back.isEmpty() ? i == members.size() || goesOn : !backStart.isEmpty();
+        goesOnAt = isEndKnown ? new HashSet<>(thereEnd) : null;
+        if (isEndKnown && !back.isEmpty() && !hasWrongOrder(back)) {
+            goesOnAt.addAll(backStart);
         }
         return i;
+    }
+
+    /** Returns whether a way that does not follow the way there still belongs to it: the way back only starts after it. */
+    private boolean isBeforeBack(int i, Set<Node> part) {
+        RelationMember member = members.get(i);
+        if (touch(exits(step(member)), part)) {
+            return false;
+        }
+        return members.stream().skip(i + 1L).takeWhile(m -> !RouteUtils.isRouteWayMember(m) || hasDirection(m))
+            .filter(ThereAndBack::isKnownWay).anyMatch(m -> touch(exits(step(m)), part));
+    }
+
+    /**
+     * If a way back is listed in the order in which it is taken, it looks like a longer way there. The route then goes on from
+     * a place in the middle of it: what comes after that place is moved to the way back.
+     *
+     * @return the end of the way there
+     */
+    private Set<Node> endBeforeWrongOrder(List<Integer> there, List<Integer> back, Set<Node> thereEnd, Set<Node> next) {
+        if (touch(thereEnd, next)) {
+            return thereEnd;
+        }
+        for (int k = there.size() - 2; k >= 0; k--) {
+            Set<Node> end = exits(step(members.get(there.get(k))));
+            if (touch(end, next)) {
+                List<Integer> moved = there.subList(k + 1, there.size());
+                back.addAll(0, moved);
+                moved.clear();
+                for (int i : back) {
+                    uses[i] = Use.BACK;
+                    add(i, Problem.WRONG_ORDER);
+                }
+                return end;
+            }
+        }
+        return thereEnd;
+    }
+
+    private boolean hasWrongOrder(List<Integer> back) {
+        return problems.get(back.get(0)).contains(Problem.WRONG_ORDER);
+    }
+
+    /** Returns whether nothing is missing in a stretch, as far as that is known. At its end a route can end in two places. */
+    public boolean isComplete(Split split) {
+        boolean isAtEnd = Math.max(last(split.there()), last(split.back())) == members.size() - 1;
+        return Stream.concat(split.there().stream(), split.back().stream()).flatMap(i -> problems.get(i).stream())
+            .noneMatch(p -> INCOMPLETE.contains(p) && !(p == Problem.NOT_JOINED && isAtEnd && !split.there().isEmpty()));
+    }
+
+    /** Returns whether the route starts with a stretch. */
+    public boolean isAtStart(Split split) {
+        return wayBefore(split) == null;
+    }
+
+    /** Returns whether a way that is not downloaded hides where the directions part. */
+    public boolean isPartHidden(Split split) {
+        RelationMember before = wayBefore(split);
+        return split.part() == null && before != null && !isKnown(before);
+    }
+
+    /** Returns whether a way that is not downloaded hides where the directions join. */
+    public boolean isJoinHidden(Split split) {
+        int last = Math.max(last(split.there()), last(split.back()));
+        return split.join() == null && (!isKnown(members.get(last)) || members.stream().skip(last + 1L)
+            .filter(RouteUtils::isRouteWayMember).findFirst().filter(m -> !isKnown(m)).isPresent());
+    }
+
+    private RelationMember wayBefore(Split split) {
+        int first = Stream.concat(split.there().stream(), split.back().stream()).min(Integer::compare).orElseThrow();
+        return members.subList(0, first).stream().filter(RouteUtils::isRouteWayMember).reduce((a, b) -> b).orElse(null);
+    }
+
+    private static int last(List<Integer> indices) {
+        return indices.isEmpty() ? -1 : indices.get(indices.size() - 1);
     }
 
     /** Returns where the directions part: a node, or the ring before the first way; null if that way does not touch it. */
@@ -312,12 +437,18 @@ public final class ThereAndBack {
 
     /** Returns whether bicycles may not take the way in this direction. */
     public static boolean isAgainstOneway(Step step) {
-        int oneway = RouteUtils.isOnewayForBicycles(step.way());
-        return oneway != 0 && !step.way().isClosed() && step.from().equals(oneway == 1 ? step.way().lastNode() : step.way().firstNode());
+        return !step.way().isClosed() && RouteUtils.isAgainstOnewayForBicycles(step.way(), step.from());
     }
 
     private void add(int member, Problem problem) {
         problems.get(member).add(problem);
+    }
+
+    /** Returns the same ways, taken in the other direction. */
+    public static List<Step> reversed(List<Step> steps) {
+        List<Step> reversed = new ArrayList<>(steps.stream().map(Step::reversed).toList());
+        Collections.reverse(reversed);
+        return reversed;
     }
 
     /**

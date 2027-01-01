@@ -113,16 +113,15 @@ class ThereAndBackTest {
     }
 
     /** A way as it is taken; the ways of the route are found again from their members. */
-    private static Step step(RelationMember m, boolean reversed) {
-        boolean forward = m.hasRole("forward") != reversed;
-        return new Step(m.getWay(), forward ? m.getWay().firstNode() : m.getWay().lastNode());
+    private static Step step(RelationMember m) {
+        return new Step(m.getWay(), m.hasRole("forward") ? m.getWay().firstNode() : m.getWay().lastNode());
     }
 
     @Test
     void theRolesAndTheOrderFollowFromTheWaysTaken() {
         for (Split split : ThereAndBack.of(after, after.getMembers()).splits()) {
-            List<Step> there = split.there().stream().map(i -> step(after.getMember(i), false)).toList();
-            List<Step> back = new ArrayList<>(split.back().stream().map(i -> step(after.getMember(i), false)).toList());
+            List<Step> there = split.there().stream().map(i -> step(after.getMember(i))).toList();
+            List<Step> back = new ArrayList<>(split.back().stream().map(i -> step(after.getMember(i))).toList());
             Collections.reverse(back);
 
             assertEquals(after.getMembers().subList(split.there().get(0), split.back().get(split.back().size() - 1) + 1),
@@ -251,5 +250,64 @@ class ThereAndBackTest {
 
         assertEquals(Map.of(1, List.of(Problem.ROLE_NOT_NEEDED), 2, List.of(Problem.ROLE_NOT_NEEDED)),
             problems(ThereAndBack.of(bicycleRoute(), members("", way(a, b), "forward", bc, "backward", bc, "", way(c, d)))));
+    }
+
+    private static List<Use> uses(ThereAndBack read) {
+        return IntStream.range(0, read.members().size()).mapToObj(read::use).toList();
+    }
+
+    private final Node a = node(0, 0);
+    private final Node b = node(1, 0);
+    private final Node c = node(2, 0);
+    private final Node d = node(3, 0);
+    private final Node x = node(1.5, 1);
+    private final Node y = node(1.8, 1);
+
+    @Test
+    void aHiddenWayDoesNotTurnTheWayBackAround() {
+        Way hidden = new Way(12345);
+        List<RelationMember> members = members("", way(a, b), "forward", way(b, c), "forward", way(x, b), "forward", hidden,
+            "forward", way(c, y), "", way(c, d));
+        ThereAndBack read = ThereAndBack.of(bicycleRoute(), members);
+        assertEquals(List.of(Use.BOTH, Use.THERE, Use.BACK, Use.BACK, Use.BACK, Use.BOTH), uses(read));
+        assertEquals(Map.of(3, List.of(Problem.NOT_DOWNLOADED)), problems(read));
+
+        // the last way of the way back is hidden: where they join is not known
+        read = ThereAndBack.of(bicycleRoute(), List.of(members.get(0), members.get(1), members.get(2), members.get(3), members.get(5)));
+        assertEquals(Map.of(3, List.of(Problem.NOT_DOWNLOADED)), problems(read));
+        assertTrue(read.isJoinHidden(read.splits().get(0)));
+
+        // hidden in the way there: whether the ones after it go there or back is not known
+        read = ThereAndBack.of(bicycleRoute(), List.of(members.get(0), members.get(1), members.get(3), members.get(4), members.get(5)));
+        assertEquals(List.of(Use.BOTH, Use.THERE, Use.UNKNOWN, Use.UNKNOWN, Use.BOTH), uses(read));
+        assertEquals(Map.of(2, List.of(Problem.NOT_DOWNLOADED)), problems(read));
+        assertTrue(read.isJoinHidden(read.splits().get(0)));
+    }
+
+    @Test
+    void aGapInTheWayThereIsOneProblem() {
+        Node e = node(4, 0);
+        Node f = node(5, 0);
+        ThereAndBack read = ThereAndBack.of(bicycleRoute(), members("", way(a, b), "forward", way(b, c), "forward", way(d, e),
+            "forward", way(e, f), "forward", way(x, b), "forward", way(f, x), "", way(f, node(6, 0))));
+        assertEquals(List.of(Use.BOTH, Use.THERE, Use.THERE, Use.THERE, Use.BACK, Use.BACK, Use.BOTH), uses(read));
+        assertEquals(Map.of(2, List.of(Problem.NOT_CONNECTED)), problems(read));
+    }
+
+    @Test
+    void aWayBackInTheOrderInWhichItIsTakenIsRecognised() {
+        ThereAndBack read = ThereAndBack.of(bicycleRoute(), members("", way(a, b), "forward", way(b, c), "forward", way(c, d),
+            "forward", way(d, x), "forward", way(x, b), "", way(d, node(4, 0))));
+        assertEquals(List.of(Use.BOTH, Use.THERE, Use.THERE, Use.BACK, Use.BACK, Use.BOTH), uses(read));
+        assertEquals(Map.of(3, List.of(Problem.WRONG_ORDER), 4, List.of(Problem.WRONG_ORDER)), problems(read));
+        assertEquals(d, read.splits().get(0).join());
+    }
+
+    @Test
+    void aRouteCanEndInTwoPlaces() {
+        ThereAndBack read = ThereAndBack.of(bicycleRoute(), members("", way(a, b), "forward", way(b, c), "forward", way(x, b),
+            "forward", way(y, x)));
+        assertEquals(List.of(Use.BOTH, Use.THERE, Use.BACK, Use.BACK), uses(read));
+        assertTrue(read.isComplete(read.splits().get(0)));
     }
 }

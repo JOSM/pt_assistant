@@ -59,6 +59,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.editor.LineDiagramLayout.Vari
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsLineVariants;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsStop;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsModels.GtfsVariant;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.DirectionLook;
 import org.openstreetmap.josm.plugins.pt_assistant.network.GtfsVariantRef;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Line;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
@@ -632,7 +633,7 @@ public final class LineDiagramDialog extends JDialog {
             boolean oneDirection = p.forward() != p.backward() && result.style() == Style.FOLDED;
             g.setColor(Color.WHITE);
             g.fillOval(x - r, y - r, 2 * r, 2 * r);
-            g.setColor(oneDirection ? new Color(0xB71C1C) : Color.BLACK);
+            g.setColor(oneDirection ? DirectionLook.PROBLEM : Color.BLACK);
             g.drawOval(x - r, y - r, 2 * r, 2 * r);
             if (!withName) {
                 return;

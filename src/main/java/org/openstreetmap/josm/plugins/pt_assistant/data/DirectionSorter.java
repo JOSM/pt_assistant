@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
-import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -44,9 +43,8 @@ public final class DirectionSorter {
      * @param count how many members are replaced there; it can be 0
      * @param members what comes there
      * @param elsewhere the indices of members in other places that have to go, as these ways are now in the stretch
-     * @param join where the directions join
      */
-    public record Repair(int first, int count, List<RelationMember> members, List<Integer> elsewhere, Node join) {
+    public record Repair(int first, int count, List<RelationMember> members, List<Integer> elsewhere) {
         /** Returns the ways of the stretch. */
         public Set<Way> ways() {
             Set<Way> ways = new LinkedHashSet<>();
@@ -64,10 +62,6 @@ public final class DirectionSorter {
 
     /** How many ways on a row can be out of place; with more of them it is not clear which ones are. */
     private static final int MOST_STRAYS = 10;
-    /** What is wrong with a stretch of which the other direction is not complete. */
-    private static final Set<ThereAndBack.Problem> OPEN = EnumSet.of(ThereAndBack.Problem.NO_WAY_BACK,
-        ThereAndBack.Problem.NOT_JOINED, ThereAndBack.Problem.NOT_CONNECTED);
-
     private final Relation route;
     private final List<RelationMember> members;
     /** For the nodes of closed ways: the node that stands for all of them. */
@@ -75,6 +69,8 @@ public final class DirectionSorter {
     private final Map<Node, List<Edge>> edges = new HashMap<>();
     /** The indices of the members that touch a place. */
     private final Map<Node, Set<Integer>> touching = new HashMap<>();
+    /** For the indices of members in a stretch that is right, as far as that is known: this stretch. They stay where they are. */
+    private Map<Integer, ThereAndBack.Split> settled = Map.of();
 
     private DirectionSorter(Relation route, List<RelationMember> members) {
         this.route = route;
@@ -112,7 +108,7 @@ public final class DirectionSorter {
      * @return the stretches; each holds for the members as they are, so after changing one the others have to be found again
      */
     public static List<Repair> repairs(Relation route, List<RelationMember> members) {
-        if (!RouteUtils.isBicycleRoute(route) || route.hasTag("roundtrip", "yes")) {
+        if (!RouteUtils.isRiddenThereAndBack(route)) {
             return List.of();
         }
         DirectionSorter sorter = new DirectionSorter(route, members);
@@ -228,7 +224,7 @@ public final class DirectionSorter {
                     || (elsewhere.isEmpty() && (now.equals(arranged) || isRight(first, after)))) {
                 return null;
             }
-            return new Repair(first, now.size(), arranged, elsewhere, exit(side(circle, nodes, part, join)));
+            return new Repair(first, now.size(), arranged, elsewhere);
         }
         return null;
     }
@@ -244,10 +240,6 @@ public final class DirectionSorter {
 
     private boolean isIn(int i, Set<Way> ways) {
         return known(i) != null && ways.contains(known(i));
-    }
-
-    private static Node exit(List<Step> steps) {
-        return steps.get(steps.size() - 1).to();
     }
 
     private boolean isRight(int first, int after) {
@@ -268,8 +260,8 @@ public final class DirectionSorter {
     /** Returns the members with the side as the way there that can be, or null if both can be, or none. */
     private List<RelationMember> arrange(List<Step> one, List<Step> other, Set<Way> ways) {
         // going around the circle one way, or the other way
-        List<Step> there = reversed(other);
-        List<Step> back = reversed(one);
+        List<Step> there = ThereAndBack.reversed(other);
+        List<Step> back = ThereAndBack.reversed(one);
         boolean canBe = isAllowed(one) && isAllowed(other);
         boolean canBeReversed = isAllowed(there) && isAllowed(back);
         if (canBe && canBeReversed) {
@@ -279,12 +271,6 @@ public final class DirectionSorter {
             canBeReversed = agree < agreeReversed;
         }
         return canBe ? ThereAndBack.arrange(one, other) : canBeReversed ? ThereAndBack.arrange(there, back) : null;
-    }
-
-    private static List<Step> reversed(List<Step> steps) {
-        List<Step> reversed = new ArrayList<>(steps.stream().map(s -> new Step(s.way(), s.to(), s.from())).toList());
-        Collections.reverse(reversed);
-        return reversed;
     }
 
     private static boolean isAllowed(List<Step> steps) {
@@ -347,7 +333,26 @@ public final class DirectionSorter {
         return new DirectionSorter(route, members).strays();
     }
 
+    private void findSettled() {
+        ThereAndBack read = ThereAndBack.of(route, members);
+        settled = new HashMap<>();
+        for (ThereAndBack.Split split : read.splits()) {
+            List<Integer> all = both(split);
+            if (read.isComplete(split) && all.stream().flatMap(i -> read.problems(i).stream())
+                    .noneMatch(p -> p == ThereAndBack.Problem.ROLE_NOT_NEEDED || p == ThereAndBack.Problem.WRONG_ORDER)) {
+                all.forEach(i -> settled.put(i, split));
+            }
+        }
+        // there or back: that is not known, but they have their roles
+        IntStream.range(0, members.size()).filter(i -> read.use(i) == ThereAndBack.Use.UNKNOWN).forEach(i -> settled.put(i, null));
+    }
+
+    private static List<Integer> both(ThereAndBack.Split split) {
+        return Stream.concat(split.there().stream(), split.back().stream()).toList();
+    }
+
     private Strays strays() {
+        findSettled();
         Set<Way> deadEnds = deadEnds();
         TreeSet<Integer> off = new TreeSet<>();
         Set<Integer> tail = new HashSet<>();
@@ -386,6 +391,9 @@ public final class DirectionSorter {
         int left = breaks.size();
         for (int k = breaks.size() - 1; k >= 0 && line.size() - breaks.get(k) <= MOST_STRAYS; k--) {
             int first = breaks.get(k);
+            if (!isDownloadedAround(line, first, line.size() - first)) {
+                break;
+            }
             boolean isTail = IntStream.range(k, breaks.size()).allMatch(p -> leadsAway(line, first,
                 line.subList(breaks.get(p), p + 1 < breaks.size() ? breaks.get(p + 1) : line.size()), deadEnds));
             if (isTail && endsBefore(line, first)) {
@@ -405,6 +413,9 @@ public final class DirectionSorter {
     private boolean endsBefore(List<Integer> line, int count) {
         Way end = known(line.get(count - 1));
         Way before = count > 1 ? known(line.get(count - 2)) : null;
+        if (settled.containsKey(line.get(count - 1))) {
+            return true;
+        }
         return end != null && !end.isClosed() && Stream.of(end.firstNode(), end.lastNode())
             .filter(n -> before == null || !before.isFirstLastNode(n))
             .anyMatch(n -> line.subList(0, count - 1).stream().noneMatch(touching.get(place(n))::contains));
@@ -412,7 +423,7 @@ public final class DirectionSorter {
 
     /** A way without a role can also close a circle for which it is not clear which side goes there. */
     private boolean isAway(int i, Set<Way> deadEnds) {
-        return known(i) != null && (deadEnds.contains(known(i)) || members.get(i).getRole().isEmpty());
+        return known(i) != null && !settled.containsKey(i) && (deadEnds.contains(known(i)) || members.get(i).getRole().isEmpty());
     }
 
     /** Returns whether the route goes from a member to the next one at a place that the way touches. */
@@ -470,7 +481,14 @@ public final class DirectionSorter {
         List<Integer> run = line.subList(from, from + count);
         boolean isLoose = !isJoined(members, line.get(from - 1), run.get(0))
             && !isJoined(members, run.get(count - 1), line.get(from + count));
-        return run.stream().allMatch(i -> known(i) != null && (isLoose || deadEnds.contains(known(i))));
+        return run.stream().allMatch(i -> known(i) != null && !settled.containsKey(i) && (isLoose || deadEnds.contains(known(i))))
+            && isDownloadedAround(line, from, count);
+    }
+
+    /** Returns whether no way is hidden near these members: one that is not downloaded can be what they belong to. */
+    private boolean isDownloadedAround(List<Integer> line, int from, int count) {
+        return line.subList(Math.max(0, from - MOST_STRAYS), Math.min(line.size(), from + count + MOST_STRAYS)).stream()
+            .allMatch(i -> known(i) != null || !RouteUtils.isRouteWayMember(members.get(i)));
     }
 
     /** Returns where in the line one cannot go on from what is before: the places in the line. */
@@ -478,9 +496,12 @@ public final class DirectionSorter {
         List<Integer> breaks = new ArrayList<>();
         Set<Node> at = null;
         for (int i = 0; i < line.size(); i++) {
+            int index = i;
             Way way = known(line.get(i));
-            if (way == null) {
-                at = null;
+            if (way == null || settled.containsKey(line.get(i))) {
+                ThereAndBack.Split split = settled.get(line.get(i));
+                boolean isLast = split != null && split.join() != null && both(split).stream().allMatch(m -> m <= line.get(index));
+                at = isLast ? Set.of(split.join()) : null;
                 continue;
             }
             Set<Node> ends = new HashSet<>(way.isClosed() ? way.getNodes() : List.of(way.firstNode(), way.lastNode()));
@@ -496,49 +517,69 @@ public final class DirectionSorter {
     }
 
     /**
+     * Ways that the route has more than once.
+     *
+     * @param extra the indices of the members that are superfluous
+     * @param bothWays the indices of those that stay, but without their role: an extra one had the role for the other direction
+     */
+    public record Copies(List<Integer> extra, List<Integer> bothWays) {
+    }
+
+    /**
      * Finds members whose way the route has in another place as well, and that interrupt the route: it hardly ever uses a way
      * twice.
      *
      * @param route the route, of which only the tags are used
      * @param members its members
-     * @return their indices
+     * @param after only members after this index can be superfluous
+     * @return these members
      */
-    public static List<Integer> copies(Relation route, List<RelationMember> members) {
-        return new DirectionSorter(route, members).copies();
+    public static Copies copies(Relation route, List<RelationMember> members, int after) {
+        return new DirectionSorter(route, members).copies(after);
     }
 
-    private List<Integer> copies() {
+    private Copies copies(int after) {
         Map<Way, Integer> times = new HashMap<>();
         members.stream().filter(DirectionSorter::isKnown).forEach(m -> times.merge(m.getWay(), 1, Integer::sum));
+        List<Integer> extra = new ArrayList<>();
+        if (times.values().stream().allMatch(n -> n == 1)) {
+            return new Copies(extra, List.of());
+        }
+        findSettled();
         List<Integer> line = new ArrayList<>(IntStream.range(0, members.size()).boxed().toList());
-        List<Integer> copies = new ArrayList<>();
         // the last ones first: ways that are added go to the end of the list
-        for (int end = members.size(); end > 0; end--) {
-            int from = end;
-            while (from > 0 && known(from - 1) != null && times.get(known(from - 1)) > 1
+        for (int end = members.size(); end > after + 1; end--) {
+            int last = end - 1;
+            if (known(last) == null || times.get(known(last)) < 2) {
+                continue;
+            }
+            int from = last;
+            while (from > after + 1 && known(from - 1) != null && times.get(known(from - 1)) > 1
                     && members.subList(from, end).stream().noneMatch(sameWay(from - 1))) {
                 from--;
             }
-            if (end > 1 && known(end - 1) != null && known(end - 1).equals(known(end - 2))) {
-                line.remove(Integer.valueOf(end - 1));
-                copies.add(end - 1);
-                times.merge(known(end - 1), -1, Integer::sum);
-                continue;
-            }
-            for (int first : new int[] {from, end - 1}) {
+            boolean isNextToCopy = last > 0 && known(last).equals(known(last - 1));
+            for (int first : isNextToCopy ? new int[] {last} : new int[] {from, last}) {
                 List<Integer> run = IntStream.range(first, end).boxed().toList();
                 List<Integer> without = new ArrayList<>(line);
                 without.removeAll(run);
-                if (!run.isEmpty() && from < end && breaks(without).size() < breaks(line).size()) {
+                if (isNextToCopy || breaks(without).size() < breaks(line).size()) {
                     line.removeAll(run);
-                    copies.addAll(run);
+                    extra.addAll(run);
                     run.forEach(i -> times.merge(known(i), -1, Integer::sum));
                     end = first + 1;
                     break;
                 }
             }
         }
-        return copies.stream().sorted().toList();
+        List<Integer> bothWays = line.stream().filter(i -> known(i) != null && !settled.containsKey(i) && hasDirection(i)
+            && extra.stream().anyMatch(x -> known(x).equals(known(i)) && hasDirection(x)
+                && !members.get(x).getRole().equals(members.get(i).getRole()))).toList();
+        return new Copies(extra.stream().sorted().toList(), bothWays);
+    }
+
+    private boolean hasDirection(int i) {
+        return !members.get(i).getRole().isEmpty();
     }
 
     private Predicate<RelationMember> sameWay(int i) {
@@ -574,13 +615,9 @@ public final class DirectionSorter {
     public static Map<Way, Node> open(Relation route, List<RelationMember> members) {
         ThereAndBack read = ThereAndBack.of(route, members);
         Map<Way, Node> open = new HashMap<>();
-        for (ThereAndBack.Split split : read.splits()) {
-            List<Integer> all = Stream.concat(split.there().stream(), split.back().stream()).toList();
-            if (all.stream().flatMap(i -> read.problems(i).stream()).anyMatch(OPEN::contains)) {
-                all.stream().map(members::get).forEach(m -> open.put(m.getWay(),
-                    m.hasRole(ThereAndBack.BACKWARD) ? m.getWay().lastNode() : m.getWay().firstNode()));
-            }
-        }
+        read.splits().stream().filter(s -> !read.isComplete(s)).flatMap(s -> both(s).stream()).map(members::get)
+            .filter(DirectionSorter::isKnown).forEach(m -> open.put(m.getWay(),
+                m.hasRole(ThereAndBack.BACKWARD) ? m.getWay().lastNode() : m.getWay().firstNode()));
         return open;
     }
 

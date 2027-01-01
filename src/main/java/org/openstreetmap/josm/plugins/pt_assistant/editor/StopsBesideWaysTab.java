@@ -94,6 +94,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton.Bar;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Problem;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Row;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceLookup;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.DirectionLook;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.LegLanePlanner;
 import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopWayFetcher;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
@@ -111,7 +112,6 @@ public final class StopsBesideWaysTab extends JPanel {
     /** Whether the tab was the last one that was used for a route, so that the next route opens with it. */
     static final BooleanProperty SHOWN = new BooleanProperty("pt_assistant.relation-editor.stops-beside-ways", false);
 
-    private static final Color PROBLEM_COLOR = new Color(0xB71C1C);
     private static final String LONG_ROLE = "platform_entry_only";
     private static final String ORIGINAL_ADD_ACTIONS = "AddSelected";
 
@@ -1058,15 +1058,15 @@ public final class StopsBesideWaysTab extends JPanel {
                     label.setForeground(Color.GRAY);
                 }
             } else if (ofStops && r.problem() != Problem.NONE) {
-                c.setForeground(PROBLEM_COLOR);
+                c.setForeground(DirectionLook.PROBLEM);
                 ((JComponent) c).setToolTipText(r.problem() == Problem.NO_WAY
                     ? tr("None of the ways of this route was found to pass this stop")
                     : tr("The route passes this stop earlier or later than it is listed"));
             } else if (!ofStops && r.way() < 0 && column == 1 && c instanceof JLabel label) {
                 label.setText(tr("no way for this stop"));
-                label.setForeground(PROBLEM_COLOR);
+                label.setForeground(DirectionLook.PROBLEM);
             } else if (!ofStops && !blank && layout.beyondStops(member) != 0) {
-                c.setForeground(PROBLEM_COLOR);
+                c.setForeground(DirectionLook.PROBLEM);
                 ((JComponent) c).setToolTipText(layout.beyondStops(member) < 0
                     ? tr("This way comes before the first stop of the route")
                     : tr("This way comes after the last stop of the route"));
@@ -1137,7 +1137,7 @@ public final class StopsBesideWaysTab extends JPanel {
                 label.setToolTipText(null);
                 if (gaps > 0) {
                     label.setText(String.valueOf(gaps));
-                    label.setForeground(PROBLEM_COLOR);
+                    label.setForeground(DirectionLook.PROBLEM);
                     label.setFont(label.getFont().deriveFont(Font.BOLD));
                     label.setToolTipText(trn("There is {0} gap between the ways", "There are {0} gaps between the ways", gaps, gaps));
                 } else if (layout.isComplete()) {

@@ -6,6 +6,7 @@ import java.util.List;
 
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Split;
+import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack.Use;
 
 /** The rows in which the ways there and back are next to each other. */
 final class ThereAndBackRows {
@@ -35,6 +36,14 @@ final class ThereAndBackRows {
             return column == 0 || kind == Kind.BOTH ? left : right;
         }
 
+        /** Returns in which direction the ways in a column are taken. */
+        Use use(int column, ThereAndBack route) {
+            if (member(column) >= 0) {
+                return route.use(member(column));
+            }
+            return isWhole() ? Use.OTHER : column == 0 ? Use.THERE : Use.BACK;
+        }
+
         /** Returns whether the row is not divided in two columns. */
         boolean isWhole() {
             return kind != Kind.SPLIT;
@@ -59,7 +68,7 @@ final class ThereAndBackRows {
             }
             // members that are no ways of the route, such as guideposts, can be listed between those
             for (int i = first; i <= last; i++) {
-                if (route.use(i) == ThereAndBack.Use.OTHER) {
+                if (route.use(i) == Use.OTHER) {
                     rows.add(new Row(Kind.BOTH, i, -1, null));
                 }
             }
