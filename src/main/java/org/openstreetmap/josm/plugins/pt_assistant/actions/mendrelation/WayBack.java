@@ -296,7 +296,11 @@ final class WayBack {
         List<Node> starts = new ArrayList<>(List.of(there.end()));
         starts.addAll(otherStarts);
         List<List<Piece>> paths = found.stream().map(Proposal::path).toList();
-        return HistoryProposals.merge(helper.history().find(around(), finder, starts, passed), paths).stream()
+        List<Way> oneDirection = there.oneDirection();
+        // the old line of the way there is no way back
+        List<HistoryProposals.Old> old = helper.history().find(around(), finder, starts, passed).stream()
+            .filter(o -> o.path().stream().noneMatch(p -> oneDirection.contains(p.way()))).toList();
+        return HistoryProposals.merge(old, paths).stream()
             .map(path -> paths.contains(path) ? found.get(paths.indexOf(path)) : new Proposal(this, path, finder.cost(path))).toList();
     }
 
