@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -17,6 +18,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
@@ -32,6 +34,8 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
 import org.openstreetmap.josm.plugins.pt_assistant.network.StopVisit;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.network.TripWay;
+import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
+import org.openstreetmap.josm.plugins.pt_assistant.validation.TurnChecker;
 
 /**
  * The members of a route in two columns: its ways in the order in which they are listed, and each stop next to the way
@@ -48,6 +52,36 @@ final class StopsBesideWays {
         NOT_LOADED,
         /** It is listed before or after another stop, but the route passes them the other way round. */
         OUT_OF_ORDER
+    }
+
+    /** Why a route is not ready. */
+    enum Reason {
+        /** There are no ways. */
+        NO_WAYS,
+        /** There are no stops. */
+        NO_STOPS,
+        /** Members are not downloaded, so there may be more that is not right. */
+        NOT_DOWNLOADED,
+        /** There are members that are no way and no stop. */
+        OTHER_MEMBER,
+        /** There are ways after which the next one does not follow on. */
+        GAP,
+        /** There are ways before the one of the first stop. */
+        BEFORE_FIRST_STOP,
+        /** There are ways after the one of the last stop. */
+        AFTER_LAST_STOP,
+        /** There are stops that no way passes. */
+        STOP_WITHOUT_WAY,
+        /** There are stops that are listed earlier or later than the route passes them. */
+        STOP_ORDER,
+        /** There are ways that the route takes against their oneway direction. */
+        AGAINST_ONEWAY,
+        /** There are turns that a turn restriction forbids. */
+        FORBIDDEN_TURN,
+        /** The first stop is in the middle of a way, which was not split there. */
+        SPLIT_AT_FIRST_STOP,
+        /** The last stop is in the middle of a way, which was not split there. */
+        SPLIT_AT_LAST_STOP
     }
 
     /**
@@ -78,6 +112,8 @@ final class StopsBesideWays {
     /** The ways after which there is a gap. */
     private final List<Integer> gaps = new ArrayList<>();
     private boolean allWaysKnown = true;
+    /** Why the route is not ready; worked out once, as the header is drawn often. */
+    private final Map<Reason, List<Integer>> reasons;
     /** The ways of the first and the last stop; -1 if these are not known, or not in this order. */
     private int firstStopWay = -1;
     private int lastStopWay = -1;
@@ -114,6 +150,7 @@ final class StopsBesideWays {
         arrange(places, misplaced);
         this.legs = legsOfRows();
         this.connections = connect(copy);
+        this.reasons = findReasons(copy);
     }
 
     private void findEnds(Map<Integer, Place> places) {
@@ -145,11 +182,6 @@ final class StopsBesideWays {
             return 0;
         }
         return way < firstStopWay ? -1 : way > lastStopWay ? 1 : 0;
-    }
-
-    /** Returns whether there are ways before the one of the first stop or after the one of the last stop. */
-    boolean hasWaysBeyondStops() {
-        return IntStream.range(0, isStop.length).anyMatch(i -> beyondStops(i) != 0);
     }
 
     /** Connects the ways as JOSM does, but as if there were no stops between them. */
@@ -434,11 +466,83 @@ final class StopsBesideWays {
 
     /**
      * Returns whether the route is ready: its ways are connected from the first one to the last one, and each of its
-     * stops is at one of them, in the right order, and no way goes on beyond the first or the last stop.
+     * stops is at one of them, in the right order, no way goes on beyond the first or the last stop, and no oneway
+     * street or turn restriction forbids it.
      */
     boolean isComplete() {
-        return gaps.isEmpty() && allWaysKnown() && !hasWaysBeyondStops() && rows.stream().anyMatch(r -> r.stop() >= 0)
-            && rows.stream().allMatch(r -> r.problem() == Problem.NONE);
+        return reasons.isEmpty();
+    }
+
+    /** Returns why the route is not ready, each with the members that it is about; empty if it is ready. */
+    Map<Reason, List<Integer>> reasons() {
+        return Collections.unmodifiableMap(reasons);
+    }
+
+    /** Returns whether one of the reasons is about this member. */
+    boolean isAbout(Reason reason, int member) {
+        return reasons.getOrDefault(reason, List.of()).contains(member);
+    }
+
+    private Map<Reason, List<Integer>> findReasons(Relation copy) {
+        Map<Reason, List<Integer>> found = new EnumMap<>(Reason.class);
+        List<Integer> all = IntStream.range(0, isStop.length).boxed().toList();
+        if (all.stream().allMatch(i -> isStop[i])) {
+            found.put(Reason.NO_WAYS, List.of());
+        }
+        if (all.stream().noneMatch(i -> isStop[i])) {
+            found.put(Reason.NO_STOPS, List.of());
+        }
+        Set<Integer> unknown = new TreeSet<>(stopsWith(Problem.NOT_LOADED));
+        List<Integer> others = new ArrayList<>();
+        all.stream().filter(i -> !isStop[i] && !connections[i].isValid())
+            .forEach(i -> (members.get(i).isWay() || members.get(i).getMember().isIncomplete() ? unknown : others).add(i));
+        put(found, Reason.NOT_DOWNLOADED, List.copyOf(unknown));
+        put(found, Reason.OTHER_MEMBER, others);
+        put(found, Reason.GAP, gaps());
+        put(found, Reason.STOP_WITHOUT_WAY, stopsWith(Problem.NO_WAY));
+        put(found, Reason.STOP_ORDER, stopsWith(Problem.OUT_OF_ORDER));
+        if (!found.containsKey(Reason.STOP_ORDER)) { // else the first and the last stop can be other ones
+            put(found, Reason.BEFORE_FIRST_STOP, all.stream().filter(i -> beyondStops(i) < 0).toList());
+            put(found, Reason.AFTER_LAST_STOP, all.stream().filter(i -> beyondStops(i) > 0).toList());
+        }
+        put(found, Reason.AGAINST_ONEWAY, againstOneway(copy));
+        put(found, Reason.FORBIDDEN_TURN, TurnChecker.forbiddenTurns(copy).stream()
+            .map(turn -> all.stream().filter(i -> members.get(i).getMember() == turn.ways().get(0)).findFirst().orElse(-1)).toList());
+        put(found, Reason.SPLIT_AT_FIRST_STOP, waysToSplit(false));
+        put(found, Reason.SPLIT_AT_LAST_STOP, waysToSplit(true));
+        return found;
+    }
+
+    private static void put(Map<Reason, List<Integer>> found, Reason reason, List<Integer> about) {
+        if (!about.isEmpty()) {
+            found.put(reason, about);
+        }
+    }
+
+    private List<Integer> againstOneway(Relation copy) {
+        if (copy.hasTag("route", "train")) {
+            return List.of(); // trains change tracks as the operation asks, see the validator
+        }
+        List<Integer> ways = IntStream.range(0, isStop.length).filter(i -> !isStop[i]).boxed().toList();
+        return RouteUtils.waysAgainstOneway(copy, ways.stream().map(members::get).toList()).stream().map(ways::get).toList();
+    }
+
+    private List<Integer> stopsWith(Problem problem) {
+        return rows.stream().filter(r -> r.problem() == problem).map(Row::stop).sorted().toList();
+    }
+
+    /** Returns the ways that the stop_position of the first or the last stop is in the middle of, if none ends there. */
+    private List<Integer> waysToSplit(boolean last) {
+        for (int stop : endStop(last)) {
+            if (members.get(stop).getMember() instanceof Node at) {
+                List<Integer> through = IntStream.range(0, isStop.length)
+                    .filter(i -> !isStop[i] && members.get(i).isWay() && members.get(i).getWay().containsNode(at)).boxed().toList();
+                if (!through.isEmpty()) {
+                    return through.stream().anyMatch(i -> members.get(i).getWay().isFirstLastNode(at)) ? List.of() : through;
+                }
+            }
+        }
+        return List.of();
     }
 
     /**

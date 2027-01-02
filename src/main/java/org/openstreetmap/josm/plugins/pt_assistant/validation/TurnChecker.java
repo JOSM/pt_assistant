@@ -29,7 +29,17 @@ import org.openstreetmap.josm.plugins.pt_assistant.utils.WayUtils;
  * restriction or its {@code except=*} can be wrong. Restrictions that only count at certain times are left out, and
  * so are turns at a place that is not clear, for example at a gap.
  */
-final class TurnChecker {
+public final class TurnChecker {
+
+    /**
+     * A turn that a route makes and that is forbidden.
+     *
+     * @param restriction the turn restriction
+     * @param value the kind of restriction, such as no_left_turn
+     * @param ways the ways from the one before the turn to the one after it
+     */
+    public record ForbiddenTurn(Relation restriction, String value, List<Way> ways) {
+    }
 
     private TurnChecker() {
     }
@@ -42,6 +52,21 @@ final class TurnChecker {
      * @return an error for each forbidden turn
      */
     static List<TestError> check(Test test, Relation route) {
+        return forbiddenTurns(route).stream().map(turn ->
+            TestError.builder(test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_FORBIDDEN_TURN)
+                .message(tr("PT: The route makes a turn that a turn restriction forbids"),
+                    marktr("{0} (relation {1}): from {2} to {3}"), turn.value(), Long.toString(turn.restriction().getUniqueId()),
+                    name(turn.ways().get(0)), name(turn.ways().get(turn.ways().size() - 1)))
+                .primitives(route).highlight(new LinkedHashSet<>(turn.ways())).build()).toList();
+    }
+
+    /**
+     * Returns the turns of a route that are forbidden.
+     *
+     * @param route a route whose ways are in driving order
+     * @return each forbidden turn once
+     */
+    public static List<ForbiddenTurn> forbiddenTurns(Relation route) {
         List<Way> ways = route.getMembers().stream().filter(RouteUtils::isPTWay)
             .flatMap(m -> m.isWay() ? Stream.of(m) : m.getRelation().getMembers().stream())
             .filter(RelationMember::isWay).map(RelationMember::getWay).toList();
@@ -49,7 +74,7 @@ final class TurnChecker {
             return List.of();
         }
         List<Node> turns = turns(ways);
-        List<TestError> errors = new ArrayList<>();
+        List<ForbiddenTurn> forbidden = new ArrayList<>();
         Set<List<OsmPrimitive>> found = new HashSet<>();
         for (int i = 0; i < turns.size(); i++) {
             Way from = ways.get(i);
@@ -59,15 +84,11 @@ final class TurnChecker {
                 int to = value == null || !ways(restriction, "from").contains(from) ? -1 : afterVia(restriction, ways, turns, i);
                 if (to >= 0 && isForbidden(value, ways(restriction, "to"), ways.get(to))
                         && found.add(List.of(restriction, from, ways.get(to)))) {
-                    errors.add(TestError.builder(test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_FORBIDDEN_TURN)
-                        .message(tr("PT: The route makes a turn that a turn restriction forbids"),
-                            marktr("{0} (relation {1}): from {2} to {3}"), value, Long.toString(restriction.getUniqueId()),
-                            name(from), name(ways.get(to)))
-                        .primitives(route).highlight(new LinkedHashSet<>(ways.subList(i, to + 1))).build());
+                    forbidden.add(new ForbiddenTurn(restriction, value, ways.subList(i, to + 1)));
                 }
             }
         }
-        return errors;
+        return forbidden;
     }
 
     private static String name(Way way) {

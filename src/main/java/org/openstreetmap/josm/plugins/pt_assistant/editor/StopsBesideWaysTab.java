@@ -13,9 +13,11 @@ import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.GridBagConstraints;
 import java.awt.GridBagLayout;
+import java.awt.Insets;
 import java.awt.KeyboardFocusManager;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.awt.event.ActionListener;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.MouseAdapter;
@@ -31,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import javax.swing.AbstractAction;
@@ -54,6 +57,8 @@ import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
 import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.border.Border;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.JTableHeader;
 import javax.swing.table.TableCellRenderer;
@@ -92,6 +97,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.actions.SortPTRouteMembersAct
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.TrackRoads;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.EditorButton.Bar;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Problem;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Reason;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Row;
 import org.openstreetmap.josm.plugins.pt_assistant.gtfs.GtfsReferenceLookup;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.DirectionLook;
@@ -100,6 +106,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.osmcache.StopWayFetcher;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.tools.ImageProvider;
 import org.openstreetmap.josm.tools.Logging;
+import org.openstreetmap.josm.tools.Utils;
 
 /**
  * A tab in JOSM's relation editor for a PTv2 route, laid out as the first one, but with the ways and the stops in a
@@ -114,6 +121,11 @@ public final class StopsBesideWaysTab extends JPanel {
 
     private static final String LONG_ROLE = "platform_entry_only";
     private static final String ORIGINAL_ADD_ACTIONS = "AddSelected";
+    /** How many stops are named in the tooltip for one reason. */
+    private static final int MOST_NUMBERS = 10;
+    private static final Color HIGHLIGHT = new Color(0xFF6D00);
+    private static final int HIGHLIGHT_WIDTH = 3;
+    private static final int HIGHLIGHT_MILLIS = 8000;
 
     private final transient IRelationEditorActionAccess access;
     private final MemberTable memberTable;
@@ -129,6 +141,10 @@ public final class StopsBesideWaysTab extends JPanel {
     /** The buttons for the relation as a whole, which are only there while this tab is shown. */
     private final JToolBar relationTools = new JToolBar();
     private final JSplitPane horizontal;
+    /** The buttons of this tab. */
+    private final List<JButton> copies = new ArrayList<>();
+    /** Takes the frames around the buttons away again. */
+    private transient Runnable endHighlight = () -> { };
     private boolean syncing;
     private boolean refreshing;
     private boolean placed;
@@ -441,6 +457,7 @@ public final class StopsBesideWaysTab extends JPanel {
     private void copy(AbstractButton button, JToolBar to) {
         Action action = replacement(button.getAction());
         JButton copy = to.add(action);
+        copies.add(copy);
         if (button.getAction() instanceof AbstractRelationEditorAction a && a.isExpertOnly()) {
             ExpertToggleAction.addVisibilitySwitcher(copy);
         }
@@ -796,6 +813,113 @@ public final class StopsBesideWaysTab extends JPanel {
         }
     }
 
+    // ------------------------------------------------------------------ why the route is not ready
+
+    private String whyNotReady(Map<Reason, List<Integer>> reasons) {
+        if (reasons.isEmpty()) {
+            return tr("The ways are connected from the first one to the last one, and all stops are at one of them");
+        }
+        List<String> lines = reasons.entrySet().stream().map(e -> explain(e.getKey(), e.getValue())).toList();
+        return "<html>" + tr("This route is not ready yet:") + Utils.joinAsHtmlUnorderedList(lines)
+            + (helpfulButtons().isEmpty() ? "" : tr("Click here to see which buttons help with this.")) + "</html>";
+    }
+
+    private String explain(Reason reason, List<Integer> about) {
+        int count = about.size();
+        return switch (reason) {
+            case NO_WAYS -> tr("It has no ways.");
+            case NO_STOPS -> tr("It has no stops.");
+            case NOT_DOWNLOADED -> trn("{0} member is not downloaded, so more may be wrong.",
+                "{0} members are not downloaded, so more may be wrong.", count, count);
+            case OTHER_MEMBER -> trn("{0} member is neither a way nor a stop.",
+                "{0} members are neither ways nor stops.", count, count);
+            case GAP -> trn("There is {0} gap between the ways.", "There are {0} gaps between the ways.", count, count);
+            case BEFORE_FIRST_STOP -> trn("There is {0} way before the first stop.",
+                "There are {0} ways before the first stop.", count, count);
+            case AFTER_LAST_STOP -> trn("There is {0} way after the last stop.",
+                "There are {0} ways after the last stop.", count, count);
+            case STOP_WITHOUT_WAY -> {
+                List<Integer> stops = numbers(about);
+                yield trn("No way of the route passes stop {1}.", "No way of the route passes these {0} stops: {1}.",
+                    stops.size(), stops.size(), some(stops));
+            }
+            case STOP_ORDER -> {
+                List<Integer> stops = numbers(about);
+                yield trn("Stop {1} is listed earlier or later than the route passes it.",
+                    "These {0} stops are listed earlier or later than the route passes them: {1}.",
+                    stops.size(), stops.size(), some(stops));
+            }
+            case AGAINST_ONEWAY -> trn("{0} way is taken against its oneway direction.",
+                "{0} ways are taken against their oneway direction.", count, count);
+            case FORBIDDEN_TURN -> trn("{0} turn is forbidden by a turn restriction.",
+                "{0} turns are forbidden by turn restrictions.", count, count);
+            case SPLIT_AT_FIRST_STOP -> tr("The way at the first stop is not split at the stop.");
+            case SPLIT_AT_LAST_STOP -> tr("The way at the last stop is not split at the stop.");
+        };
+    }
+
+    /** Returns the numbers that these stops have in the column of the stops. */
+    private List<Integer> numbers(List<Integer> stops) {
+        return stops.stream().map(layout::number).distinct().sorted().toList();
+    }
+
+    /** Returns the first ones, as there can be too many for a tooltip. */
+    private static String some(List<Integer> numbers) {
+        return numbers.stream().limit(MOST_NUMBERS).map(String::valueOf).collect(Collectors.joining(", "))
+            + (numbers.size() > MOST_NUMBERS ? ", \u2026" : "");
+    }
+
+    /** Returns whether a button helps with this. */
+    private static boolean helps(Action action, Reason reason) {
+        EditorButton button = EditorButton.of(action);
+        return switch (reason) {
+            case NO_WAYS, STOP_WITHOUT_WAY -> button == EditorButton.ADD_WAYS;
+            case NO_STOPS -> button == EditorButton.ADD_STOPS;
+            case NOT_DOWNLOADED -> button == EditorButton.DOWNLOAD;
+            case OTHER_MEMBER -> false;
+            case GAP -> button == EditorButton.GAP || button == EditorButton.ROUTING;
+            case AGAINST_ONEWAY, FORBIDDEN_TURN -> button == EditorButton.ROUTING;
+            case BEFORE_FIRST_STOP, SPLIT_AT_FIRST_STOP -> action instanceof EndStopAction end && !end.last;
+            case AFTER_LAST_STOP, SPLIT_AT_LAST_STOP -> action instanceof EndStopAction end && end.last;
+            case STOP_ORDER -> button == EditorButton.SORT_STOPS;
+        };
+    }
+
+    /** Returns the buttons that can be pressed now and help to get the route ready. */
+    List<JButton> helpfulButtons() {
+        Set<Reason> reasons = layout.reasons().keySet();
+        return copies.stream().filter(b -> b.isEnabled() && reasons.stream().anyMatch(r -> helps(b.getAction(), r))).toList();
+    }
+
+    /** Puts a frame around the buttons that help, for a while or until one of them is pressed. */
+    private void highlightHelpfulButtons() {
+        endHighlight.run();
+        List<JButton> buttons = helpfulButtons();
+        List<Border> borders = buttons.stream().map(JButton::getBorder).toList();
+        Timer timer = new Timer(HIGHLIGHT_MILLIS, e -> endHighlight.run());
+        timer.setRepeats(false);
+        ActionListener pressed = e -> endHighlight.run();
+        endHighlight = () -> {
+            endHighlight = () -> { };
+            timer.stop();
+            for (int i = 0; i < buttons.size(); i++) {
+                buttons.get(i).setBorder(borders.get(i));
+                buttons.get(i).removeActionListener(pressed);
+            }
+        };
+        for (JButton button : buttons) {
+            // as wide as the border that it replaces, so that the buttons stay where they are
+            Insets room = button.getInsets();
+            button.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(HIGHLIGHT, HIGHLIGHT_WIDTH),
+                BorderFactory.createEmptyBorder(Math.max(0, room.top - HIGHLIGHT_WIDTH), Math.max(0, room.left - HIGHLIGHT_WIDTH),
+                    Math.max(0, room.bottom - HIGHLIGHT_WIDTH), Math.max(0, room.right - HIGHLIGHT_WIDTH))));
+            button.addActionListener(pressed);
+            // the bar can be longer than the window is high
+            button.scrollRectToVisible(new Rectangle(button.getSize()));
+        }
+        timer.start();
+    }
+
     // ------------------------------------------------------------------ the two columns
 
     private StopsBesideWays arrange() {
@@ -970,6 +1094,14 @@ public final class StopsBesideWaysTab extends JPanel {
                 TableCellRenderer header = new JTableHeader().getDefaultRenderer();
                 getColumnModel().getColumn(2).setHeaderRenderer((t, value, isSelected, hasFocus, row, column) ->
                     lineHeader(header, column));
+                getTableHeader().addMouseListener(new MouseAdapter() {
+                    @Override
+                    public void mouseClicked(MouseEvent e) {
+                        if (SwingUtilities.isLeftMouseButton(e) && columnAtPoint(e.getPoint()) == 2) {
+                            highlightHelpfulButtons();
+                        }
+                    }
+                });
             }
             // the same keys as in the first tab, such as copy and paste
             for (int when : new int[] {WHEN_FOCUSED, WHEN_ANCESTOR_OF_FOCUSED_COMPONENT}) {
@@ -1058,18 +1190,24 @@ public final class StopsBesideWaysTab extends JPanel {
                     label.setForeground(Color.GRAY);
                 }
             } else if (ofStops && r.problem() != Problem.NONE) {
-                c.setForeground(DirectionLook.PROBLEM);
+                c.setForeground(DirectionLook.warning(c.getBackground()));
                 ((JComponent) c).setToolTipText(r.problem() == Problem.NO_WAY
                     ? tr("None of the ways of this route was found to pass this stop")
                     : tr("The route passes this stop earlier or later than it is listed"));
             } else if (!ofStops && r.way() < 0 && column == 1 && c instanceof JLabel label) {
                 label.setText(tr("no way for this stop"));
-                label.setForeground(DirectionLook.PROBLEM);
+                label.setForeground(DirectionLook.warning(c.getBackground()));
             } else if (!ofStops && !blank && layout.beyondStops(member) != 0) {
-                c.setForeground(DirectionLook.PROBLEM);
+                c.setForeground(DirectionLook.warning(c.getBackground()));
                 ((JComponent) c).setToolTipText(layout.beyondStops(member) < 0
                     ? tr("This way comes before the first stop of the route")
                     : tr("This way comes after the last stop of the route"));
+            } else if (!ofStops && !blank && layout.isAbout(Reason.AGAINST_ONEWAY, member)) {
+                c.setForeground(DirectionLook.warning(c.getBackground()));
+                ((JComponent) c).setToolTipText(tr("The route takes this way against its oneway direction"));
+            } else if (!ofStops && !blank && layout.isAbout(Reason.FORBIDDEN_TURN, member)) {
+                c.setForeground(DirectionLook.warning(c.getBackground()));
+                ((JComponent) c).setToolTipText(tr("A turn restriction forbids the turn that the route makes after this way"));
             }
             if (ofStops && column == 0 && layout.leg(row) >= 0) {
                 Color leg = LegLanePlanner.legColour(layout.leg(row));
@@ -1127,29 +1265,20 @@ public final class StopsBesideWaysTab extends JPanel {
             }
         }
 
-        /** Shows above the line how many gaps it has, or that the route is ready; nothing if only stops are not right yet. */
+        /** Shows above the line how many gaps it has, or that the route is ready, and in the tooltip why it is not. */
         private Component lineHeader(TableCellRenderer renderer, int column) {
             Component c = renderer.getTableCellRendererComponent(this, "", false, false, -1, column);
             if (c instanceof JLabel label) {
-                int gaps = layout.gaps().size();
+                Map<Reason, List<Integer>> reasons = layout.reasons();
+                int gaps = reasons.getOrDefault(Reason.GAP, List.of()).size();
+                boolean ready = reasons.isEmpty();
                 label.setHorizontalAlignment(SwingConstants.CENTER);
-                label.setIcon(null);
-                label.setToolTipText(null);
-                if (gaps > 0) {
-                    label.setText(String.valueOf(gaps));
-                    label.setForeground(DirectionLook.PROBLEM);
+                label.setIcon(ready ? ImageProvider.get("misc", "green_check", ImageProvider.ImageSizes.SMALLICON) : null);
+                label.setToolTipText(whyNotReady(reasons));
+                if (!ready) {
+                    label.setText(gaps > 0 ? String.valueOf(gaps) : reasons.containsKey(Reason.NOT_DOWNLOADED) ? "?" : "!");
+                    label.setForeground(DirectionLook.warning(label.getBackground()));
                     label.setFont(label.getFont().deriveFont(Font.BOLD));
-                    label.setToolTipText(trn("There is {0} gap between the ways", "There are {0} gaps between the ways", gaps, gaps));
-                } else if (layout.isComplete()) {
-                    label.setIcon(ImageProvider.get("misc", "green_check", ImageProvider.ImageSizes.SMALLICON));
-                    label.setToolTipText(tr("The ways are connected from the first one to the last one, and all stops are at one of them"));
-                } else if (layout.allWaysKnown() && layout.hasWaysBeyondStops()) {
-                    label.setToolTipText(tr("The ways are connected, but there are ways before the first or after the last stop"));
-                } else if (layout.allWaysKnown()) {
-                    label.setToolTipText(tr("The ways are connected, but not all stops are at one of them in the right order yet"));
-                } else if (layout.rows().stream().anyMatch(r -> r.way() >= 0)) {
-                    label.setText("?");
-                    label.setToolTipText(tr("Not all ways are downloaded, so there may be gaps"));
                 }
             }
             return c;
