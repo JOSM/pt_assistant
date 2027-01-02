@@ -388,4 +388,33 @@ class PtNetworkTest {
         assertNull(first.trip(routes.get(1)));
         assertNotNull(last.trip(routes.get(1)));
     }
+
+    private PtStop.Corner cornerOf(double lat, double lon, double... road) {
+        ds.clear();
+        Node stop = platform(0, "Stop");
+        stop.setCoor(new LatLon(51 + lat, 4 + lon));
+        Node a = node(0);
+        a.setCoor(new LatLon(51 + road[0], 4 + road[1]));
+        Node b = node(0);
+        b.setCoor(new LatLon(51 + road[2], 4 + road[3]));
+        Relation route = route("1", List.of(stop), way(a, b));
+        return PtNetwork.build(List.of(route)).stop(stop).labelCorner();
+    }
+
+    /** Zoomed out, a number on the side of the road would seem to belong to the stop across the road. */
+    @Test
+    void theNumberOfAStopGoesWhereTheRoadIsNot() {
+        double near = 0.0001;
+        // a road from south to north, which bends a little
+        assertEquals(new PtStop.Corner(false, true), cornerOf(0, -near, -0.001, 0, 0.001, 0.00001));
+        assertEquals(new PtStop.Corner(true, true), cornerOf(0, near, -0.001, 0, 0.001, 0.00001));
+        // a road from west to east
+        assertEquals(new PtStop.Corner(true, true), cornerOf(near, 0, 0, -0.001, 0, 0.001));
+        assertEquals(new PtStop.Corner(true, false), cornerOf(-near, 0, 0, -0.001, 0, 0.001));
+        // a road from south-west to north-east
+        assertEquals(new PtStop.Corner(false, true), cornerOf(near, -near, -0.001, -0.001, 0.001, 0.001));
+        assertEquals(new PtStop.Corner(true, false), cornerOf(-near, near, -0.001, -0.001, 0.001, 0.001));
+        // on the road there is no side
+        assertEquals(new PtStop.Corner(true, true), cornerOf(0, 0, 0, -0.001, 0, 0.001));
+    }
 }

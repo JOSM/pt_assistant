@@ -51,7 +51,7 @@ public final class TrackRoads {
         Way best = null;
         double bestOffTrack = Double.MAX_VALUE;
         for (StopWayFinder.Candidate c : near) {
-            LatLon onRoad = nearestPoint(stop, c.way());
+            LatLon onRoad = StopWayFinder.nearestPoint(stop, c.way());
             double offTrack = onRoad == null ? Double.MAX_VALUE : guide.track().distanceMetres(onRoad);
             // two roads equally near the track (within 2 m): the one nearer the stop, which comes first
             if (offTrack <= ON_TRACK_METRES && offTrack < bestOffTrack - 2) {
@@ -223,38 +223,5 @@ public final class TrackRoads {
         double dLat = metres / METRES_PER_DEGREE;
         double dLon = dLat / Math.max(0.01, Math.cos(Math.toRadians(p.lat())));
         return new Bounds(p.lat() - dLat, p.lon() - dLon, p.lat() + dLat, p.lon() + dLon);
-    }
-
-    /** Returns the point of the way nearest to {@code p}, or null for a way without known nodes. */
-    static LatLon nearestPoint(LatLon p, Way way) {
-        LatLon best = null;
-        double bestD = Double.MAX_VALUE;
-        double kx = Math.cos(Math.toRadians(p.lat())) * METRES_PER_DEGREE;
-        List<Node> nodes = way.getNodes();
-        for (int i = 0; i < nodes.size(); i++) {
-            Node a = nodes.get(i);
-            if (!a.isLatLonKnown()) {
-                continue;
-            }
-            LatLon candidate = a.getCoor();
-            if (i + 1 < nodes.size() && nodes.get(i + 1).isLatLonKnown()) {
-                LatLon b = nodes.get(i + 1).getCoor();
-                double ax = (a.lon() - p.lon()) * kx;
-                double ay = (a.lat() - p.lat()) * METRES_PER_DEGREE;
-                double bx = (b.lon() - p.lon()) * kx;
-                double by = (b.lat() - p.lat()) * METRES_PER_DEGREE;
-                double dx = bx - ax;
-                double dy = by - ay;
-                double len2 = dx * dx + dy * dy;
-                double t = len2 == 0 ? 0 : Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len2));
-                candidate = new LatLon(a.lat() + t * (b.lat() - a.lat()), a.lon() + t * (b.lon() - a.lon()));
-            }
-            double d = candidate.greatCircleDistance(p);
-            if (d < bestD) {
-                bestD = d;
-                best = candidate;
-            }
-        }
-        return best;
     }
 }

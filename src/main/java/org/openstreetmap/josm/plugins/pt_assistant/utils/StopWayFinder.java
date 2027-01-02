@@ -374,6 +374,13 @@ public final class StopWayFinder {
 
     /** Returns the distance from {@code point} to the nearest segment of {@code way}, in metres. */
     public static double distanceMetres(LatLon point, Way way) {
+        LatLon nearest = nearestPoint(point, way);
+        return nearest == null ? Double.POSITIVE_INFINITY : point.greatCircleDistance(nearest);
+    }
+
+    /** Returns the point of {@code way} nearest to {@code point}, also between its nodes; null if it has no segment. */
+    public static LatLon nearestPoint(LatLon point, Way way) {
+        LatLon nearest = null;
         double best = Double.POSITIVE_INFINITY;
         List<Node> nodes = way.getNodes();
         double scale = Math.cos(Math.toRadians(point.lat()));
@@ -390,9 +397,13 @@ public final class StopWayFinder {
                     : Math.max(0, Math.min(1, ((point.lon() - a.lon()) * scale * dx + (point.lat() - a.lat()) * dy)
                         / lenSq));
             LatLon proj = new LatLon(a.lat() + t * (b.lat() - a.lat()), a.lon() + t * (b.lon() - a.lon()));
-            best = Math.min(best, point.greatCircleDistance(proj));
+            double distance = point.greatCircleDistance(proj);
+            if (distance < best) {
+                best = distance;
+                nearest = proj;
+            }
         }
-        return best;
+        return nearest;
     }
 
     /** Returns whether {@code way} can carry the mode of {@code relation} (bus, tram, train, …). */
