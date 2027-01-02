@@ -46,9 +46,6 @@ import org.openstreetmap.josm.data.validation.Test;
 import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.Notification;
-import org.openstreetmap.josm.gui.dialogs.relation.RelationDialogManager;
-import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
-import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.PTAssistantPluginPreferences;
 import org.openstreetmap.josm.plugins.pt_assistant.actions.mendrelation.RepairChoice;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ComposedBusRoutes;
@@ -424,33 +421,6 @@ public class SegmentChecker extends Checker {
         return IntStream.range(0, relation.getMembersCount())
                 .filter(row -> primitives.contains(relation.getMember(row).getMember()))
                 .boxed().collect(Collectors.toCollection(LinkedHashSet::new));
-    }
-
-    /**
-     * Opens the relation editor with the stop of a "stop not served" error selected. When the editor is already
-     * open the stop is added to its selection, so that fixing several of these errors selects all their stops.
-     */
-    static void showUnservedStop(TestError testError) {
-        Relation relation = (Relation) testError.getPrimitives().iterator().next();
-        Collection<?> stop = testError.getHighlighted();
-        SwingUtilities.invokeLater(() -> {
-            OsmDataLayer layer = MainApplication.getLayerManager().getLayersOfType(OsmDataLayer.class).stream()
-                    .filter(candidate -> candidate.data == relation.getDataSet()).findFirst().orElse(null);
-            Set<Integer> rows = relation.isUsable() ? memberRows(relation, stop) : Collections.emptySet();
-            if (layer == null || rows.isEmpty()) {
-                return;
-            }
-            RelationEditor editor = RelationDialogManager.getRelationDialogManager()
-                    .getEditorForRelation(layer, relation);
-            boolean alreadyOpen = editor != null;
-            if (!alreadyOpen) {
-                editor = RelationEditor.getEditor(layer, relation,
-                        rows.stream().map(relation::getMember).collect(Collectors.toList()));
-            }
-            editor.setVisible(true);
-            editor.toFront();
-            GtfsStopRepair.selectRows(editor, relation, rows, !alreadyOpen);
-        });
     }
 
     private Node findFirstNodeOfRouteSegmentInDirectionOfTravel(PTWay startWay) {

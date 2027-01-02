@@ -4,6 +4,7 @@ package org.openstreetmap.josm.plugins.pt_assistant.actions;
 import static org.openstreetmap.josm.tools.I18n.tr;
 import static org.openstreetmap.josm.tools.I18n.trn;
 
+import java.awt.Point;
 import java.awt.event.KeyEvent;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,10 +16,10 @@ import javax.swing.JDialog;
 import javax.swing.JOptionPane;
 
 import org.openstreetmap.josm.data.osm.DefaultNameFormatter;
-import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.visitor.BoundingXYVisitor;
 import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.MapFrame;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.util.GuiHelper;
 
@@ -31,7 +32,6 @@ final class UnservedStops {
     }
 
     private final Function<String, Answer> question;
-    private final List<Node> shown = new ArrayList<>();
     /** The stops that were removed without a question. */
     private final List<OsmPrimitive> unasked = new ArrayList<>();
     private boolean all;
@@ -43,11 +43,6 @@ final class UnservedStops {
      */
     UnservedStops(Function<String, Answer> question) {
         this.question = question;
-    }
-
-    /** From now on the map does not show the stops that were asked about before. */
-    void forgetPlaces() {
-        shown.clear();
     }
 
     /**
@@ -62,19 +57,35 @@ final class UnservedStops {
             unasked.add(stop);
             return true;
         }
-        shown.add(stop instanceof Node node ? node : new Node(stop.getBBox().getCenter()));
-        var map = MainApplication.getMap();
-        if (map != null && map.mapView != null) {
-            BoundingXYVisitor box = new BoundingXYVisitor();
-            box.computeBoundingBox(shown);
-            for (int i = 0; i < 7; i++) {
-                box.enlargeBoundingBox();
-            }
-            map.mapView.zoomTo(box);
+        zoomTo(stop);
+        // also where there are other stops close to it, it is clear which one it is
+        boolean marked = stop.getDataSet() != null && !stop.isHighlighted();
+        if (marked) {
+            stop.setHighlighted(true);
         }
-        Answer answer = question.apply(number);
+        Answer answer;
+        try {
+            answer = question.apply(number);
+        } finally {
+            if (marked) {
+                stop.setHighlighted(false);
+            }
+        }
         all = answer == Answer.REMOVE_ALL;
         return answer != Answer.KEEP;
+    }
+
+    private static void zoomTo(OsmPrimitive stop) {
+        MapFrame map = MainApplication.getMap();
+        if (map == null || map.mapView == null) {
+            return;
+        }
+        BoundingXYVisitor box = new BoundingXYVisitor();
+        box.computeBoundingBox(List.of(stop));
+        for (int i = 0; i < 7; i++) {
+            box.enlargeBoundingBox();
+        }
+        map.mapView.zoomTo(box);
     }
 
     /** Tells which stops were removed without a question. */
@@ -103,6 +114,12 @@ final class UnservedStops {
             button.addActionListener(e -> pane.setValue(button));
         }
         JDialog dialog = pane.createDialog(MainApplication.getMainFrame(), tr("Stop that can not be served"));
+        MapFrame map = MainApplication.getMap();
+        if (map != null && map.mapView != null && map.mapView.isShowing()) {
+            // at the top of the map, as the stop is in the middle of it
+            Point corner = map.mapView.getLocationOnScreen();
+            dialog.setLocation(corner.x + (map.mapView.getWidth() - dialog.getWidth()) / 2, corner.y);
+        }
         dialog.setVisible(true);
         dialog.dispose();
         Object value = pane.getValue();

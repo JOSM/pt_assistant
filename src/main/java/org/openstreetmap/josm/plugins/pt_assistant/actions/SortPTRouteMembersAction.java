@@ -446,7 +446,6 @@ public class SortPTRouteMembersAction extends AbstractRelationEditorAction {
                         List<PTStop> stp;
                         stp = LeftSideStops.get(curr);
                         if (stp != null) {
-                            unserved.forgetPlaces();
                             if (stp.size() > 1)
                                 stp = sortSameWayStops(stp, curr, prev, next);
                             stp.forEach(stop -> {
