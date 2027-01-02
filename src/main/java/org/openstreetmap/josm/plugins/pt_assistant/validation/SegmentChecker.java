@@ -913,8 +913,7 @@ public class SegmentChecker extends Checker {
         }
 
         // if there is no fix, the mapper can look for one with the routing helper, which starts at the selected ways
-        FixDisplay.startHelper(wrongSegment.getRelation(),
-            wrongSegment.getPTWays().stream().flatMap(way -> way.getWays().stream()).toList());
+        FixDisplay.startHelper(testError, wrongSegment.getPTWays().stream().flatMap(way -> way.getWays().stream()).toList());
         return null;
     }
 
