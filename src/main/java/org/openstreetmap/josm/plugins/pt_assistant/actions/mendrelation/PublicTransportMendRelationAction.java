@@ -5663,7 +5663,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
             shorterRoutes = false;
             getNextWayAfterSelection(null);
         }));
-        actionOptions.add(new ChoiceOption(numeric ? '8' : 'V', tr("Backtrack"), null, () -> {
+        actionOptions.add(new ChoiceOption(numeric ? '8' : 'V', tr("Side street"), null, () -> {
             downloadCounter = 0;
             nextIndex = true;
             removeKeyListenerAndTemporaryLayer(keyListener);
