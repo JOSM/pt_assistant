@@ -574,7 +574,9 @@ public class PTAssistantValidatorTest extends Test {
         }
 
         if (testError.getCode() == ERROR_CODE_STOP_NOT_SERVED) {
-            SegmentChecker.showUnservedStop(testError);
+            // opens the relation editor with the stop selected, and zooms to it
+            FixDisplay.show((Relation) testError.getPrimitives().iterator().next(),
+                testError.getHighlighted().stream().map(OsmPrimitive.class::cast).toList());
         }
 
         if (testError.getCode() == ERROR_CODE_STOP_BY_STOP) {
