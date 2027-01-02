@@ -3304,6 +3304,40 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
         }
     }
 
+    /**
+     * Takes the next way out of the route if the way that was chosen made it useless: the way after it starts where the
+     * chosen way ends, so the route would only go into the next way and back. A way with a stop stays.
+     *
+     * @param index the index of the chosen way
+     */
+    private void removeSideTrip(int index) {
+        int j = getNextWayIndex(index);
+        int k = getNextWayIndex(j);
+        int before = getPreviousWayIndex(index);
+        if (before < 0 || k >= members.size()) {
+            return;
+        }
+        Way chosen = members.get(index).getWay();
+        Way side = members.get(j).getWay();
+        Way after = members.get(k).getWay();
+        Node entry = WayUtils.findCommonFirstLastNode(chosen, members.get(before).getWay(), null).orElse(null);
+        if (entry == null || chosen.isClosed() || side.isClosed() || side.isIncomplete() || after.isIncomplete()) {
+            return;
+        }
+        Node corner = getOtherNode(chosen, entry);
+        if (!side.isFirstLastNode(corner) || side.equals(chosen) || side.equals(after)
+                || !WayUtils.entrances(after).contains(corner) || after.containsNode(getOtherNode(side, corner))
+                || !checkOneWaySatisfiability(after, corner) || isRestricted(after, chosen, corner)
+                || members.stream().anyMatch(m -> RouteMembers.isStopOrPlatform(m) && StopAdjacency.isNextTo(m.getMember(), side))) {
+            return;
+        }
+        removeMembers(List.of(j));
+        waysAlreadyPresent.clear();
+        getListOfAllWays();
+        noteRemoved(List.of(side), () -> tr("the way you chose ends where the route goes on after this way, "
+            + "so the route would only go into it and back"));
+    }
+
     void deleteWayAfterIndex(Way way, int index) {
         for (int i = index + 1; i < members.size(); i++) {
             if (isRouteWayMember(members.get(i)) && members.get(i).getWay().equals(way)) {
@@ -6756,6 +6790,7 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
                     }
                 }
             }
+            removeSideTrip(ind);
             Way nexWay = members.get(currentIndex + 1).getWay();
             // the node we are at is where the chosen way starts; it is only when we are not at a shared end that
             // another shared end has to be looked for
