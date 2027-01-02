@@ -496,11 +496,12 @@ public class PTAssistantValidatorTest extends Test {
                 || testError.getCode() == ERROR_CODE_FIRST_LAST_STOP_WAY_TAG
                 || testError.getCode() == ERROR_CODE_STOP_NOT_SERVED
                 || testError.getCode() == ERROR_CODE_STOP_ROLES
-                || testError.getCode() == ERROR_CODE_LAST_STOP_TURN) {
+                || testError.getCode() == ERROR_CODE_LAST_STOP_TURN
+                || testError.getCode() == ERROR_CODE_STOP_BY_STOP) {
             return true;
         }
 
-        return testError.getCode() == ERROR_CODE_STOP_BY_STOP && SegmentChecker.isFixable(testError);
+        return false;
     }
 
     /**

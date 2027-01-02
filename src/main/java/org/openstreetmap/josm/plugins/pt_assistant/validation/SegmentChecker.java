@@ -1,6 +1,7 @@
 // License: GPL. For details, see LICENSE file.
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
+import static org.openstreetmap.josm.tools.I18n.marktr;
 import static org.openstreetmap.josm.tools.I18n.tr;
 
 import java.lang.ref.WeakReference;
@@ -83,7 +84,7 @@ public class SegmentChecker extends Checker {
     private static Runnable openChoice;
     /** How many paths are followed to find a fix for one segment. */
     private static final int MOST_PATHS = 1000;
-    private static final Map<DataSet, EligibilityLookup> ELIGIBILITY_LOOKUPS = new WeakHashMap<>();
+    private static final Map<DataSet, RepairLookup> REPAIR_LOOKUPS = new WeakHashMap<>();
 
     /**
      * What the fix of an error needs.
@@ -656,28 +657,6 @@ public class SegmentChecker extends Checker {
 
     }
 
-    protected static boolean isFixable(TestError testError) {
-
-        /*-
-         * When is an error fixable (outdated)?
-         * - if there is a correct segment
-         * - if it can be fixed by sorting
-         * - if the route is compete even without some ways
-         * - if simple routing closes the gap
-         */
-
-        if (testError.getCode() == PTAssistantValidatorTest.ERROR_CODE_STOP_BY_STOP) {
-            if (!tr("PT: Problem in the route segment with no automatic fix").equals(testError.getMessage())) {
-                return true;
-            }
-            PTRouteSegment segment = getWrongSegment(testError);
-            return hasComposedRepair(segment);
-        }
-
-        return false;
-
-    }
-
     /**
      * Finds fixes using sorting and removal.
      */
@@ -730,7 +709,8 @@ public class SegmentChecker extends Checker {
 
             // change the error message:
             if (numberOfFixes == 0) {
-                builder.message(tr("PT: Problem in the route segment with no automatic fix"));
+                builder.message(tr("PT: Problem in the route segment with no automatic fix"),
+                    marktr("Fix opens the relation editor and starts the routing helper there"));
             } else if (numberOfFixes == 1) {
                 builder.message(tr("PT: Problem in the route segment with one automatic fix"));
             } else {
@@ -932,9 +912,9 @@ public class SegmentChecker extends Checker {
             return carryOutSingleFix(testError, fix);
         }
 
-        // if there is no fix:
-        return fixErrorByZooming(testError);
-
+        // if there is no fix, the mapper can look for one with the routing helper, which starts at the selected ways
+        FixDisplay.startHelper(testError, wrongSegment.getPTWays().stream().flatMap(way -> way.getWays().stream()).toList());
+        return null;
     }
 
     private static void displayComposedVariants(TestError testError, List<ComposedRouteRepair.Donor> donors,
@@ -999,9 +979,9 @@ public class SegmentChecker extends Checker {
         return data == null ? null : lookupFor(data).repair(data);
     }
 
-    private static EligibilityLookup lookupFor(DataSet data) {
-        synchronized (ELIGIBILITY_LOOKUPS) {
-            return ELIGIBILITY_LOOKUPS.computeIfAbsent(data, EligibilityLookup::new);
+    private static RepairLookup lookupFor(DataSet data) {
+        synchronized (REPAIR_LOOKUPS) {
+            return REPAIR_LOOKUPS.computeIfAbsent(data, RepairLookup::new);
         }
     }
 
@@ -1009,31 +989,21 @@ public class SegmentChecker extends Checker {
         return getOrBuildRepair(busRouteData(segment));
     }
 
-    private static boolean hasComposedRepair(PTRouteSegment segment) {
-        DataSet data = busRouteData(segment);
-        return data != null && lookupFor(data).hasDonors(data, segment);
-    }
-
-    /**
-     * The validator queries fixability repeatedly while displaying its tree. Reuse
-     * those results until a dataset change, including an applied fix or undo.
-     */
-    private static final class EligibilityLookup {
+    /** Keeps the lookup of repairs until a dataset change, including an applied fix or undo. */
+    private static final class RepairLookup {
         private final AtomicLong datasetVersion = new AtomicLong();
-        private final Map<PTRouteSegment, Boolean> results = new WeakHashMap<>();
         // A route snapshot indirectly references its dataset.
         private WeakReference<ComposedBusRoutes> routes = new WeakReference<>(null);
         private WeakReference<ComposedRouteRepair> lookup = new WeakReference<>(null);
         private long checkedVersion = -1;
 
-        EligibilityLookup(DataSet data) {
+        RepairLookup(DataSet data) {
             data.addDataSetListener(new DataSetListenerAdapter(event -> datasetVersion.incrementAndGet()));
         }
 
         private void invalidateIfStale() {
             long version = datasetVersion.get();
             if (version != checkedVersion) {
-                results.clear();
                 routes.clear();
                 lookup.clear();
                 checkedVersion = version;
@@ -1053,16 +1023,6 @@ public class SegmentChecker extends Checker {
                 lookup = new WeakReference<>(repair);
             }
             return repair;
-        }
-
-        synchronized boolean hasDonors(DataSet data, PTRouteSegment segment) {
-            ComposedRouteRepair repair = repair(data);
-            Boolean cached = results.get(segment);
-            if (cached == null) {
-                cached = !repair.findDonors(segment).isEmpty();
-                results.put(segment, cached);
-            }
-            return cached;
         }
     }
 

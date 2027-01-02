@@ -23,12 +23,15 @@ import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.data.validation.TestError;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationDialogManager;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.RoutingAction;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.tools.Utils;
 
@@ -148,7 +151,12 @@ public final class FixDisplay {
 
     /** Only used on the event dispatch thread. */
     private static final Map<Relation, Entry> PENDING = new LinkedHashMap<>();
-    private static final Timer TIMER = new Timer(DELAY_MS, event -> flush());
+    /** The warnings that the routing helper is for, with the ways to start at. Only used on the event dispatch thread. */
+    private static final Map<TestError, List<Way>> FOR_HELPER = new LinkedHashMap<>();
+    private static final Timer TIMER = new Timer(DELAY_MS, event -> {
+        flush();
+        startHelper();
+    });
 
     static {
         TIMER.setRepeats(false);
@@ -207,6 +215,72 @@ public final class FixDisplay {
         });
     }
 
+    /** Shows the route of a warning in the relation editor with these ways selected, and starts the routing helper there. */
+    static void startHelper(TestError error, Collection<Way> ways) {
+        // in the queue behind the task of JOSM that fixes the warnings: that may have others to fix, and takes them off the list
+        MainApplication.worker.submit(() -> GuiHelper.runInEDT(() -> {
+            FOR_HELPER.put(error, List.copyOf(ways));
+            TIMER.restart();
+        }));
+    }
+
+    private static void startHelper() {
+        Map<TestError, List<Way>> waiting = new LinkedHashMap<>(FOR_HELPER);
+        FOR_HELPER.clear();
+        waiting.keySet().removeIf(error -> !routeOf(error).isUsable() || layerOf(routeOf(error)) == null);
+        if (waiting.isEmpty()) {
+            return;
+        }
+        putBack(waiting.keySet());
+        // with several warnings of a route: at the first one
+        Map.Entry<TestError, List<Way>> first = waiting.entrySet().iterator().next();
+        String problem = waiting.keySet().stream().map(FixDisplay::routeOf).distinct().count() > 1
+            ? tr("The routing helper was not started, as it works on one route at a time. Fix the routes one by one.")
+            : startHelper(routeOf(first.getKey()), first.getValue());
+        if (problem != null) {
+            new Notification(problem).show();
+        }
+    }
+
+    /** Puts warnings back on the list, as nothing is fixed yet. {@link RouteErrorReevaluator} takes them off when it is. */
+    private static void putBack(Collection<TestError> errors) {
+        Set<OsmDataLayer> layers = new LinkedHashSet<>();
+        for (TestError error : errors) {
+            OsmDataLayer layer = layerOf(routeOf(error));
+            error.updateIgnored();
+            if (!layer.validationErrors.contains(error)) {
+                layer.validationErrors.add(error);
+            }
+            layers.add(layer);
+        }
+        layers.forEach(OnewayValidationReevaluator::refreshValidatorPane);
+    }
+
+    private static Relation routeOf(TestError error) {
+        return (Relation) error.getPrimitives().iterator().next();
+    }
+
+    /** Starts the routing helper in the editor of a route; returns what the mapper has to know if that is not possible. */
+    private static String startHelper(Relation route, List<Way> ways) {
+        List<Way> there = ways.stream().filter(way -> way.isUsable() && way.getDataSet() == route.getDataSet()).toList();
+        openEditor(layerOf(route), route, SegmentChecker.memberRows(route, there));
+        select(route.getDataSet(), there.isEmpty() ? List.of(route) : there);
+        RelationEditor editor = RelationDialogManager.getRelationDialogManager().getEditorForRelation(layerOf(route), route);
+        if (editor == null || editor.isDirtyEditor()) {
+            return tr("The relation editor of {0} has changes that are not applied yet. Apply or cancel them, and then start "
+                + "the routing helper there.", name(route));
+        }
+        return RoutingAction.startIn(editor) ? null : tr("The routing helper cannot be used for {0}.", name(route));
+    }
+
+    /** Selects objects, and zooms to them if their layer is the one that is edited. */
+    private static void select(DataSet data, Collection<? extends OsmPrimitive> primitives) {
+        data.setSelected(primitives);
+        if (MainApplication.isDisplayingMapView() && data == MainApplication.getLayerManager().getEditDataSet()) {
+            AutoScaleAction.zoomTo(primitives);
+        }
+    }
+
     /** Tells the mapper that a fix did nothing, because the route is not any more as it was validated. */
     static void nothingChanged(Relation route) {
         GuiHelper.runInEDT(() -> new Notification(tr("{0} was not changed: it is no longer as it was when it was "
@@ -242,12 +316,7 @@ public final class FixDisplay {
             }
             PTAssistantLayerManager.PTLM.getLayer().repaint(route);
         });
-        selection.forEach((data, primitives) -> {
-            data.setSelected(primitives);
-            if (MainApplication.isDisplayingMapView() && data == MainApplication.getLayerManager().getEditDataSet()) {
-                AutoScaleAction.zoomTo(primitives);
-            }
-        });
+        selection.forEach(FixDisplay::select);
         if (!lines.isEmpty()) {
             new Notification("<html>" + String.join("<br>", summary(lines)) + "</html>").show();
         }
