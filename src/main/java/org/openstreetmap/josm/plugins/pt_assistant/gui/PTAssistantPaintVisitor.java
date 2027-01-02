@@ -39,6 +39,7 @@ import org.openstreetmap.josm.plugins.pt_assistant.network.CorridorView;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Line;
 import org.openstreetmap.josm.plugins.pt_assistant.network.LineColors;
 import org.openstreetmap.josm.plugins.pt_assistant.network.PtNetwork;
+import org.openstreetmap.josm.plugins.pt_assistant.network.PtStop;
 import org.openstreetmap.josm.plugins.pt_assistant.network.Trip;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.PTProperties;
@@ -676,8 +677,10 @@ public class PTAssistantPaintVisitor extends PaintVisitor {
         java.awt.FontMetrics metrics = g.getFontMetrics();
         int width = metrics.stringWidth(text) + 10;
         int height = metrics.getAscent() + 6;
-        int x = p.x + 12;
-        int y = p.y - 12 - height;
+        // on the side of the stop where the road is not, or zoomed out it is on the other side of the road
+        PtStop.Corner corner = mark.stop().labelCorner();
+        int x = corner.right() ? p.x + 12 : p.x - 12 - width;
+        int y = corner.top() ? p.y - 12 - height : p.y + 12;
         // a badge, so that the number reads on any background
         g.setColor(COLOR_VISIT_BADGE);
         g.fillRoundRect(x, y, width, height, 8, 8);
