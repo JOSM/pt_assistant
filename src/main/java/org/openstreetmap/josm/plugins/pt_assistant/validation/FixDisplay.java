@@ -23,12 +23,14 @@ import org.openstreetmap.josm.data.osm.DataSet;
 import org.openstreetmap.josm.data.osm.OsmPrimitive;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
+import org.openstreetmap.josm.data.osm.Way;
 import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationDialogManager;
 import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.gui.util.GuiHelper;
+import org.openstreetmap.josm.plugins.pt_assistant.actions.RoutingAction;
 import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.tools.Utils;
 
@@ -144,6 +146,8 @@ public final class FixDisplay {
         private final Set<OsmPrimitive> primitives = new LinkedHashSet<>();
         /** The members when the first fix began; null if no fix changed the route. */
         private List<RelationMember> before;
+        /** Whether the routing helper is to start at the primitives. */
+        private boolean helper;
     }
 
     /** Only used on the event dispatch thread. */
@@ -207,6 +211,28 @@ public final class FixDisplay {
         });
     }
 
+    /** Shows a route in the relation editor with these ways selected, and starts the routing helper there. */
+    static void startHelper(Relation route, Collection<Way> ways) {
+        GuiHelper.runInEDT(() -> {
+            Entry entry = PENDING.computeIfAbsent(route, key -> new Entry());
+            if (!entry.helper) { // with several errors of a route: at the first one
+                entry.helper = true;
+                entry.primitives.addAll(ways);
+            }
+            TIMER.restart();
+        });
+    }
+
+    /** Starts the routing helper in the editor of a route; returns what the mapper has to know if that is not possible. */
+    private static String startHelper(Relation route) {
+        RelationEditor editor = RelationDialogManager.getRelationDialogManager().getEditorForRelation(layerOf(route), route);
+        if (editor == null || editor.isDirtyEditor()) {
+            return tr("The relation editor of {0} has changes that are not applied yet. Apply or cancel them, and then start "
+                + "the routing helper there.", name(route));
+        }
+        return RoutingAction.startIn(editor) ? null : tr("The routing helper cannot be used for {0}.", name(route));
+    }
+
     /** Tells the mapper that a fix did nothing, because the route is not any more as it was validated. */
     static void nothingChanged(Relation route) {
         GuiHelper.runInEDT(() -> new Notification(tr("{0} was not changed: it is no longer as it was when it was "
@@ -220,6 +246,7 @@ public final class FixDisplay {
         Map<DataSet, Set<OsmPrimitive>> selection = new LinkedHashMap<>();
         List<String> lines = new ArrayList<>();
         boolean open = work.size() <= MAX_EDITORS;
+        List<Relation> forHelper = work.entrySet().stream().filter(e -> e.getValue().helper).map(Map.Entry::getKey).toList();
         work.forEach((route, entry) -> {
             Set<OsmPrimitive> primitives = new LinkedHashSet<>(entry.primitives);
             Set<Integer> rows = new TreeSet<>();
@@ -236,7 +263,7 @@ public final class FixDisplay {
             if (!open || primitives.isEmpty()) {
                 selected.add(route);
             }
-            if (open && !openEditor(layerOf(route), route, rows)) {
+            if (open && !openEditor(layerOf(route), route, rows) && !entry.helper) {
                 lines.add(tr("The relation editor of {0} has changes that are not applied yet, so it does not show what "
                     + "the fix changed.", name(route)));
             }
@@ -248,6 +275,14 @@ public final class FixDisplay {
                 AutoScaleAction.zoomTo(primitives);
             }
         });
+        if (work.size() == 1 && !forHelper.isEmpty()) {
+            String problem = startHelper(forHelper.get(0));
+            if (problem != null) {
+                lines.add(problem);
+            }
+        } else if (!forHelper.isEmpty()) {
+            lines.add(tr("The routing helper was not started, as it works on one route at a time. Fix the routes one by one."));
+        }
         if (!lines.isEmpty()) {
             new Notification("<html>" + String.join("<br>", summary(lines)) + "</html>").show();
         }

@@ -21,6 +21,7 @@ import org.openstreetmap.josm.gui.MainApplication;
 import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.dialogs.relation.DownloadRelationMemberTask;
 import org.openstreetmap.josm.gui.dialogs.relation.GenericRelationEditor;
+import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.AbstractRelationEditorAction;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorActionAccess;
 import org.openstreetmap.josm.gui.dialogs.relation.actions.IRelationEditorUpdateOn;
@@ -46,6 +47,21 @@ public class RoutingAction extends AbstractRelationEditorAction {
         editor = (GenericRelationEditor) editorAccess.getEditor();
         updateEnabledState();
         editor.addWindowListener(new WindowEventHandler());
+        editor.getRootPane().putClientProperty(RoutingAction.class, this);
+    }
+
+    /**
+     * Starts the helper in an editor, as its button does.
+     *
+     * @param editor the editor
+     * @return false if the helper is not for the route in it
+     */
+    public static boolean startIn(RelationEditor editor) {
+        if (editor.getRootPane().getClientProperty(RoutingAction.class) instanceof RoutingAction action && action.isEnabled()) {
+            action.actionPerformed(null);
+            return true;
+        }
+        return false;
     }
 
     @Override
