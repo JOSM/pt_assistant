@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -26,6 +27,7 @@ import org.openstreetmap.josm.data.projection.ProjectionRegistry;
 import org.openstreetmap.josm.data.projection.Projections;
 import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Problem;
+import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Reason;
 import org.openstreetmap.josm.plugins.pt_assistant.editor.StopsBesideWays.Row;
 import org.openstreetmap.josm.spi.preferences.Config;
 
@@ -406,5 +408,57 @@ class StopsBesideWaysTest {
         layout = arrange(a, c, ways.get(1), ways.get(2));
         assertEquals(row(-1, false, 0, Problem.NO_WAY), layout.rows().get(0));
         assertEquals(2, layout.insertAt(false, false, Set.of(0)));
+    }
+
+    private static Map<Reason, List<Integer>> reasons(StopsBesideWays layout) {
+        assertEquals(layout.reasons().isEmpty(), layout.isComplete());
+        return layout.reasons();
+    }
+
+    @Test
+    void theReasonsWhyTheRouteIsNotReadyAreKnown() {
+        assertEquals(Map.of(), reasons(arrange(a, b, c, ways.get(0), ways.get(1), ways.get(2))));
+        assertEquals(Map.of(Reason.GAP, List.of(2), Reason.STOP_WITHOUT_WAY, List.of(1)),
+            reasons(arrange(a, platform(4.03, "D"), ways.get(0), ways.get(2))));
+        assertEquals(Set.of(Reason.STOP_ORDER), reasons(arrange(b, a, c, ways.get(0), ways.get(1), ways.get(2))).keySet());
+        assertEquals(Map.of(Reason.NO_STOPS, List.of()), reasons(arrange(ways.get(0), ways.get(1))));
+        assertTrue(reasons(arrange(a, b)).containsKey(Reason.NO_WAYS));
+        assertTrue(reasons(arrange(a, ways.get(0), new Way(99))).containsKey(Reason.NOT_DOWNLOADED));
+        assertEquals(Map.of(Reason.BEFORE_FIRST_STOP, List.of(2), Reason.AFTER_LAST_STOP, List.of(5)),
+            reasons(arrange(platform(4.0075, "B2"), c, ways.get(0), ways.get(1), ways.get(2), ways.get(3))));
+    }
+
+    @Test
+    void aWayThatIsNotSplitAtTheLastStopIsAReason() {
+        Node middle = ways.get(2).getNode(1);
+        middle.put("public_transport", "stop_position");
+        StopsBesideWays layout = new StopsBesideWays(route, List.of(new RelationMember("platform", a), new RelationMember("stop", middle),
+            new RelationMember("", ways.get(0)), new RelationMember("", ways.get(1)), new RelationMember("", ways.get(2))));
+        assertEquals(Map.of(Reason.SPLIT_AT_LAST_STOP, List.of(4)), reasons(layout));
+        Node end = ways.get(2).lastNode();
+        end.put("public_transport", "stop_position");
+        layout = new StopsBesideWays(route, List.of(new RelationMember("platform", a), new RelationMember("stop", end),
+            new RelationMember("", ways.get(0)), new RelationMember("", ways.get(1)), new RelationMember("", ways.get(2))));
+        assertEquals(Map.of(), reasons(layout));
+    }
+
+    @Test
+    void onewaysAndTurnRestrictionsAreReasons() {
+        ways.get(1).put("oneway", "-1");
+        assertEquals(Map.of(Reason.AGAINST_ONEWAY, List.of(4)),
+            reasons(arrange(a, b, c, ways.get(0), ways.get(1), ways.get(2))));
+        ways.get(1).put("oneway:bus", "no");
+        assertEquals(Map.of(), reasons(arrange(a, b, c, ways.get(0), ways.get(1), ways.get(2))));
+
+        Relation restriction = new Relation();
+        restriction.put("type", "restriction");
+        restriction.put("restriction", "no_straight_on");
+        restriction.setMembers(List.of(new RelationMember("from", ways.get(1)), new RelationMember("via", ways.get(1).lastNode()),
+            new RelationMember("to", ways.get(2))));
+        ds.addPrimitive(restriction);
+        assertEquals(Map.of(Reason.FORBIDDEN_TURN, List.of(4)),
+            reasons(arrange(a, b, c, ways.get(0), ways.get(1), ways.get(2))));
+        restriction.put("except", "bus");
+        assertEquals(Map.of(), reasons(arrange(a, b, c, ways.get(0), ways.get(1), ways.get(2))));
     }
 }
