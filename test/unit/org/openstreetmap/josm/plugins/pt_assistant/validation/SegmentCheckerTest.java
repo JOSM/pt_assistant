@@ -2,10 +2,16 @@
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.awt.event.WindowEvent;
+import java.awt.image.BufferedImage;
 import java.util.List;
 import java.util.Set;
+
+import javax.swing.SwingUtilities;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -15,14 +21,24 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.gui.MainApplication;
+import org.openstreetmap.josm.gui.dialogs.relation.RelationDialogManager;
+import org.openstreetmap.josm.gui.dialogs.relation.RelationEditor;
+import org.openstreetmap.josm.gui.layer.OsmDataLayer;
 import org.openstreetmap.josm.plugins.pt_assistant.TestFiles;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTRouteDataManager;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTWay;
+import org.openstreetmap.josm.plugins.pt_assistant.gui.PTAssistantLayerManager;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.RouteUtils;
 import org.openstreetmap.josm.plugins.pt_assistant.utils.StopToWayAssigner;
+import org.openstreetmap.josm.testutils.annotations.BasicPreferences;
+import org.openstreetmap.josm.testutils.annotations.Main;
 import org.openstreetmap.josm.testutils.annotations.Projection;
+import org.openstreetmap.josm.testutils.mockers.WindowMocker;
 
+@BasicPreferences
+@Main
 @Projection
 class SegmentCheckerTest {
     /** Other tests leave correct segments behind, and they are counted here. */
@@ -32,14 +48,14 @@ class SegmentCheckerTest {
     }
 
     @Test
-    void reportsStopPositionFarFromEveryRouteWayAsNotServed() {
+    void reportsStopPositionFarFromEveryRouteWayAsNotServed() throws Exception {
         DataSet data = new DataSet();
-        Node routeStart = new Node(new LatLon(50.0, 4.0));
-        Node routeEnd = new Node(new LatLon(50.0, 4.01));
+        Node routeStart = new Node(new LatLon(50.0, -30.0));
+        Node routeEnd = new Node(new LatLon(50.0, -30.01));
         Way routeWay = new Way();
         routeWay.put("highway", "residential");
         routeWay.setNodes(List.of(routeStart, routeEnd));
-        Node stopPosition = new Node(new LatLon(51.0, 5.0));
+        Node stopPosition = new Node(new LatLon(51.0, -31.0));
         stopPosition.put("public_transport", "stop_position");
         stopPosition.put("bus", "yes");
         stopPosition.put("name", "Unserved stop");
@@ -67,6 +83,29 @@ class SegmentCheckerTest {
         // "Fix" opens the relation editor with the stop selected
         assertTrue(new PTAssistantValidatorTest().isFixable(checker.getErrors().get(0)));
         assertEquals(Set.of(0), SegmentChecker.memberRows(route, checker.getErrors().get(0).getHighlighted()));
+
+        OsmDataLayer layer = new OsmDataLayer(data, "test", null);
+        MainApplication.getLayerManager().addLayer(layer);
+        new WindowMocker(); // the relation editor is a window, and there is no screen
+        // the map is not on a screen, so the layer needs something else to draw on
+        PTAssistantLayerManager.PTLM.getLayer().paint(new BufferedImage(10, 10, BufferedImage.TYPE_INT_RGB).createGraphics(),
+            MainApplication.getMap().mapView, null);
+        RelationDialogManager editors = RelationDialogManager.getRelationDialogManager();
+        try {
+            assertNull(checker.getErrors().get(0).getFix(), "the route is not changed");
+            for (int i = 0; i < 50 && data.getSelected().isEmpty(); i++) {
+                Thread.sleep(100);
+                SwingUtilities.invokeAndWait(() -> { });
+            }
+            assertEquals(Set.of(stopPosition), Set.copyOf(data.getSelected()));
+            assertNotNull(editors.getEditorForRelation(layer, route));
+        } finally {
+            // the window is not a real one, so it cannot be closed with its layer
+            RelationEditor editor = editors.getEditorForRelation(layer, route);
+            if (editor != null) {
+                editors.windowClosed(new WindowEvent(editor, WindowEvent.WINDOW_CLOSED));
+            }
+        }
     }
 
     @Test
