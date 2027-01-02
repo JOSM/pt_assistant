@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.openstreetmap.josm.actions.relation.ExportRelationToGpxAction;
 import org.openstreetmap.josm.data.osm.OsmPrimitiveType;
@@ -20,6 +21,9 @@ import org.openstreetmap.josm.data.osm.OsmUtils;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
+import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType;
+import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionType.Direction;
+import org.openstreetmap.josm.gui.dialogs.relation.sort.WayConnectionTypeCalculator;
 import org.openstreetmap.josm.plugins.pt_assistant.data.PTStop;
 import org.openstreetmap.josm.plugins.pt_assistant.data.ThereAndBack;
 
@@ -245,6 +249,22 @@ public final class RouteUtils {
             return direction;
         }
         return way.hasTag("junction", "roundabout") || way.hasTag("highway", "motorway") ? 1 : 0;
+    }
+
+    /**
+     * Returns the ways that a route drives against their direction.
+     *
+     * @param route the route, for the vehicles that it is for
+     * @param ways the ways one after the other
+     * @return their places in the list
+     */
+    public static List<Integer> waysAgainstOneway(Relation route, List<RelationMember> ways) {
+        List<WayConnectionType> links = new WayConnectionTypeCalculator().updateLinks(ways);
+        return IntStream.range(0, ways.size()).filter(i -> {
+            int oneway = ways.get(i).isWay() ? isOnewayForPublicTransport(ways.get(i).getWay(), route) : 0;
+            return (links.get(i).direction == Direction.FORWARD && oneway == -1)
+                || (links.get(i).direction == Direction.BACKWARD && oneway == 1);
+        }).boxed().toList();
     }
 
     /** The values of route for vehicles that use roads. */

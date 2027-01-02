@@ -285,7 +285,11 @@ final class StopLegConnector {
                     && StopWayFinder.goesOnAs(route, before.way(), a.way())) {
                 continue; // the stop_position and the platform, each next to another piece of the road
             }
-            if (!out.isEmpty() && out.get(out.size() - 1).way() == a.way()) {
+            if (before != null && before.routeIndex() >= 0 && before.member() == i - 1
+                    && PTStop.isPTStopPosition(ms.get(before.member())) && isSameStop(ms, before.member(), i)) {
+                continue; // the stop_position says where it stops; the platform can be nearer to where a loop comes back
+            }
+            if (before != null && before.way() == a.way()) {
                 continue; // the stop_position and the platform of one stop, or two stops on one way
             }
             out.add(a);
@@ -836,6 +840,8 @@ final class StopLegConnector {
             }
             ways.add(w);
         }
+        // the other route can be wrong: up to where it goes against a oneway street
+        waysAgainstOneway(route, ways).stream().findFirst().ifPresent(i -> ways.subList(i, ways.size()).clear());
         List<RunLeg> legs = new ArrayList<>();
         int at = ways.indexOf(anchors.get(from).way());
         if (at < 0) {
@@ -938,6 +944,12 @@ final class StopLegConnector {
         if (path == null || (guide != null && !followsAll(guide, path.ways()))) {
             return null;
         }
+        List<Way> driven = new ArrayList<>(path.ways());
+        driven.add(0, a.way());
+        driven.add(b.way());
+        if (!waysAgainstOneway(route, driven).isEmpty()) {
+            return null; // the other route is wrong
+        }
         Way first = path.ways().isEmpty() ? b.way() : path.ways().get(0);
         if (exits(a, entry).stream().noneMatch(first::containsNode)) {
             return null;
@@ -945,6 +957,10 @@ final class StopLegConnector {
         Way last = path.ways().isEmpty() ? a.way() : path.ways().get(path.ways().size() - 1);
         Node onto = b.way().getNodes().stream().filter(last::containsNode).findFirst().orElse(null);
         return onto == null ? null : new Search(path.ways(), onto, path.relationId());
+    }
+
+    private static List<Integer> waysAgainstOneway(Relation route, List<Way> ways) {
+        return RouteUtils.waysAgainstOneway(route, ways.stream().map(way -> new RelationMember("", way)).toList());
     }
 
     private record Key(Node node, Way way) {

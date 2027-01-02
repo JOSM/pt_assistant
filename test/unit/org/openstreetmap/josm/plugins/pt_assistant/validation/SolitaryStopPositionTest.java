@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pt_assistant.validation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -74,6 +75,24 @@ class SolitaryStopPositionTest {
         NodeChecker checker = new NodeChecker(stop, new PTAssistantValidatorTest());
         checker.performSolitaryStopPositionTest();
         assertEquals(expected, checker.getErrors().size());
+    }
+
+    /** It is part of a way: the message must not say that it is not, and it must not be made a platform. */
+    @Test
+    void testStopPositionOnRoadClosedForBuses() {
+        Node stop = new Node(new LatLon(50.0, 4.0));
+        stop.put("public_transport", "stop_position");
+        Way way = new Way();
+        way.put("highway", "living_street");
+        way.put("bus", "no");
+        way.setNodes(List.of(stop, new Node(new LatLon(50.01, 4.0))));
+        new DataSet().addPrimitiveRecursive(way);
+
+        NodeChecker checker = new NodeChecker(stop, new PTAssistantValidatorTest());
+        checker.performSolitaryStopPositionTest();
+        assertEquals(1, checker.getErrors().size());
+        assertEquals(PTAssistantValidatorTest.ERROR_CODE_STOP_POSITION_CLOSED_ROAD, checker.getErrors().get(0).getCode());
+        assertFalse(checker.getErrors().get(0).isFixable());
     }
 
     @Test

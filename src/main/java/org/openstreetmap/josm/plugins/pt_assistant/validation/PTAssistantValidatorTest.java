@@ -72,6 +72,8 @@ public class PTAssistantValidatorTest extends Test {
     public static final int ERROR_CODE_PLATFORM_PART_OF_HIGHWAY = 37_052;
     public static final int ERROR_CODE_STOP_NOT_SERVED = 37_053;
     public static final int ERROR_CODE_STOP_BY_STOP = 37_054;
+    /** A stop_position on a road that is closed for buses. */
+    public static final int ERROR_CODE_STOP_POSITION_CLOSED_ROAD = 37_055;
     public static final int ERROR_CODE_NOT_PART_OF_STOP_AREA = 37_061;
     public static final int ERROR_CODE_STOP_AREA_NO_STOPS = 37_062;
     public static final int ERROR_CODE_STOP_AREA_NO_PLATFORM = 37_063;
@@ -550,12 +552,8 @@ public class PTAssistantValidatorTest extends Test {
             commands.add(shown(testError, turnBeforeLastStop((Relation) testError.getPrimitives().iterator().next())));
         }
 
-        if (testError.getCode() == ERROR_CODE_STUB_GAP) {
-            commands.add(shown(testError, RouteChecker.fixStubError(testError)));
-        }
-
-        if (testError.getCode() == ERROR_CODE_TRIVIAL_FIX) {
-            commands.add(shown(testError, RouteChecker.fixTrivialError(testError)));
+        if (testError.getCode() == ERROR_CODE_STUB_GAP || testError.getCode() == ERROR_CODE_TRIVIAL_FIX) {
+            commands.add(shown(testError, RouteChecker.fixGap(testError)));
         }
 
         if (testError.getCode() == ERROR_CODE_SORTING

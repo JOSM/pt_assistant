@@ -178,4 +178,15 @@ class LearnedHopsTest {
         double share = LearnedHops.gpxShare(viaDirect, List.of(own));
         assertTrue(share < LearnedHops.TRUSTED_SHARE, "share " + share);
     }
+
+    /** The other route can have the side of the road for the other direction. */
+    @Test
+    void aPathAgainstAOnewayStreetIsNotLearned() {
+        detour1.put("oneway", "-1");
+        Relation wrong = route(1000, first, detour1, detour2, last);
+        LearnedHops.learn(Map.of(wrong.getUniqueId(), LearnedHops.hopsOf(wrong, Double.NaN)));
+        assertEquals(List.of(direct), between(route(1001, first, last)));
+        detour1.remove("oneway");
+        assertEquals(List.of(detour1, detour2), between(route(1002, first, last)));
+    }
 }

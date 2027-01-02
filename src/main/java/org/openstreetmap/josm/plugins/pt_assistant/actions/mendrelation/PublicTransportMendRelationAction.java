@@ -3003,6 +3003,12 @@ public class PublicTransportMendRelationAction extends AbstractMendRelation {
 
         if (WayUtils.isNonSplitRoundAbout(wayToReachAfterGap)) {
             nextWayDelete = false;
+            if (node == null && !way.isClosed()) {
+                // a route can go onto the whole roundabout at any of its nodes, not only where it was drawn from
+                node = Stream.of(way.lastNode(), way.firstNode())
+                    .filter(n -> wayToReachAfterGap.containsNode(n) && (noLinkToPreviousWay || n.equals(currentNode)))
+                    .findFirst().orElse(null);
+            }
         }
 
         if (node != null && !checkOneWaySatisfiability(wayToReachAfterGap, node)) {

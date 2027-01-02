@@ -152,6 +152,7 @@ public class RouteErrorReevaluator implements DataSetListener, LayerChangeListen
 
     /** The error codes of the node errors: solitary stop position, platform in a way, no stop area, route ref. */
     private static final Set<Integer> NODE_CODES = Set.of(PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION,
+        PTAssistantValidatorTest.ERROR_CODE_STOP_POSITION_CLOSED_ROAD,
         PTAssistantValidatorTest.ERROR_CODE_PLATFORM_PART_OF_HIGHWAY, PTAssistantValidatorTest.ERROR_CODE_NOT_PART_OF_STOP_AREA,
         PTAssistantValidatorTest.ERROR_CODE_ROUTE_REF);
     private final Timer timer = new Timer(DELAY_MS, event -> reevaluatePending());

@@ -19,7 +19,6 @@ import org.openstreetmap.josm.data.osm.Node;
 import org.openstreetmap.josm.data.osm.Relation;
 import org.openstreetmap.josm.data.osm.RelationMember;
 import org.openstreetmap.josm.data.osm.Way;
-import org.openstreetmap.josm.data.validation.Severity;
 import org.openstreetmap.josm.data.validation.TestError;
 
 /** A way that leaves the route and goes nowhere makes a gap; removing it joins the ways around it. */
@@ -71,7 +70,7 @@ class StubGapTest {
         assertNotNull(error, "codes: " + validator.getErrors().stream().map(TestError::getCode).toList());
         assertTrue(validator.isFixable(error));
 
-        Command fix = RouteChecker.fixStubError(error);
+        Command fix = RouteChecker.fixGap(error);
         assertNotNull(fix);
         fix.executeCommand();
         assertEquals(List.of(a, b), r.getMembers().stream().map(RelationMember::getMember).toList());
@@ -157,7 +156,7 @@ class StubGapTest {
             .filter(e -> e.getCode() == PTAssistantValidatorTest.ERROR_CODE_STUB_GAP).findFirst().orElseThrow();
         // way b moves away from the road and is joined to the end of the stub instead
         b.setNodes(List.of(stub.lastNode(), node(4.004, 51.001)));
-        assertEquals(null, RouteChecker.fixStubError(error));
+        assertEquals(null, RouteChecker.fixGap(error));
     }
 
     /** The way before the gap is in the route twice, and the gap is after the second time. */
@@ -173,11 +172,13 @@ class StubGapTest {
         Way missing = way(n2, n3);
         Way d = way(n3, node(4.008, 51.0));
         Relation r = route(a, b, back, b, d);
-        TestError error = TestError.builder(new PTAssistantValidatorTest(), Severity.WARNING,
-            PTAssistantValidatorTest.ERROR_CODE_TRIVIAL_FIX).message("gap").primitives(r, b, missing, d).build();
+        PTAssistantValidatorTest validator = new PTAssistantValidatorTest();
+        validator.visit(r);
+        TestError error = validator.getErrors().stream()
+            .filter(e -> e.getCode() == PTAssistantValidatorTest.ERROR_CODE_TRIVIAL_FIX).findFirst().orElseThrow();
 
-        RouteChecker.fixTrivialError(error).executeCommand();
+        RouteChecker.fixGap(error).executeCommand();
         assertEquals(List.of(a, b, back, b, missing, d), r.getMembers().stream().map(RelationMember::getMember).toList());
-        assertNull(RouteChecker.fixTrivialError(error), "the gap is closed already");
+        assertNull(RouteChecker.fixGap(error), "the gap is closed already");
     }
 }

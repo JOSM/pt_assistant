@@ -59,26 +59,27 @@ public class NodeChecker extends Checker {
      */
     protected void performSolitaryStopPositionTest() {
 
-        List<OsmPrimitive> referrers = node.getReferrers();
-
-        for (OsmPrimitive referrer : referrers) {
-            if (referrer.getType().equals(OsmPrimitiveType.WAY)) {
-                Way referrerWay = (Way) referrer;
-                if (RouteUtils.isWaySuitableForPublicTransport(referrerWay) || RouteUtils.isFerryOrAerialway(referrerWay)) {
-                    return;
-                }
-
-            }
+        List<Way> ways = node.getParentWays();
+        if (ways.stream().anyMatch(w -> RouteUtils.isWaySuitableForPublicTransport(w) || RouteUtils.isFerryOrAerialway(w))) {
+            return;
         }
+        // a stop_position on a road with bus=no is right, or the road has the wrong tag: it is no platform
+        int code = ways.stream().anyMatch(NodeChecker::isClosedRoad)
+            ? PTAssistantValidatorTest.ERROR_CODE_STOP_POSITION_CLOSED_ROAD
+            : PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION;
+        errors.add(TestError.builder(this.test, Severity.WARNING, code)
+            .message(ways.stream().anyMatch(w -> w.hasKey("highway") || w.hasKey("railway"))
+                ? tr("PT: Stop_position is on a way that public transport can not use")
+                : tr("PT: Stop_position is not part of a way"))
+            .primitives(node).highlight(ways).build());
+    }
 
-        List<OsmPrimitive> primitives = new ArrayList<>(1);
-        primitives.add(node);
-        TestError.Builder builder = TestError.builder(this.test, Severity.WARNING, PTAssistantValidatorTest.ERROR_CODE_SOLITARY_STOP_POSITION);
-        builder.message(tr("PT: Stop_position is not part of a way"));
-        builder.primitives(primitives);
-        TestError e = builder.build();
-        errors.add(e);
-
+    /** Returns whether only the access tags of a road say that buses can not use it. */
+    private static boolean isClosedRoad(Way way) {
+        Way open = new Way();
+        open.setKeys(way.getKeys());
+        List.of("access", "vehicle", "motor_vehicle", "psv", "bus").forEach(open::remove);
+        return RouteUtils.isWaySuitableForBuses(open);
     }
 
     /**
